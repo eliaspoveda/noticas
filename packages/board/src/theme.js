@@ -13,8 +13,9 @@ export const colorThemes = {
 };
 // @generated:theme-ids:end
 const cornerOptions = ['theme', 'sharp', 'rounded'];
-const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1', corners: 'noticas.corners.v1' };
-const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night', corners: 'theme' };
+const fontOptions = ['theme', 'mono', 'sans'];
+const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1', corners: 'noticas.corners.v1', font: 'noticas.font.v1' };
+const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night', corners: 'theme', font: 'theme' };
 let choice = { ...defaults };
 let system;
 let storage;
@@ -73,6 +74,8 @@ function applyAppearance(next) {
   root.dataset.palette = shownTheme(next);
   if (next.corners === 'theme') delete root.dataset.corners;
   else root.dataset.corners = next.corners;
+  if (next.font === 'theme') delete root.dataset.font;
+  else root.dataset.font = next.font;
   const { background } = themeAppearance();
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = background;
   document.dispatchEvent(new Event('noticas-themechange'));
@@ -90,6 +93,7 @@ function restoreAppearance() {
     light: stored(keys.light, colorThemes.light, defaults.light),
     dark: stored(keys.dark, colorThemes.dark, defaults.dark),
     corners: stored(keys.corners, cornerOptions, defaults.corners),
+    font: stored(keys.font, fontOptions, defaults.font),
   });
 }
 
@@ -165,6 +169,10 @@ export function selectColorTheme(mode, theme, origin, onSave) {
 
 export function selectCorners(corners, onSave) {
   select('corners', corners, null, onSave, 'choose');
+}
+
+export function selectFont(font, onSave) {
+  select('font', font, null, onSave, 'choose');
 }
 
 // While a view transition runs, the browser sends every click to the root, whatever is under it, so a theme picked

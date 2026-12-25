@@ -70,6 +70,11 @@ function renderCssThemes() {
     for (const [key, cssVar, format] of SURFACE_CSS_MAP) {
       if (sf[key] !== undefined) surfaceExtras.push(`${cssVar}:${format(sf[key])}`);
     }
+    if (sf.font === 'sans') {
+      surfaceExtras.push('--theme-font:var(--font-sans)', '--theme-font-scale:1px', '--theme-font-optical-offset:0px');
+    } else if (sf.font === 'mono') {
+      surfaceExtras.push('--theme-font:var(--font-mono)', '--theme-font-scale:0px', '--theme-font-optical-offset:1px');
+    }
     if (surfaceExtras.length) lines.push(`  ${surfaceExtras.join('; ')};`);
 
     // Drop trailing semicolon on last declaration line for clean formatting.
@@ -125,7 +130,7 @@ function renderJavaThemes() {
     const subtle = s.subtle ?? 85;
     const quiet = s.quiet ?? 52;
     const surfaceArg = sf
-      ? `,\n                new Surface(${sf.radiusControl ?? 0}f, ${sf.radiusCard ?? 0}f, ${sf.radiusPanel ?? 0}f, ${sf.radiusChip ?? 0}f, ${sf.radiusCheck ?? 0}f, ${sf.panelBorderDp ?? 2}f, ${sf.cardElevationDp ?? 0}f, ${sf.panelElevationDp ?? 0}f, ${sf.paperGradientEnd ? javaHex(sf.paperGradientEnd) : '0'}, ${sf.surfaceGradientEnd ? javaHex(sf.surfaceGradientEnd) : '0'}, ${sf.blurRadiusDp ?? 0}f)`
+      ? `,\n                new Surface(${sf.radiusControl ?? 0}f, ${sf.radiusCard ?? 0}f, ${sf.radiusPanel ?? 0}f, ${sf.radiusChip ?? 0}f, ${sf.radiusCheck ?? 0}f, ${sf.panelBorderDp ?? 2}f, ${sf.cardElevationDp ?? 0}f, ${sf.panelElevationDp ?? 0}f, ${sf.paperGradientEnd ? javaHex(sf.paperGradientEnd) : '0'}, ${sf.surfaceGradientEnd ? javaHex(sf.surfaceGradientEnd) : '0'}, ${sf.blurRadiusDp ?? 0}f, "${sf.font ?? 'mono'}")`
       : '';
     return [
       `        put(m, "${theme.id}", "${theme.label}", ${theme.mode === 'dark'},`,

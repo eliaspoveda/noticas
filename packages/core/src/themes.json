@@ -166,7 +166,8 @@
         "radiusCard": 6,
         "radiusPanel": 6,
         "radiusChip": 4,
-        "radiusCheck": 4
+        "radiusCheck": 4,
+        "font": "sans"
       }
     },
     {

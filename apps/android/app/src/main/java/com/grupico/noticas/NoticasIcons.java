@@ -95,6 +95,8 @@ public final class NoticasIcons {
         add("moon", ShapeSpec.f("M20.7 14.4A9.2 9.2 0 1 1 9.6 3.3a.8.8 0 0 1 1 1.1 7.4 7.4 0 0 0 9 9 .8.8 0 0 1 1.1 1z"));
         add("corners-sharp", ShapeSpec.f("M4 4h16v16H4zM6.2 6.2v11.6h11.6V6.2z"));
         add("corners-rounded", ShapeSpec.f("M9.2 4h5.6A5.2 5.2 0 0 1 20 9.2v5.6a5.2 5.2 0 0 1-5.2 5.2H9.2A5.2 5.2 0 0 1 4 14.8V9.2A5.2 5.2 0 0 1 9.2 4zM9.2 6.2a3 3 0 0 0-3 3v5.6a3 3 0 0 0 3 3h5.6a3 3 0 0 0 3-3V9.2a3 3 0 0 0-3-3z"));
+        add("font-mono", ShapeSpec.p("M5 6h14M12 6v13M8.5 19h7M5 6v2.5M19 6v2.5"));
+        add("font-sans", ShapeSpec.p("M5.5 6h13M12 6v13"));
         add("notes", ShapeSpec.p("M4 6h16M4 12h16M4 18h10"));
         add("bell", ShapeSpec.f("M12 2.7a6.3 6.3 0 0 0-6.3 6.3v4.4l-1.8 2.4a1.1 1.1 0 0 0 .9 1.7h14.4a1.1 1.1 0 0 0 .9-1.7l-1.8-2.4V9A6.3 6.3 0 0 0 12 2.7z"), ShapeSpec.f("M9.5 19h5a.5.5 0 0 1 .5.6 3.1 3.1 0 0 1-6 0 .5.5 0 0 1 .5-.6z"));
         add("clock", ShapeSpec.f("M2.8 12a9.2 9.2 0 1 0 18.4 0a9.2 9.2 0 1 0 -18.4 0zM12.9 7A0.9 0.9 0 0 0 11.1 7L11.1 12A0.9 0.9 0 0 0 11.53 12.77L14.83 14.77A0.9 0.9 0 0 0 15.77 13.23L12.9 11.49z"));

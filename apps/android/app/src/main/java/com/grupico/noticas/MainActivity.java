@@ -125,7 +125,7 @@ public final class MainActivity extends Activity
     };
     private final ImageRepository imageRepo = new ImageRepository(mainHandler);
     private String lastWindowThemeKey;
-    private String lastBoardPaletteId;
+    private ThemePalette lastBoardPalette;
     private final Runnable reminderListener = this::drainReminderActions;
     private final Map<String, String> activeListByCategory = new HashMap<>();
     private final LinkedHashMap<Dialog, Runnable> openDialogs = new LinkedHashMap<>();
@@ -165,6 +165,9 @@ public final class MainActivity extends Activity
 
     private SharedPreferences uiPrefs;
     private Typeface monoFont;
+    private Typeface sansFont;
+    private UiStyle.Fonts monoFonts;
+    private UiStyle.Fonts sansFonts;
     private UiStyle.Fonts fonts;
     private int insetLeft, insetTop, insetRight, insetBottom;
 
@@ -202,6 +205,7 @@ public final class MainActivity extends Activity
     private String lightTheme = "catppuccin-latte";
     private String darkTheme = "tokyo-night";
     private String themeCorners = "theme";
+    private String themeFont = "theme";
     private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
     private JSONObject board;
     private JSONObject currentCategory;
@@ -253,7 +257,10 @@ public final class MainActivity extends Activity
                 ? uiPrefs.getBoolean("time_format_24h", false)
                 : DateFormat.is24HourFormat(this);
         monoFont = UiStyle.loadMonoFont(this);
-        fonts = new UiStyle.Fonts(monoFont);
+        sansFont = UiStyle.loadSansFont(this);
+        monoFonts = new UiStyle.Fonts(monoFont);
+        sansFonts = new UiStyle.Fonts(sansFont);
+        fonts = monoFonts;
 
         Reminders.actionsListener = reminderListener;
         rootContainer = new FrameLayout(this);
@@ -514,7 +521,8 @@ public final class MainActivity extends Activity
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners);
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
+        fonts = palette.isSans() ? sansFonts : monoFonts;
         applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
         if (board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
             renderBoard();
@@ -745,8 +753,10 @@ public final class MainActivity extends Activity
             lightTheme = th.optString("light", lightTheme);
             darkTheme = th.optString("dark", darkTheme);
             themeCorners = th.optString("corners", themeCorners);
+            themeFont = th.optString("font", themeFont);
         }
-        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners);
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
+        fonts = palette.isSans() ? sansFonts : monoFonts;
 
         signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
         accountEmail = obj.optString("email", accountEmail);
@@ -882,7 +892,7 @@ public final class MainActivity extends Activity
     private void renderAuthScreen() {
         boardOverlay = null;
         lastTopBarSignature = null;
-        lastBoardPaletteId = null;
+        lastBoardPalette = null;
         rootContainer.removeAllViews();
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
@@ -1270,9 +1280,9 @@ public final class MainActivity extends Activity
         boolean tabletMode = isTabletMode();
         long nowMs = System.currentTimeMillis();
 
-        boolean paletteChanged = !palette.id.equals(lastBoardPaletteId);
+        boolean paletteChanged = palette != lastBoardPalette;
         if (paletteChanged) {
-            lastBoardPaletteId = palette.id;
+            lastBoardPalette = palette;
             if (toasts != null) toasts.setTheme(palette, fonts);
             if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
             boardRecycler.setBackgroundColor(palette.background);
@@ -1399,7 +1409,7 @@ public final class MainActivity extends Activity
 
         // Update board pages / columns
         boolean anyTasks = workspaceHasAnyTasks();
-        boardAdapter.update(lists, tabletMode, "wide".equals(listWidthForCategory(activeCatId)), use24Hour, anyTasks, palette, hapticsEnabled);
+        boardAdapter.update(lists, tabletMode, "wide".equals(listWidthForCategory(activeCatId)), use24Hour, anyTasks, palette, fonts, hapticsEnabled);
         if (categoryChanged && boardRecycler.getItemAnimator() != null) {
             boardRecycler.getItemAnimator().endAnimations();
         }
@@ -3499,6 +3509,7 @@ public final class MainActivity extends Activity
     @Override public String lightTheme() { return lightTheme; }
     @Override public String darkTheme() { return darkTheme; }
     @Override public String corners() { return themeCorners; }
+    @Override public String font() { return themeFont; }
     @Override public boolean hapticsEnabled() { return hapticsEnabled; }
     @Override public boolean soundsEnabled() { return soundsEnabled; }
     @Override public boolean weekStartsMonday() { return weekStartsMonday; }
@@ -3557,20 +3568,27 @@ public final class MainActivity extends Activity
 
     @Override
     public void setTheme(String mode, String light, String dark) {
-        applyThemeChoice(mode, light, dark, themeCorners);
+        applyThemeChoice(mode, light, dark, themeCorners, themeFont);
     }
 
     @Override
     public void setCorners(String corners) {
-        applyThemeChoice(themeMode, lightTheme, darkTheme, corners);
+        applyThemeChoice(themeMode, lightTheme, darkTheme, corners, themeFont);
     }
 
-    private void applyThemeChoice(String mode, String light, String dark, String corners) {
+    @Override
+    public void setFont(String font) {
+        applyThemeChoice(themeMode, lightTheme, darkTheme, themeCorners, font);
+    }
+
+    private void applyThemeChoice(String mode, String light, String dark, String corners, String font) {
         themeMode = mode;
         lightTheme = light;
         darkTheme = dark;
         themeCorners = corners;
-        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners);
+        themeFont = font;
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
+        fonts = palette.isSans() ? sansFonts : monoFonts;
         boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
         applyWindowTheme(onAuth);
         final long genAtStart = ++boardRenderGen;
@@ -3584,7 +3602,7 @@ public final class MainActivity extends Activity
         JSONObject action;
         try {
             action = new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark)
-                    .put("corners", corners);
+                    .put("corners", corners).put("font", font);
         } catch (JSONException e) {
             pendingThemeSaves--;
             return;
@@ -3596,7 +3614,7 @@ public final class MainActivity extends Activity
                 if (myThemeGen != themeGen) return;
                 if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
                         && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)
-                        && corners.equals(themeCorners)) {
+                        && corners.equals(themeCorners) && font.equals(themeFont)) {
                     JSONArray notices = obj.optJSONArray("notices");
                     if (notices == null || notices.length() == 0) {
                         applyOptimisticMetadata(obj);
@@ -4929,7 +4947,7 @@ public final class MainActivity extends Activity
     // ---- SharingDialogs.Host ----
 
     @Override public ThemePalette palette() { return palette; }
-    @Override public Typeface monoFont() { return monoFont; }
+    @Override public Typeface monoFont() { return palette.isSans() ? sansFont : monoFont; }
     @Override public String accountId() { return accountId; }
     @Override public JSONObject currentBoard() { return board; }
     @Override public void notice(String message) { if (toasts != null) toasts.showTimed(message, true); }

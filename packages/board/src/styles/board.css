@@ -551,7 +551,7 @@ body.category-manager-open #desktop-category-manage,
    or icon beside it. A card's title, description and subtasks drop by that pixel, read or being typed, placeholders
    included, to line up with them. */
 .task :is(.task-title-text,.note-text-lines,.task-field>:is(textarea.task-inline-input,textarea.task-prompt-input,.task-input-hint),.task-done-subtask>.task-field) {
-  translate:0 1px
+  translate:0 var(--font-optical-offset)
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))

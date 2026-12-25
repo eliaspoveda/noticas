@@ -1,10 +1,11 @@
 import { copy as t } from './text.js';
-import { colorThemes, currentAppearance, selectColorTheme, selectCorners, selectMode } from './theme.js';
+import { colorThemes, currentAppearance, selectColorTheme, selectCorners, selectFont, selectMode } from './theme.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './dialog-shell.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
 const cornerIcons = { theme: 'palette', sharp: 'corners-sharp', rounded: 'corners-rounded' };
+const fontIcons = { theme: 'palette', mono: 'font-mono', sans: 'font-sans' };
 
 // Light and dark when the mode follows the device, otherwise only the one in use.
 const modesInUse = mode => mode === 'auto' ? ['light', 'dark'] : [mode];
@@ -42,6 +43,15 @@ export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '')
         </label>`).join('')}
       </div>
     </section>
+    <section>
+      <h3 id="font-label">${t.font}</h3>
+      <div id="font-picker" class="mode-picker" role="radiogroup" aria-labelledby="font-label">
+        ${Object.keys(fontIcons).map(font => `<label class="theme-option mode-option">
+          <input type="radio" name="font" value="${font}" class="sr-only"${font === appearance.font ? ' checked' : ''}>
+          ${icon(fontIcons[font])}<span>${t.fontModes[font]}</span>
+        </label>`).join('')}
+      </div>
+    </section>
     ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ' hidden'}>
       <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.themeSets[mode]}</h3>
       <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
@@ -67,6 +77,8 @@ export function attachThemePicker(dialog) {
   if (modes) modes.onchange = ({ target }) => selectMode(target.value, target.closest('.theme-option'), report);
   const corners = dialog.querySelector('#corners-picker');
   if (corners) corners.onchange = ({ target }) => selectCorners(target.value, saved => { status.textContent = saved ? '' : t.cornersSaveFailed; });
+  const font = dialog.querySelector('#font-picker');
+  if (font) font.onchange = ({ target }) => selectFont(target.value, saved => { status.textContent = saved ? '' : t.fontSaveFailed; });
   for (const cards of dialog.querySelectorAll('.theme-cards')) {
     cards.onchange = ({ target }) => selectColorTheme(cards.dataset.mode, target.value, target.closest('.theme-card'), report);
   }
@@ -74,7 +86,7 @@ export function attachThemePicker(dialog) {
 
 export function updateThemePicker(dialog) {
   const appearance = currentAppearance();
-  for (const [name, value] of [['theme', appearance.mode], ['corners', appearance.corners], ['light-theme', appearance.light], ['dark-theme', appearance.dark]]) {
+  for (const [name, value] of [['theme', appearance.mode], ['corners', appearance.corners], ['font', appearance.font], ['light-theme', appearance.light], ['dark-theme', appearance.dark]]) {
     const input = dialog.querySelector(`[name="${name}"][value="${value}"]`);
     if (input) input.checked = true;
   }

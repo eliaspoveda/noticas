@@ -71,15 +71,16 @@ final class UiStyle {
     }
 
     /**
-     * Loads the bundled JetBrains Mono variable font with explicit 400/500/600/700 weight instances so
+     * Loads a bundled variable font with explicit 400/500/600/700 weight instances so
      * {@link Typeface#create(Typeface, int, boolean)} resolves true variable weights instead of synthetic faux-bold.
      */
-    static Typeface loadMonoFont(Context ctx) {
+    private static Typeface loadVariableFont(
+            Context ctx, int fontResId, String systemFallback, Typeface defaultFallback) {
         try {
             Resources res = ctx.getResources();
             FontFamily.Builder family = null;
             for (int weight : new int[]{400, 500, 600, 700}) {
-                Font font = new Font.Builder(res, R.font.jetbrains_mono)
+                Font font = new Font.Builder(res, fontResId)
                         .setWeight(weight)
                         .setSlant(FontStyle.FONT_SLANT_UPRIGHT)
                         .setFontVariationSettings("'wght' " + weight)
@@ -88,12 +89,20 @@ final class UiStyle {
                 else family.addFont(font);
             }
             return new Typeface.CustomFallbackBuilder(family.build())
-                    .setSystemFallback("monospace")
+                    .setSystemFallback(systemFallback)
                     .build();
         } catch (Throwable ignored) {
-            Typeface fallback = ResourcesCompat.getFont(ctx, R.font.jetbrains_mono);
-            return fallback != null ? fallback : Typeface.MONOSPACE;
+            Typeface fallback = ResourcesCompat.getFont(ctx, fontResId);
+            return fallback != null ? fallback : defaultFallback;
         }
+    }
+
+    static Typeface loadMonoFont(Context ctx) {
+        return loadVariableFont(ctx, R.font.jetbrains_mono, "monospace", Typeface.MONOSPACE);
+    }
+
+    static Typeface loadSansFont(Context ctx) {
+        return loadVariableFont(ctx, R.font.plus_jakarta_sans, "sans-serif", Typeface.SANS_SERIF);
     }
 
     private UiStyle() {}

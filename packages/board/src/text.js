@@ -167,6 +167,8 @@ export const copy = {
   mode: 'Mode', modes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
   corners: 'Corners', cornerModes: { theme: 'Theme', sharp: 'Sharp', rounded: 'Rounded' },
   cornersSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  font: 'Font', fontModes: { theme: 'Theme', mono: 'Mono', sans: 'Sans' },
+  fontSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   appearance: 'Appearance', themes: 'Themes', themeSets: { light: 'Light themes', dark: 'Dark themes' },
   dateTime: 'Date & time',
   weekStart: 'Week starts on', weekStarts: { monday: 'Mon', sunday: 'Sun' },

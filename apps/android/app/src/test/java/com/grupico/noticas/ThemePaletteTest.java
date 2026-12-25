@@ -149,6 +149,35 @@ public final class ThemePaletteTest {
     }
 
     @Test
+    public void fontFollowsThemeDefaultAndRespectsMonoOrSansOverride() {
+        // Theme mode: Tokyo Night and Solitude use Mono, Rosa Miri uses Sans.
+        ThemePalette tokyoTheme = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme", "theme");
+        ThemePalette solitudeTheme = ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "theme", "theme");
+        ThemePalette miriRosaTheme = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "theme", "theme");
+        assertFalse(tokyoTheme.isSans());
+        assertFalse(solitudeTheme.isSans());
+        assertTrue(miriRosaTheme.isSans());
+
+        // Overrides: Mono forces Rosa Miri to mono while keeping rounded corners; Sans forces Tokyo Night to sans.
+        ThemePalette miriRosaMono = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "theme", "mono");
+        ThemePalette tokyoSans = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme", "sans");
+        ThemePalette miriRosaSharpMono = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "sharp", "mono");
+        assertFalse(miriRosaMono.isSans());
+        assertEquals(6f, miriRosaMono.surfaceStyle.radiusPanelDp, 0.001f);
+        assertTrue(tokyoSans.isSans());
+        assertEquals(0f, tokyoSans.surfaceStyle.radiusPanelDp, 0.001f);
+        assertFalse(miriRosaSharpMono.isSans());
+        assertEquals(0f, miriRosaSharpMono.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(miriRosaTheme.background, miriRosaMono.background);
+        assertEquals(miriRosaTheme.accent, miriRosaMono.accent);
+
+        // Cached instance identity holds for combined corners + font lookups.
+        assertTrue(miriRosaMono == ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "theme", "mono"));
+        assertTrue(tokyoSans == ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme", "sans"));
+        assertTrue(miriRosaSharpMono == ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "sharp", "mono"));
+    }
+
+    @Test
     public void listTabLabelKeepsEmojis() {
         assertEquals("🛒 Groceries", ListTabBarView.listTabLabel("🛒 Groceries"));
         assertEquals("💼  Work   Tasks ✨", ListTabBarView.listTabLabel("  💼  Work   Tasks ✨  "));

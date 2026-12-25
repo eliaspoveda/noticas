@@ -16,7 +16,7 @@ public final class ThemePalette {
      * rounded corners, elevation, gradient endpoints, or dialog window blur without changing UI code.
      */
     public static final class Surface {
-        public static final Surface OMARCHY = new Surface(0f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0, 0, 0f);
+        public static final Surface OMARCHY = new Surface(0f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0, 0, 0f, "mono");
 
         public final float radiusControlDp;
         public final float radiusCardDp;
@@ -29,12 +29,13 @@ public final class ThemePalette {
         public final int paperGradientEnd;    // 0 = solid background
         public final int surfaceGradientEnd;  // 0 = solid surface
         public final float blurRadiusDp;      // 0 = opaque (no window blur)
+        public final String font;             // "mono" or "sans"
 
         public Surface(
                 float radiusControlDp, float radiusCardDp, float radiusPanelDp,
                 float radiusChipDp, float radiusCheckDp, float panelBorderDp,
                 float cardElevationDp, float panelElevationDp,
-                int paperGradientEnd, int surfaceGradientEnd, float blurRadiusDp) {
+                int paperGradientEnd, int surfaceGradientEnd, float blurRadiusDp, String font) {
             this.radiusControlDp = radiusControlDp;
             this.radiusCardDp = radiusCardDp;
             this.radiusPanelDp = radiusPanelDp;
@@ -46,6 +47,7 @@ public final class ThemePalette {
             this.paperGradientEnd = paperGradientEnd;
             this.surfaceGradientEnd = surfaceGradientEnd;
             this.blurRadiusDp = blurRadiusDp;
+            this.font = "sans".equals(font) ? "sans" : "mono";
         }
 
         public Surface withRadii(float control, float card, float panel, float chip, float check) {
@@ -54,7 +56,15 @@ public final class ThemePalette {
                 return this;
             }
             return new Surface(control, card, panel, chip, check, panelBorderDp,
-                    cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd, blurRadiusDp);
+                    cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd, blurRadiusDp, font);
+        }
+
+        public Surface withFont(String nextFont) {
+            String normalized = "sans".equals(nextFont) ? "sans" : "mono";
+            if (normalized.equals(font)) return this;
+            return new Surface(radiusControlDp, radiusCardDp, radiusPanelDp, radiusChipDp, radiusCheckDp,
+                    panelBorderDp, cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd,
+                    blurRadiusDp, normalized);
         }
     }
 
@@ -92,8 +102,8 @@ public final class ThemePalette {
     public final int danger;          // --danger / --red-text
     public final int success;         // --success / --green-text
     public final Surface surfaceStyle;
-    private volatile ThemePalette sharpVariant;
-    private volatile ThemePalette roundedVariant;
+    private final java.util.concurrent.ConcurrentHashMap<String, ThemePalette> appearanceCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private ThemePalette(
             String id, String label, boolean dark,
@@ -180,24 +190,28 @@ public final class ThemePalette {
         return this.surfaceStyle == target ? this : new ThemePalette(this, target);
     }
 
+    public boolean isSans() {
+        return "sans".equals(surfaceStyle.font);
+    }
+
     public ThemePalette withCorners(String corners) {
-        if ("sharp".equals(corners)) {
-            ThemePalette cached = sharpVariant;
-            if (cached == null) {
-                cached = withSurface(surfaceStyle.withRadii(0f, 0f, 0f, 0f, 0f));
-                sharpVariant = cached;
-            }
-            return cached;
-        }
-        if ("rounded".equals(corners)) {
-            ThemePalette cached = roundedVariant;
-            if (cached == null) {
-                cached = withSurface(surfaceStyle.withRadii(6f, 6f, 6f, 4f, 4f));
-                roundedVariant = cached;
-            }
-            return cached;
-        }
-        return this;
+        return withAppearance(corners, "theme");
+    }
+
+    public ThemePalette withAppearance(String corners, String font) {
+        String c = ("sharp".equals(corners) || "rounded".equals(corners)) ? corners : "theme";
+        String f = ("mono".equals(font) || "sans".equals(font)) ? font : "theme";
+        if ("theme".equals(c) && "theme".equals(f)) return this;
+        String key = c + ":" + f;
+        ThemePalette cached = appearanceCache.get(key);
+        if (cached != null) return cached;
+        Surface next = surfaceStyle;
+        if ("sharp".equals(c)) next = next.withRadii(0f, 0f, 0f, 0f, 0f);
+        else if ("rounded".equals(c)) next = next.withRadii(6f, 6f, 6f, 4f, 4f);
+        if ("mono".equals(f) || "sans".equals(f)) next = next.withFont(f);
+        ThemePalette variant = withSurface(next);
+        ThemePalette existing = appearanceCache.putIfAbsent(key, variant);
+        return existing != null ? existing : variant;
     }
 
     /** Pure-Java sRGB color-mix(in srgb, fg fgPct%, bg). */
@@ -253,7 +267,7 @@ public final class ThemePalette {
                 0xFFec4d8f, 0xFFba1459, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
                 80, 90, 85, 59,
-                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f));
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
 
         // 19 Dark palettes
         put(m, "tokyo-night", "Tokyo Night", true,
@@ -341,7 +355,7 @@ public final class ThemePalette {
                 0xFF798186, 0xFF81898d, 0xFFe25a66, 0xFF9fa5a9, 0xFF9fa5a9,
                 0xFFd9dbdc, 0xFF211600,
                 70, 90, 85, 43,
-                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f));
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "mono"));
         put(m, "starship", "Starship", true,
                 0xFF1c1c1e, 0xFF161618, 0xFF2c2c2e, 0xFF3a3a3c, 0xFF8e8e93, 0xFFf5f5f7,
                 0xFFff9f0a, 0xFFff9f0a, 0xFFff5f4a, 0xFFff9f0a, 0xFFff9f0a,
@@ -394,10 +408,15 @@ public final class ThemePalette {
 
     public static ThemePalette resolve(
             String mode, String lightId, String darkId, boolean systemDark, String corners) {
+        return resolve(mode, lightId, darkId, systemDark, corners, "theme");
+    }
+
+    public static ThemePalette resolve(
+            String mode, String lightId, String darkId, boolean systemDark, String corners, String font) {
         boolean useDark = "dark".equals(mode) || ("auto".equals(mode) && systemDark);
         String chosen = useDark ? darkId : lightId;
         ThemePalette p = ALL.get(chosen);
         if (p == null) p = ALL.get(useDark ? "tokyo-night" : "catppuccin-latte");
-        return p.withCorners(corners);
+        return p.withAppearance(corners, font);
     }
 }

@@ -92,7 +92,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .item-links>li { display:flex; max-width:100%; min-width:0 }
 .item-link { min-height:30px }
 :is(#task-screen,#note-screen) textarea[name="details"] {
-  min-height:var(--control-lg); padding-block:var(--space-2-5); color:var(--ink); font-size:var(--text-lg); line-height:24px; translate:0 1px
+  min-height:var(--control-lg); padding-block:var(--space-2-5); color:var(--ink); font-size:var(--text-lg); line-height:24px; translate:0 var(--font-optical-offset)
 }
 /* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
    category, so the title and the subtasks stand out among them. */
@@ -152,11 +152,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-panel span.task-check { pointer-events:none }
 /* The box's middle meets the middle of the title's capitals: the first line's middle, less the pixel JetBrains Mono's
    capitals ride above it at this size. */
-.task-screen-title .task-check > span { align-self:start; margin-top:calc((var(--control-lg) - 20px) / 2 - 1px) }
+.task-screen-title .task-check > span { align-self:start; margin-top:calc((var(--control-lg) - 20px) / 2 - var(--font-optical-offset)) }
 /* The description and subtasks drop a pixel to sit level with the icons and boxes beside them, as a card's
    title does. */
 #task-screen :is(:is(.task-screen-subtask,.task-screen-subtask-draft) textarea,.task-screen-add-subtask>span:not(.task-check)) {
-  translate:0 1px
+  translate:0 var(--font-optical-offset)
 }
 :is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check {
   --task-check-inset:var(--space-3); margin-inline-start:calc(-1 * var(--task-check-inset)); padding-inline-start:var(--task-check-inset)

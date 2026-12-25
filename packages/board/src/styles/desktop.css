@@ -116,7 +116,7 @@
     position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0;
     clip:auto; clip-path:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:1.2;
-    translate:0 1px; user-select:none
+    translate:0 var(--font-optical-offset); user-select:none
   }
   input.category-title-input[type="text"] {
     flex:0 1 280px; min-width:80px; height:var(--control-sm); margin:0; padding:0;
@@ -216,7 +216,7 @@
   /* JetBrains Mono sits high in its line box: centred on the row, a name's capitals and x-height ride about a pixel
      above the middle of the icon beside it, so the names drop by that pixel to line up with the icons. */
   .category-tab-content>.category-name {
-    translate:0 1px
+    translate:0 var(--font-optical-offset)
   }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */

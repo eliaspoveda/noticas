@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const stored = new Map();
+const dataset = {};
+const listeners = new Map();
+let throwOnSet = false;
+
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#eff1f5' });
+globalThis.window = {
+  localStorage: {
+    getItem: key => stored.get(key) ?? null,
+    setItem(key, value) {
+      if (throwOnSet) throw new Error('quota');
+      stored.set(key, String(value));
+    },
+  },
+  addEventListener(type, fn) {
+    listeners.set(type, fn);
+  },
+};
+globalThis.document = {
+  documentElement: { dataset, classList: { add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} } },
+  querySelectorAll: () => [],
+  addEventListener() {},
+  dispatchEvent() { return true; },
+};
+
+const { currentAppearance, initializeTheme, selectFont } = await import('../src/theme.js');
+const { appearanceHTML } = await import('../src/appearance.js');
+const key = 'noticas.font.v1';
+
+test('font follows the theme by default, and unexpected stored values fall back to theme', () => {
+  stored.clear();
+  delete dataset.font;
+  initializeTheme();
+  assert.equal(currentAppearance().font, 'theme');
+  assert.equal(dataset.font, undefined);
+
+  for (const value of ['', 'serif', 'yes']) {
+    stored.set(key, value);
+    initializeTheme();
+    assert.equal(currentAppearance().font, 'theme', value);
+    assert.equal(dataset.font, undefined, value);
+  }
+});
+
+test('choosing Theme, Mono, or Sans persists the choice, updates data-font, and reflects in Appearance HTML', () => {
+  stored.clear();
+  delete dataset.font;
+  initializeTheme();
+
+  let saved = null;
+  selectFont('sans', ok => { saved = ok; });
+  assert.equal(saved, true);
+  assert.equal(stored.get(key), 'sans');
+  assert.equal(currentAppearance().font, 'sans');
+  assert.equal(dataset.font, 'sans');
+  assert.match(appearanceHTML(), /name="font" value="sans"[^>]*checked/);
+
+  selectFont('mono', ok => { saved = ok; });
+  assert.equal(saved, true);
+  assert.equal(stored.get(key), 'mono');
+  assert.equal(currentAppearance().font, 'mono');
+  assert.equal(dataset.font, 'mono');
+  assert.match(appearanceHTML(), /name="font" value="mono"[^>]*checked/);
+
+  selectFont('theme', ok => { saved = ok; });
+  assert.equal(saved, true);
+  assert.equal(stored.get(key), 'theme');
+  assert.equal(currentAppearance().font, 'theme');
+  assert.equal(dataset.font, undefined);
+  assert.match(appearanceHTML(), /name="font" value="theme"[^>]*checked/);
+});
+
+test('when storage fails, the font override still applies for the session and reports false', () => {
+  stored.clear();
+  delete dataset.font;
+  initializeTheme();
+  throwOnSet = true;
+  try {
+    let saved = null;
+    selectFont('sans', ok => { saved = ok; });
+    assert.equal(saved, false);
+    assert.equal(currentAppearance().font, 'sans');
+    assert.equal(dataset.font, 'sans');
+  } finally {
+    throwOnSet = false;
+  }
+});
+
+test('cross-tab storage updates sync the font preference', () => {
+  stored.clear();
+  delete dataset.font;
+  initializeTheme();
+  stored.set(key, 'mono');
+  listeners.get('storage')({ storageArea: globalThis.window.localStorage, key });
+  assert.equal(currentAppearance().font, 'mono');
+  assert.equal(dataset.font, 'mono');
+});
+
+test('Rosa Miri defaults to Plus Jakarta Sans in CSS tokens and user overrides set data-font rules', () => {
+  const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
+  assert.match(themesCss, /font-family:"Plus Jakarta Sans"/);
+  assert.match(themesCss, /\[data-palette="miri-rosa"\]\s*\{[^}]*--theme-font:var\(--font-sans\);\s*--theme-font-scale:1px;\s*--theme-font-optical-offset:0px/);
+  assert.match(themesCss, /:root\[data-font="mono"\],:root\[data-font="mono"\]\s+\[data-palette\]\s*\{[^}]*--font:var\(--font-mono\);\s*--font-scale:0px;\s*--font-optical-offset:1px/);
+  assert.match(themesCss, /:root\[data-font="sans"\],:root\[data-font="sans"\]\s+\[data-palette\]\s*\{[^}]*--font:var\(--font-sans\);\s*--font-scale:1px;\s*--font-optical-offset:0px/);
+});

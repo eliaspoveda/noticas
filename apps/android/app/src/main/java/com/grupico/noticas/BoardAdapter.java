@@ -75,7 +75,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private static final Object PAYLOAD_LIST_UPDATE = new Object();
     private final Listener listener;
-    private final UiStyle.Fonts fonts;
+    private UiStyle.Fonts fonts;
     private ThemePalette palette;
     private boolean hapticsEnabled = true;
     private boolean tabletMode = false;
@@ -153,18 +153,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     void update(
             JSONArray categoryLists, boolean tabletMode, boolean wideColumns, boolean use24Hour,
-            boolean workspaceHasAnyTasks, ThemePalette palette, boolean haptics) {
+            boolean workspaceHasAnyTasks, ThemePalette palette, UiStyle.Fonts fonts, boolean haptics) {
         boolean displayConfigChanged = this.tabletMode != tabletMode
                 || this.wideColumns != wideColumns
                 || this.use24Hour != use24Hour
                 || this.workspaceHasAnyTasks != workspaceHasAnyTasks
                 || this.palette != palette
+                || this.fonts != fonts
                 || this.hapticsEnabled != haptics;
         this.tabletMode = tabletMode;
         this.wideColumns = wideColumns;
         this.use24Hour = use24Hour;
         this.workspaceHasAnyTasks = workspaceHasAnyTasks;
         this.palette = palette;
+        this.fonts = fonts;
         this.hapticsEnabled = haptics;
 
         List<JSONObject> oldLists = new ArrayList<>(lists);

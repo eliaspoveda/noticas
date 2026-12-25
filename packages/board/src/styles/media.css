@@ -154,7 +154,7 @@
 }
 .image-viewer-action svg { width:18px; height:18px }
 /* JetBrains Mono sits slightly high in its line box; drop the label 1px so its capitals centre on the icon. */
-.image-viewer-action>span { translate:0 1px }
+.image-viewer-action>span { translate:0 var(--font-optical-offset) }
 .mouse-hover .image-viewer-action:hover:enabled { background:rgb(255 255 255 / 26%) }
 .image-viewer-action:active:enabled { background:rgb(255 255 255 / 32%) }
 .image-viewer-action:focus-visible { outline:2px solid #fff; outline-offset:2px }

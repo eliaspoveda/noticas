@@ -58,6 +58,10 @@ fn default_corners() -> String {
     "theme".to_string()
 }
 
+fn default_font() -> String {
+    "theme".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ThemePrefs {
     mode: String,
@@ -65,6 +69,8 @@ pub(crate) struct ThemePrefs {
     dark: String,
     #[serde(default = "default_corners")]
     corners: String,
+    #[serde(default = "default_font")]
+    font: String,
 }
 
 impl Default for ThemePrefs {
@@ -74,6 +80,7 @@ impl Default for ThemePrefs {
             light: "catppuccin-latte".to_string(),
             dark: "tokyo-night".to_string(),
             corners: default_corners(),
+            font: default_font(),
         }
     }
 }
@@ -964,6 +971,11 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
         if let Some(c) = action.get("corners").and_then(|v| v.as_str()) {
             if matches!(c, "theme" | "sharp" | "rounded") {
                 theme.corners = c.to_string();
+            }
+        }
+        if let Some(f) = action.get("font").and_then(|v| v.as_str()) {
+            if matches!(f, "theme" | "mono" | "sans") {
+                theme.font = f.to_string();
             }
         }
         if let Err(e) = write_theme(dir, &theme) {

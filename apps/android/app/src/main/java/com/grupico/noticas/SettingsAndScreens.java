@@ -86,6 +86,7 @@ final class SettingsAndScreens {
         String lightTheme();
         String darkTheme();
         default String corners() { return "theme"; }
+        default String font() { return "theme"; }
         boolean hapticsEnabled();
         boolean soundsEnabled();
         boolean weekStartsMonday();
@@ -96,6 +97,7 @@ final class SettingsAndScreens {
         void dispatch(JSONObject action);
         void setTheme(String mode, String light, String dark);
         default void setCorners(String corners) {}
+        default void setFont(String font) {}
         void setHapticsEnabled(boolean enabled);
         void setSoundsEnabled(boolean enabled);
         void setWeekStartsMonday(boolean monday);
@@ -792,6 +794,21 @@ final class SettingsAndScreens {
                     Sounds.play("choose");
                     int savedScrollY = currentScrollY(container);
                     host.setCorners(cId);
+                    renderSettingsTop(ctx, host, container, stack, dlg, 0);
+                    restoreScrollY(container, savedScrollY);
+                }));
+
+        settingsBreak(ctx, p, body);
+        body.addView(pageHeading(ctx, p, fonts, "Font"));
+        body.addView(optionRow(ctx, host,
+                new String[]{"theme", "mono", "sans"},
+                new String[]{"Theme", "Mono", "Sans"},
+                new String[]{"palette", "font-mono", "font-sans"},
+                host.font(),
+                (fId, v) -> {
+                    Sounds.play("choose");
+                    int savedScrollY = currentScrollY(container);
+                    host.setFont(fId);
                     renderSettingsTop(ctx, host, container, stack, dlg, 0);
                     restoreScrollY(container, savedScrollY);
                 }));

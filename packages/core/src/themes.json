@@ -29,8 +29,8 @@
       "strengths": {
         "detail": 93,
         "muted": 93,
-        "subtle": 87,
-        "quiet": 69
+        "subtle": 92,
+        "quiet": 76
       }
     },
     {
@@ -57,8 +57,8 @@
       "strengths": {
         "detail": 95,
         "muted": 95,
-        "subtle": 89,
-        "quiet": 71
+        "subtle": 94,
+        "quiet": 78
       }
     },
     {
@@ -95,7 +95,7 @@
         "muted": "#9e9e9e",
         "background": "#fafafa",
         "darkBackground": "#ececec",
-        "lighterBackground": "#f5f5f5",
+        "lighterBackground": "#eeeeee",
         "foreground": "#212121",
         "red": "#c900c4",
         "yellow": "#026fde",
@@ -187,7 +187,7 @@
         "green": "#9ece6a"
       },
       "strengths": {
-        "detail": 74
+        "detail": 76
       }
     },
     {
@@ -207,10 +207,10 @@
         "green": "#a9b665"
       },
       "readable": {
-        "redText": "#ef6e66"
+        "redText": "#f0776f"
       },
       "strengths": {
-        "detail": 72
+        "detail": 75
       }
     },
     {
@@ -230,7 +230,7 @@
         "green": "#76946a"
       },
       "readable": {
-        "redText": "#ed6766",
+        "redText": "#ed6a69",
         "greenText": "#83a277"
       },
       "strengths": {
@@ -245,17 +245,17 @@
         "accent": "#3d7bff",
         "selection": "#12254d",
         "muted": "#4d4f52",
-        "background": "#0a0b0c",
-        "darkBackground": "#060707",
-        "lighterBackground": "#1a1c1e",
+        "background": "#151718",
+        "darkBackground": "#0a0b0c",
+        "lighterBackground": "#212427",
         "foreground": "#d6d4cd",
         "red": "#d8414f",
         "yellow": "#ba9f80",
         "green": "#8fa67a"
       },
       "readable": {
-        "accentText": "#407dff",
-        "redText": "#dc5663"
+        "accentText": "#4d86ff",
+        "redText": "#df646f"
       },
       "strengths": {
         "quiet": 41
@@ -289,13 +289,16 @@
         "accent": "#7d82d9",
         "selection": "#252e56",
         "muted": "#6d7db6",
-        "background": "#060b1e",
-        "darkBackground": "#040816",
-        "lighterBackground": "#131a3a",
+        "background": "#0f1530",
+        "darkBackground": "#060b1e",
+        "lighterBackground": "#161e3d",
         "foreground": "#ffcead",
         "red": "#ed5b5a",
         "yellow": "#e9bb4f",
         "green": "#92a593"
+      },
+      "readable": {
+        "accentText": "#7e83d9"
       },
       "strengths": {
         "quiet": 41
@@ -318,10 +321,10 @@
         "green": "#a7c080"
       },
       "readable": {
-        "redText": "#e78284"
+        "redText": "#ea9193"
       },
       "strengths": {
-        "detail": 73,
+        "detail": 80,
         "quiet": 50
       }
     },
@@ -333,16 +336,16 @@
         "accent": "#82fb9c",
         "selection": "#1f253a",
         "muted": "#2d3450",
-        "background": "#0b0c16",
-        "darkBackground": "#080910",
-        "lighterBackground": "#151828",
+        "background": "#141726",
+        "darkBackground": "#0b0c16",
+        "lighterBackground": "#1b2134",
         "foreground": "#ddf7ff",
         "red": "#50f872",
         "yellow": "#50f7d4",
         "green": "#4fe88f"
       },
       "readable": {
-        "redText": "#e25a66"
+        "redText": "#e46671"
       },
       "strengths": {
         "quiet": 36
@@ -376,9 +379,9 @@
         "accent": "#b59790",
         "selection": "#584e51",
         "muted": "#584e51",
-        "background": "#0c0b0c",
-        "darkBackground": "#090809",
-        "lighterBackground": "#0c0b0c",
+        "background": "#181618",
+        "darkBackground": "#0c0b0c",
+        "lighterBackground": "#221f21",
         "foreground": "#fafcfb",
         "red": "#c38b7b",
         "yellow": "#6b5e73",
@@ -408,8 +411,8 @@
         "green": "#5e95bc"
       },
       "readable": {
-        "redText": "#e6707a",
-        "greenText": "#659abf"
+        "redText": "#e7747e",
+        "greenText": "#6a9dc1"
       },
       "strengths": {
         "quiet": 39
@@ -423,16 +426,16 @@
         "accent": "#e68e0d",
         "selection": "#2a2a2a",
         "muted": "#333333",
-        "background": "#121212",
+        "background": "#181818",
         "darkBackground": "#0d0d0d",
-        "lighterBackground": "#1e1e1e",
+        "lighterBackground": "#222222",
         "foreground": "#bebebe",
         "red": "#d35f5f",
         "yellow": "#b91c1c",
         "green": "#ffc107"
       },
       "readable": {
-        "redText": "#d46363",
+        "redText": "#d66b6b",
         "yellowText": "#ffffff"
       },
       "strengths": {
@@ -456,12 +459,13 @@
         "green": "#5f875f"
       },
       "readable": {
-        "accentText": "#8b9757",
-        "redText": "#e56974",
-        "greenText": "#719b71",
+        "accentText": "#8e9a5c",
+        "redText": "#e66f7a",
+        "greenText": "#779f77",
         "yellowText": "#000000"
       },
       "strengths": {
+        "detail": 72,
         "quiet": 47
       }
     },
@@ -482,10 +486,11 @@
         "green": "#a3be8c"
       },
       "readable": {
-        "accentText": "#88a6c4",
-        "redText": "#d39298"
+        "accentText": "#93aec9",
+        "redText": "#d79ca1"
       },
       "strengths": {
+        "detail": 71,
         "quiet": 43
       }
     },
@@ -498,7 +503,7 @@
         "selection": "#134e5a",
         "muted": "#2a6b78",
         "background": "#05182e",
-        "darkBackground": "#031222",
+        "darkBackground": "#020f1c",
         "lighterBackground": "#0a2540",
         "foreground": "#f6dcac",
         "red": "#f85525",
@@ -528,6 +533,9 @@
         "yellow": "#f9cc6c",
         "green": "#adda78"
       },
+      "readable": {
+        "redText": "#fd6a84"
+      },
       "strengths": {
         "quiet": 41
       }
@@ -540,17 +548,17 @@
         "accent": "#798186",
         "selection": "#343d41",
         "muted": "#4b4e55",
-        "background": "#101315",
+        "background": "#15191b",
         "darkBackground": "#0c0e10",
-        "lighterBackground": "#101315",
+        "lighterBackground": "#1d2325",
         "foreground": "#cacccc",
         "red": "#565d60",
         "yellow": "#d9dbdc",
         "green": "#9fa5a9"
       },
       "readable": {
-        "accentText": "#81898d",
-        "redText": "#e25a66"
+        "accentText": "#858d90",
+        "redText": "#e3626e"
       },
       "strengths": {
         "quiet": 43
@@ -572,7 +580,7 @@
         "selection": "#3a3a3c",
         "muted": "#8e8e93",
         "background": "#1c1c1e",
-        "darkBackground": "#161618",
+        "darkBackground": "#131315",
         "lighterBackground": "#2c2c2e",
         "foreground": "#f5f5f7",
         "red": "#ff5f4a",
@@ -591,8 +599,8 @@
         "accent": "#8d8d8d",
         "selection": "#1a1a1a",
         "muted": "#7a7a7a",
-        "background": "#000000",
-        "darkBackground": "#090909",
+        "background": "#101010",
+        "darkBackground": "#000000",
         "lighterBackground": "#1a1a1a",
         "foreground": "#ffffff",
         "red": "#a4a4a4",

@@ -48,8 +48,6 @@
 .search-field>[data-action="search.clear"]:hover { color:var(--ink) }
 .category-actions .search-field input {
   height:var(--toolbar-highlight-size); padding-block:var(--space-1-5);
-  /* The top bar is in the lists' colour, so a field opened on it takes the page's to show where it is. */
-  background:var(--paper)
 }
 @media(forced-colors:none) {
   .search-field input[type="search"]::-webkit-search-cancel-button { filter:grayscale(1) }
@@ -279,7 +277,6 @@
 .mouse-hover .category-add-row:hover,.category-add-row:active,body.category-editor-picker #desktop-category-add {
   --hover-highlight-opacity:1; color:var(--ink)
 }
-body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hover) }
 .category-add-row:focus-visible { outline:none }
 /* Once a category is made, the light goes out at once (settleCategoryAddButtons in app.js). */
 .category-add-row.category-add-settling,.category-add-row.category-add-settling * { transition:none !important }

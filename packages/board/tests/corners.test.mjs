@@ -8,7 +8,7 @@ const listeners = new Map();
 let throwOnSet = false;
 
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#eff1f5' });
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#e3e4e8' });
 globalThis.window = {
   localStorage: {
     getItem: key => stored.get(key) ?? null,

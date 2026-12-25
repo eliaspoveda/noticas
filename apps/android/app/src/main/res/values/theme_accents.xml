@@ -32,13 +32,13 @@
         <item name="android:colorAccent">#DCD7BA</item>
     </style>
     <style name="ThemeOverlay.Noticas.AndurilBluechip" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#407DFF</item>
+        <item name="android:colorAccent">#4D86FF</item>
     </style>
     <style name="ThemeOverlay.Noticas.Catppuccin" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#89B4FA</item>
     </style>
     <style name="ThemeOverlay.Noticas.Ethereal" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#7D82D9</item>
+        <item name="android:colorAccent">#7E83D9</item>
     </style>
     <style name="ThemeOverlay.Noticas.Everforest" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#7FBBB3</item>
@@ -59,10 +59,10 @@
         <item name="android:colorAccent">#E68E0D</item>
     </style>
     <style name="ThemeOverlay.Noticas.Miasma" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#8B9757</item>
+        <item name="android:colorAccent">#8E9A5C</item>
     </style>
     <style name="ThemeOverlay.Noticas.Nord" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#88A6C4</item>
+        <item name="android:colorAccent">#93AEC9</item>
     </style>
     <style name="ThemeOverlay.Noticas.Retro82" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#FAA968</item>
@@ -71,7 +71,7 @@
         <item name="android:colorAccent">#F38D70</item>
     </style>
     <style name="ThemeOverlay.Noticas.Solitude" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#81898D</item>
+        <item name="android:colorAccent">#858D90</item>
     </style>
     <style name="ThemeOverlay.Noticas.Starship" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#FF9F0A</item>

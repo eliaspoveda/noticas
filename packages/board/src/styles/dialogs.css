@@ -332,7 +332,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 var(--space-1) }
 .compact-dialog-body .dialog-field {
-  min-height:42px; padding:var(--space-2) var(--space-2-5); border-radius:var(--radius-control); background:var(--paper)
+  min-height:42px; padding:var(--space-2) var(--space-2-5); border-radius:var(--radius-control); background:var(--panel)
 }
 .compact-dialog>.dialog-actions {
   flex:none; flex-wrap:wrap; margin:0; padding:var(--space-3) var(--space-4); border-top:1px solid var(--panel-line)
@@ -650,7 +650,7 @@ button.note-screen-list>span {
   display:flex; flex:1; align-items:center; gap:var(--space-2); min-width:0; min-height:var(--control-lg);
   padding:0 var(--space-2) 0 var(--space-1); border-radius:var(--radius-control); color:var(--ink); text-align:start
 }
-.mouse-hover .managed-category-edit:hover,.managed-category-edit:active { background:var(--hover) }
+.mouse-hover .managed-category-edit:hover,.managed-category-edit:active { background:var(--hover-highlight) }
 .managed-category-name { flex:1; min-width:0; overflow-wrap:anywhere }
 :is(.managed-categories li,.category-drag-ghost) .category-icon { flex:none; color:var(--muted) }
 .managed-categories button:focus-visible { outline-offset:-2px }
@@ -749,7 +749,7 @@ button.note-screen-list>span {
 .storage-actions { display:grid; justify-content:start; gap:var(--space-2); margin-top:var(--space-2) }
 .storage-actions>button { border-color:currentColor; color:var(--danger) }
 :is(.storage-meter>span,.storage-key)[data-part="open"],.storage-meter>span[data-part="images"] { background:var(--accent) }
-:is(.storage-meter>span,.storage-key)[data-part="completed"] { background:color-mix(in srgb,var(--accent) 45%,var(--paper)) }
+:is(.storage-meter>span,.storage-key)[data-part="completed"] { background:color-mix(in srgb,var(--accent) 45%,var(--panel)) }
 :is(.storage-meter>span,.storage-key)[data-part="deleted"] { background:var(--quiet-icon) }
 .settings-download { display:flex; margin-inline-end:calc(var(--settings-chevron-space) - 12px) }
 .settings-download svg { width:16px; height:16px }
@@ -758,7 +758,7 @@ button.note-screen-list>span {
 /* A tiny theme card: the theme's background with its accent and text colours as two lines. */
 .theme-swatch { display:block; flex:none; width:32px; height:32px; border:1px solid var(--line); border-radius:var(--radius-chip); overflow:hidden }
 .theme-swatch>[data-palette] {
-  display:flex; flex-direction:column; justify-content:center; gap:5px; height:100%; padding-inline:7px; background:var(--paper)
+  display:flex; flex-direction:column; justify-content:center; gap:5px; height:100%; padding-inline:7px; background:var(--panel)
 }
 .theme-swatch>[data-palette]::before,.theme-swatch>[data-palette]::after { content:""; height:3px; background:var(--accent-text) }
 .theme-swatch>[data-palette]::after { width:70%; background:var(--task-ink) }
@@ -1212,8 +1212,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head:not(:has(.list-title-input)) { display:none }
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head:has(.list-title-input) { margin-block-start:var(--space-2) }
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
-  /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
-  .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
+  .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .sidebar { display:none }
   .category-navigation { display:flex; flex:1; min-width:0; align-self:stretch; align-items:center; gap:var(--space-2); order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }
@@ -1325,7 +1324,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   .category-title-trigger:has(>.category-menu-button:not([hidden])):active,
   .category-title-trigger:has(>.category-menu-button[aria-expanded="true"]) {
-    --hover-highlight:var(--hover); --hover-highlight-opacity:1
+    --hover-highlight-opacity:1
   }
   .category-title-trigger:has(>.category-menu-button[aria-expanded="true"])>.category-menu-button { color:var(--ink) }
   .category-title-trigger:has(>input.category-title-input) { flex:1 1 auto }
@@ -1384,7 +1383,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   .category-bar-indicator[hidden] { display:none }
   .category-bar-tab:not([aria-current]):active .category-bar-tab-content,
-  .mouse-hover .category-bar-tab:not([aria-current]):hover .category-bar-tab-content { background:var(--hover) }
+  .mouse-hover .category-bar-tab:not([aria-current]):hover .category-bar-tab-content { background:var(--hover-highlight) }
   /* A task held over a category's icon lights it up before the category opens. */
   .category-bar-tab.list-drop-target { color:var(--ink) }
   .category-bar-tab.list-drop-target .category-bar-tab-content { background:var(--hover-highlight) }
@@ -1550,7 +1549,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   min-height:var(--control-md); padding:0; border-radius:var(--radius-control); color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
 }
 .reminder-clock button::after { border-radius:var(--radius-control) }
-.mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"],:disabled):hover { background:var(--hover) }
+.mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"],:disabled):hover { background:var(--hover-highlight) }
 .reminder-clock button.is-past:disabled { cursor:default }
 .reminder-clock button.is-past:disabled:not([aria-checked="true"]) { color:var(--subtle); opacity:.45 }
 :where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:var(--focus-ring); outline-offset:-2px }
@@ -1637,7 +1636,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .backup-picker-text { display:grid; gap:var(--space-0-5); min-width:0 }
 .backup-picker-name { color:var(--ink); font-size:var(--text-md); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .backup-picker-hint { font-size:var(--text-sm) }
-.mouse-hover .backup-picker:hover { border-color:var(--muted); background:var(--hover) }
+.mouse-hover .backup-picker:hover { border-color:var(--muted); background:var(--hover-highlight) }
 .backup-picker:has(>input:focus-visible) { outline:var(--focus-ring); outline-offset:-2px }
 .backup-picker[data-state="ready"] { border-style:solid; border-color:var(--accent); color:var(--ink) }
 .backup-picker[data-state="ready"]>svg { color:var(--accent) }
@@ -1707,7 +1706,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
 .share-person small { flex-shrink:0; margin-left:auto; color:var(--muted) }
 .share-person .share-status {
   padding:2px var(--space-2); border:1px solid var(--line); border-radius:var(--radius-chip);
-  font-size:var(--text-xs); line-height:1.3; color:var(--muted); background:var(--paper)
+  font-size:var(--text-xs); line-height:1.3; color:var(--muted); background:var(--panel)
 }
 .share-person-owner span { font-weight:600 }
 /* Someone with a name: the address they were invited at sits under it. */
@@ -1720,7 +1719,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
 .share-invite-row button { flex:none; white-space:nowrap }
 .share-caveat {
   margin:0 0 var(--space-3); padding:var(--space-2-5) var(--space-3);
-  border:1px solid var(--line); background:var(--paper); color:var(--muted); font-size:var(--text-sm)
+  border:1px solid var(--line); background:var(--panel); color:var(--muted); font-size:var(--text-sm)
 }
 .share-option-section + .share-option-section { margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--line) }
 .share-option-heading { margin:0 0 var(--space-1); font-weight:600; color:var(--ink) }
@@ -1728,7 +1727,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
 .share-notice { margin:var(--space-2) 0 0; font-weight:600 }
 .share-removing-banner:not([hidden]) {
   display:flex; align-items:center; gap:var(--space-2-5); margin-top:var(--space-2);
-  padding:var(--space-2-5) var(--space-3); background:var(--paper); border:1px solid var(--line); color:var(--ink)
+  padding:var(--space-2-5) var(--space-3); background:var(--panel); border:1px solid var(--line); color:var(--ink)
 }
 .toast-spinner {
   flex:none; width:16px; height:16px; border:2px solid color-mix(in srgb,var(--ink) 25%,transparent);

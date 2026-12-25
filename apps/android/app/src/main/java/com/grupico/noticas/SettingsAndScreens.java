@@ -993,7 +993,7 @@ final class SettingsAndScreens {
             Sounds.play("choose");
             return;
         }
-        double lb = cieLightness(before.background), la = cieLightness(after.background);
+        double lb = cieLightness(before.page), la = cieLightness(after.page);
         stopRevealSound = Sounds.playStoppable("themeReveal", 0, Math.abs(la - lb) < 30.0 ? "level" : la > lb ? "lighter" : "darker");
         final android.graphics.Bitmap old = shot;
         float radius = (float) Math.hypot(Math.max(cx, decor.getWidth() - cx), Math.max(cy, decor.getHeight() - cy));
@@ -1132,10 +1132,10 @@ final class SettingsAndScreens {
             paint.setStyle(Paint.Style.FILL);
             if (sf.paperGradientEnd != 0) {
                 paint.setShader(new android.graphics.LinearGradient(
-                        0, 0, 0, h, tp.background, sf.paperGradientEnd, android.graphics.Shader.TileMode.CLAMP));
+                        0, 0, 0, h, tp.page, sf.paperGradientEnd, android.graphics.Shader.TileMode.CLAMP));
             } else {
                 paint.setShader(null);
-                paint.setColor(tp.background);
+                paint.setColor(tp.page);
             }
             if (outerR > 0f) canvas.drawRoundRect(0, 0, w, h, outerR, outerR, paint);
             else canvas.drawRect(0, 0, w, h, paint);

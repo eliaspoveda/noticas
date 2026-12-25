@@ -21,6 +21,8 @@ const { themes } = manifest;
 const styleName = id => id.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join('');
 const javaHex = hex => `0xFF${hex.slice(1).toLowerCase()}`;
 const jsKey = id => (/^[a-z]+$/.test(id) ? id : `'${id}'`);
+// The faint tint of a hovered, pressed or highlighted row, as a percentage of the text colour.
+const highlightStrength = theme => theme.strengths?.highlight ?? (theme.mode === 'dark' ? 7 : 10);
 const px = n => (n === 0 ? '0px' : `${n}px`);
 
 const SURFACE_CSS_MAP = [
@@ -64,6 +66,7 @@ function renderCssThemes() {
     if (s.muted !== undefined) extras.push(`--theme-muted-strength:${s.muted}%`);
     if (s.subtle !== undefined) extras.push(`--theme-subtle-strength:${s.subtle}%`);
     if (s.quiet !== undefined) extras.push(`--theme-quiet-strength:${s.quiet}%`);
+    if (highlightStrength(theme) !== 10) extras.push(`--theme-highlight-strength:${highlightStrength(theme)}%`);
     if (extras.length) lines.push(`  ${extras.join('; ')};`);
 
     const surfaceExtras = [];
@@ -137,7 +140,7 @@ function renderJavaThemes() {
       `                ${javaHex(c.background)}, ${javaHex(c.darkBackground)}, ${javaHex(c.lighterBackground)}, ${javaHex(c.selection)}, ${javaHex(c.muted)}, ${javaHex(c.foreground)},`,
       `                ${javaHex(c.accent)}, ${javaHex(accentText)}, ${javaHex(danger)}, ${javaHex(c.green)}, ${javaHex(success)},`,
       `                ${javaHex(c.yellow)}, ${javaHex(yellowInk)},`,
-      `                ${detail}, ${muted}, ${subtle}, ${quiet}${surfaceArg});`,
+      `                ${detail}, ${muted}, ${subtle}, ${quiet}, ${highlightStrength(theme)}${surfaceArg});`,
     ].join('\n');
   };
 

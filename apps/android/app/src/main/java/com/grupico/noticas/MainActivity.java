@@ -867,16 +867,16 @@ public final class MainActivity extends Activity
     }
 
     private void applyWindowTheme(boolean authScreen) {
-        String key = palette.id + "|" + authScreen + "|" + isTabletMode();
+        String key = palette.id + "|" + authScreen;
         if (key.equals(lastWindowThemeKey)) return;
         lastWindowThemeKey = key;
         Integer overlay = THEME_OVERLAYS.get(palette.id);
         if (overlay != null) {
             getTheme().applyStyle(overlay, true);
         }
-        int barColor = (authScreen || isTabletMode()) ? palette.surface : palette.background;
-        getWindow().setStatusBarColor(barColor);
-        getWindow().setNavigationBarColor(authScreen ? palette.surface : palette.background);
+        int screenColor = authScreen ? palette.surface : palette.page;
+        getWindow().setStatusBarColor(screenColor);
+        getWindow().setNavigationBarColor(screenColor);
         WindowInsetsController ctrl = getWindow().getInsetsController();
         if (ctrl != null) {
             int lightFlags = palette.dark ? 0
@@ -886,7 +886,7 @@ public final class MainActivity extends Activity
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         }
-        rootContainer.setBackgroundColor(authScreen ? palette.surface : palette.background);
+        rootContainer.setBackgroundColor(screenColor);
     }
 
     private void renderAuthScreen() {
@@ -1285,7 +1285,7 @@ public final class MainActivity extends Activity
             lastBoardPalette = palette;
             if (toasts != null) toasts.setTheme(palette, fonts);
             if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
-            boardRecycler.setBackgroundColor(palette.background);
+            boardRecycler.setBackgroundColor(palette.page);
             syncBar.setColor(palette.accent);
         }
 
@@ -1499,7 +1499,7 @@ public final class MainActivity extends Activity
         topBar.removeAllViews();
         categoryTitle.clear();
         if (tabletMode) {
-            topBar.setBackgroundColor(palette.surface);
+            topBar.setBackgroundColor(palette.page);
             topBar.setMinimumHeight(UiStyle.dp(this, 68));
             topBar.setPadding(UiStyle.dp(this, 18), UiStyle.dp(this, 10), UiStyle.dp(this, 12), UiStyle.dp(this, 10));
 
@@ -1629,7 +1629,7 @@ public final class MainActivity extends Activity
             topBar.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
             // Phone top bar: transparent on --paper, active category heading top-left, Search + Settings top-right
-            topBar.setBackgroundColor(palette.background);
+            topBar.setBackgroundColor(palette.page);
             topBar.setMinimumHeight(UiStyle.dp(this, 52));
             topBar.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, 12), 0);
 

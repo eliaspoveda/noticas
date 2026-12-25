@@ -123,7 +123,7 @@ final class CategoryBarView extends LinearLayout {
         this.palette = palette;
         this.hapticsEnabled = haptics;
         this.hairlinePaint.setColor(palette.selection);
-        setBackgroundColor(palette.background);
+        setBackgroundColor(palette.page);
 
         if (!isShownOnPhone(categories, tabletMode)) {
             setVisibility(GONE);
@@ -174,7 +174,7 @@ final class CategoryBarView extends LinearLayout {
         boolean[] visibleOverdue = new boolean[visible.size()];
         StringBuilder sig = new StringBuilder()
                 .append(overflow).append('|')
-                .append(palette.background).append(',').append(palette.selection).append(',')
+                .append(palette.page).append(',').append(palette.selection).append(',')
                 .append(palette.foreground).append(',').append(palette.quietIcon).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight).append(',')
                 .append(palette.surfaceStyle.radiusControlDp).append(',')

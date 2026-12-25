@@ -71,10 +71,18 @@ public final class ThemePaletteTest {
     public void quietAndSubtleTextMeetContrastAcrossAllPalettes() {
         for (ThemePalette p : ThemePalette.all().values()) {
             assertTrue(p.id + " quietText on background", contrast(p.quietText, p.background) >= 4.5);
+            assertTrue(p.id + " quietText on page", contrast(p.quietText, p.page) >= 4.5);
             assertTrue(p.id + " subtle on surface", contrast(p.subtle, p.surface) >= 4.5);
             assertTrue(p.id + " subtle on surfaceQuiet", contrast(p.subtle, p.surfaceQuiet) >= 4.5);
             int highlighted = compositeOver(p.hoverHighlight, p.surface);
             assertTrue(p.id + " muted on highlighted row", contrast(p.muted, highlighted) >= 4.5);
+        }
+    }
+
+    @Test
+    public void listsAreLighterThanThePageInEveryPalette() {
+        for (ThemePalette p : ThemePalette.all().values()) {
+            assertTrue(p.id, relativeLuminance(p.surface) > relativeLuminance(p.page));
         }
     }
 

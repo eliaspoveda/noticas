@@ -120,18 +120,23 @@
   scrollbar-color:var(--scroll-thumb) transparent
 }
 /* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
-   colours come only from those roles, so adding a theme is copying its file. Where Omarchy's accent, red or green is too
+   colours come only from those roles, so adding a theme is copying its file. Where Omarchy's backgrounds are too close
+   for lists to stand out from the page, as in the near-black themes, they are spread apart. Where Omarchy's accent, red or green is too
    pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
    --theme-green-text): the same hue at a lightness that keeps 4.5:1 on panels, lists and highlighted rows. Where
    Omarchy's red is not a red at all, as in its grey, green and blue themes, the readable version is a red, so Delete
    and errors still read as a warning. A theme's
    name also scopes its colours to an element, which the theme picker uses to preview each one. */
 :root,[data-palette] {
-  --paper:var(--theme-background);
+  /* What holds the work is the lighter surface, in light and dark themes alike: lists and panels take the theme's
+     background, and the page behind them, with the sidebar and bars, its darker one. */
+  --paper:var(--theme-dark-background);
   --panel:var(--theme-background);
-  --surface:var(--theme-dark-background);
+  --surface:var(--theme-background);
   /* A softer fill for a list's chrome cards (Add and Completed), so active tasks and notes lead. */
   --surface-quiet:color-mix(in srgb,var(--surface) 45%,var(--paper));
+  /* A solid fill on panels and lists, for fields, notices and picture frames. A pressed, pointed-at or open control
+     takes --hover-highlight instead, which shows on the page too. */
   --hover:var(--theme-lighter-background);
   --panel-line:var(--theme-selection);
   --selected:var(--theme-selection);
@@ -164,10 +169,12 @@
   /* Quiet text, the names at the sidebar's foot, sits between the two: the least that keeps 4.5:1 against the page in
      every theme. */
   --quiet-text:color-mix(in srgb,var(--subtle) 70%,var(--quiet-icon));
-  --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
-  --hover-highlight-solid:color-mix(in srgb,var(--theme-foreground) 10%,var(--surface));
+  /* Fainter in dark themes, where it lightens the lists and so takes contrast from the text on them. */
+  --hover-highlight:color-mix(in srgb,var(--theme-foreground) var(--theme-highlight-strength,10%),transparent);
+  --hover-highlight-solid:color-mix(in srgb,var(--theme-foreground) var(--theme-highlight-strength,10%),var(--surface));
   /* Themes set readable versions and optional shape/surface overrides only where they need them; resetting them here
      keeps a previewed theme from inheriting the shown theme's. */
+  --theme-highlight-strength:initial;
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
   --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial; --theme-yellow-text:initial;
   --theme-radius-control:initial; --theme-radius-card:initial; --theme-radius-panel:initial;
@@ -192,7 +199,7 @@
      contrast is checked against a short list. */
   --accent-tint:color-mix(in srgb,var(--theme-accent) 8%,transparent);
   --accent-tint-strong:color-mix(in srgb,var(--theme-accent) 16%,transparent);
-  --accent-selected:color-mix(in srgb,var(--theme-accent) 24%,var(--theme-dark-background));
+  --accent-selected:color-mix(in srgb,var(--theme-accent) 24%,var(--surface));
   --danger-tint:color-mix(in srgb,var(--red-text) 8%,transparent);
   --search-match-fill:var(--theme-yellow);
   /* A search match's words sit on the theme's yellow in a dark brown, which reads on every yellow so far; a theme whose
@@ -229,7 +236,7 @@
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
   --focus-ring:2px solid var(--focus);
   /* The search target's tint is about as strong as it can be while a task's title keeps 4.5:1 on it; Everforest is the closest. */
-  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 28%,transparent);
+  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 23%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
   --primary-bg:var(--theme-primary-bg,var(--primary-fill));
@@ -260,6 +267,7 @@
 /* Until the saved theme loads, the defaults' background and text follow the system. */
 :root:not([data-palette]) {
   --theme-background:light-dark(#eff1f5,#1a1b26);
+  --theme-dark-background:light-dark(#e3e4e8,#13141c);
   --theme-foreground:light-dark(#4c4f69,#a9b1d6)
 }
 /* @generated:themes:start */
@@ -268,14 +276,14 @@
   --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
   --theme-foreground:#4c4f69;
   --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
-  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03; --theme-detail-strength:93%; --theme-muted-strength:93%; --theme-subtle-strength:87%; --theme-quiet-strength:69%
+  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03; --theme-detail-strength:93%; --theme-muted-strength:93%; --theme-subtle-strength:92%; --theme-quiet-strength:76%
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
   --theme-background:#faf4ed; --theme-dark-background:#ede7e1; --theme-lighter-background:#f2e9e1;
   --theme-foreground:#575279;
   --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
-  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680; --theme-detail-strength:95%; --theme-muted-strength:95%; --theme-subtle-strength:89%; --theme-quiet-strength:71%
+  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680; --theme-detail-strength:95%; --theme-muted-strength:95%; --theme-subtle-strength:94%; --theme-quiet-strength:78%
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
@@ -286,7 +294,7 @@
 }
 [data-palette="lupine"] {
   --theme-accent:#3264eb; --theme-selection:#d0d0d0; --theme-muted:#9e9e9e;
-  --theme-background:#fafafa; --theme-dark-background:#ececec; --theme-lighter-background:#f5f5f5;
+  --theme-background:#fafafa; --theme-dark-background:#ececec; --theme-lighter-background:#eeeeee;
   --theme-foreground:#212121;
   --theme-red:#c900c4; --theme-yellow:#026fde; --theme-green:#4a2fd0;
   --theme-accent-text:#164ee5; --theme-red-text:#b6202d; --theme-yellow-text:#fafafa; --theme-detail-strength:72%; --theme-quiet-strength:53%
@@ -311,134 +319,134 @@
   --theme-background:#1a1b26; --theme-dark-background:#13141c; --theme-lighter-background:#24283b;
   --theme-foreground:#a9b1d6;
   --theme-red:#f7768e; --theme-yellow:#e0af68; --theme-green:#9ece6a;
-  --theme-detail-strength:74%
+  --theme-detail-strength:76%; --theme-highlight-strength:7%
 }
 [data-palette="gruvbox"] {
   --theme-accent:#7daea3; --theme-selection:#504945; --theme-muted:#665c54;
   --theme-background:#282828; --theme-dark-background:#1e1e1e; --theme-lighter-background:#3c3836;
   --theme-foreground:#d4be98;
   --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665;
-  --theme-red-text:#ef6e66; --theme-detail-strength:72%
+  --theme-red-text:#f0776f; --theme-detail-strength:75%; --theme-highlight-strength:7%
 }
 [data-palette="kanagawa"] {
   --theme-accent:#dcd7ba; --theme-selection:#363646; --theme-muted:#54546d;
   --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
   --theme-foreground:#dcd7ba;
   --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;
-  --theme-red-text:#ed6766; --theme-green-text:#83a277; --theme-quiet-strength:42%
+  --theme-red-text:#ed6a69; --theme-green-text:#83a277; --theme-quiet-strength:42%; --theme-highlight-strength:7%
 }
 [data-palette="anduril-bluechip"] {
   --theme-accent:#3d7bff; --theme-selection:#12254d; --theme-muted:#4d4f52;
-  --theme-background:#0a0b0c; --theme-dark-background:#060707; --theme-lighter-background:#1a1c1e;
+  --theme-background:#151718; --theme-dark-background:#0a0b0c; --theme-lighter-background:#212427;
   --theme-foreground:#d6d4cd;
   --theme-red:#d8414f; --theme-yellow:#ba9f80; --theme-green:#8fa67a;
-  --theme-accent-text:#407dff; --theme-red-text:#dc5663; --theme-quiet-strength:41%
+  --theme-accent-text:#4d86ff; --theme-red-text:#df646f; --theme-quiet-strength:41%; --theme-highlight-strength:7%
 }
 [data-palette="catppuccin"] {
   --theme-accent:#89b4fa; --theme-selection:#45475a; --theme-muted:#585b70;
   --theme-background:#1e1e2e; --theme-dark-background:#161622; --theme-lighter-background:#313244;
   --theme-foreground:#cdd6f4;
   --theme-red:#f38ba8; --theme-yellow:#f9e2af; --theme-green:#a6e3a1;
-  --theme-quiet-strength:41%
+  --theme-quiet-strength:41%; --theme-highlight-strength:7%
 }
 [data-palette="ethereal"] {
   --theme-accent:#7d82d9; --theme-selection:#252e56; --theme-muted:#6d7db6;
-  --theme-background:#060b1e; --theme-dark-background:#040816; --theme-lighter-background:#131a3a;
+  --theme-background:#0f1530; --theme-dark-background:#060b1e; --theme-lighter-background:#161e3d;
   --theme-foreground:#ffcead;
   --theme-red:#ed5b5a; --theme-yellow:#e9bb4f; --theme-green:#92a593;
-  --theme-quiet-strength:41%
+  --theme-accent-text:#7e83d9; --theme-quiet-strength:41%; --theme-highlight-strength:7%
 }
 [data-palette="everforest"] {
   --theme-accent:#7fbbb3; --theme-selection:#3d484d; --theme-muted:#475258;
   --theme-background:#2d353b; --theme-dark-background:#21272c; --theme-lighter-background:#343f44;
   --theme-foreground:#d3c6aa;
   --theme-red:#e67e80; --theme-yellow:#dbbc7f; --theme-green:#a7c080;
-  --theme-red-text:#e78284; --theme-detail-strength:73%; --theme-quiet-strength:50%
+  --theme-red-text:#ea9193; --theme-detail-strength:80%; --theme-quiet-strength:50%; --theme-highlight-strength:7%
 }
 [data-palette="hackerman"] {
   --theme-accent:#82fb9c; --theme-selection:#1f253a; --theme-muted:#2d3450;
-  --theme-background:#0b0c16; --theme-dark-background:#080910; --theme-lighter-background:#151828;
+  --theme-background:#141726; --theme-dark-background:#0b0c16; --theme-lighter-background:#1b2134;
   --theme-foreground:#ddf7ff;
   --theme-red:#50f872; --theme-yellow:#50f7d4; --theme-green:#4fe88f;
-  --theme-red-text:#e25a66; --theme-quiet-strength:36%
+  --theme-red-text:#e46671; --theme-quiet-strength:36%; --theme-highlight-strength:7%
 }
 [data-palette="jade-horse"] {
   --theme-accent:#8bcbb1; --theme-selection:#2b5147; --theme-muted:#64887b;
   --theme-background:#142620; --theme-dark-background:#0f1e19; --theme-lighter-background:#203b31;
   --theme-foreground:#dfede5;
   --theme-red:#d88d91; --theme-yellow:#c5cc91; --theme-green:#8bcbb1;
-  --theme-quiet-strength:37%
+  --theme-quiet-strength:37%; --theme-highlight-strength:7%
 }
 [data-palette="last-horizon"] {
   --theme-accent:#b59790; --theme-selection:#584e51; --theme-muted:#584e51;
-  --theme-background:#0c0b0c; --theme-dark-background:#090809; --theme-lighter-background:#0c0b0c;
+  --theme-background:#181618; --theme-dark-background:#0c0b0c; --theme-lighter-background:#221f21;
   --theme-foreground:#fafcfb;
   --theme-red:#c38b7b; --theme-yellow:#6b5e73; --theme-green:#87a9b0;
-  --theme-yellow-text:#fafcfb; --theme-quiet-strength:35%
+  --theme-yellow-text:#fafcfb; --theme-quiet-strength:35%; --theme-highlight-strength:7%
 }
 [data-palette="lumon"] {
   --theme-accent:#8bc9eb; --theme-selection:#243d56; --theme-muted:#304860;
   --theme-background:#16242d; --theme-dark-background:#101b21; --theme-lighter-background:#1b2d40;
   --theme-foreground:#d6e2ee;
   --theme-red:#4d86b0; --theme-yellow:#6fa4c9; --theme-green:#5e95bc;
-  --theme-red-text:#e6707a; --theme-green-text:#659abf; --theme-quiet-strength:39%
+  --theme-red-text:#e7747e; --theme-green-text:#6a9dc1; --theme-quiet-strength:39%; --theme-highlight-strength:7%
 }
 [data-palette="matte-black"] {
   --theme-accent:#e68e0d; --theme-selection:#2a2a2a; --theme-muted:#333333;
-  --theme-background:#121212; --theme-dark-background:#0d0d0d; --theme-lighter-background:#1e1e1e;
+  --theme-background:#181818; --theme-dark-background:#0d0d0d; --theme-lighter-background:#222222;
   --theme-foreground:#bebebe;
   --theme-red:#d35f5f; --theme-yellow:#b91c1c; --theme-green:#ffc107;
-  --theme-red-text:#d46363; --theme-yellow-text:#ffffff; --theme-quiet-strength:46%
+  --theme-red-text:#d66b6b; --theme-yellow-text:#ffffff; --theme-quiet-strength:46%; --theme-highlight-strength:7%
 }
 [data-palette="miasma"] {
   --theme-accent:#78824b; --theme-selection:#383838; --theme-muted:#666666;
   --theme-background:#222222; --theme-dark-background:#191919; --theme-lighter-background:#2c2c2c;
   --theme-foreground:#c2c2b0;
   --theme-red:#685742; --theme-yellow:#b36d43; --theme-green:#5f875f;
-  --theme-accent-text:#8b9757; --theme-red-text:#e56974; --theme-green-text:#719b71; --theme-yellow-text:#000000; --theme-quiet-strength:47%
+  --theme-accent-text:#8e9a5c; --theme-red-text:#e66f7a; --theme-green-text:#779f77; --theme-yellow-text:#000000; --theme-detail-strength:72%; --theme-quiet-strength:47%; --theme-highlight-strength:7%
 }
 [data-palette="nord"] {
   --theme-accent:#81a1c1; --theme-selection:#434c5e; --theme-muted:#4c566a;
   --theme-background:#2e3440; --theme-dark-background:#222730; --theme-lighter-background:#3b4252;
   --theme-foreground:#d8dee9;
   --theme-red:#bf616a; --theme-yellow:#ebcb8b; --theme-green:#a3be8c;
-  --theme-accent-text:#88a6c4; --theme-red-text:#d39298; --theme-quiet-strength:43%
+  --theme-accent-text:#93aec9; --theme-red-text:#d79ca1; --theme-detail-strength:71%; --theme-quiet-strength:43%; --theme-highlight-strength:7%
 }
 [data-palette="retro-82"] {
   --theme-accent:#faa968; --theme-selection:#134e5a; --theme-muted:#2a6b78;
-  --theme-background:#05182e; --theme-dark-background:#031222; --theme-lighter-background:#0a2540;
+  --theme-background:#05182e; --theme-dark-background:#020f1c; --theme-lighter-background:#0a2540;
   --theme-foreground:#f6dcac;
   --theme-red:#f85525; --theme-yellow:#e97b3c; --theme-green:#028391;
-  --theme-green-text:#029aaa; --theme-quiet-strength:39%
+  --theme-green-text:#029aaa; --theme-quiet-strength:39%; --theme-highlight-strength:7%
 }
 [data-palette="ristretto"] {
   --theme-accent:#f38d70; --theme-selection:#403e41; --theme-muted:#72696a;
   --theme-background:#2c2525; --theme-dark-background:#211b1b; --theme-lighter-background:#3d2f2a;
   --theme-foreground:#e6d9db;
   --theme-red:#fd6883; --theme-yellow:#f9cc6c; --theme-green:#adda78;
-  --theme-quiet-strength:41%
+  --theme-red-text:#fd6a84; --theme-quiet-strength:41%; --theme-highlight-strength:7%
 }
 [data-palette="solitude"] {
   --theme-accent:#798186; --theme-selection:#343d41; --theme-muted:#4b4e55;
-  --theme-background:#101315; --theme-dark-background:#0c0e10; --theme-lighter-background:#101315;
+  --theme-background:#15191b; --theme-dark-background:#0c0e10; --theme-lighter-background:#1d2325;
   --theme-foreground:#cacccc;
   --theme-red:#565d60; --theme-yellow:#d9dbdc; --theme-green:#9fa5a9;
-  --theme-accent-text:#81898d; --theme-red-text:#e25a66; --theme-quiet-strength:43%;
+  --theme-accent-text:#858d90; --theme-red-text:#e3626e; --theme-quiet-strength:43%; --theme-highlight-strength:7%;
   --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px
 }
 [data-palette="starship"] {
   --theme-accent:#ff9f0a; --theme-selection:#3a3a3c; --theme-muted:#8e8e93;
-  --theme-background:#1c1c1e; --theme-dark-background:#161618; --theme-lighter-background:#2c2c2e;
+  --theme-background:#1c1c1e; --theme-dark-background:#131315; --theme-lighter-background:#2c2c2e;
   --theme-foreground:#f5f5f7;
   --theme-red:#ff5f4a; --theme-yellow:#ffc27a; --theme-green:#ff9f0a;
-  --theme-quiet-strength:35%
+  --theme-quiet-strength:35%; --theme-highlight-strength:7%
 }
 [data-palette="vantablack"] {
   --theme-accent:#8d8d8d; --theme-selection:#1a1a1a; --theme-muted:#7a7a7a;
-  --theme-background:#000000; --theme-dark-background:#090909; --theme-lighter-background:#1a1a1a;
+  --theme-background:#101010; --theme-dark-background:#000000; --theme-lighter-background:#1a1a1a;
   --theme-foreground:#ffffff;
   --theme-red:#a4a4a4; --theme-yellow:#cecece; --theme-green:#b6b6b6;
-  --theme-red-text:#e25c68; --theme-quiet-strength:37%
+  --theme-red-text:#e25c68; --theme-quiet-strength:37%; --theme-highlight-strength:7%
 }
 /* @generated:themes:end */
 :root[data-theme="light"] { color-scheme:light }

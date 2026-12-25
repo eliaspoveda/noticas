@@ -76,7 +76,7 @@ body.category-manager-open #desktop-category-manage,
 [data-action="task.screen-menu"][aria-expanded="true"],
 [data-action="task.pick-list"][aria-expanded="true"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
-  --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
+  --hover-highlight-opacity:1; color:var(--ink)
 }
 .completed-toggle::after,.search-history-row::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:0 }
@@ -538,7 +538,6 @@ body.category-manager-open #desktop-category-manage,
 .task-title>[data-action="task.menu"][aria-expanded="true"] {
   --hover-highlight-opacity:1; color:var(--ink)
 }
-.task-title>[data-action="task.menu"][aria-expanded="true"]::after { background:var(--hover) }
 /* The fade mask makes the title its own layer, so lift it above the field triggers.
    Clicks outside its links still fall through to the triggers below. */
 .task-title-text { display:block; position:relative; z-index:1; pointer-events:none }
@@ -755,14 +754,14 @@ body.category-manager-open #desktop-category-manage,
 .task-links>li { display:flex; max-width:100%; min-width:0 }
 .task-link-pill {
   display:inline-flex; align-items:center; gap:var(--space-1-5); max-width:100%; min-height:26px;
-  padding:0 var(--space-2); border-radius:var(--radius-chip); background:var(--selected); color:var(--task-detail-ink);
+  padding:0 var(--space-2); border-radius:var(--radius-chip); background:var(--selected); color:var(--ink);
   font-size:var(--text-xs); line-height:1; text-decoration:none;
-  transition:background-color var(--hover-highlight-transition),color var(--hover-highlight-transition)
+  transition:background-color var(--hover-highlight-transition)
 }
 .task-link-pill>svg { flex:none; width:13px; height:13px; stroke-width:2 }
 .task-link-pill>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .task-link-pill:active,
-:where(.mouse-hover) .task-link-pill:hover { background:var(--hover-highlight); color:var(--ink) }
+:where(.mouse-hover) .task-link-pill:hover { background:var(--hover-highlight) }
 .task-link-pill:focus-visible { outline:var(--focus-ring); outline-offset:1px }
 .task-link-more {
   display:inline-flex; align-items:center; min-height:26px; padding:0 var(--space-1);
@@ -891,7 +890,7 @@ body.category-manager-open #desktop-category-manage,
 .task-reminder-row:has(>.task-inline-reminder.is-overdue) { color:var(--danger) }
 .task-reminder-row>.task-inline-reminder-clear.icon-button,
 .mouse-hover .task-reminder-row>.task-inline-reminder-clear.icon-button:hover { color:inherit }
-.mouse-hover .task-reminder-row>.task-inline-reminder-clear:hover { background:var(--hover) }
+.mouse-hover .task-reminder-row>.task-inline-reminder-clear:hover { background:var(--hover-highlight) }
 .task-inline-reminder-clear { width:28px; min-width:28px; height:28px; margin-block-start:var(--space-0-5); margin-inline-start:var(--space-1) }
 .task-inline-reminder-clear>svg { width:16px; height:16px }
 @media(prefers-reduced-motion:reduce) { .task-reminder-prompt,.task-title-prompt,.task-details-prompt { transition:none } }

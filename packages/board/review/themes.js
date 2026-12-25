@@ -12,7 +12,7 @@ const texts = [
   ['Green', 'green-text', 4.5], ['Quiet icon', 'quiet-icon', 3], ['Field border', 'field-line', 3], ['Focus ring', 'focus', 3],
 ];
 const surfaces = [
-  ['Panel', ['panel']], ['List', ['surface']], ['Highlighted row', ['surface', 'hover-highlight']],
+  ['Page', ['paper']], ['Panel', ['panel']], ['List', ['surface']], ['Highlighted row', ['surface', 'hover-highlight']],
   ['Hovered', ['hover']], ['Selected', ['selected']], ['Selected task', ['accent-selected']],
 ];
 

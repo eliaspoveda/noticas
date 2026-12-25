@@ -40,17 +40,17 @@ function shortfalls(palette, mode) {
 
   check('Text', color('ink'), Object.keys(surfaces), text);
   check('Task titles', color('task-ink'), ['lists', 'highlighted rows', 'panels'], text);
-  check('Secondary text', color('muted'), ['panels', 'lists', 'highlighted rows', 'hovered controls'], text);
-  check('Subtle text', color('subtle'), ['panels', 'lists', 'quiet list surfaces'], text);
+  check('Secondary text', color('muted'), ['the page', 'panels', 'lists', 'highlighted rows', 'hovered controls'], text);
+  check('Subtle text', color('subtle'), ['the page', 'panels', 'lists', 'quiet list surfaces'], text);
   check('Empty task fields', color('task-placeholder'), ['panels', 'lists'], text);
   check('Task details', color('task-detail-ink'), ['panels', 'lists', 'highlighted rows'], text);
   for (const [name, role] of [['Accent text', 'accent-text'], ['Red text', 'red-text'], ['Green text', 'green-text']]) {
-    check(name, color(role), ['panels', 'lists', 'highlighted rows'], text);
+    check(name, color(role), ['the page', 'panels', 'lists', 'quiet list surfaces', 'highlighted rows'], text);
   }
   check('Field borders', color('field-line'), ['the page', 'lists'], edge);
   check('Quiet icons', color('quiet-icon'), ['the page', 'lists'], edge);
   check('Quiet text', color('quiet-text'), ['the page', 'panels'], text);
-  check('The focus ring', color('focus'), ['panels', 'lists', 'highlighted rows'], edge);
+  check('The focus ring', color('focus'), ['the page', 'panels', 'lists', 'highlighted rows'], edge);
 
   check('Text on the main button', color('primary-ink'), [fill('primary-fill')], text);
   check('Text on a delete button', color('danger-ink'), [fill('danger')], text);
@@ -88,6 +88,20 @@ for (const [mode, palettes] of Object.entries(colorThemes)) {
     });
   }
 }
+
+test('lists stand out from the page behind them, and fields show on lists, in every theme', () => {
+  for (const palette of Object.values(colorThemes).flat()) {
+    const { color, literal } = themeColors(palette);
+    // CIE lightness, from 0 for black to 100 for white: near black, a contrast ratio hides how close two colours look.
+    const lightness = role => {
+      const luminance = contrast(color(role), literal('#000')) * .05 - .05;
+      return luminance > 216 / 24389 ? 116 * Math.cbrt(luminance) - 16 : luminance * 24389 / 27;
+    };
+    const gap = lightness('surface') - lightness('paper');
+    assert.ok(gap >= 3.4, `${palette}: lists are only ${gap.toFixed(1)} lighter than the page, too close to stand out`);
+    assert.ok(contrast(color('hover'), color('surface')) >= 1.08, `${palette}: its lighter background is too close to its background`);
+  }
+});
 
 test('contrast and colour mixes are measured as WCAG and browsers define them', () => {
   const { literal } = themeColors(colorThemes.light[0]);

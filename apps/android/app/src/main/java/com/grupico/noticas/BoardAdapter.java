@@ -364,7 +364,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         } else {
             h.page.setPadding(0, 0, 0, 0);
         }
-        h.page.setBackgroundColor(palette.background);
+        h.page.setBackgroundColor(palette.page);
 
         h.srl.setColorSchemeColors(palette.accent);
         h.srl.setProgressBackgroundColorSchemeColor(palette.surface);
@@ -1876,7 +1876,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 SlotRowHolder sh = (SlotRowHolder) h;
                 // The card of the tasks beside it, or, with none, the page, a gap where the card will be.
                 if (row.firstInGroup && row.lastInGroup) {
-                    sh.slot.setBackgroundColor(palette.background);
+                    sh.slot.setBackgroundColor(palette.page);
                 } else {
                     sh.slot.setBackground(UiStyle.cardSliceBox(ctx, palette, palette.surface, row.firstInGroup, row.lastInGroup));
                 }
@@ -2799,7 +2799,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (at == RecyclerView.NO_POSITION || sharesCard(at - 1) || sharesCard(at + 1)) return;
                     View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
                             ? ((ViewGroup) item).getChildAt(0) : item;
-                    slotPaint.setColor(palette.background);
+                    slotPaint.setColor(palette.page);
                     float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
                     float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
                     c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
@@ -3170,7 +3170,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
                 int shownCount = Math.min(LIMIT, found.size());
                 int extra = found.size() - shownCount;
-                int ink = row.done ? palette.subtle : palette.detailInk;
+                int ink = row.done ? palette.subtle : palette.foreground;
                 StringBuilder sig = new StringBuilder();
                 sig.append(palette.selection).append('|').append(palette.hoverHighlight).append('|')
                         .append(ink).append('|').append(palette.muted).append('|').append(extra);

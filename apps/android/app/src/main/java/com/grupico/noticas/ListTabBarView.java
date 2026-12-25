@@ -94,7 +94,7 @@ public final class ListTabBarView extends LinearLayout {
         this.fonts = fonts;
         this.hapticsEnabled = haptics;
         this.hairlinePaint.setColor(palette.selection);
-        setBackgroundColor(palette.background);
+        setBackgroundColor(palette.page);
 
         // A redraw that changes nothing here (a task ticked, say) keeps the tabs as they are: rebuilding them showed a
         // frame of cut-short labels. Selection changes update label colors in place without rebuilding.

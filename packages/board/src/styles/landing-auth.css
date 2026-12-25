@@ -35,7 +35,7 @@
 }
 .signin-footer a { color:inherit; text-decoration:underline; text-underline-offset:3px }
 .signin-footer .text-button { min-height:var(--control-lg); color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
-/* A shade darker than the board, so the sample board stands out from the page. The glow behind it may reach past
+/* The lists' colour, a shade lighter than the board, so the sample board stands out from the page. The glow behind it may reach past
    the page's edge without making the page scroll sideways. */
 /* The scroll bar's room is kept either way, so the header and footer don't shift between a page that scrolls and one
    that doesn't. */
@@ -243,7 +243,7 @@
 .landing-shot {
   --demo-list-width:240px;
   position:relative; display:flex; height:420px; overflow:hidden;
-  background:var(--panel-fill); border-radius:var(--radius-panel); box-shadow:var(--panel-shadow)
+  background:var(--paper-fill); border-radius:var(--radius-panel); box-shadow:var(--panel-shadow)
 }
 /* The desktop board's sidebar: the categories from the top, each its icon and name, the open one on the selection
    colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
@@ -466,9 +466,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .topbar {
   min-height:68px; flex-shrink:0;
   padding-inline:var(--board-gutter);
-  display:flex; align-items:center; gap:var(--space-2);
-  /* The bar is a solid band in the lists' colour, so the app's controls read as one strip above the board. */
-  background:var(--surface)
+  display:flex; align-items:center; gap:var(--space-2)
 }
 .sidebar { display:contents }
 .sync-copy { display:flex; align-items:center; gap:var(--space-2); padding-block:var(--space-2-5); border-bottom:1px solid var(--line) }

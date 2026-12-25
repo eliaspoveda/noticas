@@ -2309,7 +2309,7 @@ final class TaskAndNoteScreens {
         }
         container.setVisibility(View.VISIBLE);
         for (Links.Found link : found) {
-            View pill = Links.createPill(ctx, link.href, p, fonts, p.detailInk, 30);
+            View pill = Links.createPill(ctx, link.href, p, fonts, p.foreground, 30);
             container.addView(pill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }

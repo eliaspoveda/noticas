@@ -68,14 +68,14 @@ final class SearchScreen {
     static void showSearchScreen(Context ctx, Host host) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        Dialog dlg = UiStyle.createTranslucentFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Dialog dlg = UiStyle.createTranslucentFullScreenDialog(ctx, p.page, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         Window w = dlg.getWindow();
         if (w != null) w.setWindowAnimations(0);
 
         // #task-search-screen: 12px gutter, 8px above, a borderless 48px field, 8px gap, and a 44×48 close button on the right.
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.background);
+        root.setBackgroundColor(p.page);
         int topGap = UiStyle.dp(ctx, 8);
         root.setPadding(0, topGap, 0, 0);
         root.setOnApplyWindowInsetsListener((v, insets) -> {

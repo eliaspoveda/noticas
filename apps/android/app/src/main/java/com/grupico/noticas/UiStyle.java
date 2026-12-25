@@ -36,6 +36,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.core.content.res.ResourcesCompat;
+import androidx.core.view.ViewCompat;
 
 import java.util.function.Consumer;
 
@@ -96,6 +97,45 @@ final class UiStyle {
     }
 
     private UiStyle() {}
+
+    private static final java.util.WeakHashMap<View, int[]> reorderA11yActions = new java.util.WeakHashMap<>();
+
+    /**
+     * Replaces any TalkBack reorder actions on {@code view} with "Move up" / "Move down" for the moves that are
+     * currently possible, announcing the result after each move.
+     */
+    static void setReorderAccessibilityActions(
+            View view, String itemName, Runnable moveUp, Runnable moveDown) {
+        int[] prev = reorderA11yActions.remove(view);
+        if (prev != null) {
+            for (int id : prev) ViewCompat.removeAccessibilityAction(view, id);
+        }
+        String label = itemName != null && !itemName.trim().isEmpty() ? itemName.trim() : "Item";
+        int upId = -1;
+        int downId = -1;
+        if (moveUp != null) {
+            upId = ViewCompat.addAccessibilityAction(view, "Move up", (v, args) -> {
+                moveUp.run();
+                v.announceForAccessibility("Moved " + label + " up");
+                return true;
+            });
+        }
+        if (moveDown != null) {
+            downId = ViewCompat.addAccessibilityAction(view, "Move down", (v, args) -> {
+                moveDown.run();
+                v.announceForAccessibility("Moved " + label + " down");
+                return true;
+            });
+        }
+        int count = (upId != -1 ? 1 : 0) + (downId != -1 ? 1 : 0);
+        if (count > 0) {
+            int[] ids = new int[count];
+            int idx = 0;
+            if (upId != -1) ids[idx++] = upId;
+            if (downId != -1) ids[idx] = downId;
+            reorderA11yActions.put(view, ids);
+        }
+    }
 
     static int dp(Context ctx, float value) {
         return Math.round(value * ctx.getResources().getDisplayMetrics().density);

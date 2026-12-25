@@ -321,7 +321,7 @@ final class CategoryAndListManagerScreens {
         row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
     }
 
-    private static void addRowGripButton(
+    private static NoticasIcons.IconView addRowGripButton(
             Context ctx, LinearLayout row, String name, ThemePalette p, boolean enabled, Runnable onStartDrag) {
         NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.muted);
         grip.setContentDescription("Drag " + name + " to reorder");
@@ -335,6 +335,7 @@ final class CategoryAndListManagerScreens {
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
         glp.rightMargin = UiStyle.dp(ctx, 8);
         row.addView(grip, glp);
+        return grip;
     }
 
     private static ItemTouchHelper attachManagerDragHelper(
@@ -607,8 +608,27 @@ final class CategoryAndListManagerScreens {
                 row.removeAllViews();
                 applyRowDivider(ctx, row, p, position == 0, true);
 
-                addRowGripButton(ctx, row, cat.optString("name"), p, true,
+                NoticasIcons.IconView grip = addRowGripButton(ctx, row, cat.optString("name"), p, items.size() > 1,
                         () -> { if (helperRef[0] != null) helperRef[0].startDrag(holder); });
+                final int pos = position;
+                java.util.function.IntConsumer moveCatTo = target -> {
+                    if (target < 0 || target >= items.size() || target == pos) return;
+                    JSONObject moved = items.remove(pos);
+                    items.add(target, moved);
+                    try {
+                        JSONObject move = new JSONObject().put("type", "category.move").put("id", moved.optString("id"));
+                        if (target + 1 < items.size()) move.put("before", items.get(target + 1).optString("id"));
+                        else if (target > 0) move.put("after", items.get(target - 1).optString("id"));
+                        else move.put("first", true);
+                        host.dispatch(move);
+                    } catch (JSONException ignored) {}
+                    refreshSelf.run();
+                };
+                UiStyle.setReorderAccessibilityActions(
+                        grip,
+                        cat.optString("name", "Category"),
+                        pos > 0 ? () -> moveCatTo.accept(pos - 1) : null,
+                        pos + 1 < items.size() ? () -> moveCatTo.accept(pos + 1) : null);
 
                 // The category itself is the button that edits it.
                 LinearLayout edit = new LinearLayout(ctx);
@@ -746,8 +766,29 @@ final class CategoryAndListManagerScreens {
                 row.removeAllViews();
                 applyRowDivider(ctx, row, p, position == 0, true);
 
-                addRowGripButton(ctx, row, listName, p, items.size() > 1,
+                NoticasIcons.IconView grip = addRowGripButton(ctx, row, listName, p, items.size() > 1,
                         () -> { if (helperRef[0] != null) helperRef[0].startDrag(holder); });
+                final int pos = position;
+                java.util.function.IntConsumer moveListTo = target -> {
+                    if (target < 0 || target >= items.size() || target == pos) return;
+                    JSONObject moved = items.remove(pos);
+                    items.add(target, moved);
+                    try {
+                        JSONObject move = new JSONObject()
+                                .put("type", "list.move")
+                                .put("id", moved.optString("id"))
+                                .put("categoryId", categoryId);
+                        if (target == 0) move.put("first", true);
+                        else move.put("after", items.get(target - 1).optString("id"));
+                        host.dispatch(move);
+                    } catch (JSONException ignored) {}
+                    refreshSelf.run();
+                };
+                UiStyle.setReorderAccessibilityActions(
+                        grip,
+                        listName,
+                        pos > 0 ? () -> moveListTo.accept(pos - 1) : null,
+                        pos + 1 < items.size() ? () -> moveListTo.accept(pos + 1) : null);
 
                 LinearLayout edit = new LinearLayout(ctx);
                 edit.setOrientation(LinearLayout.HORIZONTAL);

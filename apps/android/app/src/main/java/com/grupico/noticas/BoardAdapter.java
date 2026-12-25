@@ -1208,7 +1208,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             // By ID, so an edited picture, which takes another's place, is drawn.
                             && imageIds(a.images).equals(imageIds(b.images))
                             && a.completedCount == b.completedCount
-                            && a.completedExpanded == b.completedExpanded;
+                            && a.completedExpanded == b.completedExpanded
+                            && canMoveIn(rows, o, -1) == canMoveIn(next, n, -1)
+                            && canMoveIn(rows, o, 1) == canMoveIn(next, n, 1);
                 }
             });
             rows.clear();
@@ -2041,6 +2043,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, false);
             });
+            bindReorderAccessibility(slice, row);
         }
 
         private void bindNoteCard(Context ctx, NoteRowHolder h, Row row) {
@@ -2143,6 +2146,103 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, true);
             });
+            bindReorderAccessibility(card, row);
+        }
+
+        private boolean canMoveIn(List<Row> list, int pos, int delta) {
+            if (pos < 0 || pos >= list.size()) return false;
+            Row row = list.get(pos);
+            if (row.done || (row.type != ITEM_TASK && row.type != ITEM_NOTE)) return false;
+            if (!"manual".equals(TaskOrder.sortOrderOf(currentList))) return false;
+            int idx = -1;
+            int count = 0;
+            if (row.isSubtask) {
+                int parentPos = pos - 1;
+                while (parentPos >= 0 && list.get(parentPos).isSubtask) parentPos--;
+                for (int i = parentPos + 1; i < list.size(); i++) {
+                    Row r = list.get(i);
+                    if (!r.isSubtask) break;
+                    if (r.done || r.type != ITEM_TASK) continue;
+                    if (i == pos) idx = count;
+                    count++;
+                }
+            } else {
+                for (int i = 0; i < list.size(); i++) {
+                    Row r = list.get(i);
+                    if (r.done || r.isSubtask || (r.type != ITEM_TASK && r.type != ITEM_NOTE)) continue;
+                    if (i == pos) idx = count;
+                    count++;
+                }
+            }
+            int target = idx + delta;
+            return idx >= 0 && target >= 0 && target < count;
+        }
+
+        private void moveTaskByAccessibility(String taskId, int delta) {
+            if (!"manual".equals(TaskOrder.sortOrderOf(currentList))) return;
+            int rowPos = -1;
+            for (int i = 0; i < rows.size(); i++) {
+                if (taskId.equals(rows.get(i).taskId)) {
+                    rowPos = i;
+                    break;
+                }
+            }
+            if (rowPos < 0) return;
+            Row row = rows.get(rowPos);
+            if (row.done || (row.type != ITEM_TASK && row.type != ITEM_NOTE)) return;
+            List<Row> siblings = new ArrayList<>();
+            int idx = -1;
+            String parentId = "";
+            if (row.isSubtask) {
+                int parentPos = rowPos - 1;
+                while (parentPos >= 0 && rows.get(parentPos).isSubtask) parentPos--;
+                if (parentPos >= 0) parentId = rows.get(parentPos).taskId;
+                for (int i = parentPos + 1; i < rows.size(); i++) {
+                    Row r = rows.get(i);
+                    if (!r.isSubtask) break;
+                    if (r.done || r.type != ITEM_TASK) continue;
+                    if (row.taskId.equals(r.taskId)) idx = siblings.size();
+                    siblings.add(r);
+                }
+            } else {
+                for (Row r : rows) {
+                    if (r.done || r.isSubtask || (r.type != ITEM_TASK && r.type != ITEM_NOTE)) continue;
+                    if (row.taskId.equals(r.taskId)) idx = siblings.size();
+                    siblings.add(r);
+                }
+            }
+            int target = idx + delta;
+            if (idx < 0 || target < 0 || target >= siblings.size()) return;
+            String parentArg = row.type == ITEM_TASK ? (row.isSubtask ? parentId : "") : null;
+            if (delta < 0) {
+                String afterId = idx >= 2 ? siblings.get(idx - 2).taskId : null;
+                listener.onReorderTask(row.taskId, row.listId, afterId, idx == 1, parentArg);
+            } else {
+                listener.onReorderTask(row.taskId, row.listId, siblings.get(idx + 1).taskId, false, parentArg);
+            }
+        }
+
+        private void bindReorderAccessibility(View view, Row row) {
+            int rowPos = -1;
+            for (int i = 0; i < rows.size(); i++) {
+                if (row.taskId.equals(rows.get(i).taskId)) {
+                    rowPos = i;
+                    break;
+                }
+            }
+            boolean canUp = canMoveIn(rows, rowPos, -1);
+            boolean canDown = canMoveIn(rows, rowPos, 1);
+            if (!canUp && !canDown) {
+                UiStyle.setReorderAccessibilityActions(view, null, null, null);
+                return;
+            }
+            String label = !row.title.isEmpty() ? row.title : row.details;
+            String taskId = row.taskId;
+            UiStyle.setReorderAccessibilityActions(
+                    view,
+                    label,
+                    canUp ? () -> moveTaskByAccessibility(taskId, -1) : null,
+                    canDown ? () -> moveTaskByAccessibility(taskId, 1) : null);
         }
 
         private void bindCompletedHeader(Context ctx, CompletedHeaderHolder h, Row row) {

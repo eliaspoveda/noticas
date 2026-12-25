@@ -844,14 +844,9 @@ final class TaskAndNoteScreens {
                             }
                         });
                         if (showGrip) {
-                            NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
-                            gripHolder[0] = grip;
-                            grip.setContentDescription("Drag " + subTracker.savedTitle() + " to reorder");
-                            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
-                            glp.gravity = Gravity.TOP;
-                            sRow.addView(grip, glp);
-                            attachSubtaskDrag(grip, sRow, subRows, p, host.hapticsEnabled(), (from, to) -> {
-                                if (from == to) return;
+                            final int subIdx = subIds.size();
+                            final java.util.function.BiConsumer<Integer, Integer> moveSubtask = (from, to) -> {
+                                if (from.equals(to) || from < 0 || to < 0 || from >= subIds.size() || to >= subIds.size()) return;
                                 List<String> order = new ArrayList<>(subIds);
                                 String moved = order.remove((int) from);
                                 order.add((int) to, moved);
@@ -863,7 +858,19 @@ final class TaskAndNoteScreens {
                                     host.dispatch(act);
                                 } catch (JSONException ignored) {}
                                 subtasksCol.postDelayed(renderSubtasks[0], 60);
-                            });
+                            };
+                            NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
+                            gripHolder[0] = grip;
+                            grip.setContentDescription("Drag " + subTracker.savedTitle() + " to reorder");
+                            UiStyle.setReorderAccessibilityActions(
+                                    grip,
+                                    subTracker.savedTitle(),
+                                    subIdx > 0 ? () -> moveSubtask.accept(subIdx, subIdx - 1) : null,
+                                    subIdx + 1 < subCount ? () -> moveSubtask.accept(subIdx, subIdx + 1) : null);
+                            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+                            glp.gravity = Gravity.TOP;
+                            sRow.addView(grip, glp);
+                            attachSubtaskDrag(grip, sRow, subRows, p, host.hapticsEnabled(), moveSubtask);
                         }
                         subRows.add(sRow);
                         subIds.add(subId);

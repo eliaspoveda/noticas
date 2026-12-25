@@ -40,6 +40,16 @@ async function shared(t, names = ['sam', 'kim'], options = {}) {
   return { server, pat, others, hers, theirs, id, row, onList, add, until, time, now };
 }
 
+// A device signs a request's handover again after its look at the server, without the look waiting for it, so a
+// round can end while the signature is still being made. This lets that work finish, with no further look at the
+// server: a device that never started on it fails here.
+async function signedAgain(server, epoch = 2) {
+  const [request] = server.tables.noticas_list_handover_requests;
+  const deadline = performance.now() + 5000;
+  while (request.epoch !== epoch && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(request.epoch, epoch, 'the owner’s device signed the handover again');
+}
+
 // The offer to take over a list, as the banner shows it to the person asked.
 const offerOf = async (target, id) => (await target.shared.invites()).find(offer => offer.handover && offer.sharedId === id);
 // The owner asks someone to take a list over, who says yes from the banner; then the owner's device looks.
@@ -680,6 +690,7 @@ test('a yes given after the list moved on waits for the owner’s device to sign
   await until(hers, () => row().epoch === 2);
   time.now += 61_000;
   await hers.round();
+  await signedAgain(server);
   const renewed = server.tables.noticas_list_handover_requests[0];
   assert.deepEqual([renewed.epoch, renewed.expires_at, JSON.parse(renewed.payload).members.map(member => member.email)], [2, deadline, ['sam@example.com']]);
   // His device checks it and finishes, without asking him again. He is the only one left on it, so it becomes
@@ -704,6 +715,7 @@ test('a waiting yes that doesn’t go through is sent again, and the person is t
   await until(hers, () => row().epoch === 2);
   time.now += 61_000;
   await hers.round();
+  await signedAgain(server);
   server.files.set(`${sam.id}/own`, { bytes: new Uint8Array(10), created_at: new Date().toISOString() });
   server.limits.imageBytes = 5;
   let lost = 1;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachListDrag } from '../src/drag.js';
+import { attachCategoryDrag, attachListDrag, attachListReorderDrag } from '../src/drag.js';
 import { createDragGhost, removeDragGhost } from '../src/drag-input.js';
 
 // Small DOM contract double: tests the controller's order/commit/cancellation behavior.
@@ -316,4 +316,59 @@ test('a list drag ghost frames the visible header row and cards without the head
     assert.equal(props.get('--ghost-card-bottom'), '180px');
     removeDragGhost(ghost);
   } finally { f.cleanup(); }
+});
+
+test('category and list manager drags play the task drop sound and confirm haptic on settle', () => {
+  for (const [attach, key, selector] of [
+    [attachCategoryDrag, 'managedCategory', '[data-managed-category]'],
+    [attachListReorderDrag, 'managedList', '[data-managed-list]'],
+  ]) {
+    const saved = {};
+    for (const name of ['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle']) saved[name] = globalThis[name];
+    const target = () => ({
+      handlers: new Map(),
+      addEventListener(type, fn) { if (!this.handlers.has(type)) this.handlers.set(type, new Set()); this.handlers.get(type).add(fn); },
+      removeEventListener(type, fn) { this.handlers.get(type)?.delete(fn); },
+      emit(type, extra = {}) { const event = { preventDefault() {}, stopImmediatePropagation() {}, ...extra }; for (const fn of [...(this.handlers.get(type) || [])]) fn(event); },
+    });
+    const classes = () => ({ values: new Set(), contains(name) { return this.values.has(name); }, add(...names) { names.forEach(name => this.values.add(name)); }, remove(...names) { names.forEach(name => this.values.delete(name)); }, toggle(name, value) { if (value) this.values.add(name); else this.values.delete(name); } });
+    const floating = [];
+    const body = { classList: classes(), append(el) { floating.push(el); } };
+    const doc = { ...target(), body, activeElement: body, documentElement: { clientWidth: 1280, classList: classes() }, createElement: () => ({ setAttribute() {} }) };
+    const win = target();
+    globalThis.document = doc; globalThis.window = win;
+    globalThis.getComputedStyle = element => element.style;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    const dialog = { append(el) { floating.push(el); } };
+    const list = { ...target(), classList: classes(), scrollTop: 0, children: [],
+      querySelectorAll() { return this.children; },
+      getBoundingClientRect() { return { left: 0, right: 320, top: 100, bottom: 500, height: 400 }; },
+      insertBefore(el, next) { if (this.children.includes(el)) this.children.splice(this.children.indexOf(el), 1); const i = this.children.indexOf(next); this.children.splice(i < 0 ? this.children.length : i, 0, el); },
+    };
+    for (const id of ['a', 'b']) {
+      const el = { dataset: { [key]: id }, classList: classes(), offsetHeight: 48,
+        get offsetTop() { return list.children.indexOf(this) * 48; },
+        get nextElementSibling() { return list.children[list.children.indexOf(this) + 1] ?? null; },
+        querySelector(sel) { return sel === '[data-drag]' ? this.handle : null; },
+        getBoundingClientRect() { return { left: 0, top: 100 + this.offsetTop, width: 320, height: 48 }; },
+        animate() { return { finished: Promise.resolve(), cancel() {} }; },
+        scrollIntoView() {},
+        cloneNode() { return { classList: classes(), style: { setProperty() {}, getPropertyValue() { return ''; } }, setAttribute() {}, removeAttribute() {}, children: [], append() {}, querySelectorAll() { return []; }, querySelector() { return null; }, animate() { return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
+      };
+      el.handle = { isConnected: true, closest(sel) { return sel === selector ? el : sel === '[data-drag]' ? this : null; }, focus() { doc.activeElement = this; } };
+      list.children.push(el);
+    }
+    const pulses = [], commits = [];
+    attach({ list, dialog, reducedMotion: () => true, announce() {}, pulse: (kind, sound) => pulses.push([kind, sound]), onDrop: (id, index) => commits.push({ id, index }) });
+    try {
+      list.emit('keydown', { target: list.children[0].handle, key: ' ' });
+      doc.emit('keydown', { key: 'ArrowDown' });
+      doc.emit('keydown', { key: 'Enter' });
+      assert.deepEqual(commits, [{ id: 'a', index: 1 }]);
+      assert.deepEqual(pulses, [['slot', undefined], ['confirm', 'drop']]);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete globalThis[name]; else globalThis[name] = value; }
+    }
+  }
 });

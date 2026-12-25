@@ -4206,10 +4206,26 @@ public final class MainActivity extends Activity
             case "task.move": Sounds.play("drop"); return;
             case "list.add": Sounds.play("listAdd"); return;
             case "list.delete": Sounds.play("listDelete"); return;
-            case "list.move": Sounds.play("move"); return;
+            case "list.move": {
+                String toCatId = action.optString("categoryId", action.optString("toCategoryId", ""));
+                String listId = action.optString("id");
+                boolean sameCategory = false;
+                JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+                for (int i = 0; cats != null && i < cats.length() && !sameCategory; i++) {
+                    JSONObject c = cats.optJSONObject(i);
+                    if (c == null || !toCatId.equals(c.optString("id"))) continue;
+                    JSONArray ls = c.optJSONArray("lists");
+                    for (int j = 0; ls != null && j < ls.length(); j++) {
+                        JSONObject l = ls.optJSONObject(j);
+                        if (l != null && listId.equals(l.optString("id"))) { sameCategory = true; break; }
+                    }
+                }
+                Sounds.play(sameCategory ? "drop" : "move");
+                return;
+            }
             case "category.add": Sounds.play("categoryAdd"); return;
             case "category.delete": Sounds.play("categoryDelete"); return;
-            case "category.move": Sounds.play("listDrop"); return;
+            case "category.move": Sounds.play("drop"); return;
             case "task.images": {
                 if (action.has("add")) { Sounds.play("image"); return; }
                 if (action.has("removeId")) { Sounds.play("delete"); return; }

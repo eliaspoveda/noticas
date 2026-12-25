@@ -120,8 +120,8 @@ function attachReorderDrag({
   const vertical = category || managedList || subtask;
   // The order runs down the page for the dialogs' rows and the sidebar's category tabs, and across for lists.
   const column = vertical || tabs;
-  // A list lands with a heavier sound than the click of a task or category tab, as a bigger thing set down.
-  const dropSound = lists || managedList ? 'listDrop' : 'drop';
+  // A list card on the board lands with a heavier sound than the click of a task, note, or manager row.
+  const dropSound = lists ? 'listDrop' : 'drop';
   const idKey = managedList ? 'managedList' : subtask ? 'subtaskRow' : vertical ? 'managedCategory' : tabs ? 'category' : 'list';
   const itemSelector = managedList ? '[data-managed-list]' : subtask ? '[data-subtask-row]' : vertical ? '[data-managed-category]'
     : tabs ? '.category-tab' : '.list';

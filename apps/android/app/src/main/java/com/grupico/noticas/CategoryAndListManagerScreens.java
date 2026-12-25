@@ -344,6 +344,7 @@ final class CategoryAndListManagerScreens {
             java.util.function.BiConsumer<String, Integer> onDrop) {
         ItemTouchHelper ith = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            private int draggedFrom = -1;
             private int draggedTo = -1;
             private String draggedId = null;
             private boolean cancelled;
@@ -376,7 +377,10 @@ final class CategoryAndListManagerScreens {
                 int from = vh.getAdapterPosition();
                 int to = target.getAdapterPosition();
                 if (from < 0 || to < 0 || to >= items.size() || from >= items.size()) return false;
-                if (draggedId == null) draggedId = items.get(from).optString("id");
+                if (draggedId == null) {
+                    draggedId = items.get(from).optString("id");
+                    draggedFrom = from;
+                }
                 Collections.swap(items, from, to);
                 adapter.notifyItemMoved(from, to);
                 draggedTo = to;
@@ -393,14 +397,17 @@ final class CategoryAndListManagerScreens {
                 if (cancelled) {
                     cancelled = false;
                     draggedId = null;
+                    draggedFrom = -1;
                     draggedTo = -1;
                     onCancel.run();
                     return;
                 }
-                if (draggedId != null && draggedTo >= 0) {
+                if (draggedId != null && draggedTo >= 0 && draggedTo != draggedFrom) {
+                    if (UiStyle.hapticsOn) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                     onDrop.accept(draggedId, draggedTo);
                 }
                 draggedId = null;
+                draggedFrom = -1;
                 draggedTo = -1;
             }
         });

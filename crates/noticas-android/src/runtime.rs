@@ -46,6 +46,7 @@ pub struct RuntimeState {
     last_rotation: Mutex<Option<HashMap<String, i64>>>,
     sync_heads_unsupported: Mutex<Option<HashSet<String>>>,
     last_confirmed_lists: Mutex<Option<HashSet<String>>>,
+    answered_handovers: Mutex<Option<HashMap<String, String>>>,
 
     // From images.rs (storage full notifications & upload queue lock)
     pub(crate) told_full: AtomicBool,
@@ -78,6 +79,7 @@ impl RuntimeState {
             last_rotation: Mutex::new(None),
             sync_heads_unsupported: Mutex::new(None),
             last_confirmed_lists: Mutex::new(None),
+            answered_handovers: Mutex::new(None),
             told_full: AtomicBool::new(false),
             told_shared_full: AtomicBool::new(false),
             queue_lock: Mutex::new(()),
@@ -153,6 +155,20 @@ impl RuntimeState {
         }
         map.insert(key.to_string(), now);
         true
+    }
+
+    /// Notes that the server took a yes to the handover with this signature, so it isn't given to it again.
+    pub(crate) fn note_handover_answered(&self, sid: &str, signature: &str) {
+        hold(&self.answered_handovers)
+            .get_or_insert_with(HashMap::new)
+            .insert(sid.to_string(), signature.to_string());
+    }
+
+    pub(crate) fn handover_answered(&self, sid: &str, signature: &str) -> bool {
+        hold(&self.answered_handovers)
+            .as_ref()
+            .and_then(|m| m.get(sid))
+            .is_some_and(|s| s == signature)
     }
 
     pub(crate) fn is_sync_heads_unsupported(&self, base_url: &str) -> bool {

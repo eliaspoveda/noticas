@@ -465,13 +465,14 @@ fn sync_core(
         .is_none()
         .then(|| store.revision.as_ref().map(|rev| SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 }))
         .flatten();
-    let (shared_dirty, confirmed_lists) = crate::sharing::hydrate_and_sync_shared_with_heads(
+    let (mut shared_dirty, mut confirmed_lists) = crate::sharing::hydrate_and_sync_shared_with_heads(
         &share_session,
         &mut store,
         &local_shared_snap,
         now,
         prefetched_shared,
     );
+    shared_dirty |= crate::sharing::follow_up_handovers(&share_session, &mut store, &mut confirmed_lists, now);
     let mut follow_up_conflict = false;
     if shared_dirty {
         if store.base.is_none() {

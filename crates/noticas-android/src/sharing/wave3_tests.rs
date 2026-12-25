@@ -1435,3 +1435,214 @@ fn a_list_shared_on_its_own_moves_into_a_shared_category() {
     assert!(nth("noticas_create_category_list") < nth("noticas_delete_shared_list"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+const HANDOVER_SID: &str = "77777777-7777-4777-8777-777777777779";
+
+/// The board of `me`, with Groceries, which `owner` shares, at key version 2.
+fn store_with_groceries(me: &TestAccount, owner: &TestAccount, members: Option<Value>) -> LocalStore {
+    let mut pin = json!({ "owner": owner.acc.id, "signingKey": owner.keys.signing_public_key, "epoch": 2 });
+    if let Some(members) = members {
+        pin["members"] = members;
+    }
+    let mut ws = initial_state(Some(&me.acc.id));
+    ws.categories.push(Category {
+        id: "home".into(),
+        name: "Home".into(),
+        lists: vec![List {
+            id: "groceries".into(),
+            name: "Groceries".into(),
+            shared_id: Some(HANDOVER_SID.into()),
+            shared: Some(pin),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    LocalStore {
+        workspace: ws,
+        revision: Some("ws-1".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::from([(HANDOVER_SID.to_string(), json!({ "epoch": 2 }))]),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    }
+}
+
+/// The row of a request to take over Groceries, with a yes on it, whose handover names `people`.
+fn accepted_request(from: &TestAccount, to: &TestAccount, epoch: i64, people: &[&TestAccount], now: i64) -> Value {
+    let members: Vec<_> = people
+        .iter()
+        .map(|p| serde_json::from_value(member(p)).unwrap())
+        .collect();
+    let offer = noticas_core::shared_crypto::make_list_handover(
+        &from.keys.signing_key, HANDOVER_SID, epoch, &from.acc.id, &to.acc.id, &to.keys.signing_public_key, &members, now,
+    )
+    .unwrap();
+    json!({
+        "list_id": HANDOVER_SID, "from_owner": from.acc.id, "to_user": to.acc.id, "epoch": epoch,
+        "payload": offer.payload, "signature": offer.signature, "wrapped_challenge": offer.wrapped_challenge,
+        "expires_at": "2027-01-20T00:00:00Z", "accepted_at": "2027-01-14T00:00:00Z", "declined_at": Value::Null
+    })
+}
+
+fn member(who: &TestAccount) -> Value {
+    json!({ "id": who.acc.id, "email": who.acc.email, "role": "editor", "publicKey": who.keys.public_key })
+}
+
+#[test]
+fn an_owner_signs_a_handover_again_once_the_list_has_moved_on() {
+    let _serial = crate::hold_test_serial();
+    let now = 1_800_000_000_000i64;
+    let pat = make_account("11111111-1111-4111-8111-1111111111a1", "pat@test.local");
+    let sam = make_account("22222222-2222-4222-8222-2222222222a2", "sam@test.local");
+    let kim = make_account("33333333-3333-4333-8333-3333333333a3", "kim@test.local");
+    let (key, _) = new_list_key(2).unwrap();
+    let grant = make_list_grant(
+        &key,
+        &pat.keys.signing_key,
+        &GrantSubject {
+            list_id: HANDOVER_SID,
+            epoch: 2,
+            owner_id: &pat.acc.id,
+            recipient_id: &pat.acc.id,
+            recipient_public_key: &pat.keys.public_key,
+            role: "owner",
+            kind: GrantKind::List,
+        },
+    )
+    .unwrap();
+    let grant = json!([{
+        "list_id": HANDOVER_SID, "user_id": pat.acc.id, "epoch": 2, "role": "owner", "wrapped_key": grant.wrapped_key,
+        "signature": grant.signature, "accepted_at": "2026-01-01T00:00:00Z"
+    }]);
+    let heirs = json!([{ "user_id": sam.acc.id, "signing_key": sam.keys.signing_public_key }]);
+    // Kim was on the list when Sam was asked, and has left since, which changed the key.
+    let request = Arc::new(Mutex::new(accepted_request(&pat, &sam, 1, &[&sam, &kim], now)));
+    let asked: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let (request_h, asked_h) = (Arc::clone(&request), Arc::clone(&asked));
+    let base_url = spawn_mock(move |_, path, body| {
+        if path.starts_with("/rest/v1/noticas_list_handover_requests") {
+            return (200, json!([*request_h.lock().unwrap()]).to_string());
+        }
+        if path.starts_with("/rest/v1/noticas_list_members") {
+            return (200, grant.to_string());
+        }
+        if path == "/rest/v1/rpc/noticas_list_heir" {
+            return (200, heirs.to_string());
+        }
+        if path == "/rest/v1/rpc/noticas_ask_to_take_list" {
+            let p: Value = serde_json::from_str(body).unwrap();
+            let mut row = request_h.lock().unwrap();
+            for (field, sent) in [("epoch", "p_epoch"), ("payload", "p_payload"), ("signature", "p_signature"), ("wrapped_challenge", "p_wrapped_challenge")] {
+                row[field] = p[sent].clone();
+            }
+            asked_h.lock().unwrap().push(p);
+            return (200, "null".to_string());
+        }
+        (200, "[]".to_string())
+    });
+    let dir = std::env::temp_dir();
+    let client = SupabaseClient::new(&base_url, "key");
+    let session = ShareSession { dir: &dir, acc: &pat.acc, ws_key: &pat.ws_key, client: &client, token: "tok" };
+    let mut store = store_with_groceries(&pat, &pat, Some(json!([member(&sam)])));
+
+    // A list this device couldn't bring in step with the server is not at rest.
+    follow_up_handovers(&session, &mut store, &mut HashSet::new(), now);
+    assert!(asked.lock().unwrap().is_empty());
+
+    let mut confirmed = HashSet::from([HANDOVER_SID.to_string()]);
+    assert!(!follow_up_handovers(&session, &mut store, &mut confirmed, now + 61_000));
+    {
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!((&asked[0]["p_renew"], &asked[0]["p_epoch"], &asked[0]["p_to"]), (&json!(true), &json!(2), &json!(sam.acc.id)));
+        let handover = noticas_core::shared_crypto::open_list_handover_request(
+            asked[0]["p_payload"].as_str().unwrap(), asked[0]["p_signature"].as_str().unwrap(), HANDOVER_SID, &pat.acc.id, &pat.keys.signing_public_key,
+        )
+        .unwrap();
+        assert_eq!(handover.members.iter().map(|m| m.email.as_str()).collect::<Vec<_>>(), ["sam@test.local"]);
+    }
+    // The list hasn't moved on from this one, so it stands.
+    follow_up_handovers(&session, &mut store, &mut confirmed, now + 122_000);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_waiting_yes_is_sent_again_for_the_newer_handover_and_the_list_becomes_this_accounts() {
+    let _serial = crate::hold_test_serial();
+    let _ = take_gone_notices();
+    let now = 1_800_000_000_000i64;
+    let pat = make_account("11111111-1111-4111-8111-1111111111b1", "pat@test.local");
+    let sam = make_account("22222222-2222-4222-8222-2222222222b2", "sam@test.local");
+    let kim = make_account("33333333-3333-4333-8333-3333333333b3", "kim@test.local");
+    struct Srv {
+        request: Value,
+        answer: (u16, Value),
+        yeses: Vec<Value>,
+    }
+    let srv = Arc::new(Mutex::new(Srv {
+        request: accepted_request(&pat, &sam, 2, &[&sam, &kim], now),
+        answer: (200, json!("waiting")),
+        yeses: Vec::new(),
+    }));
+    let srv_h = Arc::clone(&srv);
+    let base_url = spawn_mock(move |_, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        if path.starts_with("/rest/v1/noticas_list_handover_requests") {
+            return (200, json!([st.request]).to_string());
+        }
+        if path == "/rest/v1/rpc/noticas_answer_list_handover" {
+            st.yeses.push(serde_json::from_str(body).unwrap());
+            return (st.answer.0, st.answer.1.to_string());
+        }
+        (200, "[]".to_string())
+    });
+    let dir = std::env::temp_dir();
+    let client = SupabaseClient::new(&base_url, "key");
+    let session = ShareSession { dir: &dir, acc: &sam.acc, ws_key: &sam.ws_key, client: &client, token: "tok" };
+    let mut store = store_with_groceries(&sam, &pat, None);
+    let mut minute = 0;
+    let mut look = |store: &mut LocalStore| {
+        minute += 1;
+        follow_up_handovers(&session, store, &mut HashSet::from([HANDOVER_SID.to_string()]), now + minute * 61_000)
+    };
+
+    // A yes the server took for this handover is not given to it again.
+    look(&mut store);
+    look(&mut store);
+    assert_eq!(srv.lock().unwrap().yeses.len(), 1);
+
+    // One nobody but the owner could have signed is never answered.
+    srv.lock().unwrap().request = {
+        let mut forged = accepted_request(&kim, &sam, 2, &[&sam], now);
+        forged["from_owner"] = json!(pat.acc.id);
+        forged
+    };
+    look(&mut store);
+    assert_eq!(srv.lock().unwrap().yeses.len(), 1);
+
+    // The owner's device signs again, but Sam's storage is full: he is told once, and it is tried again.
+    {
+        let mut st = srv.lock().unwrap();
+        st.request = accepted_request(&pat, &sam, 2, &[&sam], now);
+        st.answer = (400, json!({ "code": "NL005", "message": "Image storage is full" }));
+    }
+    look(&mut store);
+    assert!(!look(&mut store));
+    assert_eq!(srv.lock().unwrap().yeses.len(), 3);
+    let told = take_gone_notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0]["message"].as_str().unwrap().contains("“Groceries”"));
+
+    // He makes room, and it goes through by itself.
+    srv.lock().unwrap().answer = (200, json!("taken"));
+    assert!(look(&mut store));
+    let st = srv.lock().unwrap();
+    let yes = st.yeses.last().unwrap();
+    assert_eq!(yes["p_signature"], st.request["signature"]);
+    assert!(yes["p_challenge"].is_string() && yes["p_to_signature"].is_string());
+    let pin = list_pin(find_list_by_shared_id(&store.workspace, HANDOVER_SID).unwrap()).unwrap();
+    assert_eq!((pin.owner.as_str(), pin.handed_over.unwrap().owner.as_str()), (sam.acc.id.as_str(), pat.acc.id.as_str()));
+    assert!(store.pending);
+}

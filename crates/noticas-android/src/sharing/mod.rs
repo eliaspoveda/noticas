@@ -29,6 +29,7 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 pub use actions::execute_share_action;
+pub(crate) use handover::follow_up_handovers;
 pub use hydrate::hydrate_and_sync_shared;
 pub(crate) use hydrate::hydrate_and_sync_shared_with_heads;
 pub(crate) use noticas_remote::timestamp_ms;

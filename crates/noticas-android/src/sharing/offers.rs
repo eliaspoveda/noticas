@@ -1,8 +1,7 @@
-use super::handover::handle_decline_handover_offer;
+use super::handover::{handle_decline_handover_offer, say_yes, take_list, YesError};
 use super::invites::fetch_names_map;
-use super::rotation::rotate_shared_list_key;
 use super::{
-    cat_pin, find_cat_by_shared_id, find_list_by_shared_id, find_list_by_shared_id_mut,
+    cat_pin, find_cat_by_shared_id, find_list_by_shared_id,
     format_share_http_error, list_pin, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
     MAX_LISTS_PER_CATEGORY,
 };
@@ -12,12 +11,12 @@ use noticas_core::crypto::is_account_public_key;
 use noticas_core::model::{is_shared_category, Category, List};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
-    accept_list_handover, decrypt_shared_category, decrypt_shared_list, open_list_grant,
+    decrypt_shared_category, decrypt_shared_list, open_list_grant,
     open_list_handover_request, GrantKind, GrantSubject,
 };
 use noticas_core::shared_list::{read_shared_category, read_shared_list};
 use noticas_remote::{
-    decrypt_and_read_category_row, decrypt_and_read_list_row, CategoryMemberRow, HandedOverPin,
+    decrypt_and_read_category_row, decrypt_and_read_list_row, CategoryMemberRow,
     ListMemberRow, SharedCategoryRow, SharedListRow, SharedPin,
 };
 use serde_json::{json, Map, Value};
@@ -472,75 +471,15 @@ pub(super) fn handle_accept_offer(
             let Some(row) = reqs.first() else {
                 return err_json("Handover request is no longer open.");
             };
-            let payload = row.get("payload").and_then(|v| v.as_str()).unwrap_or("");
-            let sig = row.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-            let wrapped_challenge = row.get("wrapped_challenge").and_then(|v| v.as_str());
-            let req_ep = row.get("epoch").and_then(|v| v.as_i64()).unwrap_or(0);
-            let accepted = match accept_list_handover(
-                payload,
-                sig,
-                wrapped_challenge,
-                sid,
-                &pin.owner,
-                &pin.signing_key,
-                &acc.id,
-                &keys.public_key,
-                &keys.signing_public_key,
-                &keys.private_key,
-                &keys.signing_key,
-                now,
-            ) {
-                Ok(a) => a,
-                Err(_) => return err_json("Handover signature could not be verified."),
-            };
-            let handover = accepted.handover;
-            if handover.epoch != req_ep {
-                return err_json("Handover request does not match this account.");
-            }
-            let mut rpc_body = json!({
-                "p_list_id": sid,
-                "p_accept": true,
-                "p_signature": sig,
-                "p_payload": payload,
-            });
-            if let (Some(to_sig), Some(chal)) = (accepted.to_signature, accepted.challenge) {
-                rpc_body["p_to_signature"] = Value::String(to_sig);
-                rpc_body["p_challenge"] = Value::String(chal);
-            }
-            let ans = match client.rpc(token, "noticas_answer_list_handover", &rpc_body) {
+            let (status, handover) = match say_yes(&ctx.remote(), sid, &pin, row) {
                 Ok(v) => v,
-                Err(e) => return err_json(&format_share_http_error(&e)),
-            };
-            let status = ans.as_str().unwrap_or("taken").to_string();
-            if status == "taken" {
-                let members: Vec<Value> = handover
-                    .members
-                    .iter()
-                    .filter(|m| m.id != acc.id)
-                    .filter_map(|m| serde_json::to_value(m).ok())
-                    .collect();
-                if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-                    lm.shared = Some(
-                        SharedPin {
-                            owner: acc.id.clone(),
-                            signing_key: keys.signing_public_key.clone(),
-                            epoch: handover.epoch,
-                            members: Some(members),
-                            viewer: None,
-                            category: None,
-                            handed_over: Some(HandedOverPin {
-                                owner: pin.owner.clone(),
-                                signing_key: pin.signing_key.clone(),
-                                epoch: handover.epoch,
-                            }),
-                            extra: Default::default(),
-                        }
-                        .to_value(),
-                    );
+                Err(YesError::Unverified) => {
+                    return err_json("Handover signature could not be verified.")
                 }
-                store.pending = true;
-                // Rotate key immediately so new owner issues their own epoch+1 key
-                let _ = rotate_shared_list_key(&ctx.remote(), store, sid, &[]);
+                Err(YesError::Refused(e)) => return err_json(&format_share_http_error(&e)),
+            };
+            if status == "taken" {
+                take_list(&ctx.remote(), store, sid, &pin, &handover);
             }
             sync_and_return_board(
                 &ctx.session(),

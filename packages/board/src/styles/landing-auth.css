@@ -57,7 +57,8 @@
 .mouse-hover .landing-header .landing-theme:hover { color:var(--ink) }
 .landing-header .landing-get-app {
   display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-md); padding-inline:var(--space-3) var(--space-4);
-  border:1px solid var(--accent); color:var(--accent-text); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
+  border:1px solid var(--accent); border-radius:var(--radius-control); color:var(--accent-text); font-size:var(--text-md); font-weight:600;
+  white-space:nowrap; text-decoration:none
 }
 .landing-header .landing-get-app svg { width:18px; height:18px; stroke-width:2 }
 .mouse-hover .landing-header .landing-get-app:hover { background:var(--accent-tint-strong) }
@@ -254,7 +255,8 @@
 .landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5) }
 .landing-demo-tab,.landing-demo-tool {
   display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:var(--space-2-5);
-  min-height:var(--control-md); padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
+  min-height:var(--control-md); padding-inline:var(--space-2-5); border-radius:var(--radius-control); color:var(--ink);
+  font-size:var(--text-md); white-space:nowrap
 }
 .landing-demo-tab svg,.landing-demo-tool svg { width:18px; height:18px; justify-self:center }
 .landing-demo-tab>span,.landing-demo-tool>span { overflow:hidden; text-overflow:ellipsis }
@@ -281,8 +283,9 @@
 .landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
 .landing-demo-list ul { margin:0; padding:0; list-style:none }
 .landing-demo-tasks:empty { display:none }
+.landing-demo-tasks { border-radius:var(--radius-card) }
 .landing-demo-tasks:has(li) { padding-block:var(--space-2); background:var(--surface) }
-.landing-demo-add,.landing-demo-completed { background:var(--surface) }
+.landing-demo-add,.landing-demo-completed { border-radius:var(--radius-card); background:var(--surface) }
 .landing-demo-add,.landing-demo-task,.landing-demo-completed {
   display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
   min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
@@ -299,17 +302,17 @@
    selected tasks stacked behind it, each keeping an edge so it reads as its own card. */
 .landing-demo-carry { position:absolute; inset:0 auto auto 0; z-index:1; transform-origin:top left }
 .landing-demo-ghost {
-  position:relative; background:linear-gradient(var(--hover-highlight) 0 0),var(--surface); box-shadow:0 16px 35px #0005
+  position:relative; border-radius:var(--radius-card); background:linear-gradient(var(--hover-highlight) 0 0),var(--surface); box-shadow:0 16px 35px #0005
 }
-.landing-demo-follower { position:absolute; inset:0; z-index:-1; box-shadow:inset 0 0 0 1px var(--line),0 8px 20px #0004 }
+.landing-demo-follower { position:absolute; inset:0; z-index:-1; border-radius:var(--radius-card); box-shadow:inset 0 0 0 1px var(--line),0 8px 20px #0004 }
 /* How many tasks the card carries. */
 .landing-demo-count {
   position:absolute; inset-block:0; inset-inline-end:var(--space-2); margin-block:auto; block-size:1.5em; min-inline-size:1.5em;
   padding:0 var(--space-1); line-height:1.5em; text-align:center; font-size:var(--text-sm,.75rem); font-weight:700;
-  font-variant-numeric:tabular-nums; background:var(--primary-fill); color:var(--primary-ink)
+  font-variant-numeric:tabular-nums; border-radius:var(--radius-chip); background:var(--primary-fill); color:var(--primary-ink)
 }
 .landing-demo-box {
-  display:grid; place-items:center; width:16px; height:16px; margin-inline-start:1px;
+  display:grid; place-items:center; width:16px; height:16px; margin-inline-start:1px; border-radius:var(--radius-check);
   box-shadow:inset 0 0 0 1.8px var(--task-ink); transition:box-shadow var(--duration-fast)
 }
 .landing-demo-box svg { width:16px; height:16px; stroke-width:2.4; overflow:visible; scale:1.35 }
@@ -325,7 +328,7 @@
 .landing-demo-task.completing .landing-demo-box { position:relative; animation:landing-demo-pop 380ms var(--ease) }
 .landing-demo-task.completing .landing-demo-box path { animation:check-draw var(--duration-medium) 34ms ease-out both }
 .landing-demo-task.completing .landing-demo-box::after {
-  content:""; position:absolute; inset:-1px; border:1px solid var(--task-ink);
+  content:""; position:absolute; inset:-1px; border:1px solid var(--task-ink); border-radius:var(--radius-check);
   animation:check-ripple 400ms 34ms var(--ease) both
 }
 .landing-demo-task.completing .landing-demo-box::before {
@@ -362,7 +365,7 @@
 /* Each note is a card of its own: its title heavier than the start of its text, which is cut after a
    few lines. */
 .landing-demo-notes { display:grid; gap:var(--space-2) }
-.landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
+.landing-demo-note { padding:var(--space-3) var(--space-2); border-radius:var(--radius-card); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
 .landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
 .landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0; font-size:var(--text-sm) }
 .landing-demo-completed { min-height:var(--control-md); margin:0; color:var(--muted); transform-origin:left center }

@@ -77,8 +77,8 @@ impl Default for ThemePrefs {
     fn default() -> Self {
         Self {
             mode: "auto".to_string(),
-            light: "catppuccin-latte".to_string(),
-            dark: "tokyo-night".to_string(),
+            light: "noticas-light".to_string(),
+            dark: "noticas-dark".to_string(),
             corners: default_corners(),
             font: default_font(),
         }

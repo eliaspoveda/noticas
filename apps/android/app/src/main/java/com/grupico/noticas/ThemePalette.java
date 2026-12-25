@@ -5,15 +5,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * All 25 Noticas colour themes (6 light, 19 dark) with exact hex values and Omarchy CSS role tokens
+ * All 27 Noticas colour themes (7 light, 20 dark) with exact hex values and Omarchy CSS role tokens
  * from `packages/board/src/styles.css`. Pure integer ARGB arithmetic so palette resolution has zero
  * runtime parsing cost and works in host JVM unit tests.
  */
 public final class ThemePalette {
     /**
-     * Optional shape & surface treatment for a theme. All 25 Omarchy themes share {@link #OMARCHY}
-     * (0dp corners, 2dp accent-framed panels, no drop shadow or blur); future themes can supply
-     * rounded corners, elevation, gradient endpoints, or dialog window blur without changing UI code.
+     * Optional shape & surface treatment for a theme. Omarchy themes share {@link #OMARCHY}
+     * (0dp corners, 2dp accent-framed panels, no drop shadow or blur); Noticas's own set rounded
+     * corners and Sans, and others could add elevation, gradient endpoints, or dialog window blur
+     * without changing UI code.
      */
     public static final class Surface {
         public static final Surface OMARCHY = new Surface(0f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0, 0, 0f, "mono");
@@ -231,18 +232,24 @@ public final class ThemePalette {
 
     // @generated:themes:start
     public static final String[] LIGHT_IDS = {
-            "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa"
+            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa"
     };
 
     public static final String[] DARK_IDS = {
-            "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
+            "noticas-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
     };
 
     private static final Map<String, ThemePalette> ALL;
 
     static {
         Map<String, ThemePalette> m = new LinkedHashMap<>();
-        // 6 Light palettes
+        // 7 Light palettes
+        put(m, "noticas-light", "Noticas Light", false,
+                0xFFffffff, 0xFFf0f3f8, 0xFFedf1f8, 0xFFd9e1f5, 0xFFc6cede, 0xFF1c2435,
+                0xFF3158d8, 0xFF2a4dc4, 0xFFb3262f, 0xFF2f9467, 0xFF1d6b48,
+                0xFFf6c851, 0xFF211600,
+                74, 90, 85, 57, 10, 6,
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
         put(m, "catppuccin-latte", "Catppuccin Latte", false,
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFb90a31, 0xFF40a02b, 0xFF1b6a03,
@@ -275,7 +282,13 @@ public final class ThemePalette {
                 80, 90, 85, 59, 12, 10,
                 new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
 
-        // 19 Dark palettes
+        // 20 Dark palettes
+        put(m, "noticas-dark", "Noticas Dark", true,
+                0xFF1a1e29, 0xFF10131b, 0xFF252b39, 0xFF2d3752, 0xFF3f4963, 0xFFdee4f0,
+                0xFF8caaff, 0xFF8caaff, 0xFFf69490, 0xFF7fd0a2, 0xFF7fd0a2,
+                0xFFedc264, 0xFF211600,
+                74, 90, 85, 46, 8, 0,
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
         put(m, "tokyo-night", "Tokyo Night", true,
                 0xFF1a1b26, 0xFF13141c, 0xFF24283b, 0xFF292e42, 0xFF414868, 0xFFa9b1d6,
                 0xFF7aa2f7, 0xFF7aa2f7, 0xFFf7768e, 0xFF9ece6a, 0xFF9ece6a,
@@ -405,7 +418,7 @@ public final class ThemePalette {
 
     public static ThemePalette byId(String id) {
         ThemePalette found = ALL.get(id);
-        return found != null ? found : ALL.get("catppuccin-latte");
+        return found != null ? found : ALL.get("noticas-light");
     }
 
     public static ThemePalette resolve(String mode, String lightId, String darkId, boolean systemDark) {
@@ -422,7 +435,7 @@ public final class ThemePalette {
         boolean useDark = "dark".equals(mode) || ("auto".equals(mode) && systemDark);
         String chosen = useDark ? darkId : lightId;
         ThemePalette p = ALL.get(chosen);
-        if (p == null) p = ALL.get(useDark ? "tokyo-night" : "catppuccin-latte");
+        if (p == null) p = ALL.get(useDark ? "noticas-dark" : "noticas-light");
         return p.withAppearance(corners, font);
     }
 }

@@ -119,7 +119,7 @@
   /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
-/* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
+/* Noticas Light and Noticas Dark, the defaults, and Rosa Miri are Noticas's own. The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
    colours come only from those roles, so adding a theme is copying its file. Where Omarchy's backgrounds are too close
    for lists to stand out from the page, as in the near-black themes, they are spread apart. Where Omarchy's accent, red or green is too
    pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
@@ -268,13 +268,22 @@
     --chrome-backdrop-filter:none
   }
 }
-/* Until the saved theme loads, the defaults' background and text follow the system. */
+/* Until the saved theme loads, the defaults' background, text and font follow the system. */
 :root:not([data-palette]) {
-  --theme-background:light-dark(#eff1f5,#1a1b26);
-  --theme-dark-background:light-dark(#e3e4e8,#13141c);
-  --theme-foreground:light-dark(#4c4f69,#a9b1d6)
+  --theme-background:light-dark(#ffffff,#1a1e29);
+  --theme-dark-background:light-dark(#f0f3f8,#10131b);
+  --theme-foreground:light-dark(#1c2435,#dee4f0);
+  --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 /* @generated:themes:start */
+[data-palette="noticas-light"] {
+  --theme-accent:#3158d8; --theme-selection:#d9e1f5; --theme-muted:#c6cede;
+  --theme-background:#ffffff; --theme-dark-background:#f0f3f8; --theme-lighter-background:#edf1f8;
+  --theme-foreground:#1c2435;
+  --theme-red:#cf3a40; --theme-yellow:#f6c851; --theme-green:#2f9467;
+  --theme-accent-text:#2a4dc4; --theme-red-text:#b3262f; --theme-green-text:#1d6b48; --theme-detail-strength:74%; --theme-quiet-strength:57%; --theme-open-category-strength:6%;
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+}
 [data-palette="catppuccin-latte"] {
   --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
   --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
@@ -316,6 +325,14 @@
   --theme-foreground:#5b2c4a;
   --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
   --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+}
+[data-palette="noticas-dark"] {
+  --theme-accent:#8caaff; --theme-selection:#2d3752; --theme-muted:#3f4963;
+  --theme-background:#1a1e29; --theme-dark-background:#10131b; --theme-lighter-background:#252b39;
+  --theme-foreground:#dee4f0;
+  --theme-red:#f4837f; --theme-yellow:#edc264; --theme-green:#7fd0a2;
+  --theme-red-text:#f69490; --theme-detail-strength:74%; --theme-quiet-strength:46%; --theme-highlight-strength:8%;
   --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 [data-palette="tokyo-night"] {

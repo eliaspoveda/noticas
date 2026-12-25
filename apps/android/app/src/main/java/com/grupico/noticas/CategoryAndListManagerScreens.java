@@ -896,7 +896,7 @@ final class CategoryAndListManagerScreens {
 
         Button cancel = new Button(ctx);
         cancel.setText("Cancel");
-        UiStyle.styleTextButton(cancel, ctx, p.foreground, fonts);
+        UiStyle.styleTextButton(cancel, ctx, p, p.foreground, fonts);
         cancel.setBackground(UiStyle.pressedControl(ctx, p));
         cancel.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
         cancel.setMinHeight(UiStyle.dp(ctx, 44));
@@ -1107,7 +1107,7 @@ final class CategoryAndListManagerScreens {
 
         Button cancel = new Button(ctx);
         cancel.setText("Cancel");
-        UiStyle.styleTextButton(cancel, ctx, p.foreground, fonts);
+        UiStyle.styleTextButton(cancel, ctx, p, p.foreground, fonts);
         cancel.setTypeface(fonts.regular);
         cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         cancel.setOnClickListener(v -> d.cancel());

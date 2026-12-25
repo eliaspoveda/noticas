@@ -528,7 +528,7 @@ body.category-manager-open #desktop-category-manage,
   position:absolute; z-index:2; inset-block-start:max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2));
   inset-inline-end:var(--task-menu-inset);
   width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0;
-  border-radius:0
+  border-radius:var(--radius-control)
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title { --task-title-buttons:1 }
@@ -770,7 +770,7 @@ body.category-manager-open #desktop-category-manage,
 .task.completed .task-link-pill { color:var(--subtle) }
 @media(forced-colors:active) { .task-link-pill { border:1px solid ButtonBorder; color:LinkText } }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }
-.empty-board-button { min-height:56px; padding:var(--space-3-5) var(--space-7); gap:var(--space-2-5); border-radius:0; font-size:var(--text-lg) }
+.empty-board-button { min-height:56px; padding:var(--space-3-5) var(--space-7); gap:var(--space-2-5); border-radius:var(--radius-control); font-size:var(--text-lg) }
 .empty-board-button svg { width:22px; height:22px }
 .empty-board-button[hidden] { visibility:hidden }
 /* Like the startup status, the loading status appears only if the lists take a moment. */
@@ -861,7 +861,7 @@ body.category-manager-open #desktop-category-manage,
 .task-reminder-prompt>div { min-height:0; overflow:hidden; padding-inline:var(--space-2) }
 .task-inline-reminder {
   justify-content:flex-start; gap:calc(var(--task-ring-offset) - var(--space-2)); width:100%; min-height:var(--control-sm); margin-top:var(--space-0-5);
-  padding:0; border-radius:0; color:var(--task-placeholder); font-size:var(--text-md); line-height:20px; text-align:start
+  padding:0; border-radius:var(--radius-control); color:var(--task-placeholder); font-size:var(--text-md); line-height:20px; text-align:start
 }
 .task-inline-reminder>svg {
   flex:none; width:16px; height:16px;

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="workspace_background">#13141C</color>
+    <color name="workspace_background">#10131B</color>
     <style name="Theme.Noticas" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/workspace_background</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:colorAccent">#7AA2F7</item>
+        <item name="android:colorAccent">#8CAAFF</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

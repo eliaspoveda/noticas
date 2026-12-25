@@ -4,6 +4,9 @@
      A test keeps these in step with styles.css. -->
 <resources>
     <!-- @generated:theme-accents:start -->
+    <style name="ThemeOverlay.Noticas.NoticasLight" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#2A4DC4</item>
+    </style>
     <style name="ThemeOverlay.Noticas.CatppuccinLatte" parent="android:ThemeOverlay.Material.Light">
         <item name="android:colorAccent">#024EDC</item>
     </style>
@@ -21,6 +24,9 @@
     </style>
     <style name="ThemeOverlay.Noticas.MiriRosa" parent="android:ThemeOverlay.Material.Light">
         <item name="android:colorAccent">#BA1459</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.NoticasDark" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#8CAAFF</item>
     </style>
     <style name="ThemeOverlay.Noticas.TokyoNight" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#7AA2F7</item>

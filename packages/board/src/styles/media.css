@@ -254,7 +254,7 @@
 .image-drop { outline:2px dashed var(--focus); outline-offset:-2px }
 /* A picture dragged from a card: a small copy follows the pointer, and the picture dims where it was. */
 .picture-drag-ghost {
-  position:fixed; z-index:var(--layer-drag); inset:0 auto auto 0; width:72px; height:72px; margin:-36px 0 0 -36px;
+  position:fixed; z-index:var(--layer-drag); inset:0 auto auto 0; width:72px; height:72px; margin:-36px 0 0 -36px; border-radius:var(--radius-card);
   background:var(--hover) center/cover no-repeat; box-shadow:0 8px 24px rgb(0 0 0 / 35%); opacity:.92; rotate:-3deg;
   pointer-events:none
 }

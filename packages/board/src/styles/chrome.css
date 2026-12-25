@@ -343,7 +343,7 @@
 .board-end-actions { display:none; flex:none; flex-direction:column; align-items:flex-start }
 .board-add-list {
   display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
-  height:60px; padding:0 var(--list-inset); border-radius:0;
+  height:60px; padding:0 var(--list-inset); border-radius:var(--radius-control);
   color:var(--quiet-text); font-size:var(--text-lg); font-weight:600; white-space:nowrap
 }
 .board-add-list svg { width:20px; height:20px; flex:none }

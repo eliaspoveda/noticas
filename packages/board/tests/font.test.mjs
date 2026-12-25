@@ -101,10 +101,15 @@ test('cross-tab storage updates sync the font preference', () => {
   assert.equal(dataset.font, 'mono');
 });
 
-test('Rosa Miri defaults to Plus Jakarta Sans in CSS tokens and user overrides set data-font rules', () => {
+test('Noticas Light, Noticas Dark and Rosa Miri default to Plus Jakarta Sans in CSS tokens and user overrides set data-font rules', () => {
   const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
   assert.match(themesCss, /font-family:"Plus Jakarta Sans"/);
-  assert.match(themesCss, /\[data-palette="miri-rosa"\]\s*\{[^}]*--theme-font:var\(--font-sans\);\s*--theme-font-scale:1px;\s*--theme-font-optical-offset:0px/);
+  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa']) {
+    assert.match(
+      themesCss,
+      new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-font:var\\(--font-sans\\);\\s*--theme-font-scale:1px;\\s*--theme-font-optical-offset:0px`),
+    );
+  }
   assert.match(themesCss, /:root\[data-font="mono"\],:root\[data-font="mono"\]\s+\[data-palette\]\s*\{[^}]*--font:var\(--font-mono\);\s*--font-scale:0px;\s*--font-optical-offset:1px/);
   assert.match(themesCss, /:root\[data-font="sans"\],:root\[data-font="sans"\]\s+\[data-palette\]\s*\{[^}]*--font:var\(--font-sans\);\s*--font-scale:1px;\s*--font-optical-offset:0px/);
 });

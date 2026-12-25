@@ -90,6 +90,19 @@ for (const [mode, palettes] of Object.entries(colorThemes)) {
   }
 }
 
+// Omarchy's own colours leave some themes short on these, but the defaults are ours to set.
+test('the default themes also keep a selected task and quiet icons on highlighted rows readable', () => {
+  for (const palette of [themeManifest.defaults.light, themeManifest.defaults.dark]) {
+    const { color } = themeColors(palette);
+    for (const role of ['task-ink', 'task-detail-ink', 'muted', 'accent-text', 'red-text', 'green-text']) {
+      const ratio = contrast(color(role), color('accent-selected'));
+      assert.ok(ratio >= text, `${palette}: ${role} on a selected task is ${ratio.toFixed(2)}:1, needs ${text}:1`);
+    }
+    const ratio = contrast(color('quiet-icon'), over(color('hover-highlight'), color('surface')));
+    assert.ok(ratio >= edge, `${palette}: quiet icons on highlighted rows are ${ratio.toFixed(2)}:1, need ${edge}:1`);
+  }
+});
+
 // CIE lightness, from 0 for black to 100 for white: near black, a contrast ratio hides how close two colours look.
 function lightness(colour) {
   const luminance = contrast(colour, [0, 0, 0, 1]) * .05 - .05;

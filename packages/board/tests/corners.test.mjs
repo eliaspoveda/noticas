@@ -116,12 +116,21 @@ test('scrollbars, list tab underlines, and drag ghosts follow corner radius toke
   assert.match(dialogsCss, /\.board>\.list::after\s*\{[^}]*border:2px solid color-mix\(in srgb,var\(--accent\) 45%,var\(--paper\)\)[^}]*border-radius:var\(--radius-card\)/);
 });
 
-test('Rosa Miri and Solitude default to rounded corners in CSS tokens', () => {
+test('Noticas Light, Noticas Dark, Rosa Miri and Solitude default to rounded corners in CSS tokens', () => {
   const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
-  for (const palette of ['miri-rosa', 'solitude']) {
+  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'solitude']) {
     assert.match(
       themesCss,
       new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:6px;\\s*--theme-radius-card:6px;\\s*--theme-radius-panel:6px;\\s*--theme-radius-chip:4px;\\s*--theme-radius-check:4px`),
     );
   }
+});
+
+test("the landing page's sample board follows corner radius tokens", () => {
+  const landingCss = readFileSync(new URL('../src/styles/landing-auth.css', import.meta.url), 'utf8');
+  for (const [selector, token] of [
+    ['\\.landing-header \\.landing-get-app', 'control'], ['\\.landing-demo-tab,\\.landing-demo-tool', 'control'],
+    ['\\.landing-demo-tasks', 'card'], ['\\.landing-demo-add,\\.landing-demo-completed', 'card'], ['\\.landing-demo-note', 'card'],
+    ['\\.landing-demo-ghost', 'card'], ['\\.landing-demo-box', 'check'],
+  ]) assert.match(landingCss, new RegExp(`\\n${selector}\\s*\\{[^}]*border-radius:var\\(--radius-${token}\\)`), selector);
 });

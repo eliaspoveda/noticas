@@ -18,6 +18,31 @@ test('all web and Android theme files stay in sync with packages/core/src/themes
   assert.deepEqual(syncThemes({ write: false }), []);
 });
 
+// What shows before a theme is chosen is written by hand in each of these, outside the generated sections.
+test('the default themes and their startup colours match packages/core/src/themes.json everywhere', () => {
+  const { defaults, themes } = JSON.parse(read('../../../packages/core/src/themes.json'));
+  const light = themes.find(theme => theme.id === defaults.light);
+  const dark = themes.find(theme => theme.id === defaults.dark);
+  assert.equal(light?.mode, 'light');
+  assert.equal(dark?.mode, 'dark');
+  const has = (path, ...parts) => {
+    const text = read(path).toLowerCase();
+    for (const part of parts) assert.ok(text.includes(part.toLowerCase()), `${path} has ${part}`);
+  };
+  has('../../../packages/board/src/theme.js', `light: '${light.id}', dark: '${dark.id}'`);
+  has('../../../crates/noticas-android/src/store/mod.rs', `light: "${light.id}"`, `dark: "${dark.id}"`);
+  has('../app/src/main/java/com/grupico/noticas/MainActivity.java', `lightTheme = "${light.id}"`, `darkTheme = "${dark.id}"`, `byId("${light.id}")`);
+  has('../app/src/main/java/com/grupico/noticas/ThemePalette.java', `ALL.get("${light.id}")`, `useDark ? "${dark.id}" : "${light.id}"`);
+  has('../../../packages/board/src/styles/tokens-themes.css', ...['background', 'darkBackground', 'foreground']
+    .map(role => `light-dark(${light.colors[role]},${dark.colors[role]})`));
+  has('../../../packages/board/index.html', `content="${light.colors.darkBackground}"`, `content="${dark.colors.darkBackground}"`);
+  has('../../web/manifest.webmanifest', `"background_color": "${dark.colors.darkBackground}"`, `"theme_color": "${dark.colors.darkBackground}"`);
+  for (const [path, theme] of [['values', light], ['values-night', dark]]) {
+    has(`../app/src/main/res/${path}/styles.xml`, `name="workspace_background">${theme.colors.darkBackground}<`,
+      `colorAccent">${theme.readable?.accentText ?? theme.colors.accent}<`);
+  }
+});
+
 test("Android's own controls take each theme's highlight colour and light or dark look", () => {
   for (const [mode, palettes] of Object.entries(colorThemes)) {
     for (const palette of palettes) {

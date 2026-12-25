@@ -247,7 +247,7 @@ final class SharingDialogs {
         actions.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
         Button cancel = new Button(ctx);
         cancel.setText("Cancel");
-        UiStyle.styleTextButton(cancel, ctx, p.foreground, fonts);
+        UiStyle.styleTextButton(cancel, ctx, p, p.foreground, fonts);
         cancel.setBackground(UiStyle.pressedControl(ctx, p));
         cancel.setMinHeight(UiStyle.dp(ctx, 44));
         cancel.setMinimumHeight(UiStyle.dp(ctx, 44));
@@ -493,7 +493,7 @@ final class SharingDialogs {
                         if (isOwner) {
                             Button purgeBtn = new Button(ctx);
                             purgeBtn.setText("Delete forever");
-                            UiStyle.styleTextButton(purgeBtn, ctx, p.danger, fonts);
+                            UiStyle.styleTextButton(purgeBtn, ctx, p, p.danger, fonts);
                             purgeBtn.setOnClickListener(v -> UiStyle.showConfirmDialog(
                                     ctx, p, fonts,
                                     "Delete “" + lname + "” forever?",

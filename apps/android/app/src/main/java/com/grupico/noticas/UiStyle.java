@@ -390,7 +390,7 @@ final class UiStyle {
         Context ctx = footer.getContext();
         Button btn = new Button(ctx);
         btn.setText(label);
-        styleTextButton(btn, ctx, p.accentText, fonts);
+        styleTextButton(btn, ctx, p, p.accentText, fonts);
         btn.setTypeface(fonts.bold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         btn.setMinHeight(dp(ctx, 44));
@@ -444,12 +444,12 @@ final class UiStyle {
     }
 
     /** Borderless dialog text action button. */
-    static void styleTextButton(Button btn, Context ctx, int color, Fonts fonts) {
+    static void styleTextButton(Button btn, Context ctx, ThemePalette p, int color, Fonts fonts) {
         btn.setAllCaps(false);
         btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(color);
-        btn.setBackground(pressedBg((color & 0x00FFFFFF) | 0x1A000000, 120));
+        btn.setBackground(pressedBox(ctx, p, 0x00000000, 0, 0f, (color & 0x00FFFFFF) | 0x1A000000, p.surfaceStyle.radiusControlDp));
         btn.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setMinimumWidth(0);
@@ -1424,7 +1424,7 @@ final class UiStyle {
 
         Button cancelBtn = new Button(ctx);
         cancelBtn.setText(cancelText != null ? cancelText : "Cancel");
-        styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        styleTextButton(cancelBtn, ctx, p, p.foreground, fonts);
         cancelBtn.setBackground(pressedControl(ctx, p));
         cancelBtn.setTypeface(fonts.regular);
         cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -1450,7 +1450,7 @@ final class UiStyle {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         olp.leftMargin = dp(ctx, 8);
         if (discard) {
-            styleTextButton(okBtn, ctx, p.danger, fonts);
+            styleTextButton(okBtn, ctx, p, p.danger, fonts);
             okBtn.setBackground(pressedControl(ctx, p));
             for (Button b : new Button[] {cancelBtn, okBtn}) {
                 b.setTypeface(fonts.regular);

@@ -464,7 +464,7 @@ final class ReminderPickerDialog {
             if (hasInitial) {
                 Button removeBtn = new Button(ctx);
                 removeBtn.setText("Remove");
-                UiStyle.styleTextButton(removeBtn, ctx, palette.danger, fonts);
+                UiStyle.styleTextButton(removeBtn, ctx, palette, palette.danger, fonts);
                 removeBtn.setOnClickListener(v -> {
                     dialog.dismiss();
                     onResult.accept(null);
@@ -476,7 +476,7 @@ final class ReminderPickerDialog {
 
             Button cancelBtn = new Button(ctx);
             cancelBtn.setText("Cancel");
-            UiStyle.styleTextButton(cancelBtn, ctx, palette.accentText, fonts);
+            UiStyle.styleTextButton(cancelBtn, ctx, palette, palette.accentText, fonts);
             cancelBtn.setOnClickListener(v -> dialog.dismiss());
             footer.addView(cancelBtn);
 
@@ -571,7 +571,7 @@ final class ReminderPickerDialog {
 
             Button cancelBtn = new Button(ctx);
             cancelBtn.setText("Cancel");
-            UiStyle.styleTextButton(cancelBtn, ctx, palette.accentText, fonts);
+            UiStyle.styleTextButton(cancelBtn, ctx, palette, palette.accentText, fonts);
             cancelBtn.setOnClickListener(v -> showDateView[0].run());
             footer.addView(cancelBtn);
 
@@ -981,7 +981,10 @@ final class ReminderPickerDialog {
                 rb.setMinWidth(0);
                 rb.setMinimumWidth(0);
                 radios[k] = rb;
-                line.addView(rb, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
+                // The system circle sits 6dp inside a 32dp drawable: a smaller view would cut it off.
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 32));
+                rlp.leftMargin = -UiStyle.dp(ctx, 6);
+                line.addView(rb, rlp);
                 TextView label = new TextView(ctx);
                 label.setText(k == 0 ? "Never" : k == 1 ? "On" : "After");
                 label.setTypeface(fonts.regular);
@@ -989,7 +992,7 @@ final class ReminderPickerDialog {
                 label.setTextColor(palette.foreground);
                 LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                         k == 0 ? 0 : UiStyle.dp(ctx, 52), ViewGroup.LayoutParams.WRAP_CONTENT, k == 0 ? 1f : 0f);
-                llp.leftMargin = UiStyle.dp(ctx, 10);
+                llp.leftMargin = UiStyle.dp(ctx, 8);
                 line.addView(label, llp);
                 if (k == 1) {
                     LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f);
@@ -1046,7 +1049,7 @@ final class ReminderPickerDialog {
 
             Button cancelBtn = new Button(ctx);
             cancelBtn.setText("Cancel");
-            UiStyle.styleTextButton(cancelBtn, ctx, palette.accentText, fonts);
+            UiStyle.styleTextButton(cancelBtn, ctx, palette, palette.accentText, fonts);
             cancelBtn.setOnClickListener(v -> showDateView[0].run());
             footer.addView(cancelBtn);
 
@@ -1177,9 +1180,10 @@ final class ReminderPickerDialog {
         et.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 10));
         et.setSingleLine(true);
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, underlined(ctx, p.card, p.accentText));
-        bg.addState(new int[]{}, new ColorDrawable(p.card));
+        bg.addState(new int[]{android.R.attr.state_focused}, underlined(ctx, p, p.accentText));
+        bg.addState(new int[]{}, UiStyle.controlBox(ctx, p, p.card, 0, 0f));
         et.setBackground(bg);
+        et.setClipToOutline(p.surfaceStyle.radiusControlDp > 0f);
         return et;
     }
 
@@ -1191,12 +1195,12 @@ final class ReminderPickerDialog {
         tv.setTextColor(p.foreground);
         tv.setGravity(Gravity.CENTER_VERTICAL);
         tv.setPadding(UiStyle.dp(ctx, 14), 0, UiStyle.dp(ctx, 14), 0);
-        tv.setBackgroundColor(p.card);
+        tv.setBackground(UiStyle.controlBox(ctx, p, p.card, 0, 0f));
         return tv;
     }
 
-    private static android.graphics.drawable.Drawable underlined(Context ctx, int fill, int line) {
-        return UiStyle.edgeRule(new ColorDrawable(fill), line, UiStyle.dp(ctx, 2), Gravity.BOTTOM);
+    private static android.graphics.drawable.Drawable underlined(Context ctx, ThemePalette p, int line) {
+        return UiStyle.edgeRule(UiStyle.controlBox(ctx, p, p.card, 0, 0f), line, UiStyle.dp(ctx, 2), Gravity.BOTTOM);
     }
 
     private static LinearLayout pickerRow(
@@ -1258,9 +1262,10 @@ final class ReminderPickerDialog {
         et.setTextColor(p.foreground);
         et.setGravity(Gravity.CENTER);
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, underlined(ctx, p.card, p.accentText));
-        bg.addState(new int[]{}, new ColorDrawable(p.card));
+        bg.addState(new int[]{android.R.attr.state_focused}, underlined(ctx, p, p.accentText));
+        bg.addState(new int[]{}, UiStyle.controlBox(ctx, p, p.card, 0, 0f));
         et.setBackground(bg);
+        et.setClipToOutline(p.surfaceStyle.radiusControlDp > 0f);
         return et;
     }
 

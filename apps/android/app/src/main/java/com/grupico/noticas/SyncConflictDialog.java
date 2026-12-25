@@ -323,7 +323,7 @@ final class SyncConflictDialog {
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(10), dp(8), dp(10), dp(8));
-            card.setBackground(UiStyle.surfaceBox(p.surface, 0, p.line, dp(1), 0f));
+            card.setBackground(UiStyle.surfaceBox(p.surface, 0, p.line, dp(1), dp(Math.round(p.surfaceStyle.radiusCardDp))));
             TextView heading = text(card, sides[i][0], 12, p.foreground, 0);
             heading.setTypeface(fonts.bold);
             if (!sides[i][1].isEmpty()) {
@@ -360,7 +360,7 @@ final class SyncConflictDialog {
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             pill.setTextColor(p.foreground);
             pill.setPadding(dp(8), dp(2), dp(8), dp(2));
-            pill.setBackground(UiStyle.pressedBox(ctx, p, 0, p.line, 1f, p.hoverHighlight, 0f));
+            pill.setBackground(UiStyle.pressedBox(ctx, p, 0, p.line, 1f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
             final boolean isDevice = "device".equals(b[1]);
             pill.setOnClickListener(v -> {
                 for (Choice ch : choices) {

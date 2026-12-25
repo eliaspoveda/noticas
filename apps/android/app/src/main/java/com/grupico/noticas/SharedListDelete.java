@@ -315,7 +315,7 @@ final class SharedListDelete {
         Button quiet() {
             Button b = new Button(ctx);
             b.setText("Delete for everyone…");
-            UiStyle.styleTextButton(b, ctx, p.danger, fonts);
+            UiStyle.styleTextButton(b, ctx, p, p.danger, fonts);
             b.setTypeface(fonts.regular);
             b.setPadding(dp(6), 0, dp(6), 0);
             b.setMinHeight(dp(43));
@@ -327,7 +327,7 @@ final class SharedListDelete {
         Button secondary(String label, View.OnClickListener l) {
             Button b = new Button(ctx);
             b.setText(label);
-            UiStyle.styleTextButton(b, ctx, p.foreground, fonts);
+            UiStyle.styleTextButton(b, ctx, p, p.foreground, fonts);
             b.setTypeface(fonts.regular);
             b.setPadding(dp(20), 0, dp(20), 0);
             b.setMinHeight(dp(43));

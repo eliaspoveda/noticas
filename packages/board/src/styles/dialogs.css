@@ -135,7 +135,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    the top, as Add subtask does in the inline editor. */
 .task-screen-add-subtask:not([hidden]) {
   align-items:start; width:100%; min-height:var(--control-xl); padding:var(--space-3) 0; line-height:24px;
-  border-radius:0; color:var(--subtle); font-size:var(--text-lg); font-style:italic; text-align:start
+  border-radius:var(--radius-control); color:var(--subtle); font-size:var(--text-lg); font-style:italic; text-align:start
 }
 /* Give the hover highlight the same 12px breathing room to the left of the box that it has above and below. */
 .task-screen-add-subtask::after { inset-inline-start:calc(-1 * var(--space-3)) }
@@ -931,13 +931,13 @@ body:has(#board-notices>:not([hidden])) > .toast-stack {
 #category-manager-warning { margin:var(--space-2) 0 0 }
 .storage-warning:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; flex-shrink:0; gap:var(--space-1) var(--space-3);
-  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius:0;
+  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius:var(--radius-card);
   font-size:var(--text-sm); line-height:1.5; overflow-wrap:anywhere
 }
 /* A stale tab: what happened, then the one way forward, read left to right. */
 .storage-warning.can-reload:not([hidden]) {
   display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--space-3) var(--space-4);
-  padding:var(--space-3-5) var(--space-3-5) var(--space-3-5) var(--space-5); border-radius:0;
+  padding:var(--space-3-5) var(--space-3-5) var(--space-3-5) var(--space-5); border-radius:var(--radius-card);
   background:var(--panel); color:var(--ink); outline:1px solid var(--panel-line); outline-offset:-1px;
   font-size:var(--text-md); line-height:1.45
 }
@@ -1232,7 +1232,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   #board-notices { right:max(var(--board-gutter),env(safe-area-inset-right)); justify-items:stretch; max-inline-size:none }
   .storage-warning:not([hidden]) {
     flex-direction:column; align-items:flex-start; gap:var(--space-3);
-    padding:var(--space-4); border-radius:0; font-size:var(--text-md)
+    padding:var(--space-4); border-radius:var(--radius-card); font-size:var(--text-md)
   }
   .storage-warning.can-reload:not([hidden]) { grid-template-columns:minmax(0,1fr); padding:var(--space-4) }
   .storage-warning>.primary-button { align-self:stretch; margin-block-start:var(--space-2); text-align:center }
@@ -1484,7 +1484,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2-5) 0 var(--space-2)
 }
 .task-screen-reminder-button {
-  justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:var(--control-lg); padding:0 var(--space-3) 0 0; border-radius:0;
+  justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:var(--control-lg); padding:0 var(--space-3) 0 0; border-radius:var(--radius-control);
   color:var(--subtle); font-size:var(--text-lg); text-align:start
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }
@@ -1533,13 +1533,13 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-row>svg { color:var(--muted) }
 .reminder-repeat-row[hidden] { display:none }
 .reminder-picker input:not([type="radio"]),.reminder-picker select {
-  width:100%; min-height:var(--control-xl); padding:var(--space-2-5) var(--space-3-5); border:0; border-block-end:2px solid transparent; border-radius:0;
+  width:100%; min-height:var(--control-xl); padding:var(--space-2-5) var(--space-3-5); border:0; border-block-end:2px solid transparent; border-radius:var(--radius-control);
   background:var(--hover); color:var(--ink); font:inherit; font-size:var(--text-lg); line-height:1.4
 }
 .reminder-picker input:not([type="radio"]):focus,.reminder-picker select:focus { border-block-end-color:var(--reminder-accent) }
 .reminder-picker input:disabled { opacity:.5 }
 .reminder-field-clear[hidden],.task-screen-reminder>[hidden],.task-screen-reminder[hidden] { display:none }
-.reminder-field-clear { width:var(--control-md); height:var(--control-md); border-radius:0; color:var(--muted) }
+.reminder-field-clear { width:var(--control-md); height:var(--control-md); border-radius:var(--radius-control); color:var(--muted) }
 
 
 /* The time panel: Select time, the time read large, the dial or the typing fields, then the keyboard button and OK. */
@@ -1593,14 +1593,14 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-clock .reminder-dial button[data-ring="inner"] { width:36px; height:36px; color:var(--muted); font-size:var(--text-md) }
 .reminder-clock .reminder-dial button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
 .reminder-row-button {
-  flex:1; justify-content:flex-start; min-height:var(--control-xl); padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
+  flex:1; justify-content:flex-start; min-height:var(--control-xl); padding:0 var(--space-3-5); border-radius:var(--radius-control); font-size:var(--text-lg); text-align:start
 }
 .reminder-row:has(.reminder-field-clear:not([hidden])) .reminder-row-button { padding-inline-end:var(--space-1) }
 .reminder-hint { margin:var(--space-3-5) var(--space-2) 0; color:var(--muted); font-size:var(--text-sm); line-height:1.4 }
 .reminder-error:not([hidden]) { margin:var(--space-3) var(--space-2) 0; font-size:var(--text-sm) }
 .reminder-picker .dialog-actions { margin-block-start:var(--space-5) }
 .reminder-picker .dialog-actions button:not(.primary-button) {
-  min-height:var(--control-md); padding:var(--space-2-5) var(--space-3-5); border-radius:0; color:var(--reminder-accent); font-weight:500
+  min-height:var(--control-md); padding:var(--space-2-5) var(--space-3-5); border-radius:var(--radius-control); color:var(--reminder-accent); font-weight:500
 }
 .reminder-picker .dialog-actions .reminder-remove { margin-inline-end:auto; color:var(--danger) }
 .reminder-picker .primary-button { min-width:88px }

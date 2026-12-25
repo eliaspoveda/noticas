@@ -1,10 +1,45 @@
 {
   "defaults": {
     "mode": "auto",
-    "light": "catppuccin-latte",
-    "dark": "tokyo-night"
+    "light": "noticas-light",
+    "dark": "noticas-dark"
   },
   "themes": [
+    {
+      "id": "noticas-light",
+      "label": "Noticas Light",
+      "mode": "light",
+      "colors": {
+        "accent": "#3158d8",
+        "selection": "#d9e1f5",
+        "muted": "#c6cede",
+        "background": "#ffffff",
+        "darkBackground": "#f0f3f8",
+        "lighterBackground": "#edf1f8",
+        "foreground": "#1c2435",
+        "red": "#cf3a40",
+        "yellow": "#f6c851",
+        "green": "#2f9467"
+      },
+      "readable": {
+        "accentText": "#2a4dc4",
+        "redText": "#b3262f",
+        "greenText": "#1d6b48"
+      },
+      "strengths": {
+        "detail": 74,
+        "quiet": 57,
+        "openCategory": 6
+      },
+      "surface": {
+        "radiusControl": 6,
+        "radiusCard": 6,
+        "radiusPanel": 6,
+        "radiusChip": 4,
+        "radiusCheck": 4,
+        "font": "sans"
+      }
+    },
     {
       "id": "catppuccin-latte",
       "label": "Catppuccin Latte",
@@ -174,6 +209,39 @@
         "radiusChip": 4,
         "radiusCheck": 4,
         "font": "sans"
+      }
+    },
+    {
+      "id": "noticas-dark",
+      "label": "Noticas Dark",
+      "mode": "dark",
+      "colors": {
+        "accent": "#8caaff",
+        "selection": "#2d3752",
+        "muted": "#3f4963",
+        "background": "#1a1e29",
+        "darkBackground": "#10131b",
+        "lighterBackground": "#252b39",
+        "foreground": "#dee4f0",
+        "red": "#f4837f",
+        "yellow": "#edc264",
+        "green": "#7fd0a2"
+      },
+      "strengths": {
+        "detail": 74,
+        "quiet": 46,
+        "highlight": 8
+      },
+      "surface": {
+        "radiusControl": 6,
+        "radiusCard": 6,
+        "radiusPanel": 6,
+        "radiusChip": 4,
+        "radiusCheck": 4,
+        "font": "sans"
+      },
+      "readable": {
+        "redText": "#f69490"
       }
     },
     {

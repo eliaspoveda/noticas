@@ -713,7 +713,7 @@ final class ShareListDialog {
     private Button textButton(String label, int color) {
         Button b = new Button(ctx);
         b.setText(label);
-        UiStyle.styleTextButton(b, ctx, color, fonts);
+        UiStyle.styleTextButton(b, ctx, p, color, fonts);
         b.setTypeface(fonts.regular);
         b.setPadding(0, 0, 0, 0);
         b.setMinHeight(0);

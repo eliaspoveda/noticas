@@ -14,10 +14,10 @@ import static org.junit.Assert.assertTrue;
 
 public final class ThemePaletteTest {
     @Test
-    public void all25PalettesResolveWithValidContrastAndOmarchyRoles() {
-        assertEquals(6, ThemePalette.LIGHT_IDS.length);
-        assertEquals(19, ThemePalette.DARK_IDS.length);
-        assertEquals(25, ThemePalette.all().size());
+    public void all27PalettesResolveWithValidContrastAndOmarchyRoles() {
+        assertEquals(7, ThemePalette.LIGHT_IDS.length);
+        assertEquals(20, ThemePalette.DARK_IDS.length);
+        assertEquals(27, ThemePalette.all().size());
 
         for (String id : ThemePalette.LIGHT_IDS) {
             ThemePalette p = ThemePalette.byId(id);
@@ -143,6 +143,20 @@ public final class ThemePaletteTest {
         assertEquals("tokyo-night", ThemePalette.resolve("auto", "catppuccin-latte", "tokyo-night", true).id);
         assertEquals("miri-rosa", ThemePalette.resolve("light", "miri-rosa", "nord", true).id);
         assertEquals("nord", ThemePalette.resolve("dark", "miri-rosa", "nord", false).id);
+    }
+
+    @Test
+    public void unknownThemesFallBackToTheRoundedSansDefaults() {
+        ThemePalette light = ThemePalette.resolve("light", "gone", "gone", true);
+        ThemePalette dark = ThemePalette.resolve("dark", "gone", "gone", false);
+        assertEquals("noticas-light", light.id);
+        assertEquals("noticas-dark", dark.id);
+        assertEquals("noticas-light", ThemePalette.byId("gone").id);
+        for (ThemePalette p : new ThemePalette[]{light, dark}) {
+            assertTrue(p.isSans());
+            assertEquals(6f, p.surfaceStyle.radiusPanelDp, 0.001f);
+            assertEquals(4f, p.surfaceStyle.radiusCheckDp, 0.001f);
+        }
     }
 
     @Test

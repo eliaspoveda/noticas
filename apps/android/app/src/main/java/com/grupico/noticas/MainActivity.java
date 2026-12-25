@@ -87,12 +87,14 @@ public final class MainActivity extends Activity
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     // @generated:theme-overlays:start
     private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
+            Map.entry("noticas-light", R.style.ThemeOverlay_Noticas_NoticasLight),
             Map.entry("catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte),
             Map.entry("rose-pine", R.style.ThemeOverlay_Noticas_RosePine),
             Map.entry("flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight),
             Map.entry("lupine", R.style.ThemeOverlay_Noticas_Lupine),
             Map.entry("white", R.style.ThemeOverlay_Noticas_White),
             Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa),
+            Map.entry("noticas-dark", R.style.ThemeOverlay_Noticas_NoticasDark),
             Map.entry("tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight),
             Map.entry("gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox),
             Map.entry("kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa),
@@ -202,11 +204,11 @@ public final class MainActivity extends Activity
     private boolean weekStartsMonday = true;
     private boolean use24Hour = false;
     private String themeMode = "auto";
-    private String lightTheme = "catppuccin-latte";
-    private String darkTheme = "tokyo-night";
+    private String lightTheme = "noticas-light";
+    private String darkTheme = "noticas-dark";
     private String themeCorners = "theme";
     private String themeFont = "theme";
-    private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
+    private ThemePalette palette = ThemePalette.byId("noticas-light");
     private JSONObject board;
     private JSONObject currentCategory;
     private JSONArray recoveryCopies = new JSONArray();
@@ -1751,7 +1753,8 @@ public final class MainActivity extends Activity
             newCatBtn.setGravity(Gravity.CENTER);
             newCatBtn.setMinimumHeight(UiStyle.dp(this, 56));
             newCatBtn.setPadding(UiStyle.dp(this, 28), UiStyle.dp(this, 14), UiStyle.dp(this, 28), UiStyle.dp(this, 14));
-            newCatBtn.setBackground(UiStyle.pressedBox(this, palette, palette.accentTint, palette.accent, 1f, palette.accentTintStrong, 0f));
+            newCatBtn.setBackground(UiStyle.pressedBox(this, palette, palette.accentTint, palette.accent, 1f, palette.accentTintStrong,
+                    palette.surfaceStyle.radiusControlDp));
             newCatBtn.setContentDescription("New category");
             NoticasIcons.IconView plusIcon = new NoticasIcons.IconView(this, "plus", 22f, palette.foreground);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 22), UiStyle.dp(this, 22));

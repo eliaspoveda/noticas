@@ -652,3 +652,24 @@ test('consecutive same-direction swipes keep heading to the target, completion f
   const selfServiceAuthJs = readFileSync(new URL('../src/self-service-auth.js', import.meta.url), 'utf8');
   assert.match(selfServiceAuthJs, /danger \? 'danger-button' : 'primary-button is-solid'/);
 });
+
+test('optional item field prompts are italicized across desktop, mobile web, and Android while task title stays upright', () => {
+  const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+  const taskScreens = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java', import.meta.url), 'utf8');
+
+  assert.match(boardCss, /\.task p\.task-field>\.task-inline-input::placeholder\s*\{[^}]*font-style:italic/);
+  assert.match(boardCss, /\.task-subtask-prompt \.task-input-hint\s*\{[^}]*font-style:italic/);
+  assert.match(dialogsCss, /:is\(#task-screen,#note-screen\) textarea:not\(\[name="title"\]\)::placeholder\s*\{[^}]*font-style:italic/);
+  assert.match(dialogsCss, /#task-screen\.task-sheet-note textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
+  assert.match(dialogsCss, /#note-screen textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
+  assert.match(dialogsCss, /\.task-screen-add-subtask:not\(\[hidden\]\)\s*\{[^}]*font-style:italic/);
+  assert.doesNotMatch(dialogsCss, /#task-screen textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
+
+  assert.match(taskScreens, /italicHint\("Add description"\)/);
+  assert.match(taskScreens, /italicHint\("Write a note…"\)/);
+  assert.match(taskScreens, /italicHint\("Add subtask"\)/);
+  assert.match(taskScreens, /italicHint\("Title \(optional\)"\)/);
+  assert.match(taskScreens, /nText\.setTypeface\(fonts\.regular,\s*Typeface\.ITALIC\)/);
+  assert.match(taskScreens, /nextRow\.addView\(nText,\s*new LinearLayout\.LayoutParams\(0,\s*ViewGroup\.LayoutParams\.WRAP_CONTENT,\s*1f\)\)/);
+});

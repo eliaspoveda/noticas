@@ -947,7 +947,7 @@ final class TaskAndNoteScreens {
                 nText.setTypeface(fonts.regular, Typeface.ITALIC);
                 nText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 nText.setTextColor(p.subtle);
-                nextRow.addView(nText);
+                nextRow.addView(nText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 nextRow.setVisibility(View.GONE);
                 nextRow.setOnClickListener(v -> {
                     commit.accept(true);

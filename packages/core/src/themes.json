@@ -146,11 +146,11 @@
       "mode": "light",
       "colors": {
         "accent": "#ec4d8f",
-        "selection": "#f6cadb",
-        "muted": "#e4b3c7",
-        "background": "#fff5f9",
-        "darkBackground": "#fde8f0",
-        "lighterBackground": "#f9dbe7",
+        "selection": "#f3e2e9",
+        "muted": "#e2ccd5",
+        "background": "#ffffff",
+        "darkBackground": "#faf2f5",
+        "lighterBackground": "#f7edf1",
         "foreground": "#5b2c4a",
         "red": "#dd4a2f",
         "yellow": "#f7bd4f",
@@ -165,7 +165,7 @@
         "detail": 80,
         "quiet": 59,
         "highlight": 12,
-        "openCategory": 6
+        "openCategory": 10
       },
       "surface": {
         "radiusControl": 6,

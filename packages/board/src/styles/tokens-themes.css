@@ -311,11 +311,11 @@
   --theme-accent-text:#616161; --theme-red-text:#ba212e; --theme-yellow-text:#ffffff; --theme-quiet-strength:45%
 }
 [data-palette="miri-rosa"] {
-  --theme-accent:#ec4d8f; --theme-selection:#f6cadb; --theme-muted:#e4b3c7;
-  --theme-background:#fff5f9; --theme-dark-background:#fde8f0; --theme-lighter-background:#f9dbe7;
+  --theme-accent:#ec4d8f; --theme-selection:#f3e2e9; --theme-muted:#e2ccd5;
+  --theme-background:#ffffff; --theme-dark-background:#faf2f5; --theme-lighter-background:#f7edf1;
   --theme-foreground:#5b2c4a;
   --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
-  --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:6%;
+  --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
   --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 [data-palette="tokyo-night"] {

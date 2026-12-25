@@ -269,10 +269,10 @@ public final class ThemePalette {
                 0xFF4a4a4a, 0xFFffffff,
                 70, 90, 85, 45, 10, 0);
         put(m, "miri-rosa", "Rosa Miri", false,
-                0xFFfff5f9, 0xFFfde8f0, 0xFFf9dbe7, 0xFFf6cadb, 0xFFe4b3c7, 0xFF5b2c4a,
+                0xFFffffff, 0xFFfaf2f5, 0xFFf7edf1, 0xFFf3e2e9, 0xFFe2ccd5, 0xFF5b2c4a,
                 0xFFec4d8f, 0xFFba1459, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
-                80, 90, 85, 59, 12, 6,
+                80, 90, 85, 59, 12, 10,
                 new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
 
         // 19 Dark palettes

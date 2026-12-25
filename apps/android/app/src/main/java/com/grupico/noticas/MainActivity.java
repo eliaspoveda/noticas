@@ -1133,6 +1133,7 @@ public final class MainActivity extends Activity
         boardOverlay.addView(inviteBanner, iblp);
         boardOverlay.setClipChildren(false);
         listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
+        topBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
 
         // The sharp 56dp square floating plus (.add-task-fab): 0dp corners, 0 elevation, for the list on screen.
         fabView = buildAddFab();
@@ -1376,7 +1377,7 @@ public final class MainActivity extends Activity
         boolean areaFades = (categoryFades && (listCount == 0 || listTabBar.getVisibility() != View.VISIBLE))
                 || (switchingSameMode && tabletMode && (listCount == 0 || boardRecycler.getVisibility() != View.VISIBLE));
         View fadingTabs = areaFades ? listTabBar : listTabBar.tabs();
-        if (categoryFades) categoryFade.out(fadingTabs);
+        if (categoryFades && !tabletMode) categoryFade.out(fadingTabs);
         if (areaFades) categoryFade.out(boardArea);
 
         boolean activeListUnavailable = false;
@@ -1388,9 +1389,13 @@ public final class MainActivity extends Activity
         boolean fabWillShow = !tabletMode && listCount > 0 && !activeListUnavailable;
         if (categoryFades && fabWasVisible && !fabWillShow) categoryFade.out(fabView);
 
-        // Update list tabs (.list-navigation). Another category's tabs open where they rest, without gliding there.
-        listTabBar.update(lists, currentListIndex, palette, fonts, hapticsEnabled, nowMs);
-        if (categoryChanged && !tabletMode) listTabBar.jumpTo(currentListIndex);
+        // Update list tabs (.list-navigation) on phones; tablets show list titles directly on each column.
+        if (tabletMode) {
+            listTabBar.setVisibility(View.GONE);
+        } else {
+            listTabBar.update(lists, currentListIndex, palette, fonts, hapticsEnabled, nowMs);
+            if (categoryChanged) listTabBar.jumpTo(currentListIndex);
+        }
 
         // Update board pages / columns
         boolean anyTasks = workspaceHasAnyTasks();
@@ -1688,6 +1693,19 @@ public final class MainActivity extends Activity
             }
 
             topBar.addView(titleArea, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
+        }
+
+        if (isTabletMode() && activeCatId != null && !activeCatId.isEmpty()) {
+            NoticasIcons.IconView addListBtn = new NoticasIcons.IconView(this, "plus", 20f, palette.quietIcon);
+            addListBtn.setContentDescription("Add list");
+            addListBtn.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+            addListBtn.setOnClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                onAddList();
+            });
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48));
+            alp.rightMargin = UiStyle.dp(this, 4);
+            topBar.addView(addListBtn, alp);
         }
 
         NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.quietIcon);
@@ -2079,10 +2097,12 @@ public final class MainActivity extends Activity
 
     private void placeInviteBanner() {
         if (inviteBanner == null || listTabBar == null || boardOverlay == null) return;
-        int[] tabs = new int[2], overlay = new int[2];
-        listTabBar.getLocationInWindow(tabs);
+        View anchor = listTabBar.getVisibility() == View.VISIBLE ? listTabBar : topBar;
+        if (anchor == null) return;
+        int[] anchorPos = new int[2], overlay = new int[2];
+        anchor.getLocationInWindow(anchorPos);
         boardOverlay.getLocationInWindow(overlay);
-        int top = tabs[1] - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 12);
+        int top = anchorPos[1] - overlay[1] + anchor.getHeight() + UiStyle.dp(this, 12);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) inviteBanner.getLayoutParams();
         if (lp.topMargin == top) return;
         lp.topMargin = top;

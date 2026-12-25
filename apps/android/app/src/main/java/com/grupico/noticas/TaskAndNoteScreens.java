@@ -511,13 +511,22 @@ final class TaskAndNoteScreens {
         final int[] preparing = {0};
         final boolean[] deletedOrClosed = {false};
 
-        Dialog dialog = UiStyle.createFullScreenDialog(ctx, p.surface,
+        Dialog dialog = host.isTabletMode()
+                ? new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+                : UiStyle.createFullScreenDialog(ctx, p.surface,
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                         | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.surface);
+        root.setBackground(host.isTabletMode()
+                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.accent,
+                        p.surfaceStyle.panelBorderDp > 0f ? UiStyle.dp(ctx, p.surfaceStyle.panelBorderDp) : 0, UiStyle.dp(ctx, p.surfaceStyle.radiusPanelDp))
+                : new ColorDrawable(p.surface));
+        if (host.isTabletMode()) {
+            root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
+            if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
+        }
 
         // Sticky Header
         ItemHeader itemHeader = buildItemHeader(
@@ -1054,8 +1063,23 @@ final class TaskAndNoteScreens {
         if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
         dialog.setContentView(root);
-        UiStyle.cardPageParts(dialog, cb, titleInput, detailsInput);
-        UiStyle.growFromCard(dialog);
+        if (host.isTabletMode() && dialog.getWindow() != null) {
+            Window w = dialog.getWindow();
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 600));
+            int maxH = ctx.getResources().getDisplayMetrics().heightPixels - UiStyle.dp(ctx, 64);
+            w.setLayout(maxW, maxH);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            UiStyle.applyWindowBlur(w, ctx, p);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
+        if (!host.isTabletMode()) {
+            UiStyle.cardPageParts(dialog, cb, titleInput, detailsInput);
+            UiStyle.growFromCard(dialog);
+        } else {
+            UiStyle.forgetPendingCard();
+            UiStyle.dialogIn(dialog, root);
+        }
         UiStyle.show(dialog);
     }
 

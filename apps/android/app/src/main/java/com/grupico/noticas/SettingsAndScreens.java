@@ -294,7 +294,16 @@ final class SettingsAndScreens {
         UiStyle.fitSystemBars(dlg, host.palette().background);
         // The panel's colour reaches under the bars, so it slides in as one piece.
         View content = w != null ? w.getDecorView().findViewById(android.R.id.content) : null;
-        dlg.setContentView(container);
+        if (host.isTabletMode()) {
+            FrameLayout shell = new FrameLayout(ctx);
+            shell.setBackgroundColor(host.palette().background);
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 600));
+            shell.addView(container, new FrameLayout.LayoutParams(
+                    maxW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
+            dlg.setContentView(shell);
+        } else {
+            dlg.setContentView(container);
+        }
         renderSettingsTop(ctx, host, container, pageStack, dlg, 0);
         UiStyle.show(dlg);
         View slider = content != null ? content : container;

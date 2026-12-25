@@ -50,6 +50,7 @@ function shortfalls(palette, mode) {
   }
   check('Field borders', color('field-line'), ['the page', 'lists'], edge);
   check('Quiet icons', color('quiet-icon'), ['the page', 'lists'], edge);
+  check("The open category's icon", color('accent-text'), ['the open category'], edge);
   check('Quiet text', color('quiet-text'), ['the page', 'panels'], text);
   check('The focus ring', color('focus'), ['the page', 'panels', 'lists', 'highlighted rows'], edge);
 

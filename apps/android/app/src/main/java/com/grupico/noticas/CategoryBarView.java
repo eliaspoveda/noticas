@@ -175,7 +175,7 @@ final class CategoryBarView extends LinearLayout {
         StringBuilder sig = new StringBuilder()
                 .append(overflow).append('|')
                 .append(palette.page).append(',').append(palette.selection).append(',').append(palette.openCategory).append(',')
-                .append(palette.foreground).append(',').append(palette.quietIcon).append(',')
+                .append(palette.foreground).append(',').append(palette.accentText).append(',').append(palette.quietIcon).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight).append(',')
                 .append(palette.surfaceStyle.radiusControlDp).append(',')
                 .append(palette.surfaceStyle.radiusCheckDp);
@@ -198,7 +198,7 @@ final class CategoryBarView extends LinearLayout {
                     if (isActive) {
                         ts.pill.setDuplicateParentStateEnabled(false);
                         ts.pill.setBackground(null);
-                        ts.icon.setTint(palette.foreground);
+                        ts.icon.setTint(palette.openCategoryIcon(ts.archived));
                         startPulse(ts.icon, true);
                     } else {
                         ts.pill.setDuplicateParentStateEnabled(true);
@@ -248,12 +248,12 @@ final class CategoryBarView extends LinearLayout {
             }
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
                     ctx, NoticasIcons.resolveCategoryIcon(cat), 24f,
-                    isActive ? palette.foreground : palette.quietIcon);
+                    isActive ? palette.openCategoryIcon(archived) : palette.quietIcon);
             if (archived) icon.setAlpha(.8f);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             pill.addView(icon, ilp);
-            tabSlots.add(new TabSlot(cid, pill, highlight, icon));
+            tabSlots.add(new TabSlot(cid, archived, pill, highlight, icon));
 
             if (overdue) {
                 View dot = new View(ctx);
@@ -355,12 +355,14 @@ final class CategoryBarView extends LinearLayout {
 
     private static final class TabSlot {
         final String id;
+        final boolean archived;
         final FrameLayout pill;
         final View highlight;
         final NoticasIcons.IconView icon;
 
-        TabSlot(String id, FrameLayout pill, View highlight, NoticasIcons.IconView icon) {
+        TabSlot(String id, boolean archived, FrameLayout pill, View highlight, NoticasIcons.IconView icon) {
             this.id = id;
+            this.archived = archived;
             this.pill = pill;
             this.highlight = highlight;
             this.icon = icon;

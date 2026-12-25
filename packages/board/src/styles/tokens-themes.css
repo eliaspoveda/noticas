@@ -403,7 +403,7 @@
   --theme-background:#181618; --theme-dark-background:#0c0b0c; --theme-lighter-background:#221f21;
   --theme-foreground:#fafcfb;
   --theme-red:#c38b7b; --theme-yellow:#6b5e73; --theme-green:#87a9b0;
-  --theme-yellow-text:#fafcfb; --theme-quiet-strength:35%; --theme-highlight-strength:7%
+  --theme-accent-text:#b99c95; --theme-yellow-text:#fafcfb; --theme-quiet-strength:35%; --theme-highlight-strength:7%
 }
 [data-palette="lumon"] {
   --theme-accent:#8bc9eb; --theme-selection:#243d56; --theme-muted:#304860;

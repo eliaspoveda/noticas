@@ -475,6 +475,7 @@
         "green": "#87a9b0"
       },
       "readable": {
+        "accentText": "#b99c95",
         "yellowText": "#fafcfb"
       },
       "strengths": {

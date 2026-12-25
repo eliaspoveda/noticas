@@ -265,6 +265,7 @@
    reads as the open category; once that category opens, its row blinks the tint twice, as on the real board. */
 .landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
 .landing-demo-tab[data-current] { background:var(--open-category); font-weight:700 }
+.landing-demo-tab[data-current] svg { color:var(--accent-text) }
 .landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight) }
 .landing-demo-tab.landing-demo-opened { animation:opened-blink 480ms steps(1,end) forwards; transition:none }
 .landing-demo-board { display:flex; flex:1; align-items:flex-start; gap:var(--space-3-5); min-width:0; padding-inline:var(--space-3-5) }

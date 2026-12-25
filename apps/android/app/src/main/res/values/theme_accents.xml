@@ -56,7 +56,7 @@
         <item name="android:colorAccent">#8BCBB1</item>
     </style>
     <style name="ThemeOverlay.Noticas.LastHorizon" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#B59790</item>
+        <item name="android:colorAccent">#B99C95</item>
     </style>
     <style name="ThemeOverlay.Noticas.Lumon" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#8BC9EB</item>

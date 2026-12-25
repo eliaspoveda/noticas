@@ -1536,7 +1536,7 @@ public final class MainActivity extends Activity
 
                     NoticasIcons.IconView ic = new NoticasIcons.IconView(
                             this, NoticasIcons.resolveCategoryIcon(c), 18f,
-                            active ? palette.foreground : palette.muted);
+                            active ? palette.openCategoryIcon(isArch) : palette.muted);
                     if (isArch) ic.setAlpha(.8f);
                     LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
                     ilp.rightMargin = UiStyle.dp(this, 8);

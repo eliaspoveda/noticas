@@ -193,6 +193,11 @@ public final class ThemePalette {
         this.surfaceStyle = surfaceStyle != null ? surfaceStyle : Surface.OMARCHY;
     }
 
+    /** The open category's icon: the accent, or the main text colour for an archived one, whose icon is faded. */
+    public int openCategoryIcon(boolean archived) {
+        return archived ? foreground : accentText;
+    }
+
     public ThemePalette withSurface(Surface surface) {
         Surface target = surface != null ? surface : Surface.OMARCHY;
         return this.surfaceStyle == target ? this : new ThemePalette(this, target);
@@ -339,7 +344,7 @@ public final class ThemePalette {
                 70, 90, 85, 37, 8, 0);
         put(m, "last-horizon", "Last Horizon", true,
                 0xFF181618, 0xFF0c0b0c, 0xFF221f21, 0xFF584e51, 0xFF584e51, 0xFFfafcfb,
-                0xFFb59790, 0xFFb59790, 0xFFc38b7b, 0xFF87a9b0, 0xFF87a9b0,
+                0xFFb59790, 0xFFb99c95, 0xFFc38b7b, 0xFF87a9b0, 0xFF87a9b0,
                 0xFF6b5e73, 0xFFfafcfb,
                 70, 90, 85, 35, 7, 0);
         put(m, "lumon", "Lumon", true,

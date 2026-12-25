@@ -224,6 +224,10 @@
 .category-menu-button svg { transform:rotate(90deg) }
 /* A category's icon goes before its name wherever the name appears, in the tabs, menus and manager. */
 .category-icon { flex:none; width:18px; height:18px }
+/* The open category's icon takes the accent, in the tabs and the phone's bar; its name stays in the main text colour, which
+   reads better on the fill. An archived one keeps its quieter icon: faded, the accent would be too faint. */
+.category-tab[aria-selected="true"]:not(.category-tab-archived) .category-icon,
+.category-bar-tab[aria-current]:not(.category-bar-tab-archived) .category-icon { color:var(--accent-text) }
 /* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
    (Android tablets). In the desktop sidebar New category is a row like the categories' own, and Manage categories is
    in each category's menu. */

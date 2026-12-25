@@ -79,6 +79,15 @@ public final class ThemePaletteTest {
     }
 
     @Test
+    public void openCategoryIconTakesTheAccentAndShowsOnItsFillInEveryTheme() {
+        for (ThemePalette p : ThemePalette.all().values()) {
+            assertEquals(p.id, p.accentText, p.openCategoryIcon(false));
+            assertEquals(p.id, p.foreground, p.openCategoryIcon(true));
+            assertTrue(p.id + " open category icon", contrast(p.openCategoryIcon(false), p.openCategory) >= 3);
+        }
+    }
+
+    @Test
     public void quietAndSubtleTextMeetContrastAcrossAllPalettes() {
         for (ThemePalette p : ThemePalette.all().values()) {
             assertTrue(p.id + " quietText on background", contrast(p.quietText, p.background) >= 4.5);

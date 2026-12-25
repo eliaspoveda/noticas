@@ -96,8 +96,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 /* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
    category, so the title and the subtasks stand out among them. */
-:is(#task-screen,#note-screen) textarea:not([name="title"])::placeholder { color:var(--subtle); opacity:1 }
+:is(#task-screen,#note-screen) textarea:not([name="title"])::placeholder { color:var(--subtle); font-style:italic; opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
+#task-screen.task-sheet-note textarea[name="title"]::placeholder { color:var(--muted); font-style:italic }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
 }
@@ -134,7 +135,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    the top, as Add subtask does in the inline editor. */
 .task-screen-add-subtask:not([hidden]) {
   align-items:start; width:100%; min-height:var(--control-xl); padding:var(--space-3) 0; line-height:24px;
-  border-radius:0; color:var(--subtle); font-size:var(--text-lg); text-align:start
+  border-radius:0; color:var(--subtle); font-size:var(--text-lg); font-style:italic; text-align:start
 }
 /* Give the hover highlight the same 12px breathing room to the left of the box that it has above and below. */
 .task-screen-add-subtask::after { inset-inline-start:calc(-1 * var(--space-3)) }
@@ -1667,7 +1668,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
 }
 #note-screen textarea { min-height:0; overflow:hidden; background:transparent; outline:0 }
 #note-screen textarea[name="title"] { flex:none; color:var(--ink); font-weight:700 }
-#note-screen textarea[name="title"]::placeholder { color:var(--muted); opacity:1 }
+#note-screen textarea[name="title"]::placeholder { color:var(--muted); font-style:italic; opacity:1 }
 #note-screen textarea[name="details"] { flex:none; margin-block-start:var(--space-3) }
 #note-screen [data-workspace-limit] { margin:0 var(--space-5) var(--space-4) }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {

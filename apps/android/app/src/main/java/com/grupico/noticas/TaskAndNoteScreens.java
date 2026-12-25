@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -17,6 +18,7 @@ import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -228,7 +230,7 @@ final class TaskAndNoteScreens {
 
         // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint("Add description"), 15, false);
         fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -356,8 +358,8 @@ final class TaskAndNoteScreens {
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
-            titleInput.setHint(isNote ? "Title (optional)" : "Title");
-            detailsInput.setHint(isNote ? "Write a note…" : "Add description");
+            titleInput.setHint(isNote ? italicHint("Title (optional)") : "Title");
+            detailsInput.setHint(italicHint(isNote ? "Write a note…" : "Add description"));
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
                 titleInput.setImeOptions(ime);
@@ -611,7 +613,7 @@ final class TaskAndNoteScreens {
 
         // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint("Add description"), 15, false);
         detailsInput.setText(savedDetails[0]);
         // One 44px line (24px lines, 10px above and below) that grows with the text.
         detailsInput.setMinLines(1);
@@ -896,7 +898,7 @@ final class TaskAndNoteScreens {
                 qslp.rightMargin = UiStyle.dp(ctx, 13);
                 addSubRow.addView(qSq, qslp);
 
-                EditText newSub = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
+                EditText newSub = borderlessInput(ctx, p, fonts, italicHint("Add subtask"), 15, true);
                 fieldLines(ctx, newSub, 24f, 12, 12, 48);
                 newSub.setImeOptions(EditorInfo.IME_ACTION_DONE);
                 // Saves what's typed; `keepOpen` leaves the line focused and empty for the next, as Enter does.
@@ -942,7 +944,7 @@ final class TaskAndNoteScreens {
                 nextRow.addView(nSq, nslp);
                 TextView nText = new TextView(ctx);
                 nText.setText("Add subtask");
-                nText.setTypeface(fonts.regular);
+                nText.setTypeface(fonts.regular, Typeface.ITALIC);
                 nText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 nText.setTextColor(p.subtle);
                 nextRow.addView(nText);
@@ -1143,7 +1145,7 @@ final class TaskAndNoteScreens {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        EditText titleInput = borderlessInput(ctx, p, fonts, "Title (optional)", 17, true);
+        EditText titleInput = borderlessInput(ctx, p, fonts, italicHint("Title (optional)"), 17, true);
         titleInput.setTypeface(fonts.bold);
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
@@ -1154,7 +1156,7 @@ final class TaskAndNoteScreens {
         tlp.topMargin = UiStyle.dp(ctx, 4);
         body.addView(titleInput, tlp);
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, "Write a note…", 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint("Write a note…"), 15, false);
         savedDetails[0] = normalizeBulletsForDisplay(savedDetails[0]);
         detailsInput.setText(savedDetails[0]);
         detailsInput.setMinLines(1);
@@ -1997,8 +1999,14 @@ final class TaskAndNoteScreens {
         et.setMinHeight(UiStyle.dp(ctx, minHeightPx));
     }
 
+    private static SpannableString italicHint(String text) {
+        SpannableString span = new SpannableString(text);
+        span.setSpan(new StyleSpan(Typeface.ITALIC), 0, span.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
+    }
+
     private static EditText borderlessInput(
-            Context ctx, ThemePalette p, UiStyle.Fonts fonts, String hint, int textSp, boolean singleLineTitle) {
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts, CharSequence hint, int textSp, boolean singleLineTitle) {
         EditText et = new EditText(ctx);
         et.setHint(hint);
         et.setHintTextColor(p.subtle);

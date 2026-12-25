@@ -101,6 +101,24 @@ test('cross-tab storage updates sync the corners preference', () => {
   assert.equal(dataset.corners, 'sharp');
 });
 
+test('Appearance keeps Omarchy themes in a section that starts closed unless one is in use', () => {
+  stored.clear();
+  initializeTheme();
+  const themesIn = html => [...html.matchAll(/name="(?:light|dark)-theme" value="([^"]+)"/g)].map(match => match[1]);
+  const [own, omarchy] = appearanceHTML().split('<details class="omarchy-themes"');
+  assert.deepEqual(themesIn(own), ['noticas-light', 'miri-rosa', 'noticas-dark']);
+  assert.equal(themesIn(omarchy).length, 24);
+  assert.doesNotMatch(omarchy, /^ open/);
+
+  // Only the themes the mode uses count: a dark Omarchy theme doesn't open the section in Light.
+  stored.set('noticas.dark-theme.v1', 'tokyo-night');
+  initializeTheme();
+  assert.match(appearanceHTML(), /<details class="omarchy-themes" open>/);
+  stored.set('noticas.theme.v1', 'light');
+  initializeTheme();
+  assert.match(appearanceHTML(), /<details class="omarchy-themes">/);
+});
+
 test('scrollbars, list tab underlines, and drag ghosts follow corner radius tokens', () => {
   const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
   const desktopCss = readFileSync(new URL('../src/styles/desktop.css', import.meta.url), 'utf8');

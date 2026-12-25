@@ -3,6 +3,7 @@ package com.grupico.noticas;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * All 27 Noticas colour themes (7 light, 20 dark) with exact hex values and Omarchy CSS role tokens
@@ -239,6 +240,8 @@ public final class ThemePalette {
             "noticas-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
     };
 
+    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "noticas-dark");
+
     private static final Map<String, ThemePalette> ALL;
 
     static {
@@ -410,6 +413,16 @@ public final class ThemePalette {
                 id, label, dark, bg, page, card, sel, line, fg, accent, accentText, danger, green, success,
                 yellow, yellowInk,
                 detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, surfaceStyle));
+    }
+
+    /** The light or dark themes that are Noticas's own, or those that are Omarchy's, in order. */
+    public static String[] idsOf(boolean dark, boolean omarchy) {
+        return java.util.Arrays.stream(dark ? DARK_IDS : LIGHT_IDS)
+                .filter(id -> isOmarchy(id) == omarchy).toArray(String[]::new);
+    }
+
+    public static boolean isOmarchy(String id) {
+        return ALL.containsKey(id) && !NOTICAS_IDS.contains(id);
     }
 
     public static Map<String, ThemePalette> all() {

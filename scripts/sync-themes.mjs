@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Keeps all 6 platform theme files in sync with packages/core/src/themes.json:
 //   - packages/board/src/styles/tokens-themes.css (CSS palette rules + optional shape/surface overrides)
-//   - packages/board/src/theme.js (light/dark ID lists)
+//   - packages/board/src/theme.js (light/dark ID lists, and which are Noticas's own)
 //   - packages/board/src/text.js (display labels)
 //   - apps/android/.../ThemePalette.java (Android palette table + optional surface style)
 //   - apps/android/.../res/values/theme_accents.xml (Android native control accent overlays)
@@ -99,6 +99,7 @@ function renderThemeJsIds() {
     `    ${dark.join(', ')},`,
     '  ],',
     '};',
+    `const noticasThemes = [${themes.filter(t => t.noticas).map(t => `'${t.id}'`).join(', ')}];`,
   ].join('\n');
 }
 
@@ -150,6 +151,8 @@ function renderJavaThemes() {
     formatIds('LIGHT_IDS', light),
     '',
     formatIds('DARK_IDS', dark),
+    '',
+    `    private static final Set<String> NOTICAS_IDS = Set.of(${themes.filter(t => t.noticas).map(t => `"${t.id}"`).join(', ')});`,
     '',
     '    private static final Map<String, ThemePalette> ALL;',
     '',

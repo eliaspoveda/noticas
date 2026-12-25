@@ -690,7 +690,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private static final int ITEM_TASK = 1;
     private static final int ITEM_NOTE = 2;
-    private static final android.view.animation.Interpolator COMPLETED_OPEN =
+    static final android.view.animation.Interpolator COMPLETED_OPEN =
             new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f);
     private static final android.view.animation.Interpolator EASE_MOVE = UiStyle.EASE_MOVE;
     private static final Object REVEAL_TAG = new Object();

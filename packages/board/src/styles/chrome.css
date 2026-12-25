@@ -470,6 +470,7 @@
   .list-body::-webkit-scrollbar-track { margin-block-end:var(--list-body-end) }
   .list-body::-webkit-scrollbar-thumb,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb,
+  .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar-thumb,
   .category-tabs::-webkit-scrollbar-thumb {
     background:var(--thin-scrollbar-thumb,var(--list-scrollbar-thumb,var(--scroll-thumb))) padding-box;
     border:solid transparent; border-radius:calc(var(--radius-chip) * 999);
@@ -477,7 +478,23 @@
   }
   .list-body::-webkit-scrollbar-thumb:active,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active,
+  .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar-thumb:active,
   .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
+}
+/* A settings page's scrollbar is the lists' thin one, always in view while the page scrolls. Its space is kept whether
+   or not the page scrolls, so opening Omarchy's themes moves nothing, and comes out of the page's own side padding. */
+@media (any-hover:hover) {
+  .compact-dialog-body:has(>.settings-page) { scrollbar-gutter:stable; scrollbar-width:thin }
+  @supports selector(::-webkit-scrollbar-thumb) {
+    .compact-dialog-body:has(>.settings-page) {
+      scrollbar-width:auto; scrollbar-color:auto
+    }
+    :root dialog .compact-dialog-body:has(>.settings-page) {
+      padding-inline-end:calc(var(--settings-page-padding,var(--space-4)) - var(--list-scrollbar-width))
+    }
+    .account-panel-dialog { --settings-page-padding:var(--space-5) }
+    .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  }
 }
 @media (any-hover:none) and (pointer:coarse) {
   .list-body { scrollbar-width:none }

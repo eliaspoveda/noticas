@@ -3,8 +3,8 @@ import { prefersReducedMotion } from './motion.js';
 import { playSound } from './sounds.js';
 
 // Noticas Light and Noticas Dark, the defaults, and Rosa Miri are Noticas's own; the other colour themes are
-// Omarchy's. As in Omarchy, each is either light or
-// dark. The mode picks which of the two chosen themes shows: Auto follows the system.
+// Omarchy's, which Appearance keeps in a section of their own. As in Omarchy, each is either light or dark. The mode
+// picks which of the two chosen themes shows: Auto follows the system.
 // @generated:theme-ids:start
 export const colorThemes = {
   light: ['noticas-light', 'catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa'],
@@ -12,7 +12,9 @@ export const colorThemes = {
     'noticas-dark', 'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman', 'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord', 'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
   ],
 };
+const noticasThemes = ['noticas-light', 'miri-rosa', 'noticas-dark'];
 // @generated:theme-ids:end
+export const isOmarchyTheme = theme => !noticasThemes.includes(theme);
 const cornerOptions = ['theme', 'sharp', 'rounded'];
 const fontOptions = ['theme', 'mono', 'sans'];
 const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1', corners: 'noticas.corners.v1', font: 'noticas.font.v1' };

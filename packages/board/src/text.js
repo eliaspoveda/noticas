@@ -169,7 +169,7 @@ export const copy = {
   cornersSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   font: 'Font', fontModes: { theme: 'Theme', mono: 'Mono', sans: 'Sans' },
   fontSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
-  appearance: 'Appearance', themes: 'Themes', themeSets: { light: 'Light themes', dark: 'Dark themes' },
+  appearance: 'Appearance', themes: 'Themes', themeSets: { light: 'Light themes', dark: 'Dark themes' }, omarchyThemes: 'Omarchy themes',
   dateTime: 'Date & time',
   weekStart: 'Week starts on', weekStarts: { monday: 'Mon', sunday: 'Sun' },
   weekStartSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',

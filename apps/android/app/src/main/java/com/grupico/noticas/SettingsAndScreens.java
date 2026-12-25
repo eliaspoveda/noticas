@@ -328,7 +328,7 @@ final class SettingsAndScreens {
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         endRunningReveal();
         if (stack.size() > 1) {
-            stack.remove(stack.size() - 1);
+            if ("appearance".equals(stack.remove(stack.size() - 1))) omarchyThemesOpen.remove(dlg);
             renderSettingsTop(ctx, host, container, stack, dlg, -1);
         } else {
             dlg.dismiss();
@@ -780,8 +780,11 @@ final class SettingsAndScreens {
                 new String[]{"Auto", "Light", "Dark"},
                 new String[]{"monitor", "sun", "moon"},
                 host.themeMode(),
-                (mId, v) -> revealTheme(ctx, host, container, stack, dlg, v,
-                        () -> host.setTheme(mId, host.lightTheme(), host.darkTheme()))));
+                (mId, v) -> revealTheme(ctx, host, container, stack, dlg, v, () -> {
+                    host.setTheme(mId, host.lightTheme(), host.darkTheme());
+                    // The theme in use never hides in a closed section after the mode changes.
+                    if (usesOmarchyTheme(host)) omarchyThemesOpen.put(dlg, true);
+                })));
 
         settingsBreak(ctx, p, body);
         body.addView(pageHeading(ctx, p, fonts, "Corners"));
@@ -813,25 +816,154 @@ final class SettingsAndScreens {
                     restoreScrollY(container, savedScrollY);
                 }));
 
-        // Then the theme set(s) the mode uses: Light → light themes, Dark → dark themes, Auto → both.
+        // Then Noticas's own themes for the mode: Light → light themes, Dark → dark themes, Auto → both.
         String mode = host.themeMode();
-        if (!"dark".equals(mode)) {
+        for (boolean dark : new boolean[]{false, true}) {
+            if (!usesThemesOf(mode, dark)) continue;
             settingsBreak(ctx, p, body);
-            body.addView(themeSetHeading(ctx, p, fonts, "sun", "Light themes"));
-            body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.LIGHT_IDS, host.lightTheme(), (chosenId, v) ->
-                    revealTheme(ctx, host, container, stack, dlg, v,
-                            () -> host.setTheme(host.themeMode(), chosenId, host.darkTheme()))));
+            body.addView(themeSetHeading(ctx, p, fonts, dark ? "moon" : "sun", dark ? "Dark themes" : "Light themes", 17, fonts.bold));
+            body.addView(themeGrid(ctx, host, container, stack, dlg, dark, false));
         }
-        if (!"light".equals(mode)) {
-            settingsBreak(ctx, p, body);
-            body.addView(themeSetHeading(ctx, p, fonts, "moon", "Dark themes"));
-            body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.DARK_IDS, host.darkTheme(), (chosenId, v) ->
-                    revealTheme(ctx, host, container, stack, dlg, v,
-                            () -> host.setTheme(host.themeMode(), host.lightTheme(), chosenId))));
+
+        // Omarchy's themes last, in a section that starts closed unless one of them is in use (.omarchy-themes).
+        Boolean chosenOpen = omarchyThemesOpen.get(dlg);
+        boolean open = chosenOpen != null ? chosenOpen : usesOmarchyTheme(host);
+        omarchyThemesOpen.put(dlg, open);
+        LinearLayout sets = new LinearLayout(ctx);
+        sets.setOrientation(LinearLayout.VERTICAL);
+        for (boolean dark : new boolean[]{false, true}) {
+            if (!usesThemesOf(mode, dark)) continue;
+            sets.addView(themeSetHeading(ctx, p, fonts, dark ? "moon" : "sun", dark ? "Dark" : "Light", 15, fonts.regular));
+            sets.addView(themeGrid(ctx, host, container, stack, dlg, dark, true));
         }
+        settingsBreak(ctx, p, body);
+        FoldingView fold = new FoldingView(ctx, sets, open);
+        body.addView(omarchyThemesToggle(ctx, p, fonts, dlg, fold, open));
+        body.addView(fold);
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    // Whether each open Settings shows Omarchy's themes, kept while a pick draws the page again.
+    private static final java.util.Map<Dialog, Boolean> omarchyThemesOpen = new java.util.WeakHashMap<>();
+
+    private static boolean usesThemesOf(String mode, boolean dark) {
+        return !(dark ? "light" : "dark").equals(mode);
+    }
+
+    private static boolean usesOmarchyTheme(Host host) {
+        String mode = host.themeMode();
+        return usesThemesOf(mode, false) && ThemePalette.isOmarchy(host.lightTheme())
+                || usesThemesOf(mode, true) && ThemePalette.isOmarchy(host.darkTheme());
+    }
+
+    private static View themeGrid(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
+                                  boolean dark, boolean omarchy) {
+        return buildThemePreviewGrid(ctx, host, ThemePalette.idsOf(dark, omarchy), dark ? host.darkTheme() : host.lightTheme(),
+                (chosenId, v) -> revealTheme(ctx, host, container, stack, dlg, v, () -> host.setTheme(host.themeMode(),
+                        dark ? host.lightTheme() : chosenId, dark ? chosenId : host.darkTheme())));
+    }
+
+    /**
+     * Content that opens and folds away as the board's Completed section does: over 300ms as it opens and 240ms as it
+     * closes, fading and drifting 8dp with the height.
+     */
+    private static final class FoldingView extends FrameLayout {
+        private final View content;
+        private boolean open;
+        private float shown;
+        private android.animation.ValueAnimator running;
+
+        FoldingView(Context ctx, View content, boolean open) {
+            super(ctx);
+            this.content = content;
+            this.open = open;
+            addView(content, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            show(open ? 1f : 0f);
+        }
+
+        /**
+         * Opens or closes from wherever a running change has got to, turning the heading's chevron in step. Once open, the
+         * page scrolls down to show the content, as far as the heading reaching the top.
+         */
+        void setOpen(boolean show, View heading, View chevron) {
+            open = show;
+            if (running != null) running.cancel();
+            running = android.animation.ValueAnimator.ofFloat(shown, show ? 1f : 0f);
+            running.setDuration(show ? 300 : 240);
+            running.setInterpolator(show ? BoardAdapter.COMPLETED_OPEN : UiStyle.EASE_MOVE);
+            running.addUpdateListener(a -> {
+                show((float) a.getAnimatedValue());
+                chevron.setRotation(90f * shown);
+                if (open && shown == 1f) post(() -> scrollToOpened(heading));
+            });
+            running.start();
+        }
+
+        // The heading and this view sit side by side in the page's body, which the ScrollView holds.
+        private void scrollToOpened(View heading) {
+            if (!open || !isAttachedToWindow()) return;
+            ScrollView page = (ScrollView) getParent().getParent();
+            int overflow = getBottom() - (page.getScrollY() + page.getHeight());
+            int delta = Math.min(overflow, heading.getTop() - page.getScrollY());
+            if (delta <= 0) return;
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) page.smoothScrollBy(0, delta);
+            else page.scrollBy(0, delta);
+        }
+
+        private void show(float fraction) {
+            shown = fraction;
+            setVisibility(fraction > 0f ? VISIBLE : GONE);
+            content.setAlpha(fraction);
+            content.setTranslationY(-UiStyle.dp(getContext(), 8) * (1f - fraction));
+            requestLayout();
+        }
+
+        // The content keeps its full height while this view shows only part of it.
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            setMeasuredDimension(getMeasuredWidth(), Math.round(getMeasuredHeight() * shown));
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            int saved = canvas.save();
+            if (shown < 1f) canvas.clipRect(0, 0, getWidth(), getHeight());
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(saved);
+        }
+    }
+
+    // The heading that opens and closes Omarchy's themes, its chevron pointing down while they show.
+    private static View omarchyThemesToggle(Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog dlg, FoldingView fold, boolean open) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiStyle.dp(ctx, 48));
+        row.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        row.setBackground(pressedBackground(p));
+        TextView title = pageHeading(ctx, p, fonts, "Omarchy themes");
+        title.setPadding(0, 0, 0, 0);
+        row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        NoticasIcons.IconView chevron = new NoticasIcons.IconView(ctx, "chevron-right", 18f, p.muted);
+        chevron.setRotation(open ? 90f : 0f);
+        row.addView(chevron, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18)));
+        row.setStateDescription(open ? "Expanded" : "Collapsed");
+        row.setOnClickListener(v -> {
+            boolean show = !fold.open;
+            omarchyThemesOpen.put(dlg, show);
+            fold.setOpen(show, row, chevron);
+            row.setStateDescription(show ? "Expanded" : "Collapsed");
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = -UiStyle.dp(ctx, 20);
+        lp.rightMargin = -UiStyle.dp(ctx, 20);
+        row.setLayoutParams(lp);
+        return row;
     }
 
     private static LinearLayout optionRow(
@@ -870,7 +1002,8 @@ final class SettingsAndScreens {
         return row;
     }
 
-    private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text) {
+    private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text,
+                                               int textSp, android.graphics.Typeface typeface) {
         LinearLayout h = new LinearLayout(ctx);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
@@ -881,8 +1014,8 @@ final class SettingsAndScreens {
         h.addView(ic, ilp);
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTypeface(fonts.bold);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        tv.setTypeface(typeface);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
         tv.setTextColor(p.foreground);
         h.addView(tv);
         return h;

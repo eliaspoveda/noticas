@@ -6,6 +6,7 @@ import org.junit.Test;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -65,6 +66,16 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.yellow);
             assertNotEquals(0, p.yellowInk);
         }
+    }
+
+    @Test
+    public void noticasThemesAreKeptApartFromOmarchys() {
+        assertArrayEquals(new String[]{"noticas-light", "miri-rosa"}, ThemePalette.idsOf(false, false));
+        assertArrayEquals(new String[]{"noticas-dark"}, ThemePalette.idsOf(true, false));
+        assertEquals(5, ThemePalette.idsOf(false, true).length);
+        assertEquals(19, ThemePalette.idsOf(true, true).length);
+        assertFalse(ThemePalette.isOmarchy("miri-rosa"));
+        assertTrue(ThemePalette.isOmarchy("tokyo-night"));
     }
 
     @Test

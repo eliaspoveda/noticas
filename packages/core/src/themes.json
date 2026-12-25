@@ -9,6 +9,7 @@
       "id": "noticas-light",
       "label": "Noticas Light",
       "mode": "light",
+      "noticas": true,
       "colors": {
         "accent": "#3158d8",
         "selection": "#d9e1f5",
@@ -179,6 +180,7 @@
       "id": "miri-rosa",
       "label": "Rosa Miri",
       "mode": "light",
+      "noticas": true,
       "colors": {
         "accent": "#ec4d8f",
         "selection": "#f3e2e9",
@@ -215,6 +217,7 @@
       "id": "noticas-dark",
       "label": "Noticas Dark",
       "mode": "dark",
+      "noticas": true,
       "colors": {
         "accent": "#8caaff",
         "selection": "#2d3752",

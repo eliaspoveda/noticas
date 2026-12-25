@@ -11,6 +11,19 @@ export function prefersReducedMotion() {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/**
+ * Scrolls down to show a section that just opened, as far as its heading reaching the top of what scrolls.
+ * @param {HTMLElement} section
+ * @param {Element} heading
+ * @param {HTMLElement} scroller
+ */
+export function scrollToOpened(section, heading, scroller) {
+  const view = scroller.getBoundingClientRect();
+  const overflow = section.getBoundingClientRect().bottom - view.bottom;
+  const delta = Math.min(overflow, heading.getBoundingClientRect().top - view.top);
+  if (delta > 0) scroller.scrollBy({ top: delta, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+}
+
 // A newly loaded screen fades in briefly once the startup screen gives way, instead of snapping onto the page.
 export const screenRevealTiming = { duration: 180, easing: 'ease-out', fill: 'backwards' };
 

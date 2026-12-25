@@ -1,6 +1,6 @@
 // List scrolling: the custom scrollbar where the browser has no thin one,
 // and the space that keeps the last tasks clear of the floating notice.
-import { prefersReducedMotion } from './motion.js';
+import { prefersReducedMotion, scrollToOpened } from './motion.js';
 import { updateNoteClamps } from './note-clamp.js';
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
@@ -268,19 +268,7 @@ export function revealOpenedCompleted(section) {
     || globalThis.document?.body?.classList.contains('has-task-drag-ghost')) return;
   const toggle = section.querySelector(':scope > .completed-toggle');
   if (!toggle) return;
-  const bodyRect = body.getBoundingClientRect();
-  const toggleRect = toggle.getBoundingClientRect();
-  const sectionRect = section.getBoundingClientRect();
-  const overflow = sectionRect.bottom - bodyRect.bottom;
-  if (overflow <= 0) return;
-  const maxScroll = Math.max(0, toggleRect.top - bodyRect.top);
-  const delta = Math.min(overflow, maxScroll);
-  if (delta <= 0) return;
-  if (typeof body.scrollBy === 'function') {
-    body.scrollBy({ top: delta, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  } else {
-    body.scrollTop += delta;
-  }
+  scrollToOpened(section, toggle, body);
 }
 
 /**

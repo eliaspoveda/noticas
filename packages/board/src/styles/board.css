@@ -86,8 +86,8 @@ body.category-manager-open #desktop-category-manage,
   .search-history-row,.theme-option,.theme-card,.settings-toggle:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
 .task-highlight {
-  /* Extend over the row's transparent border so adjacent highlights touch with no gap. */
-  inset-inline:-1px
+  /* Flush with the row's borderless inline edges so fractional DPR never rounds a border differently from inset. */
+  inset-inline:0
 }
 .task:not(.task-edit-panel)>.task-highlight { inset-block:-1px }
 /* The first open task's highlight reaches up to its card's top edge, and the last open or completed task's down to
@@ -107,7 +107,7 @@ body.category-manager-open #desktop-category-manage,
    the row the highlight shows there. Rows keep their boxes, so nothing moves when another task becomes first or last. */
 .list-card>.task:not(.note):nth-child(1 of :not([hidden]))::before,
 :is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))::after {
-  content:''; position:absolute; inset-inline:-1px; height:var(--space-2); z-index:-2
+  content:''; position:absolute; inset-inline:0; height:var(--space-2); z-index:-2
 }
 .list-card>.task:not(.note):nth-child(1 of :not([hidden]))::before { bottom:100% }
 :is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))::after { top:100% }
@@ -239,17 +239,17 @@ body.category-manager-open #desktop-category-manage,
 .task,.task-subtask-prompt {
   --task-row-padding:var(--space-2);
   position:relative;
-  padding:var(--task-row-padding) var(--list-inset);
-  border:1px solid transparent; background:transparent;
+  padding:var(--task-row-padding) calc(var(--list-inset) + 1px);
+  border:0; border-block:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
   --task-indent:var(--task-child-indent);
-  padding-inline-start:calc(var(--list-inset) + var(--task-indent))
+  padding-inline-start:calc(var(--list-inset) + 1px + var(--task-indent))
 }
 .task-drop-nesting-arrow {
   position:absolute; inset-block-start:var(--task-row-padding);
-  inset-inline-start:var(--list-inset);
+  inset-inline-start:calc(var(--list-inset) + 1px);
   width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }
 .task-drop-nesting-arrow:is(.is-visible,.is-confirmed) { opacity:1; visibility:visible }
@@ -284,8 +284,8 @@ body.category-manager-open #desktop-category-manage,
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-child(1 of :not([hidden])) { --slot-above:0 calc(-1 * var(--space-2)) var(--paper) }
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-last-child(1 of :not([hidden])) { --slot-below:0 var(--space-2) var(--paper) }
 .task.task-drag-ghost {
-  padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
-    calc(var(--list-inset) + var(--task-drag-gutter-end));
+  padding-inline:calc(var(--list-inset) + 1px + var(--task-indent,0px) + var(--task-drag-gutter-start))
+    calc(var(--list-inset) + 1px + var(--task-drag-gutter-end));
   /* The ghost takes its row's highlight box, which reaches 1px past the row's padding, so its content starts 1px further
      in than the row's padding, whatever width the row's border rounds to on the screen. */
   border-block-width:0; padding-block:calc(var(--task-row-padding) + 1px);
@@ -671,7 +671,16 @@ body.category-manager-open #desktop-category-manage,
   inset-block-start:-1px; border-radius:0
 }
 .task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart)::after {
-  content:''; position:absolute; z-index:2; pointer-events:none; inset:-2px -1px 0
+  content:''; position:absolute; z-index:2; pointer-events:none; inset:-2px 0 0
+}
+.list-card>.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart):nth-last-child(1 of :not([hidden]))::before {
+  content:''; position:absolute; inset-inline:0; top:100%; height:var(--space-2); pointer-events:none;
+  background:linear-gradient(var(--hover-highlight) 0 0),var(--surface);
+  border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card)
+}
+.list-card>.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart):nth-last-child(1 of :not([hidden]))::after {
+  bottom:calc(-1 * var(--space-2));
+  border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card)
 }
 /* The task being edited is also outlined in the accent, so it stands apart from a row the pointer is on. A panel is
    outlined as one: each piece draws the sides, its first row the top and its last piece the bottom. Where a highlight
@@ -908,7 +917,7 @@ body.category-manager-open #desktop-category-manage,
   background:var(--primary-fill); color:var(--primary-ink); pointer-events:none
 }
 /* The count takes the place of the floating task's menu button. */
-.task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:var(--list-inset) }
+.task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:calc(var(--list-inset) + 1px) }
 .task-drag-ghost.task-drag-compact>.task-drag-count { inset-block:var(--task-row-padding) auto; margin-block:0 }
 .list-drag-count {
   inset-block-start:calc(var(--ghost-card-top,0px) + var(--space-1));

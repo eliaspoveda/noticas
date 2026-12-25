@@ -254,6 +254,10 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       const img = tools?.querySelector('.image-field-add');
       const rem = tools?.querySelector('.task-inline-reminder');
       const subtasks = card.nextElementSibling?.matches('.task-inline-subtasks') ? card.nextElementSibling : null;
+      const highlight = card.querySelector(':scope > .task-highlight');
+      const hlRect = highlight ? highlight.getBoundingClientRect() : null;
+      const subRect = subtasks ? subtasks.getBoundingClientRect() : null;
+      const subAfterStyle = subtasks ? getComputedStyle(subtasks, '::after') : null;
       return {
         titleBefore, detailsBefore, titleAfter, detailsAfter,
         hasUnifiedPrompt: Boolean(prompt && tools),
@@ -263,13 +267,19 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         checkboxRect: checkbox ? rect(checkbox) : null,
         imgRect: img ? rect(img) : null,
         remRect: rem ? rect(rem) : null,
-        subtasksTop: subtasks?.getBoundingClientRect().top,
+        subtasksTop: subRect?.top,
+        highlightLeft: hlRect?.left,
+        highlightRight: hlRect?.right,
+        subtasksFrameLeft: subRect && subAfterStyle ? subRect.left + parseFloat(subAfterStyle.left) : null,
+        subtasksFrameRight: subRect && subAfterStyle ? subRect.right - parseFloat(subAfterStyle.right) : null,
       };
     })()`);
 
     assert.equal(taskOpenCheck.hasUnifiedPrompt, true, 'saved task uses unified .task-reminder-prompt > .task-edit-tools');
     assert.equal(taskOpenCheck.hasSubtasks, true, 'saved task opens .task-inline-subtasks');
     assert.equal(taskOpenCheck.hasPanelClass, true, 'saved task has .task-edit-panel');
+    assert.ok(Math.abs(taskOpenCheck.highlightLeft - taskOpenCheck.subtasksFrameLeft) < 0.01, 'edit frame left edge aligns with .task-inline-subtasks::after');
+    assert.ok(Math.abs(taskOpenCheck.highlightRight - taskOpenCheck.subtasksFrameRight) < 0.01, 'edit frame right edge aligns with .task-inline-subtasks::after');
     assert.ok(Math.abs(taskOpenCheck.titleAfter.left - taskOpenCheck.titleBefore.left) < 0.5, 'saved task title 0px horizontal shift on open');
     assert.ok(Math.abs(taskOpenCheck.titleAfter.top - taskOpenCheck.titleBefore.top) < 0.5, 'saved task title 0px vertical shift on open');
     assert.ok(Math.abs(taskOpenCheck.detailsAfter.left - taskOpenCheck.detailsBefore.left) < 0.5, 'saved task details 0px horizontal shift on open');

@@ -8,77 +8,43 @@
    the end of the bar where the tabs or the picker run across the top. */
 .category-actions,.category-navigation>[data-action="settings"] { order:1 }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
-.task-search {
-  --search-width:320px;
-  --search-results-gutter:var(--space-2-5);
-  order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0
+/* The search form is one surface: the field, where to search, then the recent searches or the results. It floats over
+   the board on desktops (desktop.css) and fills the search page on phones. */
+.task-search { --search-results-gutter:var(--space-4) }
+.task-search[inert]:not(.search-closing,.search-closing *) { position:absolute; width:0; visibility:hidden; pointer-events:none }
+.search-field { position:relative; display:flex; flex:none; align-items:center }
+.search-field-icon {
+  position:absolute; inset:0 auto 0 0; width:var(--space-12); display:grid; place-items:center;
+  color:var(--quiet-icon); pointer-events:none
 }
-.task-search:is(:not([inert]),.search-closing) { width:var(--search-width); margin-inline-end:0 }
-.task-search:not([inert]) { opacity:1 }
-.search-field { overflow:hidden }
-/* The field opens quickly out of the lens beside it and folds back into it, on the board's own curve,
-   rather than a whole box fading in place. */
-@media(prefers-reduced-motion:no-preference) {
-  .task-search { transition:opacity var(--duration-fast) var(--ease) }
-  .task-search.search-closing { transition:opacity var(--duration-fast) var(--ease-exit) }
-  .task-search .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
-  .task-search:not([inert]) .search-field {
-    clip-path:inset(0); translate:none;
-    transition:clip-path var(--duration-quick) var(--ease),translate var(--duration-quick) var(--ease)
-  }
-  .task-search.search-closing .search-field {
-    transition:clip-path var(--duration-fast) var(--ease-exit),translate var(--duration-fast) var(--ease-exit)
-  }
-  /* Recent searches wait for the field to finish opening, so they never show beneath a half-drawn field. */
-  .task-search:not([inert]) .search-panel:not([hidden]) {
-    animation:search-panel-in var(--duration-fast) var(--duration-quick) var(--ease) backwards
-  }
-  @keyframes search-panel-in { from { opacity:0; translate:0 -4px } }
-}
-.search-field { position:relative }
+.search-field-icon>svg { width:20px; height:20px }
 .search-field input[type="search"] {
-  display:block; min-width:0; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-2-5); border:0; border-radius:var(--radius-control); background:var(--surface)
+  display:block; flex:1; width:100%; min-width:0; height:var(--search-field-height); padding:0 var(--space-12);
+  border:0; border-radius:var(--radius-control); background:var(--surface); font-size:var(--text-xl)
 }
 .search-field input[type="search"]::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none }
 .search-field>[data-action="search.clear"] {
-  position:absolute; inset:0 0 0 auto; width:var(--space-8); min-width:0; height:auto; display:grid; place-items:center;
+  position:absolute; inset:0 0 0 auto; width:var(--space-12); min-width:0; height:auto; display:grid; place-items:center;
   color:var(--muted); background:none; border:0
 }
 .search-field>[data-action="search.clear"][hidden] { display:none }
 .search-field>[data-action="search.clear"]:hover { color:var(--ink) }
-.category-actions .search-field input {
-  height:var(--toolbar-highlight-size); padding-block:var(--space-1-5);
-}
-@media(forced-colors:none) {
-  .search-field input[type="search"]::-webkit-search-cancel-button { filter:grayscale(1) }
-}
 .search-field>[data-action="search.close"] { display:none }
 .search-field input:focus-visible { outline-offset:-2px }
-.search-panel:not([hidden]) {
-  position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
-  max-height:min(55dvh,480px); overflow:hidden; padding:var(--space-2) var(--search-results-gutter);
-  border-radius:var(--radius-panel); background:var(--panel-fill); backdrop-filter:var(--panel-backdrop-filter);
-  /* A quiet edge, not the accent ring other floating panels take: typing stays in the field above, and the ring
-     beside it read as if focus had moved into the panel. */
-  box-shadow:0 0 0 1px var(--panel-line)
-}
-.search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
-.search-panel:has(.search-scope:not([hidden])) { padding:0 }
+.search-panel:not([hidden]) { display:flex; flex-direction:column; min-height:0 }
 .search-scope:not([hidden]) {
-  display:flex; flex-direction:column; flex:none; gap:var(--space-1-5);
-  padding:var(--space-2-5) var(--search-results-gutter) var(--space-3)
+  display:flex; flex:none; flex-wrap:wrap; gap:var(--space-2); min-width:0;
+  padding:var(--space-3) var(--search-results-gutter)
 }
-.search-scope-label { font-size:var(--text-xs); font-weight:600; color:var(--muted); line-height:1.2 }
-.search-scope-options { display:flex; align-items:stretch; flex-wrap:wrap; gap:var(--space-2); min-width:0 }
 .search-scope:not([hidden]):has(~ :not([hidden])) { border-block-end:1px solid var(--panel-line) }
 .search-scope-option {
-  display:inline-flex; align-items:center; gap:var(--space-1-5); min-width:0; min-height:30px;
-  padding:var(--space-1) var(--space-2-5); border:1px solid var(--panel-line); border-radius:var(--radius-chip);
-  color:var(--muted); background:transparent; font-size:var(--text-xs); font-weight:500; line-height:1.2
+  display:inline-flex; align-items:center; gap:var(--space-1-5); min-width:0; min-height:var(--control-sm);
+  padding:var(--space-1) var(--space-3); border:1px solid var(--panel-line); border-radius:var(--radius-control);
+  color:var(--muted); background:transparent; font-size:var(--text-md); font-weight:500; line-height:1.2
 }
 .search-scope-option[data-scope="all"] { flex:0 0 auto; white-space:nowrap }
 .search-scope-option[data-scope="current"] { flex:0 1 auto }
-.search-scope-option .category-icon { flex:none; width:13px; height:13px }
+.search-scope-option .category-icon { flex:none; width:15px; height:15px }
 .search-scope-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .search-scope-option[aria-pressed="true"] { background:var(--selected); border-color:var(--line); color:var(--ink) }
 .search-scope-option:focus-visible { outline-offset:-2px }
@@ -92,14 +58,9 @@
 #task-search-screen[open] { animation:none }
 #task-search-screen::backdrop { background:transparent }
 #task-search-screen .task-search {
-  --search-results-gutter:var(--board-gutter);
-  display:flex; flex-direction:column; gap:var(--space-2); width:100%; height:100%; padding:var(--space-2) var(--search-results-gutter) 0;
-  margin-inline-end:0; opacity:1; transition:none
+  --search-results-gutter:var(--board-gutter); --search-field-height:52px;
+  display:flex; flex-direction:column; width:100%; height:100%; padding-block-start:var(--space-2)
 }
-#task-search-screen .task-search .search-field,
-#task-search-screen .task-search:not([inert]) .search-field,
-#task-search-screen.search-closing .search-field { clip-path:none; translate:none; transition:none }
-#task-search-screen .task-search:not([inert]) .search-panel:not([hidden]) { animation:none }
 /* On phones the search page slides in from the right edge over the board and back out to the right on close,
    matching the Settings panel. */
 #task-search-screen[open]:not(.search-closing) { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
@@ -113,55 +74,57 @@
 #task-search-screen {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
-#task-search-screen .search-field { display:flex; flex:none; gap:var(--space-2) }
-#task-search-screen input[type="search"] { flex:1; min-width:0; min-height:var(--control-xl); font-size:var(--text-lg) }
-#task-search-screen .search-field>[data-action="search.clear"] { inset-inline-end:calc(44px + var(--space-2)) }
-#task-search-screen .search-field>[data-action="search.close"] { display:inline-flex; flex:0 0 44px; height:var(--control-xl); outline-offset:-2px }
-#task-search-screen [data-action="search.close"]>svg { width:20px; height:20px }
-#task-search-screen .search-panel:not([hidden]) {
-  position:static; flex:1; min-height:0; width:auto; max-height:none; padding:0;
-  margin-inline:calc(-1 * var(--search-results-gutter));
-  border-radius:0; background:none; box-shadow:none
-}
-#task-search-screen .search-scope:not([hidden]) { padding:var(--space-1) var(--search-results-gutter) var(--space-3) }
-#task-search-screen .search-scope-option { min-height:36px; padding:var(--space-1-5) var(--space-2-5); font-size:var(--text-sm) }
-#task-search-screen .search-status { padding-inline:calc(var(--search-results-gutter) + var(--space-2-5)) }
+/* The back arrow leads the field, as on the task page, so the only cross here clears the text. */
+#task-search-screen .search-field { gap:var(--space-1); padding-inline:var(--space-1) var(--search-results-gutter) }
+#task-search-screen .search-field-icon { inset-inline-start:calc(44px + 2 * var(--space-1)) }
+#task-search-screen .search-field>[data-action="search.clear"] { inset-inline-end:var(--search-results-gutter) }
+#task-search-screen .search-field>[data-action="search.close"] { display:inline-flex; flex:0 0 44px; height:var(--search-field-height); outline-offset:-2px }
+#task-search-screen [data-action="search.close"]>svg { width:22px; height:22px }
+#task-search-screen .search-panel:not([hidden]) { flex:1 }
+#task-search-screen .search-scope-option { min-height:var(--control-md) }
+#task-search-screen .search-results { flex:1 }
+.search-status { padding-inline:calc(var(--search-results-gutter) + var(--space-2-5)) }
 #task-search-screen .search-results { flex:1; padding-block-end:var(--space-2) }
 #task-search-screen .search-results:has(+ .search-history-footer:not([hidden])) { flex:0 1 auto; padding-block-end:0 }
-.search-status { margin:0; padding:var(--space-2) var(--space-2-5); color:var(--muted); line-height:1.45 }
+.search-status { margin:0; padding:var(--space-5) var(--search-results-gutter); color:var(--muted); line-height:1.45 }
 .search-results {
-  list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0;
+  list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0 0 var(--space-2);
   scrollbar-width:thin
 }
-.search-results>li+li { border-block-start:1px solid var(--panel-line) }
+.search-results>li+li:not(.search-history-row) { border-block-start:1px solid var(--panel-line) }
 .search-result {
   display:grid; gap:3px; width:100%; min-height:var(--control-lg); padding:var(--space-2-5) var(--space-1-5); border-radius:0;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
-[data-action="search.open"] { padding-inline:calc(var(--search-results-gutter) + var(--space-1-5)); border-radius:0 }
+[data-action="search.open"] { padding:var(--space-3) var(--search-results-gutter) }
 [data-action="search.open"]::after { border-radius:0 }
-.search-results>li+li>[data-action="search.open"] { padding-block-start:var(--space-3-5) }
-.search-results>li:not(:last-child)>[data-action="search.open"] { padding-block-end:var(--space-3-5) }
 [data-action="search.open"]:active,.search-history-row:has(>.search-result:active),
 :where(:root:not(.pointer-focus)) :is([data-action="search.open"]:focus-visible,.search-history-row:has(>.search-result:focus-visible)) {
   --hover-highlight-opacity:1
 }
+/* While typing with a keyboard, the first result is lit: it is the one Enter opens. */
+@media(hover:hover) {
+  .task-search:has(input:focus) .search-results>li:first-child>[data-action="search.open"] { --hover-highlight-opacity:1 }
+}
 [data-action="search.open"]:active { --hover-highlight:var(--selected) }
 .search-result:focus-visible { outline-offset:-2px }
-.search-history-footer:not([hidden]) {
-  display:flex; flex-direction:column; flex:none; padding-inline:var(--search-results-gutter)
+.search-history-head:not([hidden]) {
+  display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-2);
+  padding:var(--space-1) var(--space-2) 0 var(--search-results-gutter);
+  color:var(--muted); font-size:var(--text-sm); font-weight:600
 }
 [data-action="search.clear-recent"] {
-  flex:none; align-self:flex-end;
-  min-height:var(--control-lg); padding-inline:var(--space-2); border-radius:0; color:var(--muted)
+  flex:none; min-height:var(--control-md); padding-inline:var(--space-2); color:var(--muted); font-size:var(--text-sm); font-weight:500
 }
 .search-history-row {
   position:relative; isolation:isolate;
-  display:flex; align-items:center; gap:var(--space-1); padding-inline-end:var(--search-results-gutter)
+  display:flex; align-items:center; gap:var(--space-1); padding-inline-end:var(--space-1)
 }
-.search-history-row+.search-history-row { padding-block-start:var(--space-1) }
-.search-history-row:not(:last-child) { padding-block-end:var(--space-1) }
-.search-history-row>.search-result { flex:1; min-width:0; padding-inline-start:calc(var(--search-results-gutter) + var(--space-1-5)) }
+.search-history-row>.search-result {
+  flex:1; min-width:0; display:flex; align-items:center; justify-content:flex-start; gap:var(--space-4);
+  padding-block:0; padding-inline-start:var(--search-results-gutter)
+}
+.search-history-row>.search-result>svg { flex:none; width:16px; height:16px; color:var(--quiet-icon) }
 .search-history-row>.search-result::after { content:none }
 .search-history-row>.search-result>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .search-history-row .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg) }

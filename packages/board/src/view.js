@@ -99,24 +99,22 @@ function categoryNavigationHTML(state, cat, loading = false) {
       ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchPlaceholder}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
-          <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
+          ${iconButton('search.close', t.back, 'back', '', null)}
+          <span class="search-field-icon" aria-hidden="true">${icon('search')}</span>
+          <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchTasks}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
           ${iconButton('search.clear', 'Clear search', 'close', '', 'hidden')}
-          ${iconButton('search.close', t.close, 'close', '', null)}
         </div>
         <div class="search-panel" hidden>
           <div class="search-scope" role="group" aria-label="${t.searchScopeLabel}" hidden>
-            <span class="search-scope-label" aria-hidden="true">${t.searchIn}</span>
-            <div class="search-scope-options">
-              <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
-              <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
-            </div>
+            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
+            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
           </div>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
-          <ul class="search-results" role="list" hidden></ul>
-          <div class="search-history-footer" hidden>
-            <div class="menu-divider" role="separator"></div>
+          <div class="search-history-head" hidden>
+            <span>${t.recentSearches}</span>
             ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}"`)}
           </div>
+          <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
     </div>
@@ -719,7 +717,7 @@ export function recentSearchesHTML(queries) {
   return queries.map(query => {
     const attrs = `data-query="${e(query)}"`;
     return `<li class="search-history-row">
-      ${button('search.use-recent', query, null, 'search-result', attrs)}
+      ${button('search.use-recent', query, 'clock', 'search-result', attrs)}
       ${iconButton('search.remove-recent', p.removeRecentSearch(query), 'close', attrs, t.removeRecentSearch)}
     </li>`;
   }).join('');

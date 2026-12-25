@@ -104,7 +104,7 @@ export function createTaskSearch({
     const showHistory = !value.trim() && recentSearches.length > 0;
     const results = find(form, '.search-results');
     find(form, '.search-panel').hidden = !query && !showHistory && !showScope;
-    find(form, '.search-history-footer').hidden = !showHistory;
+    find(form, '.search-history-head').hidden = !showHistory;
     find(form, '.search-status').hidden = !query || matches.length > 0;
     results.innerHTML = showHistory
       ? recentSearchesHTML(recentSearches)

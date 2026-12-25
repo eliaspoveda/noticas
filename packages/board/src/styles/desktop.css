@@ -256,54 +256,31 @@
   /* All sidebar utility rows read in the quiet colour of the lists' options at rest, and light fully on hover/focus. */
   .category-add-row { color:var(--quiet-text) }
 
-  /* Search unfolds to the left of its icon in the top bar, and its results drop straight down below the field,
-     framed in one accent ring. */
+  /* Search opens as a palette centred near the top of the board, over the top bar when it shows, with the field and
+     everything under it in one accent frame. */
   .task-search {
-    --search-width:min(320px,max(160px,calc(100vw - var(--sidebar-width) - 220px)))
+    --search-field-height:52px; --search-sidebar:var(--sidebar-width);
+    position:absolute; z-index:var(--layer-menu); inset-block-start:var(--space-3); inset-inline-start:50%;
+    width:min(600px,calc(100vw - var(--search-sidebar) - 2 * var(--board-gutter))); max-height:min(70dvh,600px);
+    display:flex; flex-direction:column; overflow:hidden; translate:-50% 0; opacity:0;
+    border:2px solid var(--accent); border-radius:var(--radius-panel); background:var(--surface);
+    box-shadow:0 16px 40px rgb(0 0 0 / 28%)
   }
-  :root[data-sidebar="collapsed"] .task-search {
-    --search-width:min(320px,max(160px,calc(100vw - var(--sidebar-collapsed-width) - 220px)))
-  }
-  .category-actions .search-field input {
-    width:100%; height:var(--control-sm); padding-inline:var(--space-2-5) var(--space-8);
-    background:var(--selected); box-shadow:inset 0 0 0 2px var(--accent)
-  }
-  .category-actions .search-field>[data-action="search.clear"] {
-    inset:2px 2px 2px auto
-  }
-  .task-search:has(>.search-panel:not([hidden])) .search-field input {
-    border-end-start-radius:0; border-end-end-radius:0;
-    box-shadow:inset 2px 0 var(--accent),inset -2px 0 var(--accent),inset 0 2px var(--accent),inset 0 -1px var(--panel-line)
-  }
-  .category-actions .search-field input:focus-visible { outline:none }
-  .search-panel:not([hidden]) {
-    inset:100% 0 auto 0; width:100%; max-height:min(55dvh,480px);
-    border:2px solid var(--accent); border-block-start:0; border-start-start-radius:0; border-start-end-radius:0;
-    background:var(--surface); box-shadow:none
-  }
-  /* When the desktop top bar is hidden, Search and Settings move to the sidebar's foot and Search opens as a
-     centered floating palette near the top of the board, keeping the same accent-framed input and results panel. */
+  :root:dir(rtl) .task-search { translate:50% 0 }
+  .task-search:not([inert]) { opacity:1 }
+  :root[data-sidebar="collapsed"] .task-search { --search-sidebar:var(--sidebar-collapsed-width) }
+  .search-field input[type="search"] { border-radius:0; background:transparent }
+  /* The accent frame already shows where typing goes. */
+  .search-field input[type="search"]:focus-visible { outline:none }
+  .search-field:has(+ .search-panel:not([hidden])) { border-block-end:1px solid var(--panel-line) }
+  /* When the desktop top bar is hidden, Search and Settings move to the sidebar's foot, and the palette, with no bar
+     to sit in, is placed over the board by the window. */
   :root[data-topbar="hidden"] .category-navigation { display:contents }
   :root[data-topbar="hidden"] .category-navigation>:not(.category-actions),
   :root[data-topbar="hidden"] .category-actions>[data-action="search"] { display:none }
   :root[data-topbar="hidden"] .category-actions { display:contents }
   :root[data-topbar="hidden"] .task-search {
-    --search-sidebar:var(--sidebar-width);
-    --search-width:min(460px,max(240px,calc(100vw - var(--search-sidebar) - 2 * var(--board-gutter))));
-    position:fixed; inset-block-start:var(--space-4);
-    inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2);
-    z-index:var(--layer-menu); width:var(--search-width); margin-inline-end:0;
-    translate:-50% 0; box-shadow:0 12px 32px rgb(0 0 0 / 28%)
-  }
-  :root[data-topbar="hidden"]:dir(rtl) .task-search { translate:50% 0 }
-  :root[data-topbar="hidden"][data-sidebar="collapsed"] .task-search {
-    --search-sidebar:var(--sidebar-collapsed-width)
-  }
-  :root[data-topbar="hidden"] .task-search[inert]:not(.search-closing) {
-    visibility:hidden; pointer-events:none
-  }
-  :root[data-topbar="hidden"] .search-panel:not([hidden]) {
-    box-shadow:0 16px 36px rgb(0 0 0 / 28%)
+    position:fixed; inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2)
   }
 
   /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar;
@@ -341,26 +318,10 @@
   :root:not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  /* The desktop search box and its results panel share one accent frame, so they move and fade as a single unit
-     instead of clipping through the input or delaying the panel beneath an open-bottomed field. */
-  .task-search {
-    translate:6px 0;
-    transition:opacity var(--duration-fast) var(--ease),translate var(--duration-fast) var(--ease)
-  }
-  .task-search:not([inert]) { translate:none }
-  :root[data-topbar="hidden"] .task-search { translate:-50% -6px }
-  :root[data-topbar="hidden"] .task-search:not([inert]) { translate:-50% 0 }
-  :root[data-topbar="hidden"]:dir(rtl) .task-search { translate:50% -6px }
-  :root[data-topbar="hidden"]:dir(rtl) .task-search:not([inert]) { translate:50% 0 }
+  .task-search { transition:opacity var(--duration-fast) var(--ease),translate var(--duration-fast) var(--ease) }
+  .task-search[inert] { translate:-50% -6px }
+  :root:dir(rtl) .task-search[inert] { translate:50% -6px }
   .task-search.search-closing {
     transition:opacity var(--duration-quick) var(--ease-exit),translate var(--duration-quick) var(--ease-exit)
-  }
-  .task-search .search-field,
-  .task-search:not([inert]) .search-field,
-  .task-search.search-closing .search-field {
-    clip-path:none; translate:none; transition:none
-  }
-  .task-search:not([inert]) .search-panel:not([hidden]) {
-    animation:none
   }
 }

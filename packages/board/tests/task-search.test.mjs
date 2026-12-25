@@ -62,7 +62,7 @@ function createSearchFixture(initialState) {
     querySelector: () => null,
     querySelectorAll: () => [],
   });
-  const historyFooter = makeElement('div', { hidden: true });
+  const historyHead = makeElement('div', { hidden: true });
   const panel = makeElement('div', { hidden: true });
 
   const form = makeElement('form', {
@@ -74,7 +74,7 @@ function createSearchFixture(initialState) {
         case '.search-scope': return scopeBar;
         case '.search-panel': return panel;
         case '.search-results': return results;
-        case '.search-history-footer': return historyFooter;
+        case '.search-history-head': return historyHead;
         case '.search-status': return status;
         default: return null;
       }

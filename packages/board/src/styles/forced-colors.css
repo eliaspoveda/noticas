@@ -2,7 +2,7 @@
 
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
-  button,.list,dialog,.toast,.category-actions .search-panel { border:1px solid ButtonText }
+  button,.list,dialog,.toast,.category-actions .task-search { border:1px solid ButtonText }
   .category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-toggle input:checked+.settings-switch { border-color:Highlight }

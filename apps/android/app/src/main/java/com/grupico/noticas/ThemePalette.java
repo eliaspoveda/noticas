@@ -74,7 +74,7 @@ public final class ThemePalette {
     public final int background;      // --panel / --theme-background: dialogs, menus and settings
     public final int page;            // --paper: the board's page and its bars, darker than the lists
     public final int surface;         // --surface (= background): lists, tasks and notes
-    public final int surfaceQuiet;    // --surface-quiet (45% surface over page)
+    public final int surfaceQuiet;    // --surface-quiet (45% surface over page): the Add row
     public final int card;            // --hover / --theme-lighter-background
     public final int selection;       // --selected / --panel-line / --theme-selection
     public final int line;            // --line / --theme-muted

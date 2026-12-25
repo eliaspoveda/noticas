@@ -602,7 +602,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
         head.addView(titleRow);
 
-        // Tablet Add button (.task-add-button, 44dp --surface-quiet card matching the cards below it)
+        // Tablet Add button (.task-add-button, 44dp --surface-quiet row as wide as the cards below it)
         LinearLayout addBtn = addButton(ctx, listId);
         if (unavailable) {
             addBtn.setEnabled(false);
@@ -1320,7 +1320,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             int first = -1, last = -2;
             boolean doneCard = held != null && held.done;
             float r = UiStyle.dp(rv.getContext(), palette.surfaceStyle.radiusCardDp);
-            cardPaint.setColor(doneCard ? palette.surfaceQuiet : palette.surface);
+            cardPaint.setColor(palette.surface);
             for (java.util.Map.Entry<Integer, View> e : shown.entrySet()) {
                 int pos = e.getKey();
                 View child = e.getValue();
@@ -1379,9 +1379,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         roundBottom = pos == rows.size() - 1 || rows.get(pos + 1).type != ITEM_TASK || rows.get(pos + 1).done;
                     }
                 }
-                int sliceColor = row.done ? palette.surfaceQuiet : palette.surface;
                 ((TaskRowHolder) vh).slice.setBackground(
-                        UiStyle.interactiveCardSlice(ctx, palette, sliceColor, roundTop, roundBottom));
+                        UiStyle.interactiveCardSlice(ctx, palette, palette.surface, roundTop, roundBottom));
             }
         }
 
@@ -1901,7 +1900,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 mh.more.setText(row.title);
                 mh.more.setTypeface(fonts.regular);
                 mh.more.setTextColor(palette.muted);
-                mh.more.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surfaceQuiet, false, true));
+                mh.more.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, false, true));
                 int padL = UiStyle.dp(ctx, tabletMode ? 54 : 49);
                 int padR = UiStyle.dp(ctx, tabletMode ? 17 : 12);
                 if (mh.more.getPaddingLeft() != padL || mh.more.getPaddingRight() != padR) {
@@ -1924,8 +1923,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.cb.setTranslationX(0f);
             h.textCol.animate().cancel();
             h.textCol.setTranslationX(0f);
-            int sliceColor = row.done ? palette.surfaceQuiet : palette.surface;
-            slice.setBackground(UiStyle.interactiveCardSlice(ctx, palette, sliceColor, row.firstInGroup, row.lastInGroup));
+            slice.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, row.firstInGroup, row.lastInGroup));
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
             int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
             int padStart = UiStyle.dp(ctx, tabletMode ? (row.isSubtask ? 43 : 6) : (row.isSubtask ? 38 : 1));
@@ -2248,7 +2246,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private void bindCompletedHeader(Context ctx, CompletedHeaderHolder h, Row row) {
-            h.hdr.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surfaceQuiet, true, !row.completedExpanded));
+            h.hdr.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, true, !row.completedExpanded));
             int padL = UiStyle.dp(ctx, tabletMode ? 16 : 11);
             int padR = UiStyle.dp(ctx, tabletMode ? 17 : 12);
             int padV = UiStyle.dp(ctx, 6);
@@ -2844,8 +2842,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 private void drawCardChrome(Canvas c, Context ctx, float left, float top, float right, float bottom, float alpha) {
                     if (dragCompact) {
-                        int surfaceColor = dragRow.done ? palette.surfaceQuiet : palette.surface;
-                        drawBottomFade(c, ctx, left, bottom, right, surfaceColor, alpha);
+                        drawBottomFade(c, ctx, left, bottom, right, palette.surface, alpha);
                     }
                     if (!carried.isEmpty()) drawCountBadge(c, ctx, right, top, bottom, carried.size(), dragCompact, alpha);
                     drawOutline(c, ctx, left, top, right, bottom, alpha);

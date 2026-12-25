@@ -133,7 +133,7 @@
   --paper:var(--theme-dark-background);
   --panel:var(--theme-background);
   --surface:var(--theme-background);
-  /* A softer fill for a list's chrome cards (Add and Completed), so active tasks and notes lead. */
+  /* A softer fill for a list's Add row, a control, so the cards with tasks and notes lead. */
   --surface-quiet:color-mix(in srgb,var(--surface) 45%,var(--paper));
   /* A solid fill on panels and lists, for fields, notices and picture frames. A pressed, pointed-at or open control
      takes --hover-highlight instead, which shows on the page too. */

@@ -160,7 +160,7 @@ body.category-manager-open #desktop-category-manage,
 .completed-section-container {
   display:grid; grid-template-rows:minmax(0,1fr);
   border:var(--card-border); border-radius:var(--radius-card); overflow:clip;
-  background:var(--surface-quiet); box-shadow:var(--card-shadow)
+  background:var(--surface-fill); box-shadow:var(--card-shadow)
 }
 .completed-section-container.is-moving { overflow:clip }
 .task-list:has(:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) + .completed-section-container { margin-top:var(--space-2) }

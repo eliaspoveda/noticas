@@ -576,6 +576,10 @@ input.list-title-input[type="text"] {
   :is(.category-title-trigger>.category-menu-button,.list:not(.drag-ghost)>.list-head>[data-action="list.menu"]) {
   visibility:hidden; opacity:0; transition:none
 }
+/* Keep the dragged list's hidden placeholder menu primed at opacity 1 so it stays visible without blinking on drop. */
+:where(body.has-list-drag-ghost) .list.drop-placeholder>.list-head>[data-action="list.menu"] {
+  opacity:1; transition:none
+}
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 /* A shared list's people button sits beside List options at the end of the header row, as quiet as List options. */
 .list-head>.list-share-button {

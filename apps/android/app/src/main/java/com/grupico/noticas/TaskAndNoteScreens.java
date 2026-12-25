@@ -1987,11 +1987,12 @@ final class TaskAndNoteScreens {
         android.graphics.Paint.FontMetrics fm = et.getPaint().getFontMetrics();
         float content = fm.descent - fm.ascent;
         float line = Math.max(UiStyle.dp(ctx, lineHeightPx), content);
-        float half = (line - content) / 2f;
+        float capShift = UiStyle.capCenterFromTop(et.getPaint()) - content / 2f;
+        float half = (line - content) / 2f - capShift;
         // The extra spacing goes under each line, the last one too, so the half that belongs above the first line
         // moves into the top padding and comes off the bottom.
         et.setLineSpacing(line - content, 1f);
-        et.setPadding(0, Math.round(UiStyle.dp(ctx, padTop) + half), 0,
+        et.setPadding(0, Math.max(0, Math.round(UiStyle.dp(ctx, padTop) + half)), 0,
                 Math.max(0, Math.round(UiStyle.dp(ctx, padBottom) - half)));
         et.setMinHeight(UiStyle.dp(ctx, minHeightPx));
     }

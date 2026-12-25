@@ -1988,7 +1988,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 float content = fm.descent - fm.ascent;
                 float pitch = Math.max(UiStyle.dp(ctx, 22), content);
                 h.title.setLineSpacing(pitch - content, 1f);
-                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, 22) - content / 2f));
+                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, 22) - UiStyle.capCenterFromTop(h.title.getPaint())));
                 int colBot = UiStyle.dp(ctx, 10);
                 if (h.textCol.getPaddingTop() != colTop || h.textCol.getPaddingBottom() != colBot) {
                     h.textCol.setPadding(0, colTop, 0, colBot);

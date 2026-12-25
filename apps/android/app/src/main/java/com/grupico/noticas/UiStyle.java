@@ -48,6 +48,11 @@ import java.util.function.Consumer;
 final class UiStyle {
     // Whether taps answer with haptics, kept in step with the board setting by MainActivity.
     static volatile boolean hapticsOn = true;
+    // Whether Plus Jakarta Sans is active; its large winAscent/bbox headroom shifts text down under Android's
+    // default includeFontPadding, so applyExactText disables font padding while Sans is active.
+    static volatile boolean sansFontActive = false;
+    private static final java.util.WeakHashMap<TextView, Boolean> fontPaddingOverridden =
+            new java.util.WeakHashMap<>();
 
     // Shared motion curves matching packages/board/src/motion.js and tokens-themes.css.
     static final Interpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
@@ -251,16 +256,36 @@ final class UiStyle {
         paint.setFlags(paint.getFlags() | EXACT_TEXT);
     }
 
+    /** Distance from a single line's top (-fm.ascent) to the vertical center of its capitals. */
+    static float capCenterFromTop(Paint paint) {
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        paint.getTextBounds("H", 0, 1, bounds);
+        float capHeight = bounds.height() > 0 ? bounds.height() : -fm.ascent * 0.72f;
+        return -fm.ascent - capHeight / 2f;
+    }
+
     static boolean applyExactText(View v) {
         if (v instanceof android.widget.TextView) {
             android.widget.TextView t = (android.widget.TextView) v;
+            boolean changed = false;
             int flags = t.getPaintFlags();
             if ((flags & EXACT_TEXT) != EXACT_TEXT) {
                 t.getPaint().setHinting(Paint.HINTING_OFF);
                 t.setPaintFlags(flags | EXACT_TEXT);
-                return true;
+                changed = true;
             }
-            return false;
+            if (sansFontActive) {
+                if (t.getIncludeFontPadding()) {
+                    fontPaddingOverridden.put(t, Boolean.TRUE);
+                    t.setIncludeFontPadding(false);
+                    changed = true;
+                }
+            } else if (fontPaddingOverridden.remove(t) != null && !t.getIncludeFontPadding()) {
+                t.setIncludeFontPadding(true);
+                changed = true;
+            }
+            return changed;
         } else if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             boolean changed = false;

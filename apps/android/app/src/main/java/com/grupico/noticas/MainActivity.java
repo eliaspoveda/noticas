@@ -522,7 +522,7 @@ public final class MainActivity extends Activity
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
-        fonts = palette.isSans() ? sansFonts : monoFonts;
+        syncActiveFonts();
         applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
         if (board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
             renderBoard();
@@ -756,7 +756,7 @@ public final class MainActivity extends Activity
             themeFont = th.optString("font", themeFont);
         }
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
-        fonts = palette.isSans() ? sansFonts : monoFonts;
+        syncActiveFonts();
 
         signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
         accountEmail = obj.optString("email", accountEmail);
@@ -3566,6 +3566,15 @@ public final class MainActivity extends Activity
     private long themeGen = 0;
     private int pendingThemeSaves = 0;
 
+    private void syncActiveFonts() {
+        boolean sans = palette.isSans();
+        fonts = sans ? sansFonts : monoFonts;
+        if (UiStyle.sansFontActive != sans) {
+            UiStyle.sansFontActive = sans;
+            if (getWindow() != null) UiStyle.applyExactText(getWindow().getDecorView());
+        }
+    }
+
     @Override
     public void setTheme(String mode, String light, String dark) {
         applyThemeChoice(mode, light, dark, themeCorners, themeFont);
@@ -3588,7 +3597,7 @@ public final class MainActivity extends Activity
         themeCorners = corners;
         themeFont = font;
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
-        fonts = palette.isSans() ? sansFonts : monoFonts;
+        syncActiveFonts();
         boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
         applyWindowTheme(onAuth);
         final long genAtStart = ++boardRenderGen;

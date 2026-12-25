@@ -276,7 +276,7 @@ final class CategoryAndListManagerScreens {
         link.setGravity(Gravity.CENTER_VERTICAL);
         link.setMinimumHeight(UiStyle.dp(ctx, 52));
         link.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6));
-        link.setBackground(UiStyle.edgeRule(pressedBackground(p), p.line, UiStyle.dp(ctx, 1), Gravity.TOP));
+        link.setBackground(UiStyle.edgeRule(pressedBackground(ctx, p), p.line, UiStyle.dp(ctx, 1), Gravity.TOP));
         NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "archive", 20f, p.muted);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 12);
@@ -300,7 +300,7 @@ final class CategoryAndListManagerScreens {
             Context ctx, LinearLayout row, String icon, String contentDesc, ThemePalette p, Runnable onClick) {
         NoticasIcons.IconView btn = new NoticasIcons.IconView(ctx, icon, 20f, p.muted);
         btn.setContentDescription(contentDesc);
-        btn.setBackground(pressedBackground(p));
+        btn.setBackground(pressedBackground(ctx, p));
         btn.setOnClickListener(v -> onClick.run());
         row.addView(btn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
     }
@@ -310,7 +310,7 @@ final class CategoryAndListManagerScreens {
         // Quiet at rest; red while pressed.
         NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
         del.setContentDescription(contentDesc);
-        del.setBackground(pressedBackground(p));
+        del.setBackground(pressedBackground(ctx, p));
         del.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) del.setTint(p.danger);
@@ -473,7 +473,7 @@ final class CategoryAndListManagerScreens {
         open.setGravity(Gravity.CENTER_VERTICAL);
         open.setMinimumHeight(UiStyle.dp(ctx, 44));
         open.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 8), 0);
-        open.setBackground(pressedBackground(p));
+        open.setBackground(pressedBackground(ctx, p));
         open.setContentDescription("Open " + name);
         NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 20f, p.muted);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
@@ -643,7 +643,7 @@ final class CategoryAndListManagerScreens {
                 edit.setGravity(Gravity.CENTER_VERTICAL);
                 edit.setMinimumHeight(UiStyle.dp(ctx, 44));
                 edit.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 8), 0);
-                edit.setBackground(pressedBackground(p));
+                edit.setBackground(pressedBackground(ctx, p));
                 edit.setContentDescription("Edit " + cat.optString("name"));
                 NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 20f, p.muted);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
@@ -802,7 +802,7 @@ final class CategoryAndListManagerScreens {
                 edit.setGravity(Gravity.CENTER_VERTICAL);
                 edit.setMinimumHeight(UiStyle.dp(ctx, 44));
                 edit.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 8), 0);
-                edit.setBackground(pressedBackground(p));
+                edit.setBackground(pressedBackground(ctx, p));
                 edit.setContentDescription("Rename " + listName);
                 TextView name = new TextView(ctx);
                 name.setText(listName);
@@ -1026,7 +1026,7 @@ final class CategoryAndListManagerScreens {
                 boolean sel = icName.equals(selectedIcon[0]);
                 FrameLayout cell = iconCells.get(i);
                 cell.setBackground(UiStyle.pressedBox(ctx, p, sel ? p.selection : 0x00000000,
-                        sel ? p.accent : 0x00000000, 1f, p.hoverHighlight, 0f));
+                        sel ? p.accent : 0x00000000, 1f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
                 ((NoticasIcons.IconView) cell.getChildAt(0)).setTint(sel ? p.foreground : p.muted);
             }
         };

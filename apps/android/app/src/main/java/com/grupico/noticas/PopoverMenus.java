@@ -179,7 +179,7 @@ final class PopoverMenus {
         row.setPadding(startPad, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 8));
         row.setEnabled(enabled);
         row.setAlpha(enabled ? 1f : 0.4f);
-        if (enabled && onClick != null) row.setBackground(UiStyle.pressedBg(p.hoverHighlight, 120));
+        if (enabled && onClick != null) row.setBackground(UiStyle.pressedControl(ctx, p));
 
         if (iconName != null) {
             NoticasIcons.IconView iv = new NoticasIcons.IconView(ctx, iconName, iconSizeDp, textColor);
@@ -230,7 +230,7 @@ final class PopoverMenus {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 44));
         row.setPadding(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 8));
-        row.setBackground(UiStyle.pressedBg(p.hoverHighlight, 120));
+        row.setBackground(UiStyle.pressedControl(ctx, p));
 
         NoticasIcons.IconView check = new NoticasIcons.IconView(ctx, "check", 16f, p.foreground);
         check.setBaseStrokeWidth(2.2f);
@@ -499,7 +499,7 @@ final class PopoverMenus {
                     c.optString("name", "Category"), p.foreground, true, true,
                     () -> onPick.accept(cid));
             if (current) {
-                row.setBackground(UiStyle.pressedBox(anchor.getContext(), p, p.selection, 0, 0f, p.hoverHighlight, 0f));
+                row.setBackground(UiStyle.pressedBox(anchor.getContext(), p, p.selection, 0, 0f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
             }
             if (full) {
                 row.setEnabled(false);

@@ -475,7 +475,7 @@ final class SettingsAndScreens {
         if (showBack) {
             NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 24f, p.muted);
             back.setContentDescription("Back");
-            back.setBackground(pressedBackground(p));
+            back.setBackground(pressedBackground(ctx, p));
             back.setOnClickListener(v -> {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (onNav != null) onNav.run();
@@ -499,7 +499,7 @@ final class SettingsAndScreens {
         if (!showBack && onClose != null) {
             NoticasIcons.IconView close = new NoticasIcons.IconView(ctx, "close", 20f, p.muted);
             close.setContentDescription("Close");
-            close.setBackground(pressedBackground(p));
+            close.setBackground(pressedBackground(ctx, p));
             close.setOnClickListener(v -> {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 onClose.run();
@@ -512,8 +512,8 @@ final class SettingsAndScreens {
     }
 
     // The press highlight every button shares (the 10% ink layer of :where(button)::after).
-    static android.graphics.drawable.Drawable pressedBackground(ThemePalette p) {
-        return UiStyle.pressedBg(p.hoverHighlight, 150);
+    static android.graphics.drawable.Drawable pressedBackground(Context ctx, ThemePalette p) {
+        return UiStyle.pressedControl(ctx, p);
     }
 
     // The settings page's body (.settings-page): 8/20/24 padding, groups of rows split by a 1px line.
@@ -552,7 +552,7 @@ final class SettingsAndScreens {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 56));
         row.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
-        row.setBackground(pressedBackground(p));
+        row.setBackground(pressedBackground(ctx, p));
         if (icon != null) {
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
             ilp.rightMargin = UiStyle.dp(ctx, 12);
@@ -944,7 +944,7 @@ final class SettingsAndScreens {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 48));
         row.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
-        row.setBackground(pressedBackground(p));
+        row.setBackground(pressedBackground(ctx, p));
         TextView title = pageHeading(ctx, p, fonts, "Omarchy themes");
         title.setPadding(0, 0, 0, 0);
         row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

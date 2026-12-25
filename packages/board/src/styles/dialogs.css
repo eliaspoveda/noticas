@@ -328,7 +328,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:700 }
 .compact-dialog-heading>h2:focus { outline:none }
-.compact-dialog-heading>.icon-button { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); border-radius:0 }
+.compact-dialog-heading>.icon-button { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); border-radius:var(--radius-control) }
 .compact-dialog-heading>.icon-button:focus-visible { outline-offset:-2px }
 .compact-dialog-body {
   display:grid; gap:var(--space-3); min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px var(--space-4) var(--space-4)
@@ -1761,7 +1761,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
 }
 @media(prefers-reduced-motion:reduce) { .toast-spinner { animation:none } }
 @keyframes toast-spin { to { transform:rotate(360deg) } }
-.share-person-highlight { margin-inline:calc(-1 * var(--space-2)); padding-inline:var(--space-2); background:var(--hover-highlight) }
+.share-person-highlight { margin-inline:calc(-1 * var(--space-2)); padding-inline:var(--space-2); border-radius:var(--radius-control); background:var(--hover-highlight) }
 @media(prefers-reduced-motion:no-preference) {
   .share-person-highlight { animation:opened-blink 480ms steps(1,end) forwards }
 }

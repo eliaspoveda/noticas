@@ -418,7 +418,8 @@ final class ShareListDialog {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(highlighted ? dp(8) : 0, dp(8), highlighted ? dp(8) : 0, dp(8));
-        ColorDrawable fillLayer = new ColorDrawable(highlighted ? p.hoverHighlight : 0);
+        android.graphics.drawable.GradientDrawable fillLayer =
+                UiStyle.surfaceBox(highlighted ? p.hoverHighlight : 0, 0, 0, 0, dp(p.surfaceStyle.radiusControlDp));
         android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
                 fillLayer, new ColorDrawable(p.line)});
         bg.setLayerInsetTop(1, 0);

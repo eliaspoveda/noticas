@@ -277,7 +277,7 @@ public final class ListTabBarView extends LinearLayout {
         dropTargetId = listId;
         for (int i = 0; i < tabViews.size(); i++) {
             boolean on = tabIds.get(i).equals(listId);
-            tabViews.get(i).setBackgroundColor(on ? palette.hoverHighlight : 0x00000000);
+            tabViews.get(i).setBackground(on ? UiStyle.controlBox(getContext(), palette, palette.hoverHighlight, 0, 0f) : null);
             tabLabels.get(i).setTextColor(on || i == activeIndex ? palette.foreground : palette.muted);
         }
     }

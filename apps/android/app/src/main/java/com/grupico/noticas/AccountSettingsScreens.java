@@ -355,7 +355,7 @@ final class AccountSettingsScreens {
             submit.setTextColor(danger ? p.background : p.foreground);
             submit.setBackground(danger ? UiStyle.controlBox(ctx, p, p.danger, p.danger, 1f)
                     : UiStyle.controlBox(ctx, p, p.accentTint, p.accent, 1f));
-            submit.setForeground(pressedBackground(p));
+            submit.setForeground(pressedBackground(ctx, p));
             submit.setClickable(true);
             submit.setFocusable(true);
             submit.setOnClickListener(v -> submit());
@@ -980,7 +980,7 @@ final class AccountSettingsScreens {
                 ask.setPadding(f.dp(20), f.dp(8), f.dp(20), f.dp(8));
                 ask.setMinHeight(f.dp(44));
                 ask.setBackground(UiStyle.controlBox(ctx, f.p, 0, f.p.line, 1f));
-                ask.setForeground(pressedBackground(f.p));
+                ask.setForeground(pressedBackground(ctx, f.p));
                 ask.setClickable(true);
                 ask.setFocusable(true);
                 ask.setOnClickListener(v -> {
@@ -1065,7 +1065,7 @@ final class AccountSettingsScreens {
         generate.setTextColor(p.muted);
         generate.setGravity(Gravity.CENTER);
         generate.setBackground(UiStyle.controlBox(ctx, p, 0, p.line, 1f));
-        generate.setForeground(pressedBackground(p));
+        generate.setForeground(pressedBackground(ctx, p));
         generate.setEnabled(false);
         generate.setAlpha(.4f);
         f.add(generate, f.dp(40), dp12);

@@ -78,13 +78,18 @@ body.category-manager-open #desktop-category-manage,
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
   --hover-highlight-opacity:1; color:var(--ink)
 }
-.completed-toggle::after,.search-history-row::after { border-radius:0 }
+.completed-toggle::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:0 }
 :where(.mouse-hover) :where(
   button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),
   .search-history-row,.theme-option,.theme-card,.settings-toggle:has(input:enabled)
-):hover { --hover-highlight-opacity:1 }
+):hover,
+:where(
+  button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
+    .drag-ghost,.list-drop-target,.list-drop-arrival),
+  .theme-option,.theme-card,.settings-toggle:has(input:enabled)
+):active { --hover-highlight-opacity:1 }
 .task-highlight {
   /* Flush with the row's borderless inline edges so fractional DPR never rounds a border differently from inset. */
   inset-inline:0

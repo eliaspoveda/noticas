@@ -221,7 +221,7 @@ final class TrashAndDataScreens {
                 if (canPurge(entry, owned)) {
                     NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
                     del.setContentDescription("Delete “" + name + "” forever");
-                    del.setBackground(pressedBackground(p));
+                    del.setBackground(pressedBackground(ctx, p));
                     del.setOnClickListener(v -> UiStyle.showDiscardDialog(
                             ctx, p, fonts,
                             "Delete “" + name + "” forever?",
@@ -802,7 +802,7 @@ final class TrashAndDataScreens {
         b.setPaintFlags(b.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         b.setMinHeight(UiStyle.dp(ctx, 40));
         b.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4), 0);
-        b.setBackground(pressedBackground(p));
+        b.setBackground(pressedBackground(ctx, p));
         b.setClickable(true);
         return b;
     }

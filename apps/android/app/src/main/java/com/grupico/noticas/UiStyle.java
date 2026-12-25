@@ -1205,15 +1205,6 @@ final class UiStyle {
         }
     }
 
-    /** Parameterized pressed-state background with optional exit fade duration in ms. */
-    static Drawable pressedBg(int color, int exitFadeMs) {
-        StateListDrawable d = new StateListDrawable();
-        if (exitFadeMs > 0) d.setExitFadeDuration(exitFadeMs);
-        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(color));
-        d.addState(new int[]{}, new ColorDrawable(0x00000000));
-        return d;
-    }
-
     /** Single-edge hairline/bar border drawn on top of `bg` along `gravity` (TOP, BOTTOM, LEFT, RIGHT). */
     static Drawable edgeRule(Drawable bg, int edgeColor, int thicknessPx, int gravity) {
         Drawable base = bg != null ? bg : new ColorDrawable(0);
@@ -1321,11 +1312,6 @@ final class UiStyle {
         return d;
     }
 
-    /** Icon buttons light a --hover square while pressed. */
-    static Drawable pressedSquare(ThemePalette p) {
-        return pressedBg(p.hoverHighlight, 120);
-    }
-
     /** Radius-aware filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
     static Drawable pressedFillBox(Context ctx, int fill, int ink, float radiusDp) {
         float r = dp(ctx, radiusDp);
@@ -1334,16 +1320,6 @@ final class UiStyle {
         d.setExitFadeDuration(120);
         d.addState(new int[]{android.R.attr.state_pressed}, surfaceBox(pressed, 0, 0, 0, r));
         d.addState(new int[]{}, surfaceBox(fill, 0, 0, 0, r));
-        return d;
-    }
-
-    /** A filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
-    static android.graphics.drawable.Drawable pressedFill(int fill, int ink) {
-        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
-        d.setExitFadeDuration(120);
-        d.addState(new int[]{android.R.attr.state_pressed},
-                new ColorDrawable(androidx.core.graphics.ColorUtils.blendARGB(fill, ink, .14f)));
-        d.addState(new int[]{}, new ColorDrawable(fill));
         return d;
     }
 

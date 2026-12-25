@@ -152,3 +152,22 @@ test("the landing page's sample board follows corner radius tokens", () => {
     ['\\.landing-demo-ghost', 'card'], ['\\.landing-demo-box', 'check'],
   ]) assert.match(landingCss, new RegExp(`\\n${selector}\\s*\\{[^}]*border-radius:var\\(--radius-${token}\\)`), selector);
 });
+
+test('pressed highlights follow corner radius tokens on web and Android', () => {
+  const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+  const uiStyleJava = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/UiStyle.java', import.meta.url), 'utf8');
+  const settingsJava = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/SettingsAndScreens.java', import.meta.url), 'utf8');
+
+  assert.match(boardCss, /:where\([\s\S]*?button:enabled:not\([\s\S]*?\):active\s*\{\s*--hover-highlight-opacity:1\s*\}/);
+  assert.doesNotMatch(boardCss, /\.search-history-row::after\s*\{\s*border-radius:0\s*\}/);
+  assert.match(dialogsCss, /\.compact-dialog-heading>\.icon-button\s*\{[^}]*border-radius:var\(--radius-control\)/);
+  assert.match(dialogsCss, /\.share-person-highlight\s*\{[^}]*border-radius:var\(--radius-control\)/);
+  assert.match(chromeCss, /\.search-result\s*\{[^}]*border-radius:var\(--radius-control\)/);
+  assert.match(chromeCss, /\[data-action="search\.clear-recent"\]\s*\{[^}]*border-radius:var\(--radius-control\)/);
+  assert.doesNotMatch(chromeCss, /\[data-action="search\.open"\]::after\s*\{\s*border-radius:0\s*\}/);
+
+  assert.doesNotMatch(uiStyleJava, /\bstatic\s+Drawable\s+pressedBg\s*\(/);
+  assert.match(settingsJava, /pressedBackground\s*\(\s*Context\s+ctx,\s*ThemePalette\s+p\s*\)\s*\{\s*return\s+UiStyle\.pressedControl\s*\(\s*ctx,\s*p\s*\);/);
+});

@@ -284,7 +284,7 @@ final class SearchScreen {
                 clearAll.setGravity(Gravity.CENTER);
                 clearAll.setMinHeight(UiStyle.dp(ctx, 40));
                 clearAll.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
-                clearAll.setBackground(pressedBackground(p));
+                clearAll.setBackground(pressedBackground(ctx, p));
                 clearAll.setOnClickListener(v -> {
                     host.clearRecentSearches();
                     renderRef[0].run();
@@ -303,7 +303,7 @@ final class SearchScreen {
                     use.setGravity(Gravity.CENTER_VERTICAL);
                     use.setMinimumHeight(UiStyle.dp(ctx, 44));
                     use.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6), 0);
-                    use.setBackground(pressedBackground(p));
+                    use.setBackground(pressedBackground(ctx, p));
                     NoticasIcons.IconView clock = new NoticasIcons.IconView(ctx, "clock", 16f, p.quietIcon);
                     clock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     LinearLayout.LayoutParams cklp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
@@ -326,7 +326,7 @@ final class SearchScreen {
                     row.addView(use, tlp);
                     NoticasIcons.IconView rm = new NoticasIcons.IconView(ctx, "close", 16f, p.muted);
                     rm.setContentDescription("Remove recent search");
-                    rm.setBackground(pressedBackground(p));
+                    rm.setBackground(pressedBackground(ctx, p));
                     rm.setOnClickListener(v -> {
                         host.removeRecentSearch(rec);
                         renderRef[0].run();
@@ -408,7 +408,7 @@ final class SearchScreen {
                         item.setMinimumHeight(UiStyle.dp(ctx, 44));
                         item.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12),
                                 UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12));
-                        item.setBackground(pressedBackground(p));
+                        item.setBackground(pressedBackground(ctx, p));
 
                         TextView tv = new TextView(ctx);
                         tv.setText(!title.isEmpty() ? highlightMatches(title, q, p.yellow, p.yellowInk) : displayTitle);

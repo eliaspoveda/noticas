@@ -1900,6 +1900,7 @@ final class TaskAndNoteScreens {
             float startY;
             int from = -1, target = -1;
             android.graphics.drawable.Drawable oldBg;
+            android.view.ViewOutlineProvider oldOutlineProvider;
 
             @Override
             public boolean onTouch(View v, android.view.MotionEvent ev) {
@@ -1912,8 +1913,14 @@ final class TaskAndNoteScreens {
                         v.getParent().requestDisallowInterceptTouchEvent(true);
                         if (haptics) v.performHapticFeedback(UiStyle.haptic("pickup"));
                         oldBg = row.getBackground();
-                        row.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(v.getContext(), 2)));
+                        oldOutlineProvider = row.getOutlineProvider();
+                        row.setBackground(UiStyle.surfaceBox(
+                                p.background, 0, p.accent, UiStyle.dp(v.getContext(), 2),
+                                UiStyle.dp(v.getContext(), p.surfaceStyle.radiusCardDp)));
                         row.setElevation(0f);
+                        // Lift above later siblings in draw order without casting a drop shadow.
+                        row.setOutlineProvider(null);
+                        row.setTranslationZ(1f);
                         return true;
                     }
                     case android.view.MotionEvent.ACTION_MOVE: {
@@ -1954,7 +1961,9 @@ final class TaskAndNoteScreens {
                         else for (int i = to; i < f; i++) slot -= rows.get(i).getHeight();
                         row.animate().translationY(slot).scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(move)
                                 .withEndAction(() -> {
-                                    row.setElevation(0);
+                                    row.setTranslationZ(0f);
+                                    row.setOutlineProvider(oldOutlineProvider);
+                                    row.setElevation(0f);
                                     row.setBackground(oldBg);
                                     if (to == f) {
                                         for (View o : rows) o.setTranslationY(0);

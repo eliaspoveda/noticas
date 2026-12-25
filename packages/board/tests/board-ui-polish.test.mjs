@@ -648,4 +648,5 @@ test('consecutive same-direction swipes keep heading to the target, completion f
   assert.match(dialogsCss, /#task-screen\.task-sheet \.task-screen-footer > \.task-sheet-tools\s*\{[^}]*gap:var\(--space-1\)/);
   assert.match(taskScreens, /showStagedImageViewer\(/);
   assert.doesNotMatch(taskScreens, /if \(compactIconOnly\) pillLp\.leftMargin/);
+  assert.match(dialogsCss, /dialog\.account-panel-dialog:not\(\.dialog-closing\):has\(\.appearance-page\)::backdrop\s*\{[^}]*rgb\(0 0 0 \/ 24%\)/);
 });

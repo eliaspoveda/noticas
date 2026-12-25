@@ -228,6 +228,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
      slide in and out from the edge cleanly. The colour is the lists' surface. While one page gives way to the next,
      the frame shows that colour behind the two. */
   dialog.account-panel-dialog::backdrop { background-color:rgb(0 0 0 / 70%) }
+  dialog.account-panel-dialog:not(.dialog-closing):has(.appearance-page)::backdrop { background-color:rgb(0 0 0 / 24%) }
   dialog.account-panel-dialog.dialog-closing::backdrop { background-color:transparent }
   dialog.account-panel-dialog.beside>.compact-dialog {
     background:var(--surface); box-shadow:inset -1px 0 var(--panel-line)

@@ -116,3 +116,13 @@ test('scrollbars, list tab underlines, and drag ghosts follow corner radius toke
   assert.match(dialogsCss, /\.list-head::before\s*\{[^}]*border-radius:var\(--radius-card\)/);
   assert.match(dialogsCss, /\.board>\.list::after\s*\{[^}]*border:2px solid color-mix\(in srgb,var\(--accent\) 45%,var\(--paper\)\)[^}]*border-radius:var\(--radius-card\)/);
 });
+
+test('Rosa Miri and Solitude default to rounded corners in CSS tokens', () => {
+  const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
+  for (const palette of ['miri-rosa', 'solitude']) {
+    assert.match(
+      themesCss,
+      new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:6px;\\s*--theme-radius-card:6px;\\s*--theme-radius-panel:6px;\\s*--theme-radius-chip:4px;\\s*--theme-radius-check:4px`),
+    );
+  }
+});

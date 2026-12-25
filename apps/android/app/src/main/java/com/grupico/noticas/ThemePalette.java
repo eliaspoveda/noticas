@@ -252,7 +252,8 @@ public final class ThemePalette {
                 0xFFfff5f9, 0xFFfde8f0, 0xFFf9dbe7, 0xFFf6cadb, 0xFFe4b3c7, 0xFF5b2c4a,
                 0xFFec4d8f, 0xFFba1459, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
-                80, 90, 85, 59);
+                80, 90, 85, 59,
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f));
 
         // 19 Dark palettes
         put(m, "tokyo-night", "Tokyo Night", true,

@@ -114,18 +114,24 @@ public final class ThemePaletteTest {
 
     @Test
     public void cornersFollowThemeDefaultAndRespectSharpOrRoundedOverride() {
-        // Theme mode: Tokyo Night is sharp, Solitude is rounded (matching Omarchy's solitude theme).
+        // Theme mode: Tokyo Night is sharp, Solitude and Rosa Miri are rounded.
         ThemePalette tokyoTheme = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme");
         ThemePalette solitudeTheme = ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "theme");
+        ThemePalette miriRosaTheme = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "theme");
         assertEquals(0f, tokyoTheme.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(6f, solitudeTheme.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(4f, solitudeTheme.surfaceStyle.radiusCheckDp, 0.001f);
+        assertEquals(6f, miriRosaTheme.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(4f, miriRosaTheme.surfaceStyle.radiusCheckDp, 0.001f);
 
-        // Overrides: Sharp forces Solitude to 0dp; Rounded forces Tokyo Night to 6dp/4dp while preserving colours.
+        // Overrides: Sharp forces Solitude and Rosa Miri to 0dp; Rounded forces Tokyo Night to 6dp/4dp while preserving colours.
         ThemePalette solitudeSharp = ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "sharp");
+        ThemePalette miriRosaSharp = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "sharp");
         ThemePalette tokyoRounded = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounded");
         assertEquals(0f, solitudeSharp.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(0f, solitudeSharp.surfaceStyle.radiusCheckDp, 0.001f);
+        assertEquals(0f, miriRosaSharp.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(0f, miriRosaSharp.surfaceStyle.radiusCheckDp, 0.001f);
         assertEquals(6f, tokyoRounded.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(6f, tokyoRounded.surfaceStyle.radiusCardDp, 0.001f);
         assertEquals(6f, tokyoRounded.surfaceStyle.radiusControlDp, 0.001f);

@@ -894,7 +894,7 @@ final class SettingsAndScreens {
         return tv;
     }
 
-    // A new theme is revealed by a square growing from the option picked over 1200ms on --ease-move, with a brush of air
+    // A new theme is revealed by a circle growing from the option picked over 550ms on --ease, with a brush of air
     // that rises into a lighter theme and falls into a darker one (select in theme.js). A choice that doesn't change the
     // colours on screen only moves the selection.
     // The reveal running, which a new pick takes over from, and what stops its sound.
@@ -946,10 +946,19 @@ final class SettingsAndScreens {
                                     View origin, Runnable apply) {
         ThemePalette before = host.palette();
         int savedScrollY = currentScrollY(container);
+        int[] at = new int[2];
+        origin.getLocationInWindow(at);
+        float cx = at[0] + origin.getWidth() / 2f;
+        float cy = at[1] + origin.getHeight() / 2f;
+        apply.run();
+        ThemePalette after = host.palette();
+        boolean changed = !after.id.equals(before.id);
+        boolean reduced = android.provider.Settings.Global.getFloat(ctx.getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         Window w = dlg.getWindow();
         View decor = w != null ? w.getDecorView() : null;
         android.graphics.Bitmap shot = null;
-        if (decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
+        if (changed && !reduced && decor instanceof ViewGroup && decor.getWidth() > 0 && decor.getHeight() > 0) {
             try {
                 shot = android.graphics.Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
                 decor.draw(new Canvas(shot));
@@ -959,51 +968,44 @@ final class SettingsAndScreens {
         }
         // A pick while a reveal runs starts from the screen as it was then, part revealed (the picture just taken holds
         // the running reveal), so the earlier reveal and its sound end here rather than drawing over the new one.
-        endRunningReveal();
-        int[] at = new int[2];
-        origin.getLocationInWindow(at);
-        float cx = at[0] + origin.getWidth() / 2f;
-        float cy = at[1] + origin.getHeight() / 2f;
-        apply.run();
+        if (changed) endRunningReveal();
         renderSettingsTop(ctx, host, container, stack, dlg, 0);
         restoreScrollY(container, savedScrollY);
-        ThemePalette after = host.palette();
-        if (after.id.equals(before.id)) {
-            if (shot != null) shot.recycle();
-            return;
-        }
-        boolean reduced = android.provider.Settings.Global.getFloat(ctx.getContentResolver(),
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
-        if (shot == null || reduced || !(decor instanceof ViewGroup)) {
+        if (!changed) return;
+        if (shot == null) {
             Sounds.play("choose");
             return;
         }
         double lb = cieLightness(before.background), la = cieLightness(after.background);
         stopRevealSound = Sounds.playStoppable("themeReveal", 0, Math.abs(la - lb) < 30.0 ? "level" : la > lb ? "lighter" : "darker");
         final android.graphics.Bitmap old = shot;
-        float radius = Math.max(Math.max(cx, decor.getWidth() - cx), Math.max(cy, decor.getHeight() - cy));
+        float radius = (float) Math.hypot(Math.max(cx, decor.getWidth() - cx), Math.max(cy, decor.getHeight() - cy));
+        final float[] progress = {0f};
         View overlay = new View(ctx) {
-            float progress;
+            final android.graphics.Path hole = new android.graphics.Path();
             {
                 setWillNotDraw(false);
             }
             @Override
             protected void onDraw(Canvas c) {
-                float r = radius * progress;
+                float r = radius * progress[0];
                 c.save();
-                c.clipOutRect(cx - r, cy - r, cx + r, cy + r);
+                hole.rewind();
+                hole.addCircle(cx, cy, r, android.graphics.Path.Direction.CW);
+                c.clipOutPath(hole);
                 c.drawBitmap(old, 0, 0, null);
                 c.restore();
             }
-            @Override
-            public void setAlpha(float a) { progress = a; invalidate(); }
         };
         ((ViewGroup) decor).addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(Sounds.THEME_REVEAL_MS);
-        anim.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f));
-        anim.addUpdateListener(a -> overlay.setAlpha((float) a.getAnimatedValue()));
+        anim.setInterpolator(UiStyle.EASE);
+        anim.addUpdateListener(a -> {
+            progress[0] = (float) a.getAnimatedValue();
+            overlay.invalidate();
+        });
         anim.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {

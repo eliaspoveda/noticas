@@ -1,4 +1,4 @@
-import { easeMove } from './motion.js';
+import { ease } from './motion.js';
 
 // Short interface sounds, synthesized with the Web Audio API so the app ships no audio files.
 // The choice is kept per device, like the week start: sound can suit a laptop and not a phone. Sound stays off by
@@ -28,9 +28,9 @@ export const CLEARED_LENGTH = 944;
 // past the top note it holds there. Reopening, undoing or clearing a list ends the run.
 const STREAK_NOTES = [1568, 1760, 2093, 2349, 2637, 3136];
 const STREAK_MS = 1200;
-// A new theme is revealed by a square growing from the option picked, over THEME_REVEAL_MS on the --ease-move curve.
-// Keep in step with .theme-revealing in styles.css; a test checks it.
-export const THEME_REVEAL_MS = 1200;
+// A new theme is revealed by a circle growing from the option picked, over THEME_REVEAL_MS on the --ease curve.
+// Keep in step with .theme-revealing in styles.css.
+export const THEME_REVEAL_MS = 550;
 // An invite to a shared list or category slides in over SHARE_INVITE_DELAY_MS (--duration-slow in styles.css), then
 // rings two warm notes SHARE_INVITE_STEP apart while the banner pulses twice over SHARE_INVITE_PULSE_MS.
 // Keep in step with #share-invite.banner-pulsing::after in styles.css; a test checks it.
@@ -426,7 +426,7 @@ const sounds = {
     tone(ac, { from: 2300, to: 2100, length: 0.016, gain: 0.2, attack: 0.001 });
     whoosh(ac, { from: 5000, to: 4400, length: 0.01, gain: 0.12, q: 1.6, attack: 0.001 });
   },
-  // A new theme revealed: a soft, wide brush of air with no musical note, through the whole 1200ms the square grows,
+  // A new theme revealed: a soft, wide brush of air with no musical note, through the whole 550ms the circle grows,
   // quiet as it sets off, fullest as it sweeps across the middle and fading as it reaches the last edges. It rises and
   // brightens into a lighter theme, falls and darkens into a darker one, and stays level between two alike. The
   // longest sound in the app, so it sits a little below the Settings blade's, as people click through several themes
@@ -435,7 +435,7 @@ const sounds = {
   // At 0.055 its loudest 200ms averages about 0.05, against about 0.06 for the blade's.
   themeReveal(ac, direction) {
     const [from, to] = { lighter: [500, 2400], darker: [2400, 500], level: [900, 1400] }[direction] ?? [900, 1400];
-    const options = { curve: easeMove, length: THEME_REVEAL_MS / 1000 };
+    const options = { curve: ease, length: THEME_REVEAL_MS / 1000 };
     const stops = [
       sweep(ac, { ...options, from, to, gain: 0.055, q: 0.8 }),
       sweep(ac, { ...options, from: from * 2.6, to: to * 2.6, gain: 0.008, q: 1.1 }),

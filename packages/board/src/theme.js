@@ -93,7 +93,7 @@ function restoreAppearance() {
   });
 }
 
-// Applies a choice and saves it. A square grows from the chosen option to reveal the new colours, heard as a brush of
+// Applies a choice and saves it. A circle grows from the chosen option to reveal the new colours, heard as a brush of
 // air that moves with it. A theme picked for the mode not showing changes nothing on screen and makes no sound. Where
 // motion is reduced, or the browser can't reveal, the new colours show at once and the choice ticks, as Settings'
 // other choices do. Choices made while a reveal
@@ -129,8 +129,8 @@ function select(field, value, origin, onSave, sound) {
   const bounds = origin.getBoundingClientRect();
   const x = bounds.left + bounds.width / 2;
   const y = bounds.top + bounds.height / 2;
-  // Half the side of the square that reaches the farthest edge.
-  const radius = Math.max(x, innerWidth - x, y, innerHeight - y);
+  // Distance from the chosen option's center to the farthest viewport corner.
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   root.style.setProperty('--theme-reveal-x', `${x}px`);
   root.style.setProperty('--theme-reveal-y', `${y}px`);
   root.style.setProperty('--theme-reveal-radius', `${radius}px`);
@@ -138,7 +138,7 @@ function select(field, value, origin, onSave, sound) {
   const fromBackground = themeAppearance().background;
   const transition = document.startViewTransition(apply);
   reveal = transition;
-  // The square starts growing once the new colours are on the page, and the sound starts with it.
+  // The circle starts growing once the new colours are on the page, and the sound starts with it.
   void transition.ready.then(() => {
     if (reveal !== transition) return;
     stopRevealSound = playSound('themeReveal', 0, revealDirection(fromBackground, themeAppearance().background));

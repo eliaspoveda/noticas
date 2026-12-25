@@ -31,7 +31,7 @@ final class Sounds {
     static final int CLEARED_PAUSE_MS = 450;
     private static final int[] STREAK_NOTES = {1568, 1760, 2093, 2349, 2637, 3136};
     private static final long STREAK_MS = 1200;
-    static final int THEME_REVEAL_MS = 1200;
+    static final int THEME_REVEAL_MS = 550;
     static final int SHARE_INVITE_DELAY_MS = 260;
     private static final int SHARE_INVITE_STEP_MS = 140;
     private static final int SHARE_INVITE_PULSE_MS = 800;
@@ -504,8 +504,8 @@ final class Sounds {
                 if ("lighter".equals(detail)) { from = 500; to = 2400; }
                 else if ("darker".equals(detail)) { from = 2400; to = 500; }
                 float length = THEME_REVEAL_MS / 1000f;
-                s.sweep(0.4f, 0, 0.2f, 1, length, from, to, 0.055f, 0.8f);
-                s.sweep(0.4f, 0, 0.2f, 1, length, from * 2.6f, to * 2.6f, 0.008f, 1.1f);
+                s.sweep(0.2f, 0.8f, 0.2f, 1, length, from, to, 0.055f, 0.8f);
+                s.sweep(0.2f, 0.8f, 0.2f, 1, length, from * 2.6f, to * 2.6f, 0.008f, 1.1f);
                 return true;
             }
             case "move": s.tone(0, "sine", 1200, 480, 0.13f, 0.4f, 0.006f); return true;

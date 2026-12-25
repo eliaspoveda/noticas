@@ -462,13 +462,19 @@
 @media(pointer:coarse) {
   :root { --list-header-touch:auto }
 }
-@media (forced-colors:none) {
-  .list-body { transition:--list-scrollbar-opacity var(--duration-fast) ease }
+@media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
+  .list-body { transition:--list-scrollbar-opacity var(--duration-medium) ease }
 }
 @media (any-hover:hover) and (forced-colors:none) {
   .list-body { --list-scrollbar-opacity:0 }
   :where(.mouse-hover) .list:hover>.list-body,
   :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
+}
+@media (any-hover:hover) and (forced-colors:none) and (prefers-reduced-motion:no-preference) {
+  :where(.mouse-hover) .list:hover>.list-body,
+  :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body {
+    transition-duration:var(--duration-fast)
+  }
 }
 /* Hold the scrollbar back while Completed opens so its thumb isn't seen shrinking with the growing list;
    it fades in once the section settles, and fades out as soon as the section starts to close. */
@@ -480,9 +486,17 @@
 }
 @supports selector(::-webkit-scrollbar-thumb) {
   .board { --list-gutter:var(--list-scrollbar-width) }
-  /* Blink doesn't repaint ::-webkit-scrollbar-thumb during @property transitions, so fading --list-scrollbar-opacity
-     back to 1 after collapsing Completed would leave the thumb stuck invisible at 0. */
-  .list-body,:root .list>.list-body.completed-collapsing { transition:none }
+  /* Blink doesn't repaint ::-webkit-scrollbar-thumb during @property transitions, so list-scroll.js animates
+     --list-scrollbar-opacity inline instead and keeps CSS at 0 while motion is allowed so hover never snaps. */
+  .list-body,.category-tabs,:root .list>.list-body.completed-collapsing { transition:none }
+  @media (any-hover:hover) and (forced-colors:none) and (prefers-reduced-motion:no-preference) {
+    :where(.mouse-hover) .list:hover>.list-body,
+    :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body,
+    :where(.mouse-hover) .sidebar:hover .category-tabs,
+    :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) {
+      --list-scrollbar-opacity:0
+    }
+  }
   :is(.list-body,.task-move-menu>.menu-scroll,.category-tabs) {
     scrollbar-width:auto; scrollbar-color:auto
   }
@@ -558,6 +572,17 @@ input.list-title-input[type="text"] {
 /* Category options hide until their bar is hovered or focused; list options show whenever any part of the list is hovered or its header is focused while a mouse is in use. */
 :where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]) {
   transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
+}
+@media (prefers-reduced-motion:no-preference) {
+  :where(.menus-on-hover) .list-head>[data-action="list.menu"] {
+    transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--duration-medium) ease
+  }
+  :where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+    .list:hover>.list-head>[data-action="list.menu"],
+  :where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+    .list-head:focus-within>[data-action="list.menu"] {
+    transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--duration-fast) ease
+  }
 }
 :where(.menus-on-hover :is(.category-title-trigger>.category-menu-button,.list:not(.drag-ghost)>.list-head>[data-action="list.menu"]):not([aria-expanded="true"])) {
   opacity:0; pointer-events:none

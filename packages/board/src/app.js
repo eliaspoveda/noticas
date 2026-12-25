@@ -34,7 +34,7 @@ import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
 import {
-  captureListScroll, observeListPadding, prepareCompletedToggle, restoreListScroll, syncCompletedToggle, updateListScroll,
+  captureListScroll, observeHoverScrollbars, observeListPadding, prepareCompletedToggle, restoreListScroll, syncCompletedToggle, updateListScroll,
 } from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
@@ -5709,6 +5709,7 @@ document.addEventListener('toggle', event => {
   if (event.target.open) drawCompleted(event.target.closest('[data-list]'));
   syncCompletedToggle(event.target);
 }, true);
+observeHoverScrollbars(document);
 document.addEventListener('contextmenu', event => {
   if (event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
   const selection = window.getSelection();

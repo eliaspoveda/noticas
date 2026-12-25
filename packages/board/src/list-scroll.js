@@ -5,14 +5,196 @@ import { updateNoteClamps } from './note-clamp.js';
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
 const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
+// Blink/WebKit don't repaint ::-webkit-scrollbar-thumb during CSS @property transitions,
+// so hover scrollbars fade by animating --list-scrollbar-opacity inline on each frame.
+const hasWebkitScrollbar = Boolean(globalThis.CSS?.supports?.('selector(::-webkit-scrollbar-thumb)'));
+const anyHoverQuery = globalThis.matchMedia?.('(any-hover: hover)');
+const forcedColorsNoneQuery = globalThis.matchMedia?.('(forced-colors: none)');
 const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (pointer: coarse)');
 /** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
 const touchScrollTimers = new WeakMap();
 const TOUCH_SCROLLBAR_HIDE_MS = 600;
+const SCROLLBAR_FADE_IN_MS = 150;
+const SCROLLBAR_FADE_OUT_MS = 200;
+const SCROLLBAR_COLLAPSE_FADE_MS = 120;
+/** @type {WeakMap<HTMLElement, { raf: number, value: number, target: number }>} */
+const scrollbarFades = new WeakMap();
+/** @type {WeakMap<HTMLElement, number>} */
+const scrollbarValues = new WeakMap();
 /** @type {WeakMap<HTMLElement, symbol>} */
 const completedToggleTokens = new WeakMap();
 /** @type {WeakMap<HTMLElement, string>} */
 const collapsedThumbHeights = new WeakMap();
+
+/** @param {HTMLElement} scroller */
+function cancelScrollbarFade(scroller) {
+  const state = scrollbarFades.get(scroller);
+  if (!state) return undefined;
+  cancelAnimationFrame(state.raf);
+  scrollbarFades.delete(scroller);
+  scrollbarValues.set(scroller, state.value);
+  return state;
+}
+
+/** @param {HTMLElement} scroller */
+function clearScrollbarFade(scroller) {
+  cancelScrollbarFade(scroller);
+  scrollbarValues.delete(scroller);
+  scroller.style.removeProperty('--list-scrollbar-opacity');
+}
+
+/**
+ * Checks whether a hover-reveal scrollbar should currently be visible for its container.
+ * @param {HTMLElement} scroller
+ * @param {Element} container
+ */
+function shouldRevealScrollbar(scroller, container) {
+  const root = scroller.ownerDocument?.documentElement;
+  if (!root) return false;
+  if (scroller.classList.contains('completed-expanding') || scroller.classList.contains('completed-collapsing')) {
+    return false;
+  }
+  const hovered = root.classList.contains('mouse-hover') && container.matches(':hover');
+  const focused = !root.classList.contains('pointer-focus') && scroller.matches('.list-body')
+    ? container.matches(':has(:focus-visible)')
+    : !root.classList.contains('pointer-focus') && scroller.matches(':has(:focus-visible)');
+  return hovered || focused;
+}
+
+/**
+ * Smoothly animates `--list-scrollbar-opacity` on a ::-webkit-scrollbar scroller toward `target` (0 or 1).
+ * @param {HTMLElement} scroller
+ * @param {number} target
+ * @param {number} duration
+ */
+function animateScrollbarOpacity(scroller, target, duration) {
+  if (!hasWebkitScrollbar || typeof requestAnimationFrame !== 'function') return;
+  if (!anyHoverQuery?.matches || (forcedColorsNoneQuery && !forcedColorsNoneQuery.matches) || prefersReducedMotion()) {
+    clearScrollbarFade(scroller);
+    return;
+  }
+  if (scroller.scrollHeight <= scroller.clientHeight) {
+    clearScrollbarFade(scroller);
+    return;
+  }
+  const prev = cancelScrollbarFade(scroller);
+  const current = prev ? prev.value : scrollbarValues.get(scroller);
+  if (current === undefined && target === 0) {
+    scrollbarValues.set(scroller, 0);
+    scroller.style.removeProperty('--list-scrollbar-opacity');
+    return;
+  }
+  if (current !== undefined && Math.abs(current - target) < 0.001) {
+    scrollbarValues.set(scroller, target);
+    if (target === 1) scroller.style.setProperty('--list-scrollbar-opacity', '1');
+    else scroller.style.removeProperty('--list-scrollbar-opacity');
+    return;
+  }
+  const from = current !== undefined ? current : 0;
+  const distance = Math.abs(target - from);
+  if (distance < 0.001) {
+    scrollbarValues.set(scroller, target);
+    if (target === 1) scroller.style.setProperty('--list-scrollbar-opacity', '1');
+    else scroller.style.removeProperty('--list-scrollbar-opacity');
+    return;
+  }
+  const totalMs = Math.max(16, duration * distance);
+  const startTime = performance.now();
+  /** @type {{ raf: number, value: number, target: number }} */
+  const state = { raf: 0, value: from, target };
+  scrollbarFades.set(scroller, state);
+  scrollbarValues.set(scroller, from);
+  scroller.style.setProperty('--list-scrollbar-opacity', from.toFixed(3));
+  const step = now => {
+    if (scrollbarFades.get(scroller) !== state || !scroller.isConnected) {
+      scrollbarFades.delete(scroller);
+      return;
+    }
+    const progress = Math.min(1, (now - startTime) / totalMs);
+    const eased = progress * progress * (3 - 2 * progress);
+    const value = from + (target - from) * eased;
+    state.value = value;
+    scrollbarValues.set(scroller, value);
+    if (progress >= 1) {
+      scrollbarFades.delete(scroller);
+      scrollbarValues.set(scroller, target);
+      if (target === 1) scroller.style.setProperty('--list-scrollbar-opacity', '1');
+      else scroller.style.removeProperty('--list-scrollbar-opacity');
+      return;
+    }
+    scroller.style.setProperty('--list-scrollbar-opacity', value.toFixed(3));
+    state.raf = requestAnimationFrame(step);
+  };
+  state.raf = requestAnimationFrame(step);
+}
+
+/**
+ * Updates a hover-reveal scrollbar's fade animation to match its container's current hover/focus state.
+ * @param {HTMLElement | null | undefined} scroller
+ * @param {Element | null | undefined} container
+ */
+function syncHoverScrollbar(scroller, container) {
+  if (!hasWebkitScrollbar || !scroller || !container) return;
+  if (scroller.classList.contains('completed-expanding')) {
+    clearScrollbarFade(scroller);
+    scrollbarValues.set(scroller, 0);
+    return;
+  }
+  const reveal = shouldRevealScrollbar(scroller, container);
+  const target = reveal ? 1 : 0;
+  const prev = scrollbarFades.get(scroller);
+  if (prev && prev.target === target) return;
+  animateScrollbarOpacity(scroller, target, reveal ? SCROLLBAR_FADE_IN_MS : SCROLLBAR_FADE_OUT_MS);
+}
+
+/**
+ * Smoothly fades hover-revealed ::-webkit-scrollbar thumbs in and out for lists and the sidebar category list.
+ * @param {Document} [doc]
+ */
+export function observeHoverScrollbars(doc = document) {
+  if (!hasWebkitScrollbar || !doc?.addEventListener) return () => {};
+  const syncOnBoundary = (target, relatedTarget) => {
+    if (!(target instanceof Element)) return;
+    const related = relatedTarget instanceof Node ? relatedTarget : null;
+    const list = target.closest('.list');
+    if (list && (!related || !list.contains(related))) {
+      syncHoverScrollbar(/** @type {HTMLElement | null} */ (list.querySelector(':scope > .list-body')), list);
+    }
+    const sidebar = target.closest('.sidebar');
+    if (sidebar && (!related || !sidebar.contains(related))) {
+      syncHoverScrollbar(/** @type {HTMLElement | null} */ (sidebar.querySelector('.category-tabs')), sidebar);
+    }
+  };
+  const onPointerOver = event => {
+    if (event.pointerType === 'touch') return;
+    syncOnBoundary(event.target, event.relatedTarget);
+  };
+  const onPointerOut = event => {
+    if (event.pointerType === 'touch') return;
+    syncOnBoundary(event.target, event.relatedTarget);
+  };
+  const onPointerMove = event => {
+    if (event.pointerType === 'touch' || !(event.target instanceof Element)) return;
+    const list = event.target.closest('.list');
+    if (list) syncHoverScrollbar(/** @type {HTMLElement | null} */ (list.querySelector(':scope > .list-body')), list);
+    const sidebar = event.target.closest('.sidebar');
+    if (sidebar) syncHoverScrollbar(/** @type {HTMLElement | null} */ (sidebar.querySelector('.category-tabs')), sidebar);
+  };
+  const onFocusIn = event => syncOnBoundary(event.target, event.relatedTarget);
+  const onFocusOut = event => syncOnBoundary(event.target, event.relatedTarget);
+  doc.addEventListener('pointerover', onPointerOver, true);
+  doc.addEventListener('pointerout', onPointerOut, true);
+  doc.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
+  doc.addEventListener('focusin', onFocusIn, true);
+  doc.addEventListener('focusout', onFocusOut, true);
+  return () => {
+    doc.removeEventListener('pointerover', onPointerOver, true);
+    doc.removeEventListener('pointerout', onPointerOut, true);
+    doc.removeEventListener('pointermove', onPointerMove, true);
+    doc.removeEventListener('focusin', onFocusIn, true);
+    doc.removeEventListener('focusout', onFocusOut, true);
+  };
+}
 
 /** @param {HTMLElement} body */
 function clearCompletedToggle(body) {
@@ -27,6 +209,7 @@ function clearCompletedToggle(body) {
       if (!control.hidden) control.style.setProperty('--list-thumb-height', thumbHeight);
     }
   }
+  syncHoverScrollbar(body, body.parentElement);
 }
 
 /** @param {Element} section */
@@ -62,6 +245,12 @@ export function prepareCompletedToggle(section) {
   completedToggleTokens.set(body, token);
   body.classList.toggle('completed-expanding', expanding);
   body.classList.toggle('completed-collapsing', !expanding);
+  if (expanding) {
+    clearScrollbarFade(body);
+    scrollbarValues.set(body, 0);
+  } else {
+    animateScrollbarOpacity(body, 0, SCROLLBAR_COLLAPSE_FADE_MS);
+  }
   setTimeout(() => {
     if (completedToggleTokens.get(body) === token && section.open !== expanding) clearCompletedToggle(body);
   }, 0);

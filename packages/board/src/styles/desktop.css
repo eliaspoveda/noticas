@@ -168,6 +168,13 @@
   }
   :where(.mouse-hover) .sidebar:hover .category-tabs,
   :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) { --list-scrollbar-opacity:1 }
+  @media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
+    .category-tabs { transition:--list-scrollbar-opacity var(--duration-medium) ease }
+    :where(.mouse-hover) .sidebar:hover .category-tabs,
+    :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) {
+      transition-duration:var(--duration-fast)
+    }
+  }
   /* Reset standard scrollbar properties after the rule above so ::-webkit-scrollbar keeps its --list-scrollbar-width gutter. */
   @supports selector(::-webkit-scrollbar-thumb) {
     .category-tabs {

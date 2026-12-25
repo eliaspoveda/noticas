@@ -673,3 +673,199 @@ test('optional item field prompts are italicized across desktop, mobile web, and
   assert.match(taskScreens, /nText\.setTypeface\(fonts\.regular,\s*Typeface\.ITALIC\)/);
   assert.match(taskScreens, /nextRow\.addView\(nText,\s*new LinearLayout\.LayoutParams\(0,\s*ViewGroup\.LayoutParams\.WRAP_CONTENT,\s*1f\)\)/);
 });
+
+test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via rAF for WebKit/Blink', async () => {
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+  const desktopCss = readFileSync(new URL('../src/styles/desktop.css', import.meta.url), 'utf8');
+  const appJs = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+
+  assert.match(chromeCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*\.list-body\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}\s*\}/);
+  assert.match(desktopCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*\.category-tabs\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}/);
+  assert.match(chromeCss, /\.list-body,\.category-tabs,:root \.list>\.list-body\.completed-collapsing\s*\{\s*transition:none\s*\}/);
+  assert.match(appJs, /observeHoverScrollbars\(document\)/);
+
+  const prevCSS = globalThis.CSS;
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevRAF = globalThis.requestAnimationFrame;
+  const prevCancelRAF = globalThis.cancelAnimationFrame;
+  const prevPerf = globalThis.performance;
+  const prevElement = globalThis.Element;
+  const prevNode = globalThis.Node;
+
+  let now = 0;
+  let nextId = 1;
+  const callbacks = new Map();
+  let reducedMotion = false;
+
+  class FakeNode {}
+  class FakeElement extends FakeNode {
+    constructor(classes = [], parent = null) {
+      super();
+      this.classes = new Set(classes);
+      this.parent = parent;
+      this.children = [];
+      this.isConnected = true;
+      this.scrollHeight = 500;
+      this.clientHeight = 200;
+      this.hovered = false;
+      this.focused = false;
+      this.styleMap = new Map();
+      this.ownerDocument = null;
+      this.classList = {
+        contains: name => this.classes.has(name),
+      };
+      this.style = {
+        setProperty: (k, v) => this.styleMap.set(k, String(v)),
+        removeProperty: k => this.styleMap.delete(k),
+        getPropertyValue: k => this.styleMap.get(k) ?? '',
+      };
+    }
+    append(child) {
+      child.parent = this;
+      child.ownerDocument = this.ownerDocument;
+      this.children.push(child);
+    }
+    contains(node) {
+      let cur = node;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches?.(selector)) return cur;
+        cur = cur.parent;
+      }
+      return null;
+    }
+    querySelector(selector) {
+      const targetClass = selector.replace(/^:scope\s*>\s*\./, '').replace(/^\./, '');
+      return this.children.find(c => c.classes.has(targetClass)) ?? null;
+    }
+    matches(selector) {
+      if (selector === ':hover') return this.hovered;
+      if (selector === ':has(:focus-visible)') return this.focused;
+      if (selector.startsWith('.')) return this.classes.has(selector.slice(1));
+      return false;
+    }
+  }
+
+  const root = new FakeElement(['mouse-hover']);
+  const listeners = new Map();
+  const doc = {
+    documentElement: root,
+    addEventListener(type, fn) {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    removeEventListener(type, fn) {
+      listeners.set(type, (listeners.get(type) ?? []).filter(item => item !== fn));
+    },
+    dispatch(type, event) {
+      for (const fn of listeners.get(type) ?? []) fn(event);
+    },
+  };
+  root.ownerDocument = doc;
+
+  const list = new FakeElement(['list']);
+  const body = new FakeElement(['list-body']);
+  const card = new FakeElement(['task']);
+  list.ownerDocument = doc;
+  list.append(body);
+  body.append(card);
+
+  const sidebar = new FakeElement(['sidebar']);
+  const tabs = new FakeElement(['category-tabs']);
+  sidebar.ownerDocument = doc;
+  sidebar.append(tabs);
+
+  const flush = dt => {
+    now += dt;
+    const pending = [...callbacks.values()];
+    callbacks.clear();
+    for (const cb of pending) cb(now);
+  };
+
+  try {
+    globalThis.Node = FakeNode;
+    globalThis.Element = FakeElement;
+    globalThis.CSS = { supports: q => q.includes('webkit-scrollbar-thumb') };
+    globalThis.matchMedia = query => ({
+      matches: query.includes('reduced-motion') ? reducedMotion : true,
+    });
+    globalThis.performance = { now: () => now };
+    globalThis.requestAnimationFrame = cb => {
+      const id = nextId++;
+      callbacks.set(id, cb);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = id => callbacks.delete(id);
+
+    const { observeHoverScrollbars } = await import(`../src/list-scroll.js?hover-test=${Date.now()}`);
+    const dispose = observeHoverScrollbars(/** @type {any} */ (doc));
+
+    // Hover enters list: fades in from 0 toward 1.
+    list.hovered = true;
+    doc.dispatch('pointerover', { pointerType: 'mouse', target: card, relatedTarget: null });
+    assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '0.000');
+    flush(75);
+    const midIn = Number(body.styleMap.get('--list-scrollbar-opacity'));
+    assert.ok(midIn > 0.3 && midIn < 0.7, `expected eased mid-fade-in opacity, got ${midIn}`);
+
+    // Moving to another child inside the same list does not restart the fade.
+    doc.dispatch('pointerover', { pointerType: 'mouse', target: body, relatedTarget: card });
+    assert.equal(Number(body.styleMap.get('--list-scrollbar-opacity')), midIn);
+
+    // Finish fade-in: stays explicitly at 1 while hovered so CSS cannot snap it back to 0.
+    flush(100);
+    assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '1');
+
+    // Leave list: fades out from 1 toward 0.
+    list.hovered = false;
+    doc.dispatch('pointerout', { pointerType: 'mouse', target: body, relatedTarget: null });
+    assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '1.000');
+    flush(100);
+    const midOut = Number(body.styleMap.get('--list-scrollbar-opacity'));
+    assert.ok(midOut > 0.3 && midOut < 0.7, `expected eased mid-fade-out opacity, got ${midOut}`);
+
+    // Re-enter mid-fade: reverses from current opacity instead of snapping to 0.
+    list.hovered = true;
+    doc.dispatch('pointerover', { pointerType: 'mouse', target: body, relatedTarget: null });
+    assert.equal(Number(body.styleMap.get('--list-scrollbar-opacity')), midOut);
+
+    // Non-overflowing sidebar tabs skip animation completely.
+    tabs.scrollHeight = 100;
+    tabs.clientHeight = 200;
+    sidebar.hovered = true;
+    doc.dispatch('pointerover', { pointerType: 'mouse', target: tabs, relatedTarget: null });
+    assert.equal(tabs.styleMap.has('--list-scrollbar-opacity'), false);
+
+    // Overflowing sidebar tabs fade in smoothly.
+    tabs.scrollHeight = 400;
+    sidebar.hovered = false;
+    doc.dispatch('pointerout', { pointerType: 'mouse', target: tabs, relatedTarget: null });
+    sidebar.hovered = true;
+    doc.dispatch('pointerover', { pointerType: 'mouse', target: tabs, relatedTarget: null });
+    assert.equal(tabs.styleMap.get('--list-scrollbar-opacity'), '0.000');
+
+    // Reduced motion skips rAF animation and clears inline style.
+    reducedMotion = true;
+    sidebar.hovered = false;
+    doc.dispatch('pointerout', { pointerType: 'mouse', target: tabs, relatedTarget: null });
+    assert.equal(tabs.styleMap.has('--list-scrollbar-opacity'), false);
+
+    dispose();
+  } finally {
+    globalThis.CSS = prevCSS;
+    globalThis.matchMedia = prevMatchMedia;
+    globalThis.requestAnimationFrame = prevRAF;
+    globalThis.cancelAnimationFrame = prevCancelRAF;
+    globalThis.performance = prevPerf;
+    globalThis.Element = prevElement;
+    globalThis.Node = prevNode;
+  }
+});

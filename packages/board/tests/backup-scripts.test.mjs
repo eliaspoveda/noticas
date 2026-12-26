@@ -101,8 +101,8 @@ args="$*"
 if [[ "$args" == *"cron.job"* ]]; then
   echo "select cron.schedule('reminders', '* * * * *', 'select 1');"
 elif [[ "$args" == *"supabase_realtime"* ]]; then
-  echo "supabase_realtime" >> "$STATE_DIR/schema_query.log"
-  echo "alter publication supabase_realtime add table public.noticas_shared_lists;"
+  printf '%s\n' "$args" >> "$STATE_DIR/schema_query.log"
+  echo "alter publication supabase_realtime add table public.noticas_shared_lists (id, owner_id, epoch, revision, rotation_due, category_id, deleted_at);"
 elif [[ "$args" == *"storage.objects"* ]]; then
   printf 'acc/pic1.enc\\nacc/deleted.enc\\n'
 elif [[ "$args" == *"to_regclass"* ]]; then
@@ -156,7 +156,10 @@ process.stdout.write(val.split('/').map(encodeURIComponent).join('/') + '\\n');
     const backupFile = backupRes.stdout.trim();
     assert.ok(backupFile.endsWith('.tar.gz.age'), `expected archive path, got ${backupFile}`);
     assert.match(backupRes.stderr, /skipped deleted storage object acc\/deleted\.enc/);
-    assert.match(await readFile(join(stateDir, 'schema_query.log'), 'utf8'), /supabase_realtime/);
+    const schemaQueryLog = await readFile(join(stateDir, 'schema_query.log'), 'utf8');
+    assert.match(schemaQueryLog, /supabase_realtime/);
+    assert.match(schemaQueryLog, /pr\.prattrs/);
+    assert.match(schemaQueryLog, /pt\.attnames/);
 
     // 2. restore.sh must refuse when target already has tables
     await assert.rejects(
@@ -178,7 +181,7 @@ process.stdout.write(val.split('/').map(encodeURIComponent).join('/') + '\\n');
     assert.match(dataRows, /COPY "public"\."noticas_workspaces"/);
 
     const safeSchemas = await readFile(join(stateDir, 'supabase-schemas-safe.sql'), 'utf8');
-    assert.match(safeSchemas, /do \$\$ begin alter publication supabase_realtime add table public\.noticas_shared_lists; exception when duplicate_object then null; end \$\$;/);
+    assert.match(safeSchemas, /do \$\$ begin alter publication supabase_realtime add table public\.noticas_shared_lists \(id, owner_id, epoch, revision, rotation_due, category_id, deleted_at\); exception when duplicate_object then null; end \$\$;/);
 
     assert.equal(uploaded.size, 1);
     assert.equal(uploaded.get('acc/pic1.enc')?.toString('utf8'), 'ciphertext-pic-1');

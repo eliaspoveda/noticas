@@ -60,9 +60,18 @@ psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "set search_path = ''" -
     and p.pronamespace::regnamespace::text not in ('auth', 'storage')
   union all
   select format('do %L;', format(
-    'begin alter publication supabase_realtime add table %I.%I; exception when duplicate_object then null; end',
-    schemaname, tablename))
-  from pg_publication_tables where pubname = 'supabase_realtime' order by 1" > "$dir/supabase-schemas.sql"
+    'begin alter publication supabase_realtime add table %I.%I%s; exception when duplicate_object then null; end',
+    pt.schemaname,
+    pt.tablename,
+    case when pr.prattrs is not null then
+      ' (' || (select string_agg(quote_ident(a), ', ') from unnest(pt.attnames) a) || ')'
+    else '' end))
+  from pg_publication_tables pt
+  join pg_publication p on p.pubname = pt.pubname
+  join pg_namespace n on n.nspname = pt.schemaname
+  join pg_class c on c.relnamespace = n.oid and c.relname = pt.tablename
+  join pg_publication_rel pr on pr.prpubid = p.oid and pr.prrelid = c.oid
+  where pt.pubname = 'supabase_realtime' order by 1" > "$dir/supabase-schemas.sql"
 
 # Pictures. The database holds only their metadata. They are already
 # encrypted on the device, so they are kept as they are.

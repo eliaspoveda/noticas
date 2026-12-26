@@ -111,7 +111,7 @@ final class TaskAndNoteScreens {
     // The core's limits (crates/noticas-core model.rs TITLE_LIMIT, DETAILS_LIMIT), counted in UTF-16 units as Java does.
     static final int TITLE_LIMIT = 1024;
     static final int DETAILS_LIMIT = 10_000;
-    static final long EDIT_AUTOSAVE_DEBOUNCE_MS = 500L;
+    static final long EDIT_AUTOSAVE_DEBOUNCE_MS = 2_000L;
 
     /**
      * Whether a new task or note draft has enough valid content to be saved.

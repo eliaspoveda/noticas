@@ -28,7 +28,7 @@ import {
 import { startReleaseWatch } from './release-update.js';
 import { checkAndroidRelease } from './android-update.js';
 import { offerInviteEmailStop } from './invite-email-stop.js';
-import { revealScreen } from './motion.js';
+import { prefersReducedMotion, revealScreen } from './motion.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -194,7 +194,7 @@ async function deleteVerifiedAccount(client, id) {
   if (error) return { error };
   const notice = await clearAccountData(id);
   forgetAccount(id);
-  return { notice: notice === 'deleted' ? t.accountDeleted : t.accountDeletedLocalError };
+  return { localDataRemains: notice !== 'deleted' };
 }
 
 async function checkSession(id, client) {
@@ -555,7 +555,7 @@ function bindAuthForm(form, { message, email, notice, resume, showSignIn, showCr
   if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
 
   const flows = selfServiceForms({
-    panel: form.closest('[data-auth-panel]'), createClient, showSignIn, deleteVerifiedAccount, openSession: openConfirmedSession,
+    panel: form.closest('[data-auth-panel]'), createClient, showSignIn, showAccountDeleted, deleteVerifiedAccount, openSession: openConfirmedSession,
   });
   form.querySelector('[data-self-service="create"]').onclick = () => showCreate(form.elements.email.value.trim());
   form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
@@ -758,18 +758,51 @@ function showDownload({ signedIn }) {
   };
 }
 
+// Brief animated confirmation inside [data-auth-panel] after an account is deleted, before returning home.
+function showAccountDeleted({ localDataRemains = false } = {}) {
+  if (!isAndroid && !landingBehind) setAuthView('landing');
+  let panel = app.querySelector('[data-auth-panel]');
+  if (!panel) {
+    showSignIn('', { deleted: true });
+    panel = app.querySelector('[data-auth-panel]');
+  }
+  panel.innerHTML = `<div class="auth-verified auth-deleted" role="status">
+    <span class="auth-verified-mark" aria-hidden="true">${icon('check')}</span>
+    <h1 id="auth-title" tabindex="-1">${t.accountDeletedTitle}</h1>
+    <p class="signin-hint">${localDataRemains ? t.accountDeletedLocalError : t.accountDeletedDetail}</p>
+    ${localDataRemains
+      ? `<button type="button" class="secondary-button auth-deleted-action" data-auth-home>${t.backToNoticas}</button>`
+      : '<span class="auth-deleted-progress" aria-hidden="true"></span>'}
+  </div>`;
+  const view = panel.firstElementChild;
+  const goHome = () => {
+    if (view.isConnected) goTo('landing');
+  };
+  const action = view.querySelector('[data-auth-home]');
+  if (action) action.onclick = goHome;
+  view.querySelector('h1').focus();
+  if (!localDataRemains) {
+    setTimeout(() => {
+      if (!view.isConnected) return;
+      const openDialog = app.querySelector('#signin-appearance[open], #signin-about[open]');
+      if (openDialog) openDialog.addEventListener('close', goHome, { once: true });
+      else goHome();
+    }, prefersReducedMotion() ? 2000 : 2800);
+  }
+}
+
 // A sign-in message or notice skips the landing page and shows Sign in.
 function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
   document.title = pageTitle;
-  if (!isAndroid && authView() !== view) setAuthView(view);
+  if (!isAndroid && !details?.deleted && authView() !== view) setAuthView(view);
   currentView = view;
   const landing = view === 'landing';
-  const fromStartup = Boolean(app.querySelector('.startup-screen'));
+  const shouldReveal = Boolean(app.querySelector('.startup-screen, .auth-deleted'));
   app.innerHTML = `<main id="main" class="signin-page ${landing ? 'signin-landing' : 'signin-auth'}" tabindex="-1">
     ${landing ? landingHTML() : authPageHTML(details?.notice)}
     ${pageFooterHTML()}
   </main>`;
-  if (fromStartup) revealScreen(app.querySelector('#main'));
+  if (shouldReveal) revealScreen(app.querySelector('#main'));
   const { about, appearance } = bindPageFooter();
   if (isAndroid) {
     window.noticasBack = () => {
@@ -796,6 +829,7 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
     return;
   }
   app.querySelector('[data-auth-home]').onclick = () => goTo('landing');
+  if (details?.deleted) return;
   const form = app.querySelector('form');
   const flows = bindAuthForm(form, {
     message, ...details,
@@ -824,14 +858,17 @@ else if (selectedId) {
     }
   }
 } else {
-  let notice;
+  let deletionResult;
   try {
-    const result = sessionStorage.getItem(deletionNoticeKey);
-    if (result === 'deleted') notice = t.accountDeleted;
-    if (result === 'local-data-remains') notice = t.accountDeletedLocalError;
+    deletionResult = sessionStorage.getItem(deletionNoticeKey);
     sessionStorage.removeItem(deletionNoticeKey);
   } catch { /* The sign-in page is still available. */ }
-  // A code screen open before the app reloaded comes back.
-  const resume = notice ? null : pendingEmailCode();
-  showSignIn('', notice ? { notice } : resume ? { resume } : undefined);
+  if (deletionResult === 'deleted' || deletionResult === 'local-data-remains') {
+    forgetPendingCode();
+    showAccountDeleted({ localDataRemains: deletionResult === 'local-data-remains' });
+  } else {
+    // A code screen open before the app reloaded comes back.
+    const resume = pendingEmailCode();
+    showSignIn('', resume ? { resume } : undefined);
+  }
 }

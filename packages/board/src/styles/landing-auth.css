@@ -429,6 +429,20 @@
 .auth-verified-mark svg { width:26px; height:26px; stroke-width:2.6 }
 .auth-verified h1 { margin:0 0 var(--space-2) }
 .auth-verified .signin-hint { margin:0 }
+.auth-deleted .signin-hint { max-width:34ch }
+.auth-deleted-progress {
+  position:relative; display:block; width:48px; height:2px; margin-top:var(--space-6); overflow:hidden;
+  border-radius:999px; background:var(--line)
+}
+.auth-deleted-progress::after {
+  content:""; position:absolute; inset:0; transform-origin:left;
+  background:color-mix(in srgb,var(--ink) 45%,transparent)
+}
+@media(forced-colors:active) {
+  .auth-deleted-progress { border:1px solid GrayText }
+  .auth-deleted-progress::after { background:CanvasText }
+}
+.auth-deleted-action { margin-top:var(--space-6); min-height:var(--control-lg) }
 @media(prefers-reduced-motion:no-preference) {
   .auth-verified-mark { animation:auth-verified-pop 460ms var(--ease) both }
   .auth-verified-mark::after {
@@ -437,9 +451,16 @@
   }
   .auth-verified-mark path { stroke-dasharray:1; animation:check-draw 340ms 90ms ease-out both }
   .auth-verified h1,.auth-verified .signin-hint { animation:auth-verified-copy 340ms 120ms var(--ease) both }
+  .auth-deleted .signin-hint { animation-delay:190ms }
+  .auth-deleted-progress { animation:fade-in 260ms 280ms var(--ease) both }
+  .auth-deleted-progress::after { animation:auth-deleted-progress 2450ms 320ms linear both }
+}
+@media(prefers-reduced-motion:reduce) {
+  .auth-deleted-progress { display:none }
 }
 @keyframes auth-verified-pop { 0% { opacity:0; scale:.6 } 60% { opacity:1; scale:1.12 } 100% { opacity:1; scale:1 } }
 @keyframes auth-verified-copy { from { opacity:0; translate:0 8px } to { opacity:1; translate:0 0 } }
+@keyframes auth-deleted-progress { from { transform:scaleX(0) } to { transform:scaleX(1) } }
 @media(forced-colors:none) {
   dialog .signin-fields { --signin-autofill-background:var(--panel) }
   /* The browser's autofill background takes precedence over background-color. */

@@ -305,8 +305,10 @@ export const copy = {
   emailChanged: 'Email changed. Sign in with your new email on other devices.',
   finishEmailChange: 'Finish email change',
   finishEmailChangeDetail: 'Your email changed, but the sign-in details for it weren’t saved. Enter your password to finish, or you won’t be able to sign in on other devices.',
-  accountDeleted: 'Your Noticas account was deleted.',
+  accountDeletedTitle: 'Account deleted',
+  accountDeletedDetail: 'Your account, tasks and notes have been permanently deleted. Thanks for using Noticas.',
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
+  backToNoticas: 'Back to Noticas',
   // The middle part is highlighted. On the web landing page it is typed out in turn as each of landingWords, and
   // landingHeadlineText is what screen readers hear in its place. The web page breaks the line at \n.
   landingHeadline: ['A ', 'private', ' board\nfor tasks and notes.'],

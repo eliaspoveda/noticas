@@ -124,6 +124,7 @@ final class SettingsAndScreens {
         void requestImportGoogleTasks();
         void requestImportGoogleKeep();
         void requestSignOut();
+        default void requestAccountDeleted() { requestSignOut(); }
         void requestGenerateRecoveryCode(Consumer<JSONObject> onResult);
         void runShareAction(JSONObject action, Consumer<JSONObject> onResult);
         /** The account's image bytes on the server as this device last learned them, or -1 when not yet known. */

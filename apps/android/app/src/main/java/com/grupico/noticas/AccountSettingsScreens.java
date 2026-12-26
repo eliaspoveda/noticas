@@ -783,7 +783,7 @@ final class AccountSettingsScreens {
                     return;
                 }
                 dlg.dismiss();
-                host.requestSignOut();
+                host.requestAccountDeleted();
             });
             // Preflight: check active accepted handovers (takeOverUnderWay) and unseen owned shared lists (ownedUnseen).
             f.run("Checking…", req("type", "account_delete_preflight"), pre -> {

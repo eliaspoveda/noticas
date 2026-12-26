@@ -51,6 +51,10 @@ final class AuthViews {
     private AuthViews() {}
 
     static View build(Context ctx, ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
+        return build(ctx, palette, fonts, listener, false);
+    }
+
+    static View build(Context ctx, ThemePalette palette, UiStyle.Fonts fonts, Listener listener, boolean accountDeleted) {
         FrameLayout host = new FrameLayout(ctx);
         host.setBackgroundColor(palette.surface);
         final java.util.function.BooleanSupplier[] back = new java.util.function.BooleanSupplier[1];
@@ -68,6 +72,11 @@ final class AuthViews {
         };
         page[0] = new AuthPage(ctx, palette, fonts, listener, host, showLanding[0], back);
         listener.setBack(() -> back[0] != null && back[0].getAsBoolean());
+        if (accountDeleted) {
+            forgetPendingCode(ctx);
+            page[0].accountDeleted();
+            return host;
+        }
         // An email code screen survives the app closing while someone checks their email, while its code is valid.
         String[] pending = pendingCode(ctx);
         if (pending != null) {
@@ -998,16 +1007,8 @@ final class AuthViews {
             };
         }
 
-        /** Brief animated confirmation after a sign-up code is accepted, before moving to password creation. */
-        void emailVerified(org.json.JSONObject session, String email, boolean fromSignUp) {
-            final boolean[] discarded = {false};
-            Runnable discard = () -> {
-                if (discarded[0]) return;
-                discarded[0] = true;
-                listener.call("step", json("type", "discard", "session", session), r -> {});
-            };
-            begin(() -> { discard.run(); signIn(email, null); return true; });
-            View screen = host.getChildAt(0);
+        /** Centered animated checkmark confirmation shared by email verification and account deletion. */
+        LinearLayout showConfirmed(String title, String detailText, long detailDelayMs) {
             LinearLayout box = new LinearLayout(ctx);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1020,7 +1021,7 @@ final class AuthViews {
             box.addView(mark, mlp);
 
             heading = new TextView(ctx);
-            heading.setText("Email verified");
+            heading.setText(title);
             heading.setTypeface(fonts.bold);
             heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
             heading.setTextColor(p.foreground);
@@ -1031,9 +1032,9 @@ final class AuthViews {
             hlp.bottomMargin = dp(8);
             box.addView(heading, hlp);
 
-            TextView addr = hintText(email, 13, p.muted);
-            addr.setGravity(Gravity.CENTER);
-            box.addView(addr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView detail = hintText(detailText, 13, p.muted);
+            detail.setGravity(Gravity.CENTER);
+            box.addView(detail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             form.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             mark.setAlpha(0f);
@@ -1045,11 +1046,25 @@ final class AuthViews {
             heading.setAlpha(0f);
             heading.setTranslationY(dp(8));
             heading.animate().alpha(1f).translationY(0f).setStartDelay(100L).setDuration(300L).setInterpolator(UiStyle.EASE).start();
-            addr.setAlpha(0f);
-            addr.setTranslationY(dp(8));
-            addr.animate().alpha(1f).translationY(0f).setStartDelay(140L).setDuration(300L).setInterpolator(UiStyle.EASE).start();
+            detail.setAlpha(0f);
+            detail.setTranslationY(dp(8));
+            detail.animate().alpha(1f).translationY(0f).setStartDelay(detailDelayMs).setDuration(300L).setInterpolator(UiStyle.EASE).start();
 
             finish();
+            return box;
+        }
+
+        /** Brief animated confirmation after a sign-up code is accepted, before moving to password creation. */
+        void emailVerified(org.json.JSONObject session, String email, boolean fromSignUp) {
+            final boolean[] discarded = {false};
+            Runnable discard = () -> {
+                if (discarded[0]) return;
+                discarded[0] = true;
+                listener.call("step", json("type", "discard", "session", session), r -> {});
+            };
+            begin(() -> { discard.run(); signIn(email, null); return true; });
+            View screen = host.getChildAt(0);
+            LinearLayout box = showConfirmed("Email verified", email, 140L);
             box.postDelayed(() -> {
                 if (host.getChildAt(0) != screen) {
                     discard.run();
@@ -1151,6 +1166,18 @@ final class AuthViews {
             finish();
         }
 
+        /** Brief animated confirmation after an account is deleted, before returning to the landing page. */
+        void accountDeleted() {
+            begin(() -> { showLanding.run(); return true; });
+            View screen = host.getChildAt(0);
+            LinearLayout box = showConfirmed("Account deleted",
+                    "Your account, tasks and notes have been permanently deleted. Thanks for using Noticas.", 180L);
+            box.postDelayed(() -> {
+                if (host.getChildAt(0) != screen) return;
+                showLanding.run();
+            }, 2800L);
+        }
+
         /** The start-over screen: what deleting the account takes with it, as the server counts it. */
         void startOver(org.json.JSONObject session, String email, org.json.JSONObject stake) {
             Runnable leave = leaving(session, email);
@@ -1187,7 +1214,7 @@ final class AuthViews {
             submit[0] = primary("Delete account", () -> run(submit[0], "Please wait…", "step",
                     json("type", "start_over", "session", session, "email", email), r -> {
                         if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
-                        signIn(email, r.optString("notice"));
+                        accountDeleted();
                     }));
             submit[0].setBackground(UiStyle.controlBox(ctx, p, p.danger, p.danger, 0f));
             submit[0].setTextColor(p.background);

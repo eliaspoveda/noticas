@@ -888,6 +888,8 @@ public final class MainActivity extends Activity
         lastTopBarSignature = null;
         lastBoardPalette = null;
         rootContainer.removeAllViews();
+        boolean accountDeleted = showAccountDeletedOnAuth;
+        showAccountDeletedOnAuth = false;
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
             public void call(String kind, JSONObject args, java.util.function.Consumer<JSONObject> result) {
@@ -932,7 +934,7 @@ public final class MainActivity extends Activity
             public void onOpenAbout() {
                 SettingsAndScreens.showAboutModal(MainActivity.this, MainActivity.this);
             }
-        });
+        }, accountDeleted);
         rootContainer.addView(authView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyCurrentInsets();
@@ -4824,8 +4826,19 @@ public final class MainActivity extends Activity
         sweepPhotoCache();
     }
 
+    private boolean showAccountDeletedOnAuth;
+
+    @Override
+    public void requestAccountDeleted() {
+        leaveToAuthScreen(true);
+    }
+
     @Override
     public void requestSignOut() {
+        leaveToAuthScreen(false);
+    }
+
+    private void leaveToAuthScreen(boolean accountDeleted) {
         netPool.execute(() -> {
             JSONObject obj = parseCoreJson(NoticasCore.nativeSignOut(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
@@ -4845,6 +4858,7 @@ public final class MainActivity extends Activity
                 showingRecoveryReminder = false;
                 recoveryReminderChecked = false;
                 if (inviteBanner != null) inviteBanner.clear();
+                showAccountDeletedOnAuth = accountDeleted;
                 applyCoreResponse(obj);
             });
         });

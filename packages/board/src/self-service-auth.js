@@ -119,7 +119,7 @@ async function discardSession(auth) {
   finally { await auth.dispose(); }
 }
 
-export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifiedAccount, openSession }) {
+export function selfServiceForms({ panel, createClient, showSignIn, showAccountDeleted, deleteVerifiedAccount, openSession }) {
   async function request(action) {
     const { auth } = await createClient();
     try { return await action(auth); }
@@ -501,9 +501,9 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         fields: startOverWarningHTML(stake), submit: t.deleteAccount, danger: true, email: user.email,
         back: finish,
         async action(_fields, isCurrent) {
-          const { error, notice } = await deleteVerifiedAccount(client, user.id);
+          const { error, localDataRemains } = await deleteVerifiedAccount(client, user.id);
           if (error) return error;
-          if (isCurrent()) showSignIn({ email: user.email, notice });
+          if (isCurrent()) showAccountDeleted({ localDataRemains });
           finish();
         },
       });

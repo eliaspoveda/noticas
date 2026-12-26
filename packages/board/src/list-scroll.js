@@ -48,7 +48,8 @@ function clearScrollbarFade(scroller) {
 }
 
 /**
- * Checks whether a hover-reveal scrollbar should currently be visible for its container.
+ * Checks whether a hover-reveal scrollbar should currently be visible for its container. A list's shows only over
+ * its cards: the wheel doesn't scroll them from its header.
  * @param {HTMLElement} scroller
  * @param {Element} container
  */
@@ -61,7 +62,8 @@ function shouldRevealScrollbar(scroller, container) {
   if (scroller.classList.contains('completed-expanding') || scroller.classList.contains('completed-collapsing')) {
     return false;
   }
-  const hovered = root.classList.contains('mouse-hover') && container.matches(':hover');
+  const hoverArea = scroller.matches('.list-body') ? scroller : container;
+  const hovered = root.classList.contains('mouse-hover') && hoverArea.matches(':hover');
   if (hovered) return true;
   if (root.classList.contains('pointer-focus')) return false;
   return scroller.matches('.list-body')

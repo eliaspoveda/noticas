@@ -683,6 +683,8 @@ test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via 
   assert.match(chromeCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*\.list-body\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}\s*\}/);
   assert.match(desktopCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*\.category-tabs\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}/);
   assert.match(chromeCss, /\.list-body,\.category-tabs,:root \.list>\.list-body\.completed-collapsing\s*\{\s*transition:none\s*\}/);
+  assert.match(chromeCss, /\.list>\.list-body:hover/);
+  assert.doesNotMatch(chromeCss, /\.list:hover>\.list-body/);
   assert.match(appJs, /observeHoverScrollbars\(document\)/);
 
   const prevCSS = globalThis.CSS;
@@ -773,9 +775,11 @@ test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via 
   root.ownerDocument = doc;
 
   const list = new FakeElement(['list']);
+  const head = new FakeElement(['list-head']);
   const body = new FakeElement(['list-body']);
   const card = new FakeElement(['task']);
   list.ownerDocument = doc;
+  list.append(head);
   list.append(body);
   body.append(card);
 
@@ -809,9 +813,14 @@ test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via 
     const { observeHoverScrollbars } = await import(`../src/list-scroll.js?hover-test=${Date.now()}`);
     const dispose = observeHoverScrollbars(/** @type {any} */ (doc));
 
-    // Hover enters list: fades in from 0 toward 1.
+    // Hovering the header, where the wheel doesn't scroll the list, leaves the scrollbar hidden.
     list.hovered = true;
-    doc.dispatch('pointerover', { pointerType: 'mouse', target: card, relatedTarget: null });
+    doc.dispatch('pointerover', { pointerType: 'mouse', target: head, relatedTarget: null });
+    assert.equal(body.styleMap.has('--list-scrollbar-opacity'), false);
+
+    // Moving from the header onto the cards: fades in from 0 toward 1.
+    body.hovered = true;
+    doc.dispatch('pointermove', { pointerType: 'mouse', target: card });
     assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '0.000');
     flush(75);
     const midIn = Number(body.styleMap.get('--list-scrollbar-opacity'));
@@ -825,17 +834,17 @@ test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via 
     flush(100);
     assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '1');
 
-    // Leave list: fades out from 1 toward 0.
-    list.hovered = false;
-    doc.dispatch('pointerout', { pointerType: 'mouse', target: body, relatedTarget: null });
+    // Move back to the header, still inside the list: fades out from 1 toward 0.
+    body.hovered = false;
+    doc.dispatch('pointermove', { pointerType: 'mouse', target: head });
     assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '1.000');
     flush(100);
     const midOut = Number(body.styleMap.get('--list-scrollbar-opacity'));
     assert.ok(midOut > 0.3 && midOut < 0.7, `expected eased mid-fade-out opacity, got ${midOut}`);
 
     // Re-enter mid-fade: reverses from current opacity instead of snapping to 0.
-    list.hovered = true;
-    doc.dispatch('pointerover', { pointerType: 'mouse', target: body, relatedTarget: null });
+    body.hovered = true;
+    doc.dispatch('pointermove', { pointerType: 'mouse', target: body });
     assert.equal(Number(body.styleMap.get('--list-scrollbar-opacity')), midOut);
 
     // Non-overflowing sidebar tabs skip animation completely.
@@ -1016,6 +1025,7 @@ test('dragging a list fades its scrollbar out and fades it back in on drop only 
     webkitMod.syncDroppedListScrollbar(list);
     assert.equal(body.styleMap.has('--list-scrollbar-opacity'), false);
     list.hovered = true;
+    body.hovered = true;
     flush(16);
     assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '0.000');
     flush(75);

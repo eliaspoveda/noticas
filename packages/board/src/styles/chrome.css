@@ -438,14 +438,15 @@
 @media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
   .list-body { transition:--list-scrollbar-opacity var(--duration-medium) ease }
 }
+/* A list's scrollbar shows over its cards, not over its header, where the wheel doesn't scroll them. */
 @media (any-hover:hover) and (forced-colors:none) {
   .list-body { --list-scrollbar-opacity:0 }
-  :where(.mouse-hover) .list:hover>.list-body,
+  :where(.mouse-hover) .list>.list-body:hover,
   :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
   :root .list.drop-placeholder>.list-body { --list-scrollbar-opacity:0; transition:none }
 }
 @media (any-hover:hover) and (forced-colors:none) and (prefers-reduced-motion:no-preference) {
-  :where(.mouse-hover) .list:hover>.list-body,
+  :where(.mouse-hover) .list>.list-body:hover,
   :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body {
     transition-duration:var(--duration-fast)
   }
@@ -464,7 +465,7 @@
      --list-scrollbar-opacity inline instead and keeps CSS at 0 while motion is allowed so hover never snaps. */
   .list-body,.category-tabs,:root .list>.list-body.completed-collapsing { transition:none }
   @media (any-hover:hover) and (forced-colors:none) and (prefers-reduced-motion:no-preference) {
-    :where(.mouse-hover) .list:hover>.list-body,
+    :where(.mouse-hover) .list>.list-body:hover,
     :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body,
     :where(.mouse-hover) .sidebar:hover .category-tabs,
     :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) {

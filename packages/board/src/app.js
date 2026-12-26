@@ -53,7 +53,7 @@ import {
 } from './board-motion.js';
 import { createCategoryFade } from './category-fade.js';
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
-import { workspaceChanges } from './sync-changes.js';
+import { boardDiff, workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
 import { account, signOutPrompt } from './account.js';
 import { passwordField } from './password-field.js';
@@ -815,25 +815,23 @@ function undoStillApplies(entry) {
   }
   return false;
 }
-// The page the board would be drawn as for a workspace, with everything else as it is now.
-function boardMarkup(workspace) {
-  const cat = workspace.categories.find(category => category.id === workspace.selectedId);
-  return workspaceHTML(workspace, cat, expandedCompleted, loadingStatus(), openArchivedListId);
-}
 function applyWorkspace(workspace) {
   const previous = state;
   const onBoard = !showingLoading && Boolean(app.querySelector('#board'));
   // A change that comes back as it is already drawn, as a move in a shared list does once it is saved, leaves the
   // board alone: drawing it again lays out every list afresh, and the text of notes in lists the change never
   // touched could shift.
-  const redraw = !onBoard || !previous?.categories.length || boardMarkup(previous) !== boardMarkup(workspace);
+  const diff = !onBoard || !previous?.categories.length
+    ? { kind: 'full' }
+    : boardDiff(previous, workspace, openArchivedListId);
+  const redraw = diff.kind !== 'none';
   const layout = onBoard && redraw ? captureSyncLayout(app) : null;
   state = workspace;
   // Undo stays offered for anything deleted here that the synced lists still keep in the trash, and for a move whose
   // items or list are still there to move back, as after closing a task's page, which syncs at once. A timed
   // confirmation stays for its few seconds too.
   toasts.clear(undoStillApplies, { keepTimed: true });
-  if (redraw) renderApp();
+  if (redraw) renderApp(null, diff.kind === 'lists' ? { listIds: diff.listIds } : undefined);
   updateReminderAlerts(state);
   updateShareTargets(state);
   void images?.upload();
@@ -2613,7 +2611,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     boardNavigation?.dispose();
     listNavigation?.dispose();
   }
-  listPadding?.dispose();
+  const keepListPadding = Boolean(partialLists && listPadding && listPadding.board === document.querySelector('#board'));
+  if (!keepListPadding) listPadding?.dispose();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
@@ -2700,12 +2699,16 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     boardNavigation = !isAndroid && board
       ? attachBoardNavigation(board, () => reduce.matches, canUseBoardArrowKeys) : null;
   }
-  listPadding = observeListPadding(board, { narrow });
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
     board.scrollLeft = boardScroll;
-    restoreListScroll(board, listScroll);
+    restoreListScroll(board, listScroll, partialLists ? listIds : undefined);
+  }
+  if (keepListPadding) {
+    listPadding.refresh(listIds);
+  } else {
+    listPadding = observeListPadding(board, { narrow });
   }
   const listTabs = document.querySelector('.list-tabs');
   if (!partialLists) {

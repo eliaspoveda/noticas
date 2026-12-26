@@ -25,6 +25,8 @@ const scrollbarValues = new WeakMap();
 const completedToggleTokens = new WeakMap();
 /** @type {WeakMap<HTMLElement, string>} */
 const collapsedThumbHeights = new WeakMap();
+/** @type {WeakMap<HTMLElement, boolean>} */
+const cachedOverflow = new WeakMap();
 
 /** @param {HTMLElement} scroller */
 function cancelScrollbarFade(scroller) {
@@ -55,10 +57,11 @@ function shouldRevealScrollbar(scroller, container) {
     return false;
   }
   const hovered = root.classList.contains('mouse-hover') && container.matches(':hover');
-  const focused = !root.classList.contains('pointer-focus') && scroller.matches('.list-body')
+  if (hovered) return true;
+  if (root.classList.contains('pointer-focus')) return false;
+  return scroller.matches('.list-body')
     ? container.matches(':has(:focus-visible)')
-    : !root.classList.contains('pointer-focus') && scroller.matches(':has(:focus-visible)');
-  return hovered || focused;
+    : scroller.matches(':has(:focus-visible)');
 }
 
 /**
@@ -73,7 +76,8 @@ function animateScrollbarOpacity(scroller, target, duration) {
     clearScrollbarFade(scroller);
     return;
   }
-  if (scroller.scrollHeight <= scroller.clientHeight) {
+  const hasOverflow = cachedOverflow.get(scroller);
+  if (hasOverflow !== undefined ? !hasOverflow : scroller.scrollHeight <= scroller.clientHeight) {
     clearScrollbarFade(scroller);
     return;
   }
@@ -144,6 +148,7 @@ function syncHoverScrollbar(scroller, container) {
   const target = reveal ? 1 : 0;
   const prev = scrollbarFades.get(scroller);
   if (prev && prev.target === target) return;
+  if (!prev && scrollbarValues.get(scroller) === target) return;
   animateScrollbarOpacity(scroller, target, reveal ? SCROLLBAR_FADE_IN_MS : SCROLLBAR_FADE_OUT_MS);
 }
 
@@ -371,9 +376,29 @@ function updateListScrolls(bodies) {
   for (const measurement of bodies.map(measureListScroll)) applyListScroll(measurement);
 }
 
-export function restoreListScroll(board, offsets) {
-  const bodies = [...board.querySelectorAll('.list-body')];
-  for (const body of bodies) body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
+/**
+ * Restores list scroll positions, scoped to `listIds` when provided.
+ * @param {Element} board
+ * @param {Map<string, number>} offsets
+ * @param {Iterable<string>} [listIds]
+ */
+export function restoreListScroll(board, offsets, listIds) {
+  /** @type {HTMLElement[]} */
+  const bodies = [];
+  if (listIds) {
+    for (const id of new Set(listIds)) {
+      const body = /** @type {HTMLElement | null} */ (
+        board.querySelector(`:scope > [data-list="${CSS.escape(id)}"] > .list-body`)
+      );
+      if (body) bodies.push(body);
+    }
+  } else {
+    bodies.push(.../** @type {NodeListOf<HTMLElement>} */ (board.querySelectorAll('.list-body')));
+  }
+  for (const body of bodies) {
+    const id = body.parentElement?.dataset.list;
+    body.scrollTop = (id && offsets.get(id)) || 0;
+  }
   updateListScrolls(bodies);
 }
 
@@ -384,80 +409,116 @@ export function observeListPadding(board, { narrow }) {
   const notices = document.querySelector('#board-notices');
   if (!notices) return;
   const floatingNotices = notices;
-  const contents = [...board.querySelectorAll('.list-content')];
-  const events = new AbortController();
-  const { signal } = events;
-  const scrollbars = hasListScrollbar ? contents.map(content => {
-    const body = content.parentElement;
-    const control = body.querySelector('.list-scrollbar');
-    control.addEventListener('input', () => { body.scrollTop = control.valueAsNumber; }, { signal });
-    control.addEventListener('keydown', event => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const page = Math.max(1, body.clientHeight - 40);
-      const distance = { ArrowUp: -40, ArrowDown: 40, PageUp: -page, PageDown: page }[event.key];
-      if (distance === undefined) return;
-      event.preventDefault();
-      body.scrollTop += distance;
-    }, { signal });
-    return { body, content, control };
-  }) : [];
+  /** @typedef {{ id: string, list: HTMLElement, head: HTMLElement | null, body: HTMLElement, content: HTMLElement, control: HTMLInputElement | null, events: AbortController | null }} ListEntry */
+  /** @type {Map<string, ListEntry>} */
+  const entriesByListId = new Map();
+  /** @type {WeakMap<Element, ListEntry>} */
+  const entryByElement = new WeakMap();
   /** @type {Set<HTMLElement>} */
   const skipNextContentResize = new Set();
+  /** @type {{ extra: number, clearAt: number, nextNoticeHeight: string } | null} */
+  let lastClearance = null;
+
+  /** @param {HTMLElement} list */
+  function registerList(list) {
+    const id = list.dataset.list;
+    const content = /** @type {HTMLElement | null} */ (list.querySelector('.list-content'));
+    const body = /** @type {HTMLElement | null} */ (content?.parentElement);
+    if (!id || !content || !body) return null;
+    const head = /** @type {HTMLElement | null} */ (list.querySelector('.list-head'));
+    const control = hasListScrollbar ? /** @type {HTMLInputElement | null} */ (body.querySelector('.list-scrollbar')) : null;
+    /** @type {AbortController | null} */
+    let events = null;
+    if (control) {
+      events = new AbortController();
+      const { signal } = events;
+      control.addEventListener('input', () => { body.scrollTop = control.valueAsNumber; }, { signal });
+      control.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const page = Math.max(1, body.clientHeight - 40);
+        const distance = { ArrowUp: -40, ArrowDown: 40, PageUp: -page, PageDown: page }[event.key];
+        if (distance === undefined) return;
+        event.preventDefault();
+        body.scrollTop += distance;
+      }, { signal });
+    }
+    /** @type {ListEntry} */
+    const entry = { id, list, head, body, content, control, events };
+    entriesByListId.set(id, entry);
+    entryByElement.set(content, entry);
+    entryByElement.set(body, entry);
+    if (head) entryByElement.set(head, entry);
+    return entry;
+  }
+
+  /** @param {ListEntry} entry */
+  function unregisterList(entry) {
+    entry.events?.abort();
+    observer.unobserve(entry.content);
+    observer.unobserve(entry.body);
+    if (entry.head) observer.unobserve(entry.head);
+    skipNextContentResize.delete(entry.content);
+    entryByElement.delete(entry.content);
+    entryByElement.delete(entry.body);
+    if (entry.head) entryByElement.delete(entry.head);
+    entriesByListId.delete(entry.id);
+  }
+
   // A list holds notes when it is drawn with any.
   /** @param {Element | null | undefined} list */
   const holdsNotes = list => Boolean(list?.querySelector('.task-list .note'));
-  // Read each time: a note dragged into a list that had none is drawn there without the board being drawn again.
-  const noteBodies = () => contents
-    .map(content => /** @type {HTMLElement} */ (content.parentElement))
-    .filter(body => holdsNotes(body.parentElement));
 
   /**
-   * Determines which bodies of lists with notes need their dynamic line clamps recalculated for a resize batch.
-   * Ignores `.list-content` resizes caused by our own clamp writes so `ResizeObserver` cannot oscillate.
+   * Resolves which list entries and whether global clearance bounds need measurement for a ResizeObserver batch.
    * @param {ResizeObserverEntry[] | undefined} entries
+   * @param {ListEntry[] | undefined} scopeEntries
+   * @returns {{ global: boolean, targets: ListEntry[] }}
    */
-  function bodiesToClamp(entries) {
-    const withNotes = noteBodies();
-    if (!withNotes.length) return [];
-    if (!entries) return withNotes;
-    /** @type {Set<HTMLElement>} */
-    const bodies = new Set();
+  function resolveTargets(entries, scopeEntries) {
+    if (scopeEntries) return { global: false, targets: scopeEntries };
+    if (!entries) return { global: true, targets: [...entriesByListId.values()] };
+    /** @type {Set<ListEntry>} */
+    const targets = new Set();
     for (const entry of entries) {
       const target = /** @type {HTMLElement} */ (entry.target);
-      if (target === board || target === floatingNotices) return withNotes;
-      if (target.classList.contains('list-content')) {
-        if (skipNextContentResize.delete(target)) continue;
-        const body = target.parentElement;
-        if (body && holdsNotes(body.parentElement)) bodies.add(body);
-      } else if (target.classList.contains('list-body')) {
-        if (holdsNotes(target.parentElement)) bodies.add(target);
-      } else if (target.classList.contains('list-head')) {
-        const list = target.parentElement;
-        const body = /** @type {HTMLElement | null} */ (list?.querySelector('.list-body'));
-        if (holdsNotes(list) && body) bodies.add(body);
+      if (target === board || target === floatingNotices) {
+        return { global: true, targets: [...entriesByListId.values()] };
       }
+      const listEntry = entryByElement.get(target);
+      if (!listEntry) continue;
+      if (target === listEntry.content && skipNextContentResize.delete(target)) continue;
+      targets.add(listEntry);
     }
-    return [...bodies];
+    return { global: false, targets: [...targets] };
   }
 
-  /** @param {ResizeObserverEntry[]} [entries] */
-  function updatePadding(entries) {
+  /**
+   * @param {ResizeObserverEntry[]} [entries]
+   * @param {ListEntry[]} [scopeEntries]
+   */
+  function updatePadding(entries, scopeEntries) {
+    const { global, targets } = resolveTargets(entries, scopeEntries);
+    if (!global && !targets.length) return;
     // Phase 1 (Reads): measure notices, board, and clearance heights before any style writes to avoid forced layouts.
-    const warningBounds = floatingNotices.getBoundingClientRect();
     const mobile = narrow.matches;
-    const floatingWarning = warningBounds.height > 0;
-    const nextNoticeHeight = `${floatingWarning ? warningBounds.height : 0}px`;
-    const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
-    const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
-    const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
-    const clearances = contents.map(content => {
-      const body = /** @type {HTMLElement} */ (content.parentElement);
+    if (global || !lastClearance) {
+      const warningBounds = floatingNotices.getBoundingClientRect();
+      const floatingWarning = warningBounds.height > 0;
+      const nextNoticeHeight = `${floatingWarning ? warningBounds.height : 0}px`;
+      const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
+      const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
+      const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
+      lastClearance = { extra, clearAt, nextNoticeHeight };
+    }
+    const { extra, clearAt, nextNoticeHeight } = lastClearance;
+    const clearances = targets.map(({ body, content }) => {
       const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
       return { body, clearance };
     });
     // Phase 1 (Writes): only update CSS custom properties when values actually changed.
-    if (document.body.style.getPropertyValue('--notice-height') !== nextNoticeHeight) {
+    if ((global || !document.body.style.getPropertyValue('--notice-height'))
+      && document.body.style.getPropertyValue('--notice-height') !== nextNoticeHeight) {
       document.body.style.setProperty('--notice-height', nextNoticeHeight);
     }
     for (const { body, clearance } of clearances) {
@@ -465,30 +526,29 @@ export function observeListPadding(board, { narrow }) {
         body.style.setProperty('--list-bottom-clearance', clearance);
       }
     }
-    const clampTargets = bodiesToClamp(entries);
+    const clampTargets = targets.filter(entry => holdsNotes(entry.list)).map(entry => entry.body);
     if (clampTargets.length) {
       for (const content of updateNoteClamps(clampTargets)) skipNextContentResize.add(content);
     }
     // Phase 2 (Reads): measure overflow, menu gutter, and scrollbar geometry in one batched read pass.
-    const scrollbarByBody = hasListScrollbar ? new Map(scrollbars.map(entry => [entry.body, entry.control])) : null;
-    const listMeasurements = contents.map(content => {
-      const body = /** @type {HTMLElement} */ (content.parentElement);
-      const control = scrollbarByBody?.get(body) ?? null;
+    const listMeasurements = targets.map(({ body, content, control }) => {
       const needsStyle = Boolean(control || (mobile && !hasListScrollbar));
       const style = needsStyle ? getComputedStyle(body) : null;
       const contentHeight = needsStyle ? content.offsetHeight : 0;
-      const clientHeight = needsStyle ? body.clientHeight : 0;
-      const scrollHeight = style ? Math.round(contentHeight + parseFloat(style.paddingBottom)) : 0;
+      const clientHeight = body.clientHeight;
+      const scrollHeight = style ? Math.round(contentHeight + parseFloat(style.paddingBottom)) : body.scrollHeight;
       const endGap = style ? (parseFloat(style.getPropertyValue('--list-end-gap')) || 0) : 0;
       const limit = scrollHeight - clientHeight;
       // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
       const overflowing = Boolean(mobile && needsStyle && limit > endGap);
       const scrollTop = (control || overflowing) ? body.scrollTop : 0;
       const menuGutter = `${body.offsetWidth - content.offsetWidth}px`;
-      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter };
+      const hasOverflow = limit > 0;
+      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow };
     });
     // Phase 2 (Writes): apply overflow flags, menu gutters, custom scrollbar geometry, and remaining scroll together.
-    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter } of listMeasurements) {
+    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow } of listMeasurements) {
+      cachedOverflow.set(body, hasOverflow);
       const list = /** @type {HTMLElement} */ (body.parentElement);
       list.toggleAttribute('data-overflowing', overflowing);
       // On the list, so its header ends where its cards do, beside the scrollbar's gutter.
@@ -520,17 +580,40 @@ export function observeListPadding(board, { narrow }) {
       }
     }
   }
-  const observer = new ResizeObserver(updatePadding);
-  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head,.list-body')]) {
-    observer.observe(element);
+  const observer = new ResizeObserver(entries => updatePadding(entries));
+  observer.observe(board);
+  for (const list of /** @type {NodeListOf<HTMLElement>} */ (board.querySelectorAll(':scope > [data-list]'))) {
+    const entry = registerList(list);
+    if (!entry) continue;
+    observer.observe(entry.content);
+    observer.observe(entry.body);
+    if (entry.head) observer.observe(entry.head);
   }
   observer.observe(notices);
   updatePadding();
   return {
     board,
+    /** @param {Iterable<string>} listIds */
+    refresh(listIds) {
+      /** @type {ListEntry[]} */
+      const refreshed = [];
+      for (const id of new Set(listIds)) {
+        const prev = entriesByListId.get(id);
+        if (prev) unregisterList(prev);
+        const list = /** @type {HTMLElement | null} */ (board.querySelector(`:scope > [data-list="${CSS.escape(id)}"]`));
+        if (!list) continue;
+        const next = registerList(list);
+        if (!next) continue;
+        observer.observe(next.content);
+        observer.observe(next.body);
+        if (next.head) observer.observe(next.head);
+        refreshed.push(next);
+      }
+      if (refreshed.length) updatePadding(undefined, refreshed);
+    },
     dispose() {
       observer.disconnect();
-      events.abort();
+      for (const entry of [...entriesByListId.values()]) unregisterList(entry);
     },
   };
 }

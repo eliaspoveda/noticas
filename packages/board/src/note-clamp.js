@@ -183,9 +183,36 @@ export function updateNoteClamps(bodies) {
   }
   if (!targets.length) return changedContents;
 
+  // Phase 0: fast-path bailout when a list already overflows its budget while every flexible
+  // note block is already at its minimum clamp. Unclamping cannot change any allocation.
+  const measureTargets = [];
+  for (const target of targets) {
+    const { body, content, textElements, imageElements } = target;
+    const bodyStyle = getComputedStyle(body);
+    const endGap = parseFloat(bodyStyle.getPropertyValue('--list-end-gap')) || 0;
+    const paddingBottom = Math.max(0, parseFloat(bodyStyle.paddingBottom) - endGap);
+    const budget = body.clientHeight - paddingBottom;
+    if (content.offsetHeight > budget) {
+      const card = (textElements[0] ?? imageElements[0]).closest('.task.note');
+      const cardStyle = card ? getComputedStyle(card) : null;
+      const minLines = (cardStyle && parseInt(cardStyle.getPropertyValue('--note-text-lines'), 10)) || 6;
+      const allTextAtMin = textElements.every(el => {
+        if (el.hasAttribute('data-unclamped')) return false;
+        const inline = el.style.getPropertyValue('--note-text-lines');
+        return !inline || parseInt(inline, 10) <= minLines;
+      });
+      const allImagesAtMin = imageElements.every(el =>
+        !el.hasAttribute('data-unclamped') && !el.style.getPropertyValue('--note-image-height')
+      );
+      if (allTextAtMin && allImagesAtMin) continue;
+    }
+    measureTargets.push(target);
+  }
+  if (!measureTargets.length) return changedContents;
+
   // Pass 1: unclamp all target lists together so we pay only one layout to measure natural heights.
-  for (const { list } of targets) list.classList.add('notes-measuring');
-  const measurements = targets.map(target => {
+  for (const { list } of measureTargets) list.classList.add('notes-measuring');
+  const measurements = measureTargets.map(target => {
     const { body, content, textElements, imageElements } = target;
     const bodyStyle = getComputedStyle(body);
     const endGap = parseFloat(bodyStyle.getPropertyValue('--list-end-gap')) || 0;
@@ -214,7 +241,7 @@ export function updateNoteClamps(bodies) {
     }
     return { ...target, budget, totalHeight, lineHeight, minLines, entries, blocks };
   });
-  for (const { list } of targets) list.classList.remove('notes-measuring');
+  for (const { list } of measureTargets) list.classList.remove('notes-measuring');
 
   // Pass 2: compute and apply allocations.
   /** @type {Array<{ content: HTMLElement, entries: ClampEntry[], blocks: ClampBlock[], allocations: Array<number | null>, budget: number, lineHeight: number, minLines: number }>} */

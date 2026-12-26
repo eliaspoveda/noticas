@@ -1,7 +1,85 @@
 // Compares the board before and after a sync brings another device's changes, so the board can show
 // what arrived instead of redrawing everything at once. It reads only workspace data, never the page.
 
+import { isArchivedCategory, isArchivedList, shownLists } from './core.js';
+
 const taskSignature = task => JSON.stringify([task.title, task.details, Boolean(task.done), task.reminder ?? null]);
+
+function valuesEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!valuesEqual(a[i], b[i])) return false;
+    return true;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !valuesEqual(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function categoryChromeEqual(a, b) {
+  return a.id === b.id && a.name === b.name && a.icon === b.icon
+    && isArchivedCategory(a) === isArchivedCategory(b)
+    && Boolean(a.shared) === Boolean(b.shared);
+}
+
+function listMetaEqual(a, b) {
+  if (a === b) return true;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (key === 'tasks') continue;
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !valuesEqual(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+const hasAnyTask = workspace => Boolean(
+  workspace?.categories?.some(category => category.lists.some(list => list.tasks.length > 0)),
+);
+
+/**
+ * Structurally compares two workspaces to determine what the open board must redraw,
+ * avoiding full HTML serialization just to detect equality.
+ * @param {any} before
+ * @param {any} after
+ * @param {string | null} [openArchivedListId]
+ * @returns {{ kind: 'none' } | { kind: 'lists', listIds: string[] } | { kind: 'full' }}
+ */
+export function boardDiff(before, after, openArchivedListId = null) {
+  if (before === after) return { kind: 'none' };
+  if (!before?.categories?.length || !after?.categories?.length) return { kind: 'full' };
+  if (before.selectedId !== after.selectedId) return { kind: 'full' };
+  if (hasAnyTask(before) !== hasAnyTask(after)) return { kind: 'full' };
+  if (before.categories.length !== after.categories.length) return { kind: 'full' };
+  for (let i = 0; i < before.categories.length; i++) {
+    if (!categoryChromeEqual(before.categories[i], after.categories[i])) return { kind: 'full' };
+  }
+  const prevCat = before.categories.find(category => category.id === before.selectedId);
+  const nextCat = after.categories.find(category => category.id === after.selectedId);
+  if (!prevCat || !nextCat) return { kind: 'full' };
+  const prevLists = shownLists(prevCat, openArchivedListId);
+  const nextLists = shownLists(nextCat, openArchivedListId);
+  if (prevLists.length !== nextLists.length) return { kind: 'full' };
+  /** @type {string[]} */
+  const changedListIds = [];
+  for (let i = 0; i < prevLists.length; i++) {
+    const a = prevLists[i];
+    const b = nextLists[i];
+    if (a.id !== b.id || isArchivedList(a) !== isArchivedList(b) || !listMetaEqual(a, b)) {
+      return { kind: 'full' };
+    }
+    if (a !== b && !valuesEqual(a.tasks, b.tasks)) changedListIds.push(b.id);
+  }
+  if (!changedListIds.length) return { kind: 'none' };
+  return { kind: 'lists', listIds: changedListIds };
+}
 
 function index(workspace) {
   const tasks = new Map();

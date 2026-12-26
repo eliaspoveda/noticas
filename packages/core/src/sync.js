@@ -18,9 +18,66 @@ const describeError = error => error instanceof Error ? `${error.name}: ${error.
 
 // Whether two workspaces hold the same things, whatever order their fields were written in. The open category is
 // each device's own.
-const ordered = (_, value) => value && typeof value === 'object' && !Array.isArray(value)
-  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
-const sameContents = (a, b) => JSON.stringify({ ...a, selectedId: null, updatedAt: null }, ordered) === JSON.stringify({ ...b, selectedId: null, updatedAt: null }, ordered);
+const isJsonOmitted = value => value === undefined || typeof value === 'function' || typeof value === 'symbol';
+
+function sameJsonValue(a, b) {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number') {
+    return !Number.isFinite(a) && !Number.isFinite(b);
+  }
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') {
+    return (isJsonOmitted(a) && b === null) || (a === null && isJsonOmitted(b));
+  }
+  const aIsArr = Array.isArray(a);
+  if (aIsArr !== Array.isArray(b)) return false;
+  if (aIsArr) {
+    const len = a.length;
+    if (len !== b.length) return false;
+    for (let i = 0; i < len; i++) {
+      if (!sameJsonValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const aKeys = Object.keys(a);
+  let aCount = 0;
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i];
+    const av = a[k];
+    if (isJsonOmitted(av)) continue;
+    aCount++;
+    if (!Object.hasOwn(b, k) || isJsonOmitted(b[k]) || !sameJsonValue(av, b[k])) return false;
+  }
+  const bKeys = Object.keys(b);
+  let bCount = 0;
+  for (let i = 0; i < bKeys.length; i++) {
+    if (!isJsonOmitted(b[bKeys[i]])) bCount++;
+  }
+  return aCount === bCount;
+}
+
+/** @param {any} a @param {any} b */
+export function sameContents(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const aKeys = Object.keys(a);
+  let aCount = 0;
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i];
+    if (k === 'selectedId' || k === 'updatedAt') continue;
+    const av = a[k];
+    if (isJsonOmitted(av)) continue;
+    aCount++;
+    if (!Object.hasOwn(b, k) || isJsonOmitted(b[k]) || !sameJsonValue(av, b[k])) return false;
+  }
+  const bKeys = Object.keys(b);
+  let bCount = 0;
+  for (let i = 0; i < bKeys.length; i++) {
+    const k = bKeys[i];
+    if (k === 'selectedId' || k === 'updatedAt') continue;
+    if (!isJsonOmitted(b[k])) bCount++;
+  }
+  return aCount === bCount;
+}
 
 function parseRecord(raw) {
   if (raw.length > MAX_SYNC_RECORD_LENGTH) throw workspaceSizeError();

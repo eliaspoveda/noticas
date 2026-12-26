@@ -6,7 +6,7 @@
 // attachments: [{ filePath, mimetype }], annotations: [{ title, url }], isPinned, isArchived,
 // isTrashed, createdTimestampUsec, userEditedTimestampUsec }.
 import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, hasListTitleText, oneLine, transition, uid } from './model.js';
-import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
+import { MAX_WORKSPACE_BYTES, WorkspaceLimitError, serializeBackup } from './workspace-backup.js';
 import { MAX_IMAGES_PER_ITEM, newImage } from './images.js';
 import { isZip, readZip } from './backup-archive.js';
 
@@ -453,7 +453,24 @@ function completedUnits(groups) {
   return units.sort((a, b) => b.at - a.at);
 }
 
+const encoder = new TextEncoder();
+const utf8Bytes = str => {
+  for (let i = 0; i < str.length; i++) {
+    if (str.charCodeAt(i) >= 0x80) return encoder.encode(str).byteLength;
+  }
+  return str.length;
+};
+const itemJsonBytes = (raw, itemImages) => {
+  const { completedAt: _c, attachments: _a, ...item } = raw;
+  const imgs = itemImages?.get(raw.id);
+  if (imgs?.length) item.images = imgs;
+  if (item.kind === 'note' && !item.title && !item.details && !item.images?.length) return 0;
+  return utf8Bytes(JSON.stringify(item)) + 20; // comma + worst-case "completedOrder":999999
+};
+
 function listItems(groups, leftOut, itemImages) {
+  const leftOutRootIds = new Set();
+  for (const [root] of groups) if (leftOut.has(root)) leftOutRootIds.add(root.id);
   const tasks = [];
   for (const group of groups) {
     for (const raw of group) {
@@ -463,7 +480,7 @@ function listItems(groups, leftOut, itemImages) {
       if (imgs?.length) item.images = imgs;
       // An image-only note whose images couldn't be imported has no content and would fail validation.
       if (item.kind === 'note' && !item.title && !item.details && !item.images?.length) continue;
-      if (item.parentId && groups.some(([root]) => root.id === item.parentId && leftOut.has(root))) {
+      if (item.parentId && leftOutRootIds.has(item.parentId)) {
         delete item.parentId;
       }
       tasks.push(item);
@@ -516,15 +533,6 @@ export function importGoogleKeep(workspace, parsed, itemImages) {
     throw new WorkspaceLimitError(`You can have up to ${MAX_CATEGORIES} categories. Delete ${plural(workspace.categories.length + categoryCount - MAX_CATEGORIES, 'category', 'categories')} to make room for Google Keep.`);
   }
 
-  const leftOut = new Set();
-  const leaveOut = (units, excess) => {
-    for (const unit of units.slice().reverse()) {
-      if (excess <= 0) break;
-      if (unit.tasks.some(task => leftOut.has(task))) continue;
-      unit.tasks.forEach(task => leftOut.add(task));
-      excess -= unit.tasks.length;
-    }
-  };
   for (const { name, groups } of lists) {
     const open = groups.flat().filter(task => !task.done).length;
     if (open > TASKS_PER_LIST) {
@@ -548,28 +556,64 @@ export function importGoogleKeep(workspace, parsed, itemImages) {
       }
     }
   };
+  const categoryIds = Array.from({ length: categoryCount }, () => uid());
+  const categoryNames = Array.from({ length: categoryCount }, () => categoryName());
+  const listIds = lists.map(() => uid());
+
+  const allUnits = completedUnits(allGroups);
+  const leftOut = new Set();
   const build = () => Array.from({ length: categoryCount }, (_, index) => ({
-    id: uid(), name: categoryName(),
+    id: categoryIds[index], name: categoryNames[index],
     lists: lists.slice(index * LISTS_PER_CATEGORY, (index + 1) * LISTS_PER_CATEGORY)
-      .map(list => ({ id: uid(), name: list.name, tasks: listItems(list.groups, leftOut, effectiveImages) })),
+      .map((list, offset) => ({ id: listIds[index * LISTS_PER_CATEGORY + offset], name: list.name, tasks: listItems(list.groups, leftOut, effectiveImages) })),
   }));
 
-  const names = [...taken];
+  // Compute the byte budget once using only open items, then pick the newest completed-unit cutoff in O(U).
+  const openOnlyLeftOut = new Set();
+  for (const unit of allUnits) for (const task of unit.tasks) openOnlyLeftOut.add(task);
+  const openCategories = Array.from({ length: categoryCount }, (_, index) => ({
+    id: categoryIds[index], name: categoryNames[index],
+    lists: lists.slice(index * LISTS_PER_CATEGORY, (index + 1) * LISTS_PER_CATEGORY)
+      .map((list, offset) => ({ id: listIds[index * LISTS_PER_CATEGORY + offset], name: list.name, tasks: listItems(list.groups, openOnlyLeftOut, effectiveImages) })),
+  }));
+  const openWorkspace = { ...workspace, categories: [...workspace.categories, ...openCategories], selectedId: categoryIds[0] ?? workspace.selectedId };
+  let baseBytes = Infinity;
+  try { baseBytes = utf8Bytes(serializeBackup(openWorkspace)); }
+  catch (error) {
+    if (!(error instanceof WorkspaceLimitError) || error.code !== 'size') throw error;
+  }
+
+  let keepUnits = 0;
+  if (baseBytes > MAX_WORKSPACE_BYTES) {
+    if (!allUnits.length) {
+      throw new WorkspaceLimitError('Google Keep doesn’t fit: Noticas would be too full. Delete some tasks, notes or lists and try again.');
+    }
+  } else {
+    let used = baseBytes;
+    for (let i = 0; i < allUnits.length; i++) {
+      let unitCost = 0;
+      for (const task of allUnits[i].tasks) unitCost += itemJsonBytes(task, effectiveImages);
+      if (used + unitCost > MAX_WORKSPACE_BYTES) break;
+      used += unitCost;
+      keepUnits = i + 1;
+    }
+  }
+
   for (;;) {
-    taken.clear();
-    names.forEach(name => taken.add(name));
+    leftOut.clear();
+    for (let i = keepUnits; i < allUnits.length; i++) {
+      for (const task of allUnits[i].tasks) leftOut.add(task);
+    }
     const categories = build();
     let next;
     try {
       next = transition(workspace, { type: 'category.import', categories });
-      encodeWorkspaceData(serializeBackup(next));
     } catch (error) {
       if (!(error instanceof WorkspaceLimitError) || error.code !== 'size') throw error;
-      const units = completedUnits(allGroups).filter(unit => !unit.tasks.some(task => leftOut.has(task)));
-      if (!units.length) {
+      if (keepUnits === 0) {
         throw new WorkspaceLimitError('Google Keep doesn’t fit: Noticas would be too full. Delete some tasks, notes or lists and try again.');
       }
-      leaveOut(units, Math.ceil(units.reduce((n, unit) => n + unit.tasks.length, 0) / 4));
+      keepUnits = Math.floor(keepUnits * 0.9);
       continue;
     }
     const imported = categories.flatMap(category => category.lists);

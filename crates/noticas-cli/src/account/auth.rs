@@ -13,6 +13,43 @@ use std::fs;
 use std::path::Path;
 use zeroize::Zeroizing;
 
+#[derive(Default)]
+pub struct UnlockedSecretsCache {
+    account_id: Option<String>,
+    supabase_url: Option<String>,
+    workspace_key: Option<Zeroizing<[u8; 32]>>,
+    session_raw: Option<Zeroizing<String>>,
+    sync_heads_unsupported_url: Option<String>,
+}
+
+impl UnlockedSecretsCache {
+    pub fn is_sync_heads_unsupported(&self, url: &str) -> bool {
+        self.sync_heads_unsupported_url.as_deref() == Some(url)
+    }
+
+    pub fn mark_sync_heads_unsupported(&mut self, url: &str) {
+        self.sync_heads_unsupported_url = Some(url.to_string());
+    }
+
+    fn matches(&self, account_id: &str, supabase_url: &str) -> bool {
+        self.account_id.as_deref() == Some(account_id)
+            && self.supabase_url.as_deref() == Some(supabase_url)
+            && self.workspace_key.is_some()
+            && self.session_raw.is_some()
+    }
+
+    fn store(&mut self, account_id: &str, supabase_url: &str, key: [u8; 32], session_raw: String) {
+        self.account_id = Some(account_id.to_string());
+        self.supabase_url = Some(supabase_url.to_string());
+        self.workspace_key = Some(Zeroizing::new(key));
+        self.session_raw = Some(Zeroizing::new(session_raw));
+    }
+
+    fn update_session(&mut self, session_raw: String) {
+        self.session_raw = Some(Zeroizing::new(session_raw));
+    }
+}
+
 pub struct UnlockedSession {
     pub account: AccountMeta,
     pub client: SupabaseClient,
@@ -164,9 +201,10 @@ pub fn sign_out(folder: &Path, config: &ServerConfig) -> bool {
     true
 }
 
-pub(super) fn unlock_and_refresh_session(
+pub(super) fn unlock_and_refresh_session_cached(
     folder: &Path,
     config: &ServerConfig,
+    mut cache: Option<&mut UnlockedSecretsCache>,
 ) -> Result<UnlockedSession, String> {
     let account = read_account(folder)
         .ok_or_else(|| "You are not signed in. Run `noticas login` to sign in.".to_string())?;
@@ -177,20 +215,48 @@ pub(super) fn unlock_and_refresh_session(
         );
     }
     let store = SecretStore::new(folder, SecretBackend::from_str(&account.secrets));
-    let key_b64 = store.get("workspace-key")?.ok_or_else(|| {
-        "The workspace key is missing from this computer. Run `noticas login` to sign in."
-            .to_string()
-    })?;
-    let key_vec = from_base64url(&key_b64)
-        .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
-    let key_arr: [u8; 32] = key_vec
-        .try_into()
-        .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
-    let workspace_key = Zeroizing::new(key_arr);
-
-    let sess_raw = store
-        .get("session")?
-        .ok_or_else(|| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+    let (workspace_key, sess_raw) = if let Some(ref c) = cache {
+        if c.matches(&account.id, &config.supabase_url) {
+            (
+                c.workspace_key.as_ref().unwrap().clone(),
+                c.session_raw.as_ref().unwrap().to_string(),
+            )
+        } else {
+            let key_b64 = store.get("workspace-key")?.ok_or_else(|| {
+                "The workspace key is missing from this computer. Run `noticas login` to sign in."
+                    .to_string()
+            })?;
+            let key_vec = from_base64url(&key_b64).map_err(|_| {
+                "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
+            })?;
+            let key_arr: [u8; 32] = key_vec.try_into().map_err(|_| {
+                "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
+            })?;
+            let s = store.get("session")?.ok_or_else(|| {
+                "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
+            })?;
+            (Zeroizing::new(key_arr), s)
+        }
+    } else {
+        let key_b64 = store.get("workspace-key")?.ok_or_else(|| {
+            "The workspace key is missing from this computer. Run `noticas login` to sign in."
+                .to_string()
+        })?;
+        let key_vec = from_base64url(&key_b64)
+            .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+        let key_arr: [u8; 32] = key_vec
+            .try_into()
+            .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+        let s = store
+            .get("session")?
+            .ok_or_else(|| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+        (Zeroizing::new(key_arr), s)
+    };
+    if let Some(c) = cache.as_deref_mut() {
+        if !c.matches(&account.id, &config.supabase_url) {
+            c.store(&account.id, &config.supabase_url, *workspace_key, sess_raw.clone());
+        }
+    }
     trust_saved_session(Some(&sess_raw));
     let mut session: Value = serde_json::from_str(&sess_raw)
         .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
@@ -222,6 +288,9 @@ pub(super) fn unlock_and_refresh_session(
                     let s_str = serde_json::to_string(&session).map_err(|e| e.to_string())?;
                     trust_saved_session(Some(&s_str));
                     let _ = store.set("session", &s_str);
+                    if let Some(c) = cache {
+                        c.update_session(s_str);
+                    }
                 }
                 Err(e) if e.is_unreachable() => {
                     reachable = false;

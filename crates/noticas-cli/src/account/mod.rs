@@ -9,8 +9,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use zeroize::Zeroizing;
 
-pub use auth::{read_account, sign_in, sign_out};
-pub use sync::open_workspace;
+pub use auth::{read_account, sign_in, sign_out, UnlockedSecretsCache};
+pub use sync::{open_workspace, open_workspace_with_options, OpenOptions};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountMeta {

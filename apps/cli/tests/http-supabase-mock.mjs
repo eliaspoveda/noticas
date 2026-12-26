@@ -171,6 +171,9 @@ export async function startSimpleServer(t, email = 'someone@noticas.test', passw
       if (req.method === 'POST' && path.startsWith('/rest/v1/rpc/')) {
         const name = path.slice('/rest/v1/rpc/'.length);
         const params = JSON.parse(bodyStr || '{}');
+        if (name === 'noticas_sync_heads') {
+          return sendJson(res, 404, { code: 'PGRST202', message: 'Could not find the function public.noticas_sync_heads' });
+        }
         cloud.schedules.push({ name, ...params });
         return sendJson(res, 200, true);
       }
@@ -242,12 +245,17 @@ export async function attachSharedListsHttp(t, sharedServer) {
       if (path.startsWith('/rest/v1/') && !path.startsWith('/rest/v1/rpc/')) {
         const table = path.slice('/rest/v1/'.length);
         const filters = [];
+        const inFilters = [];
         for (const [k, v] of parsed.searchParams.entries()) {
           if (k === 'select') continue;
           if (v.startsWith('eq.')) filters.push([k, v.slice(3)]);
+          else if (v.startsWith('in.(') && v.endsWith(')')) {
+            inFilters.push([k, v.slice(4, -1).split(',').filter(Boolean)]);
+          }
         }
         const applyFilters = q => {
           for (const [col, val] of filters) q = q.eq(col, val);
+          for (const [col, vals] of inFilters) q = q.in(col, vals);
           return q;
         };
         if (req.method === 'GET') {

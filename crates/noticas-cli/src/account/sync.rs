@@ -1,9 +1,11 @@
-use super::auth::unlock_and_refresh_session;
+use super::auth::{unlock_and_refresh_session_cached, UnlockedSecretsCache};
 use super::sharing::{
     hydrate_shared_state, put_clean_shared_record, put_pending_shared_record,
     rescue_shared_overflow, save_shared_list_with_retry, with_shared_lists, without_shared_lists,
-    OverflowRescue, SharedListSaveRequest, SharedRecordMeta, SharedSaveOutcome, SyncContext,
+    HydratedSharedState, OverflowRescue, SharedListSaveRequest, SharedRecordMeta,
+    SharedSaveOutcome, SyncContext,
 };
+use noticas_remote::{SharedCategoryRow, SharedListRow};
 use super::{OpenWorkspace, SyncBase, SyncRecord};
 use crate::files::{
     read_scope_config, read_workspace_kv, remove_workspace_kv_prefix, save_rolling_backup,
@@ -75,8 +77,99 @@ fn pending_reminder_signature(ws: &Workspace) -> Vec<(String, String, String, St
     out
 }
 
+pub struct OpenOptions<'a> {
+    pub secrets_cache: Option<&'a mut UnlockedSecretsCache>,
+    pub hydrate_shared: bool,
+}
+
+impl Default for OpenOptions<'_> {
+    fn default() -> Self {
+        Self {
+            secrets_cache: None,
+            hydrate_shared: true,
+        }
+    }
+}
+
+struct SyncHeads {
+    workspace_revision: Option<String>,
+    shared_categories: HashMap<String, SharedCategoryRow>,
+    shared_lists: HashMap<String, SharedListRow>,
+}
+
+fn fetch_sync_heads(
+    client: &SupabaseClient,
+    token: &str,
+    cache: &mut Option<&mut UnlockedSecretsCache>,
+) -> Result<Option<SyncHeads>, HttpError> {
+    if cache
+        .as_deref()
+        .is_some_and(|c| c.is_sync_heads_unsupported(&client.base_url))
+    {
+        return Ok(None);
+    }
+    match client.rpc_read(token, "noticas_sync_heads", &json!({})) {
+        Ok(Value::Object(obj)) if obj.contains_key("workspace_revision") => {
+            let workspace_revision = obj
+                .get("workspace_revision")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let shared_categories = obj
+                .get("shared_categories")
+                .cloned()
+                .and_then(SharedCategoryRow::vec_from_value)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|r| Some((r.id.clone()?, r)))
+                .collect();
+            let shared_lists = obj
+                .get("shared_lists")
+                .cloned()
+                .and_then(SharedListRow::vec_from_value)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|r| Some((r.id.clone()?, r)))
+                .collect();
+            Ok(Some(SyncHeads {
+                workspace_revision,
+                shared_categories,
+                shared_lists,
+            }))
+        }
+        Ok(_) => {
+            if let Some(c) = cache.as_deref_mut() {
+                c.mark_sync_heads_unsupported(&client.base_url);
+            }
+            Ok(None)
+        }
+        Err(HttpError::Status { status: 404, .. }) => {
+            if let Some(c) = cache.as_deref_mut() {
+                c.mark_sync_heads_unsupported(&client.base_url);
+            }
+            Ok(None)
+        }
+        Err(HttpError::Status { ref body, .. })
+            if body.contains("42883") || body.contains("PGRST202") =>
+        {
+            if let Some(c) = cache.as_deref_mut() {
+                c.mark_sync_heads_unsupported(&client.base_url);
+            }
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorkspace, String> {
-    let unlocked = unlock_and_refresh_session(folder, config)?;
+    open_workspace_with_options(folder, config, OpenOptions::default())
+}
+
+pub fn open_workspace_with_options(
+    folder: &Path,
+    config: &ServerConfig,
+    mut opts: OpenOptions<'_>,
+) -> Result<OpenWorkspace, String> {
+    let unlocked = unlock_and_refresh_session_cached(folder, config, opts.secrets_cache.as_deref_mut())?;
     let account = unlocked.account;
     let client = unlocked.client;
     let access_token = unlocked.access_token;
@@ -96,9 +189,40 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
     }
     let mut notices = Vec::new();
     let mut synced = false;
+    let mut sync_heads: Option<SyncHeads> = None;
+    let mut heads_failed_offline = false;
 
-    let mut sync_record = if reachable {
-        match client.get_workspace_row(&access_token, &account.id) {
+    if reachable {
+        match fetch_sync_heads(&client, &access_token, &mut opts.secrets_cache) {
+            Ok(heads) => sync_heads = heads,
+            Err(HttpError::Unreachable(_)) | Err(HttpError::Status { status: 500..=599, .. }) => {
+                heads_failed_offline = true;
+            }
+            Err(HttpError::Status {
+                status: 401 | 403, ..
+            }) => {
+                return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
+            }
+            Err(HttpError::Status { status, body }) => {
+                return Err(format!("Noticas answered {status}: {body}"));
+            }
+        }
+    }
+
+    let ws_fast_hit = sync_heads.as_ref().is_some_and(|h| {
+        h.workspace_revision.is_some()
+            && local_rec.as_ref().is_some_and(|rec| {
+                rec.pending.is_none()
+                    && rec.revision.as_deref() == h.workspace_revision.as_deref()
+            })
+    });
+
+    let mut sync_record = if reachable && !heads_failed_offline {
+        if ws_fast_hit {
+            synced = true;
+            local_rec.unwrap()
+        } else {
+            match client.get_workspace_row(&access_token, &account.id) {
             Ok(Some(row)) => {
                 synced = true;
                 let cloud_rev = row
@@ -285,6 +409,7 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
             Err(HttpError::Status { status, body }) => {
                 return Err(format!("Noticas answered {status}: {body}"));
             }
+            }
         }
     } else {
         local_rec.ok_or_else(|| {
@@ -299,21 +424,27 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
         })
     });
     let mut rescue_ws_changed = false;
-    let sync_ctx = SyncContext {
-        folder,
-        account: &account,
-        client: &client,
-        token: &access_token,
-        session_user: &session_user,
-        workspace_key: &workspace_key,
+    let shared_state = if opts.hydrate_shared {
+        let sync_ctx = SyncContext {
+            folder,
+            account: &account,
+            client: &client,
+            token: &access_token,
+            session_user: &session_user,
+            workspace_key: &workspace_key,
+        };
+        hydrate_shared_state(
+            &sync_ctx,
+            &mut sync_record.workspace,
+            synced,
+            sync_heads.as_ref().map(|h| &h.shared_categories),
+            sync_heads.as_ref().map(|h| &h.shared_lists),
+            &mut notices,
+            &mut rescue_ws_changed,
+        )
+    } else {
+        HydratedSharedState::default()
     };
-    let shared_state = hydrate_shared_state(
-        &sync_ctx,
-        &mut sync_record.workspace,
-        synced,
-        &mut notices,
-        &mut rescue_ws_changed,
-    );
 
     if rescue_ws_changed {
         let mut save_rec = sync_record.clone();

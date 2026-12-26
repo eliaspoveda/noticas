@@ -596,6 +596,16 @@ fn resolve_category_key(
     epoch: i64,
     cached: Option<&Value>,
 ) -> Option<Zeroizing<[u8; 32]>> {
+    let cached_epoch = cached.and_then(|r| r.get("epoch")).and_then(|v| v.as_i64());
+    let cached_key = cached
+        .and_then(|r| r.get("key"))
+        .and_then(|v| v.as_str())
+        .and_then(import_list_key);
+    if cached_epoch == Some(epoch) {
+        if let Some(k) = cached_key {
+            return Some(k);
+        }
+    }
     let mrow_q = format!(
         "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature",
         ctx.account.id
@@ -621,10 +631,7 @@ fn resolve_category_key(
             }
         }
     }
-    cached
-        .and_then(|r| r.get("key"))
-        .and_then(|v| v.as_str())
-        .and_then(import_list_key)
+    cached_key
 }
 
 fn fetch_shared_category_content(
@@ -738,6 +745,7 @@ fn hydrate_single_shared_category(
     identity: Option<&MemberIdentity<'_>>,
     cat: &mut Category,
     synced: bool,
+    cat_heads: Option<&HashMap<String, SharedCategoryRow>>,
     meta: &mut SharedCategoryMeta,
 ) {
     let (Some(sc_id), Some(pin)) = (
@@ -756,11 +764,38 @@ fn hydrate_single_shared_category(
         .unwrap_or(pin.epoch);
 
     if synced {
-        if let Some((ep, content)) =
-            fetch_shared_category_content(ctx, store, identity, &sc_id, &pin, cached.as_ref())
-        {
-            cat_epoch = ep;
-            cat_content = Some(content);
+        let should_fetch = match cat_heads {
+            Some(heads) => match heads.get(&sc_id) {
+                Some(head) => {
+                    let head_rev = head.revision.as_deref().unwrap_or("");
+                    let head_ep = head.epoch.unwrap_or(1);
+                    let cached_rev = cached
+                        .as_ref()
+                        .and_then(|r| r.get("revision"))
+                        .and_then(|v| v.as_str());
+                    let cached_ep = cached
+                        .as_ref()
+                        .and_then(|r| r.get("epoch"))
+                        .and_then(|v| v.as_i64());
+                    let has_key = cached.as_ref().and_then(|r| r.get("key")).is_some();
+                    let cache_hit = !head_rev.is_empty()
+                        && cached_rev == Some(head_rev)
+                        && cached_ep == Some(head_ep)
+                        && cat_content.is_some()
+                        && has_key;
+                    !cache_hit
+                }
+                None => false,
+            },
+            None => true,
+        };
+        if should_fetch {
+            if let Some((ep, content)) =
+                fetch_shared_category_content(ctx, store, identity, &sc_id, &pin, cached.as_ref())
+            {
+                cat_epoch = ep;
+                cat_content = Some(content);
+            }
         }
     }
 
@@ -783,10 +818,11 @@ fn hydrate_shared_categories(
     identity: Option<&MemberIdentity<'_>>,
     workspace: &mut Workspace,
     synced: bool,
+    cat_heads: Option<&HashMap<String, SharedCategoryRow>>,
 ) -> SharedCategoryMeta {
     let mut meta = SharedCategoryMeta::default();
     for cat in &mut workspace.categories {
-        hydrate_single_shared_category(ctx, store, identity, cat, synced, &mut meta);
+        hydrate_single_shared_category(ctx, store, identity, cat, synced, cat_heads, &mut meta);
     }
     meta
 }
@@ -896,6 +932,7 @@ fn resolve_cloud_list_key(
     env: &ListHydrationEnv<'_>,
     list_ref: &SharedListRef,
     epoch: i64,
+    cached_epoch: i64,
     cached_key: Option<Zeroizing<[u8; 32]>>,
     cached_role: &mut Option<String>,
 ) -> Option<Zeroizing<[u8; 32]>> {
@@ -912,6 +949,10 @@ fn resolve_cloud_list_key(
         if cached_role.is_none() {
             *cached_role = Some("editor".to_string());
         }
+        return list_key;
+    }
+
+    if epoch == cached_epoch && list_key.is_some() && cached_role.is_some() {
         return list_key;
     }
 
@@ -1224,35 +1265,58 @@ fn flush_pending_shared_list(
     }
 }
 
+fn is_safe_query_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 80
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// Hydrates a single shared list from the cloud when online. Returns `true` if
 /// hydration for this list is already complete (skipping cached-state fallback).
 fn hydrate_cloud_shared_list(
     env: &ListHydrationEnv<'_>,
     list_ref: &SharedListRef,
     cached: &mut CachedSharedList,
+    prefetched_row: Option<&Value>,
     state: &mut ListHydrationState<'_>,
 ) -> bool {
     if !env.synced {
         return false;
     }
     let sid = &list_ref.sid;
-    let list_q = format!(
-        "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
-    );
-    let Ok(Value::Array(lrows)) = env.ctx.client.rest_get(env.ctx.token, &list_q) else {
-        return false;
-    };
-    let Some(lrow_val) = lrows.first() else {
-        return false;
+    let fetched_val: Value;
+    let lrow_val: &Value = if let Some(row) = prefetched_row {
+        row
+    } else {
+        let list_q = format!(
+            "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
+        );
+        let Ok(Value::Array(lrows)) = env.ctx.client.rest_get(env.ctx.token, &list_q) else {
+            return false;
+        };
+        let Some(first) = lrows.into_iter().next() else {
+            return false;
+        };
+        fetched_val = first;
+        &fetched_val
     };
     let Some(lrow) = SharedListRow::from_value(lrow_val) else {
         return true;
     };
     state.out.rows.insert(sid.clone(), lrow_val.clone());
 
+    let cached_epoch = cached.epoch;
     let epoch = lrow.epoch.unwrap_or(1);
     cached.epoch = epoch;
-    cached.key = resolve_cloud_list_key(env, list_ref, epoch, cached.key.take(), &mut cached.role);
+    cached.key = resolve_cloud_list_key(
+        env,
+        list_ref,
+        epoch,
+        cached_epoch,
+        cached.key.take(),
+        &mut cached.role,
+    );
 
     let Some(ref k) = cached.key else {
         return false;
@@ -1336,25 +1400,116 @@ fn populate_hydrated_list_state(
     }
 }
 
-fn hydrate_single_shared_list(
-    env: &ListHydrationEnv<'_>,
-    list_ref: &SharedListRef,
-    state: &mut ListHydrationState<'_>,
-) {
-    let mut cached = load_cached_shared_list(env.store, &list_ref.sid, &list_ref.pin, env.now);
-    if hydrate_cloud_shared_list(env, list_ref, &mut cached, state) {
-        return;
-    }
-    populate_hydrated_list_state(env, list_ref, cached, state);
-}
-
 fn hydrate_shared_lists(
     env: &ListHydrationEnv<'_>,
     shared_refs: &[SharedListRef],
+    list_heads: Option<&HashMap<String, SharedListRow>>,
     state: &mut ListHydrationState<'_>,
 ) {
+    let mut cached_lists: Vec<CachedSharedList> = Vec::with_capacity(shared_refs.len());
+    let mut cache_hits: Vec<bool> = Vec::with_capacity(shared_refs.len());
+    let mut need_full: Vec<String> = Vec::new();
+
     for list_ref in shared_refs {
-        hydrate_single_shared_list(env, list_ref, state);
+        let cached = load_cached_shared_list(env.store, &list_ref.sid, &list_ref.pin, env.now);
+        let is_hit = if env.synced {
+            if let Some(heads) = list_heads {
+                match heads.get(&list_ref.sid) {
+                    Some(head) => {
+                        let head_rev = head.revision.as_deref().unwrap_or("");
+                        let head_epoch = head.epoch.unwrap_or(1);
+                        let resave = list_ref.in_cat && {
+                            let sc_id = list_ref.pin.category.as_deref().unwrap_or("");
+                            env.cat_epochs.get(sc_id).is_some_and(|t| *t > head_epoch)
+                        };
+                        let cached_rev = cached
+                            .record
+                            .as_ref()
+                            .and_then(|r| r.get("revision"))
+                            .and_then(|v| v.as_str());
+                        !resave
+                            && cached.pending.is_none()
+                            && cached.content.is_some()
+                            && cached.key.is_some()
+                            && !head_rev.is_empty()
+                            && cached_rev == Some(head_rev)
+                            && cached.epoch == head_epoch
+                    }
+                    None => false,
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if env.synced && !is_hit {
+            let should_fetch = list_heads
+                .map(|h| h.contains_key(&list_ref.sid))
+                .unwrap_or(true);
+            if should_fetch && is_safe_query_id(&list_ref.sid) {
+                need_full.push(list_ref.sid.clone());
+            }
+        }
+        cache_hits.push(is_hit);
+        cached_lists.push(cached);
+    }
+
+    let full_rows: HashMap<String, Value> = if env.synced && need_full.len() > 1 {
+        let q = format!(
+            "/rest/v1/noticas_shared_lists?id=in.({})&select=id,owner_id,epoch,revision,generation,ciphertext",
+            need_full.join(",")
+        );
+        match env.ctx.client.rest_get(env.ctx.token, &q) {
+            Ok(Value::Array(rows)) => rows
+                .into_iter()
+                .filter_map(|r| {
+                    let id = r.get("id")?.as_str()?.to_string();
+                    Some((id, r))
+                })
+                .collect(),
+            _ => HashMap::new(),
+        }
+    } else {
+        HashMap::new()
+    };
+
+    for ((list_ref, mut cached), is_hit) in shared_refs
+        .iter()
+        .zip(cached_lists)
+        .zip(cache_hits)
+    {
+        if is_hit {
+            if let Some(head) = list_heads.and_then(|h| h.get(&list_ref.sid)) {
+                let cached_gen = cached
+                    .record
+                    .as_ref()
+                    .and_then(|r| r.get("generation"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1);
+                state.out.rows.insert(
+                    list_ref.sid.clone(),
+                    json!({
+                        "id": list_ref.sid,
+                        "owner_id": head.owner_id,
+                        "epoch": head.epoch.unwrap_or(cached.epoch),
+                        "revision": head.revision,
+                        "generation": cached_gen,
+                    }),
+                );
+            }
+            populate_hydrated_list_state(env, list_ref, cached, state);
+            continue;
+        }
+        if env.synced && list_heads.is_some_and(|h| !h.contains_key(&list_ref.sid)) {
+            populate_hydrated_list_state(env, list_ref, cached, state);
+            continue;
+        }
+        let prefetched = full_rows.get(&list_ref.sid);
+        if hydrate_cloud_shared_list(env, list_ref, &mut cached, prefetched, state) {
+            continue;
+        }
+        populate_hydrated_list_state(env, list_ref, cached, state);
     }
 }
 
@@ -1447,6 +1602,8 @@ pub(super) fn hydrate_shared_state(
     ctx: &SyncContext<'_>,
     workspace: &mut Workspace,
     synced: bool,
+    cat_heads: Option<&HashMap<String, SharedCategoryRow>>,
+    list_heads: Option<&HashMap<String, SharedListRow>>,
     notices: &mut Vec<String>,
     rescue_ws_changed: &mut bool,
 ) -> HydratedSharedState {
@@ -1476,7 +1633,14 @@ pub(super) fn hydrate_shared_state(
     };
 
     // 1. Hydrate shared categories first so we collect list keys and epochs from each category's content
-    let cat_meta = hydrate_shared_categories(ctx, &store, identity.as_ref(), workspace, synced);
+    let cat_meta = hydrate_shared_categories(
+        ctx,
+        &store,
+        identity.as_ref(),
+        workspace,
+        synced,
+        cat_heads,
+    );
     rescue_aside_category_lists(workspace, cat_meta.aside_lists);
 
     // 2. Collect and hydrate all shared lists (standalone + inside shared categories)
@@ -1505,7 +1669,7 @@ pub(super) fn hydrate_shared_state(
         rescue_ws_changed,
         stuck_sids: &mut stuck_sids,
     };
-    hydrate_shared_lists(&env, &shared_refs, &mut state);
+    hydrate_shared_lists(&env, &shared_refs, list_heads, &mut state);
     out.cat_list_keys = cat_meta.list_keys;
 
     // 3. Populate hydrated list tasks and name and surface shared-list deleted items into board trash

@@ -2,7 +2,7 @@ import { copy as t, escapeHTML as e, phrases } from './text.js';
 import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { normalizeAccountEmail, trustedDeviceKey } from './auth-core.js';
 import {
-  changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
+  changeAccountCredentials, hasPasswordKey, minimumPasswordLength,
   openRecoveryCode,
 } from './account-keys.js';
 import { claimAccount } from './sign-up-claim.js';
@@ -12,17 +12,33 @@ const emailField = email => `
   <input id="auth-email" name="email" type="email" autocomplete="username" value="${e(email)}" required>`;
 const codeField = `
   <label class="field-label" for="auth-code">${t.emailCode}</label>
-  <input id="auth-code" name="code" ${emailCodeAttributes}>`;
+  <input id="auth-code" class="auth-code-input" name="code" ${emailCodeAttributes}>`;
+
+// A throwaway credential for the email-first sign-up request. The server clears it when the email is confirmed,
+// and the verified session sets the user's real password and encryption keys on the next step.
+// Prefixed with "Na1!" so it always satisfies strict uppercase/lowercase/digit/symbol password policies.
+function randomSignUpPassword() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return `Na1!${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+}
 
 // An email code screen survives a reload, such as Android closing the app while someone checks their
 // email. Only the address and the kind of code are kept, never the password, and only while the code is valid.
 const pendingCodeKey = 'noticas.pending-email-code';
 export const emailCodeLifetime = 10 * 60 * 1000;
+export const resendCooldownSeconds = 30;
 
 export function freshPendingCode(record, now = Date.now()) {
   if (!record || typeof record.email !== 'string' || !record.email || !['signup', 'recovery'].includes(record.type)) return null;
   const age = now - record.sentAt;
-  return Number.isFinite(age) && age >= 0 && age < emailCodeLifetime ? { email: record.email, type: record.type } : null;
+  return Number.isFinite(age) && age >= 0 && age < emailCodeLifetime
+    ? { email: record.email, type: record.type, sentAt: record.sentAt }
+    : null;
+}
+
+export function remainingResendCooldown(sentAt, now = Date.now()) {
+  if (!Number.isFinite(sentAt)) return 0;
+  return Math.max(0, Math.ceil((sentAt + resendCooldownSeconds * 1000 - now) / 1000));
 }
 
 export function pendingEmailCode() {
@@ -111,9 +127,9 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
   /**
-   * @param {{ title: string, description?: string, fields: string, submit: string, danger?: boolean, action: any, email: string, resend?: any, resendCooldown?: boolean, back?: any, leave?: any, switchTo?: any, footer?: string }} opts
+   * @param {{ step?: string, title: string, description?: string, fields: string, submit: string, working?: string, danger?: boolean, action: any, email: string, resend?: any, resendCooldown?: boolean | number, back?: any, leave?: any, switchTo?: any, footer?: string }} opts
    */
-  function render({ title, description = '', fields, submit, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo, footer = '' }) {
+  function render({ step = '', title, description = '', fields, submit, working = t.accountWorking, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo, footer = '' }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -131,6 +147,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         ${resendHTML}
       </div>`;
     panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
+      ${step ? `<p class="signin-step">${e(step)}</p>` : ''}
       <h1 id="auth-title" tabindex="-1">${title}</h1>
       ${body}${submitHTML}${leaveHTML}${footer}
     </form>`;
@@ -169,20 +186,20 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       }
     }
 
-    function startResendCooldown(seconds = 30) {
-      if (!resendButton) return;
+    function startResendCooldown(seconds = resendCooldownSeconds) {
+      if (!resendButton || seconds <= 0) return;
       resendCooldownUntil = Date.now() + seconds * 1000;
       if (cooldownTimer !== null) clearInterval(cooldownTimer);
       updateResendCooldown();
       cooldownTimer = setInterval(updateResendCooldown, 1000);
     }
 
-    async function run(button, operation) {
+    async function run(button, operation, busyLabel = working) {
       if (button.disabled || busy || !isCurrent()) return;
       busy = true;
       const label = button.textContent;
       for (const control of buttons) control.disabled = true;
-      button.textContent = t.accountWorking;
+      button.textContent = busyLabel;
       alert.textContent = status.textContent = '';
       try { alert.textContent = await operation(form.elements, isCurrent) || ''; }
       catch (error) { alert.textContent = errorMessage(error); }
@@ -200,7 +217,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       const problem = fieldProblem(form);
       status.textContent = '';
       alert.textContent = problem;
-      if (!problem) void run(submitButton, action);
+      if (!problem) void run(submitButton, action, working);
     };
     form.querySelector('[data-auth-back]').onclick = () => {
       if (cooldownTimer !== null) clearInterval(cooldownTimer);
@@ -211,13 +228,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       else showSignIn({ email: address });
     };
     if (resend && resendButton) {
-      if (resendCooldown) startResendCooldown();
+      const initialCooldown = resendCooldown === true ? resendCooldownSeconds : Number(resendCooldown) || 0;
+      if (initialCooldown > 0) startResendCooldown(initialCooldown);
       resendButton.onclick = () => run(resendButton, async () => {
         const error = await resend();
         if (error) return errorMessage(error);
         status.textContent = t.codeResent;
         startResendCooldown();
-      });
+      }, t.sendingCode);
     }
     form.querySelector('h1').focus();
     return form;
@@ -228,20 +246,13 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
    * @param {{ leave?: any, switchTo?: any }} [options]
    */
   function createAccount(email, { leave, switchTo } = {}) {
-    render({ title: t.createAccount, description: t.createAccountIntro,
-      fields: emailField(email) + newPasswordFields({ id: 'auth-password' }),
-      submit: t.createAccount, email, leave, switchTo,
+    render({ step: phrases.signUpStep(1, 3), title: t.createAccount, description: t.createAccountIntro,
+      fields: emailField(email),
+      submit: t.createAccountContinue, working: t.sendingCode, email, leave, switchTo,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
-        const password = fields.password.value;
-        const mismatch = passwordMismatch(fields);
-        if (mismatch) return mismatch;
-        const { credentials } = await newAccountCredentials(address, password);
-        if (!isCurrent()) return;
         const error = await request(async auth => {
-          const result = await auth.signUp({
-            email: address, password: credentials.password, options: { data: credentials.data },
-          });
+          const result = await auth.signUp({ email: address, password: randomSignUpPassword() });
           if (result.data.session) {
             await auth.signOut({ scope: 'local' });
             return new Error('Email confirmation is required');
@@ -249,7 +260,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           return result.error;
         });
         if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
-        if (isCurrent()) verifyEmail(address, password);
+        if (isCurrent()) verifyEmail(address, undefined, { createOptions: { leave, switchTo } });
       },
     });
   }
@@ -259,7 +270,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   function forgotPassword(email) {
-    render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, email,
+    render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, working: t.sendingCode, email,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const error = await sendResetCode(address);
@@ -270,8 +281,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   // Whoever enters the code owns the account, so their password and keys are saved once it is accepted, replacing
-  // what an earlier sign-up with the same address may have left. The password just entered stays in memory only
-  // while this form is open; without it the person is asked to choose one after the code.
+  // what an earlier sign-up with the same address may have left. Sign-up asks for the password after the code;
+  // a redirect from Sign in keeps the typed password in memory to finish automatically when it is long enough.
   function verifyEmail(email, password, options) {
     enterCode(email, 'signup', password, options);
   }
@@ -283,9 +294,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     return openSession({ ...session, user }, wrappingKey, isCurrent);
   }
 
-  // The address is proved and this device holds the only session, but the account has no password yet: the
-  // password wasn't in memory any more, saving it failed, or the account was left like this earlier.
-  function firstPassword(client, session, email, { error = '', trusted = null } = {}) {
+  // The address is proved and this device holds the only session, and the account now gets its password and keys.
+  function firstPassword(client, session, email, { error = '', trusted = null, fromSignUp = false } = {}) {
     const { auth } = client;
     let finished = false;
     function finish() {
@@ -293,10 +303,10 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       finished = true;
       void discardSession(auth);
     }
-    const form = render({ title: t.choosePassword, description: t.choosePasswordIntro,
+    const form = render({ step: fromSignUp ? phrases.signUpStep(3, 3) : '', title: t.choosePassword, description: t.choosePasswordIntro,
       fields: `<input type="email" name="email" autocomplete="username" value="${e(email)}" hidden readonly>`
         + newPasswordFields({ id: 'auth-password' }),
-      submit: t.createAccount, email, back: finish,
+      submit: t.createAccount, working: t.creatingAccount, email, back: finish,
       async action(fields, isCurrent) {
         const mismatch = passwordMismatch(fields);
         if (mismatch) return mismatch;
@@ -317,8 +327,15 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     form.querySelector('[role="alert"]').textContent = error;
   }
 
-  function enterCode(email, type, password, { resumed = false, fromSignIn = false } = {}) {
+  /**
+   * @param {string} email
+   * @param {'signup' | 'recovery'} type
+   * @param {string} [password]
+   * @param {{ resumed?: boolean, fromSignIn?: boolean, sentAt?: number, createOptions?: { leave?: any, switchTo?: any } }} [options]
+   */
+  function enterCode(email, type, password, { resumed = false, fromSignIn = false, sentAt, createOptions } = {}) {
     const recovering = type === 'recovery';
+    const isSignUpFlow = !recovering && !fromSignIn;
     // A resumed screen keeps the time its code was sent, so it still expires when the code does.
     // A redirect from sign-in (email_not_confirmed) didn't just send a fresh code.
     if (!resumed && !fromSignIn) rememberPendingCode(email, type);
@@ -326,13 +343,18 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       const { error } = await auth.resend({ type: 'signup', email });
       return error?.code === 'user_not_found' ? null : error;
     });
-    render({ title: recovering ? t.resetPassword : t.verifyEmail,
+    const cooldown = fromSignIn ? 0 : resumed ? remainingResendCooldown(sentAt) : resendCooldownSeconds;
+    const leave = isSignUpFlow
+      ? { label: t.changeEmail, go: () => createAccount(email, createOptions ?? { switchTo: { prompt: t.haveAccount, label: t.signIn } }) }
+      : undefined;
+    const footer = isSignUpFlow ? `<p class="signin-hint signin-note">${e(t.verificationCodeHint)}</p>` : '';
+    const form = render({ step: isSignUpFlow ? phrases.signUpStep(2, 3) : '', title: recovering ? t.resetPassword : t.verifyEmail,
       description: recovering
         ? phrases.resetCodeSent(email)
         : fromSignIn ? phrases.verificationCodeFromSignIn(email) : phrases.verificationCodeSent(email),
-      fields: codeField, submit: t.verifyCode, email,
-      resendCooldown: !resumed && !fromSignIn,
-      back: forgetPendingCode,
+      fields: codeField, submit: t.verifyCode, working: t.verifyingCode, email,
+      resendCooldown: cooldown,
+      back: forgetPendingCode, leave, footer,
       async resend() {
         const error = await resend();
         if (!error) rememberPendingCode(email, type);
@@ -374,7 +396,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
             } catch (problem) { failure = errorMessage(problem, t.signUpUnfinished); }
           }
           if (!isCurrent()) return;
-          firstPassword(client, data.session, email, { error: failure });
+          firstPassword(client, data.session, email, { error: failure, fromSignUp: isSignUpFlow });
           keepSession = true;
         } finally {
           // A saved session now belongs to this device.
@@ -382,6 +404,19 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           else if (!keepSession) void discardSession(auth);
         }
       },
+    });
+    // Auto-submit once an 8-digit code is entered or pasted (without re-submitting the same rejected code).
+    const codeInput = form.elements.code;
+    const submitButton = form.querySelector('[type="submit"]');
+    let lastAutoSubmitted = '';
+    codeInput?.addEventListener('input', () => {
+      const digits = codeInput.value.replace(/\s+/g, '');
+      if (/^[0-9]{8}$/.test(digits) && digits !== lastAutoSubmitted && !submitButton.disabled) {
+        lastAutoSubmitted = digits;
+        form.requestSubmit();
+      } else if (digits.length < 8) {
+        lastAutoSubmitted = '';
+      }
     });
   }
 
@@ -407,7 +442,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       description: trusted ? t.newPasswordTrustedIntro : t.newPasswordRecoveryIntro,
       fields: `<input type="email" name="email" autocomplete="username" value="${e(user.email || '')}" hidden readonly>`
         + recoveryField + newPasswordFields({ id: 'auth-password', label: t.newPassword }),
-      submit: t.savePassword, email: user.email,
+      submit: t.savePassword, working: t.savingPassword, email: user.email,
       back: finish, footer,
       async action(fields, isCurrent) {
         const password = fields.password.value;
@@ -453,8 +488,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   // Reopens the code screen saved before a reload. Without the password, a verified sign-up then chooses one.
-  function resumeCode({ email, type }) {
-    enterCode(email, type, undefined, { resumed: true });
+  function resumeCode({ email, type, sentAt }) {
+    enterCode(email, type, undefined, { resumed: true, sentAt });
   }
 
   return { createAccount, forgotPassword, verifyEmail, resumeCode };

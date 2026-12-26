@@ -20,7 +20,7 @@ const nameField = 'noticas_name';
 const passwordContext = email => `noticas.password.v1:${normalizeAccountEmail(email)}`;
 const recoveryContext = owner => `noticas.recovery.v1:${owner}`;
 
-export const minimumPasswordLength = 15;
+export const minimumPasswordLength = 12;
 
 /** The account's name, or '' when it has none or one that can't be used. */
 export const accountNameOf = user => accountName(user?.user_metadata?.[nameField]) || '';

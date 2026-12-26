@@ -982,8 +982,8 @@ final class UiStyle {
         return v;
     }
 
-    // account-keys.js minimumPasswordLength: a new password needs 15 characters (counted as the web counts them).
-    static final int MIN_PASSWORD = 15;
+    // account-keys.js minimumPasswordLength: a new password needs 12 characters (counted as the web counts them).
+    static final int MIN_PASSWORD = 12;
 
     static int passwordChars(CharSequence s) {
         return s.toString().codePointCount(0, s.length());

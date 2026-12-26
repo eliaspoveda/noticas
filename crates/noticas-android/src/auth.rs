@@ -6,10 +6,12 @@ use crate::store::{
 };
 use crate::sync::sync_impl;
 use noticas_core::crypto::{
-    derive_account_keys, import_recovery_code, is_account_public_key, is_uuid_lower,
+    base64url, derive_account_keys, import_recovery_code, is_account_public_key, is_uuid_lower,
     new_account_key_pair, new_recovery_code, new_signing_key_pair, new_workspace_key,
     normalize_account_email, open_workspace_key, seal_workspace_key, trust_saved_session,
 };
+
+pub(crate) const MIN_PASSWORD_LEN: usize = 12;
 use noticas_core::reminders::now_unix_ms;
 use serde_json::{json, Value};
 use std::fs;
@@ -163,34 +165,49 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
 
 pub(crate) fn sign_up_impl(_storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
     let address = normalize_account_email(email);
-    if address.is_empty() || password.chars().count() < 15 {
-        return err_json("Enter a valid email and a password of at least 15 characters.");
+    if address.is_empty() {
+        return err_json("Enter a valid email address.");
     }
-    let derived = derive_account_keys(&address, password);
-    let ws_key = new_workspace_key();
-    let ctx = format!("noticas.password.v1:{address}");
-    let sealed_pw = match seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx) {
-        Ok(s) => s,
-        Err(e) => return err_json(&e.to_string()),
+    let (credential, metadata) = if password.is_empty() {
+        // Email-first sign-up: send a random throwaway password and no keys. The server clears it when the email is
+        // confirmed, and the verified session sets the user's real password and keys on the next step.
+        // Prefixed with "Na1!" so it always satisfies strict uppercase/lowercase/digit/symbol password policies.
+        (format!("Na1!{}", base64url(&*new_workspace_key())), json!({}))
+    } else {
+        if password.chars().count() < MIN_PASSWORD_LEN {
+            return err_json(&format!(
+                "Enter a valid email and a password of at least {MIN_PASSWORD_LEN} characters."
+            ));
+        }
+        let derived = derive_account_keys(&address, password);
+        let ws_key = new_workspace_key();
+        let ctx = format!("noticas.password.v1:{address}");
+        let sealed_pw = match seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx) {
+            Ok(s) => s,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        let acc_pair = match new_account_key_pair(&ws_key) {
+            Ok(p) => p,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        let sign_pair = match new_signing_key_pair(&ws_key) {
+            Ok(p) => p,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        (
+            derived.credential.clone(),
+            json!({
+                "noticas_password_key": sealed_pw,
+                "noticas_password_email": address,
+                "noticas_public_key": acc_pair.public_key,
+                "noticas_private_key": acc_pair.private_key,
+                "noticas_signing_public_key": sign_pair.public_key,
+                "noticas_signing_private_key": sign_pair.private_key,
+            }),
+        )
     };
-    let acc_pair = match new_account_key_pair(&ws_key) {
-        Ok(p) => p,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let sign_pair = match new_signing_key_pair(&ws_key) {
-        Ok(p) => p,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let metadata = json!({
-        "noticas_password_key": sealed_pw,
-        "noticas_password_email": address,
-        "noticas_public_key": acc_pair.public_key,
-        "noticas_private_key": acc_pair.private_key,
-        "noticas_signing_public_key": sign_pair.public_key,
-        "noticas_signing_private_key": sign_pair.private_key,
-    });
     let client = SupabaseClient::new(supabase_url, pub_key);
-    let resp = match client.sign_up(&address, &derived.credential, &metadata) {
+    let resp = match client.sign_up(&address, &credential, &metadata) {
         Ok(v) => v,
         Err(e) => {
             if e.is_unreachable() {
@@ -337,7 +354,7 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
             let trusted_device = kind == "verify_recovery"
                 && crate::keystore::read_trusted_device_key(&dir_path(storage_dir), user_id).is_some();
             let password = field("password");
-            if kind == "verify_signup" && password.chars().count() >= 15 {
+            if kind == "verify_signup" && password.chars().count() >= MIN_PASSWORD_LEN {
                 return claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &password, None);
             }
             json!({ "ok": true, "session": session, "hasPasswordKey": has_key, "trustedDevice": trusted_device }).to_string()
@@ -346,8 +363,8 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
         "first_password" => {
             let password = field("password");
             let n = password.chars().count();
-            if n < 15 {
-                return err_json(&format!("Use at least 15 characters. This one has {n}."));
+            if n < MIN_PASSWORD_LEN {
+                return err_json(&format!("Use at least {MIN_PASSWORD_LEN} characters. This one has {n}."));
             }
             let session = step.get("session").cloned().unwrap_or(Value::Null);
             let user = match client.get_user(&session_token(&session)) {
@@ -378,8 +395,8 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
         "reset_password" => {
             let password = field("password");
             let n = password.chars().count();
-            if n < 15 {
-                return err_json(&format!("Use at least 15 characters. This one has {n}."));
+            if n < MIN_PASSWORD_LEN {
+                return err_json(&format!("Use at least {MIN_PASSWORD_LEN} characters. This one has {n}."));
             }
             let session = step.get("session").cloned().unwrap_or(Value::Null);
             let token = session_token(&session);
@@ -958,6 +975,47 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(false));
         assert_eq!(res.get("keepPassword").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    #[test]
+    fn sign_up_supports_email_first_without_password() {
+        let (url, seen) = mock_server(|_method, path| {
+            if path.starts_with("/auth/v1/signup") {
+                return (
+                    200,
+                    json!({ "id": "11111111-1111-4111-8111-111111111111", "email": "new@example.com" }).to_string(),
+                );
+            }
+            (200, "{}".to_string())
+        });
+        let tmp = std::env::temp_dir().join(format!("noticas-signup-email-first-{}", now_unix_ms()));
+        let _ = fs::create_dir_all(&tmp);
+        let res: Value = serde_json::from_str(&sign_up_impl(
+            tmp.to_str().unwrap(),
+            &url,
+            "sb_publishable_test",
+            "new@example.com",
+            "",
+        ))
+        .unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+        assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(res.get("confirmEmail").and_then(|v| v.as_bool()), Some(true));
+        assert!(seen.lock().unwrap().iter().any(|r| r.contains("/auth/v1/signup")));
+    }
+
+    #[test]
+    fn sign_up_enforces_twelve_char_minimum_when_password_given() {
+        let res: Value = serde_json::from_str(&sign_up_impl(
+            "/tmp",
+            "http://127.0.0.1:1",
+            "sb_publishable_test",
+            "new@example.com",
+            "elevenchars",
+        ))
+        .unwrap();
+        assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(false));
+        assert!(res.get("error").and_then(|v| v.as_str()).unwrap_or("").contains("12 characters"));
     }
 }
 

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hostedAuthFields, placeholderPublishableKey, publishableKeyProblem } from '../auth-assets.mjs';
+import { minimumPasswordLength } from '../src/account-keys.js';
 import { emailCodeAttributes, fieldProblem, passwordMismatch } from '../src/password-field.js';
-import { authUnavailable, emailCodeLifetime, freshPendingCode } from '../src/self-service-auth.js';
+import { authUnavailable, emailCodeLifetime, freshPendingCode, remainingResendCooldown } from '../src/self-service-auth.js';
 import { copy, phrases } from '../src/text.js';
 
 function fakeInput({ name, type = 'text', value = '', required = true, pattern = '', minLength = -1, autocomplete = '', inPasswordField = false }) {
@@ -37,7 +38,8 @@ test('passwordMismatch marks and focuses the confirmation field', () => {
 });
 
 test('fieldProblem checks confirmation mismatch synchronously and validates trimmed email codes', () => {
-  const password = fakeInput({ name: 'password', type: 'password', value: 'a long enough password', minLength: 15, inPasswordField: true });
+  assert.equal(minimumPasswordLength, 12);
+  const password = fakeInput({ name: 'password', type: 'password', value: 'twelve chars', minLength: minimumPasswordLength, inPasswordField: true });
   const passwordConfirm = fakeInput({ name: 'passwordConfirm', type: 'password', value: 'short', inPasswordField: true });
   // Simulate HTMLInputElement check for fieldProblem's confirm pairing.
   const OrigHTMLInputElement = globalThis.HTMLInputElement;
@@ -74,20 +76,25 @@ test('a code field takes the 8-digit codes and the 6-digit ones a server may sti
 test('a pending email code screen comes back only while its code is valid', () => {
   const sentAt = Date.parse('2026-11-20T10:00:00Z');
   const record = { email: 'new@example.org', type: 'signup', sentAt };
-  assert.deepEqual(freshPendingCode(record, sentAt + 60_000), { email: 'new@example.org', type: 'signup' });
-  assert.deepEqual(freshPendingCode({ ...record, type: 'recovery' }, sentAt), { email: 'new@example.org', type: 'recovery' });
+  assert.deepEqual(freshPendingCode(record, sentAt + 60_000), { email: 'new@example.org', type: 'signup', sentAt });
+  assert.deepEqual(freshPendingCode({ ...record, type: 'recovery' }, sentAt), { email: 'new@example.org', type: 'recovery', sentAt });
   assert.equal(freshPendingCode(record, sentAt + emailCodeLifetime), null);
   assert.equal(freshPendingCode(record, sentAt - 1), null);
   assert.equal(freshPendingCode({ ...record, type: 'email_change' }, sentAt), null);
   assert.equal(freshPendingCode({ ...record, email: '' }, sentAt), null);
   assert.equal(freshPendingCode({ ...record, password: 'never saved' }, sentAt).password, undefined);
   assert.equal(freshPendingCode(null), null);
+  assert.equal(remainingResendCooldown(sentAt, sentAt + 10_000), 20);
+  assert.equal(remainingResendCooldown(sentAt, sentAt + 35_000), 0);
+  assert.equal(remainingResendCooldown(undefined, sentAt), 0);
 });
 
 test('verification copy covers existing accounts and sign-in redirects without enumerating', () => {
-  assert.match(phrases.verificationCodeSent('a@example.com'), /already have an account/i);
+  assert.match(phrases.verificationCodeSent('a@example.com'), /a@example\.com/);
+  assert.match(copy.verificationCodeHint, /already have an account/i);
   assert.match(phrases.verificationCodeFromSignIn('a@example.com'), /resend/i);
   assert.match(phrases.resendCodeWait(30), /30s/);
+  assert.equal(phrases.signUpStep(1, 3), 'Step 1 of 3');
 });
 
 test('a rejected API key reads as sign-in being unavailable, not as a wrong password', () => {

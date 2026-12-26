@@ -187,6 +187,7 @@
 }
 .signin-home img { width:24px; height:24px }
 .signin-home:focus-visible { outline:var(--focus-ring); outline-offset:2px }
+.signin-step { margin:0 0 var(--space-1-5); color:var(--muted); font-size:var(--text-sm); font-weight:600; letter-spacing:.04em; text-transform:uppercase }
 .signin-auth h1 { margin:0 0 var(--space-6); font-size:var(--text-3xl); line-height:1.15; letter-spacing:0; font-weight:700 }
 .signin-auth h1:focus { outline:none }
 .signin-auth h1:has(+.signin-hint) { margin-block-end:var(--space-2) }
@@ -415,6 +416,8 @@
 @media (width > 2200px) { .signin-landing { --landing-zoom:1.25; zoom:var(--landing-zoom) } }
 @media (width > 2800px) { .signin-landing { --landing-zoom:1.5 } }
 .signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:var(--radius-control); font-size:var(--text-lg) }
+.signin-form input.auth-code-input { font-size:var(--text-xl); font-variant-numeric:tabular-nums; letter-spacing:.22em; text-align:center }
+.signin-note { margin-top:var(--space-4); font-size:var(--text-sm) }
 @media(forced-colors:none) {
   dialog .signin-fields { --signin-autofill-background:var(--panel) }
   /* The browser's autofill background takes precedence over background-color. */

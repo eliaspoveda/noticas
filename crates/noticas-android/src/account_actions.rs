@@ -102,9 +102,10 @@ pub(crate) fn try_handle_account_action(
             .and_then(|v| v.as_str())
             .unwrap_or("");
         let n = new_pw.chars().count();
-        if n < 15 {
+        if n < crate::auth::MIN_PASSWORD_LEN {
             return Some(err_json(&format!(
-                "Use at least 15 characters. This one has {n}."
+                "Use at least {} characters. This one has {n}.",
+                crate::auth::MIN_PASSWORD_LEN
             )));
         }
         let pw_email = password_email_of(acc);

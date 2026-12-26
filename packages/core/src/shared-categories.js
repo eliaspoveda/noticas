@@ -65,6 +65,8 @@ export function createSharedCategories(env) {
     role: categoryId => entries.get(categoryId)?.role ?? (ctx.pinsOf(categoryId)?.owner === owner ? 'owner' : null),
     /** Whether the category can be shown: 'ready', 'stored', 'loading' or 'unavailable'. */
     status: categoryId => entries.get(categoryId)?.status ?? 'loading',
+    /** The revision of a shared category currently synced on this device, or null. */
+    revision: categoryId => entries.get(categoryId)?.revision ?? null,
     stop() { state.stopped = true; },
   };
 }

@@ -158,3 +158,77 @@ test('async removeChannel/disconnect rejections are swallowed and rapid toggles 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(client.disconnects, 1);
 });
+
+test('shared list and category echoes are suppressed while real updates and metadata flags still wake', () => {
+  const client = fakeClient();
+  const wakes = [];
+  const syncedLists = new Map([['list-1', 'rev-list-1']]);
+  const syncedCategories = new Map([['cat-1', 'rev-cat-1']]);
+
+  const wake = createRealtimeWake({
+    client,
+    owner: 'user-3',
+    wake: delay => wakes.push(delay),
+    syncedRevision: () => 'rev-ws-1',
+    syncedSharedRevision: (table, id) => {
+      if (table === 'noticas_shared_lists') return syncedLists.get(id) ?? null;
+      if (table === 'noticas_shared_categories') return syncedCategories.get(id) ?? null;
+      return null;
+    },
+    debounceMs: 150,
+  });
+
+  wake.start();
+  const ch = client.channels[0];
+
+  // Metadata-only echoes (no ciphertext or generation) are suppressed.
+  ch.emitTable('noticas_workspaces', { new: { user_id: 'user-3', revision: 'rev-ws-1' } });
+  ch.emitTable('noticas_shared_categories', { new: { id: 'cat-1', owner_id: 'user-3', epoch: 1, revision: 'rev-cat-1', rotation_due: false } });
+  ch.emitTable('noticas_shared_lists', { new: { id: 'list-1', owner_id: 'user-3', epoch: 1, revision: 'rev-list-1', rotation_due: false, category_id: 'cat-1', deleted_at: null } });
+  assert.deepEqual(wakes, []);
+
+  // 30-list category rotation echo burst produces zero redundant wakes.
+  syncedCategories.set('cat-rot', 'rev-cat-rot');
+  ch.emitTable('noticas_shared_categories', { new: { id: 'cat-rot', owner_id: 'user-3', epoch: 2, revision: 'rev-cat-rot', rotation_due: false } });
+  for (let i = 0; i < 30; i++) {
+    const id = `rot-list-${i}`;
+    const rev = `rev-rot-${i}`;
+    syncedLists.set(id, rev);
+    ch.emitTable('noticas_shared_lists', { new: { id, owner_id: 'user-3', epoch: 2, revision: rev, rotation_due: false, category_id: 'cat-rot', deleted_at: null } });
+  }
+  assert.deepEqual(wakes, []);
+
+  // Real remote updates (different revision or unknown id) still wake.
+  ch.emitTable('noticas_shared_categories', { new: { id: 'cat-1', owner_id: 'user-3', epoch: 1, revision: 'rev-cat-remote', rotation_due: false } });
+  ch.emitTable('noticas_shared_lists', { new: { id: 'list-1', owner_id: 'user-3', epoch: 1, revision: 'rev-list-remote', rotation_due: false, category_id: 'cat-1', deleted_at: null } });
+  ch.emitTable('noticas_shared_lists', { new: { id: 'list-unknown', owner_id: 'user-3', epoch: 1, revision: 'rev-list-x', rotation_due: false, category_id: null, deleted_at: null } });
+  assert.deepEqual(wakes, [150, 150, 150]);
+
+  // Metadata-only changes without revision bump (soft-delete, rotation_due, hard DELETE) still wake.
+  ch.emitTable('noticas_shared_lists', { new: { id: 'list-1', owner_id: 'user-3', epoch: 1, revision: 'rev-list-1', rotation_due: false, category_id: 'cat-1', deleted_at: '2026-12-26T00:00:00Z' } });
+  ch.emitTable('noticas_shared_categories', { new: { id: 'cat-1', owner_id: 'user-3', epoch: 1, revision: 'rev-cat-1', rotation_due: true } });
+  ch.emitTable('noticas_shared_lists', { eventType: 'DELETE', new: { id: 'list-1', revision: 'rev-list-1' }, old: { id: 'list-1' } });
+  assert.deepEqual(wakes, [150, 150, 150, 150, 150, 150]);
+
+  // Dropped WS status transitions update connected state and still wake on remote update after reconnect.
+  const client3 = fakeClient();
+  const wakes3 = [];
+  const states3 = [];
+  const wake3 = createRealtimeWake({
+    client: client3,
+    owner: 'user-5',
+    wake: delay => wakes3.push(delay),
+    syncedRevision: () => null,
+    onConnectedChange: connected => states3.push(connected),
+    debounceMs: 150,
+  });
+  wake3.start();
+  client3.channels[0].emitStatus('SUBSCRIBED');
+  client3.channels[0].emitStatus('CHANNEL_ERROR');
+  client3.channels[0].emitStatus('SUBSCRIBED');
+  client3.channels[0].emitTable('noticas_shared_lists', { new: { id: 'list-after-reconnect', revision: 'rev-after' } });
+  assert.deepEqual(states3, [true, false, true]);
+  assert.deepEqual(wakes3, [150]);
+  wake3.stop();
+  wake.stop();
+});

@@ -110,7 +110,7 @@ export function createSharedLists({
     /** A new list that is being named waits out of a shared category, until it is named or discarded. */
     holdNewList: categories.holdList, releaseNewList: categories.nameList,
     moveOutOfCategory: categories.moveOut, restoreCategoryList: categories.restoreList, purgeCategoryList: categories.purgeList, deletedCategoryLists: categories.deletedLists,
-    categoryRole: categories.role, categoryStatus: categories.status,
+    categoryRole: categories.role, categoryStatus: categories.status, categoryRevision: categories.revision,
     stop() {
       state.stopped = true;
       categories.stop();

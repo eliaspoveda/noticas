@@ -28,6 +28,7 @@ const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status
  *   repin: (pin: any, members: any[]) => void,
  *   accountKeys: (context: any) => Promise<{ publicKey: string, privateKey: CryptoKey }>,
  *   heads: (context: any) => Promise<Map<string, any>>,
+ *   grantFor?: ((context: any) => Promise<any>) | null,
  *   raiseFloor: (epoch: number) => void,
  *   noteRole?: (role: string) => void,
  *   now?: () => number,
@@ -44,7 +45,7 @@ const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status
  * for an epoch, and the category's epoch now, which a save goes under. Its key is trusted as far as the category's
  * grant, which the category checks against the owner pinned for it.
  */
-export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, raiseFloor, noteRole = () => {}, now = Date.now, category = null, ...options }) {
+export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, grantFor = null, raiseFloor, noteRole = () => {}, now = Date.now, category = null, ...options }) {
   /** The list key in use and the epoch it belongs to. @type {{ epoch: number, key: CryptoKey, role: string } | null} */
   let granted = null;
 
@@ -53,9 +54,15 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
   async function openGrant(epoch, context) {
     const pin = pins();
     if (!pin) throw new ListGrantError();
-    const { data: grant, error } = await client.from('noticas_list_members')
-      .select('epoch,role,wrapped_key,signature,accepted_at').eq('list_id', id).eq('user_id', owner).maybeSingle();
-    if (error) throw error;
+    let grant;
+    if (grantFor) {
+      grant = await grantFor(context);
+    } else {
+      const { data, error } = await client.from('noticas_list_members')
+        .select('epoch,role,wrapped_key,signature,accepted_at').eq('list_id', id).eq('user_id', owner).maybeSingle();
+      if (error) throw error;
+      grant = data;
+    }
     if (!grant) return false;
     const account = await accountKeys(context);
     // A list changes hands under the key it has, and its new owner gives out the next one: the grants of the

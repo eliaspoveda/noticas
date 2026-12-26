@@ -20,7 +20,7 @@ export function createSharedListsProjection(ctx) {
   const { config, state } = ctx;
   const { sync, client, owner, store, accountKeys, now, online, changed, notice, images, finishesSharing } = config;
   const {
-    lists, floors, repinned, held, awaited, carried, renamed, boardIds, deleting, deleteTried, rounds,
+    lists, floors, repinned, held, awaited, carried, renamed, boardIds, deleting, deleteTried, rounds, memberRounds,
   } = state;
 
   function tell() {
@@ -124,6 +124,38 @@ export function createSharedListsProjection(ctx) {
     return fetched.rows;
   }
 
+  // Own grants for every list this account is on, plus every member grant for lists it owns (enforced by RLS),
+  // fetched once per sync round instead of once per list.
+  async function fetchMemberRows() {
+    const at = ++state.fetches;
+    const { data, error } = await client.from('noticas_list_members')
+      .select('list_id,user_id,epoch,role,wrapped_key,signature,accepted_at');
+    if (error) throw error;
+    const byList = new Map();
+    for (const row of data ?? []) {
+      let bucket = byList.get(row.list_id);
+      if (!bucket) { bucket = []; byList.set(row.list_id, bucket); }
+      bucket.push(row);
+    }
+    return { at, byList };
+  }
+
+  async function listMembers(context, entry, sharedId) {
+    const round = context?.round ?? {};
+    let pending = memberRounds.get(round);
+    if (!pending) {
+      pending = fetchMemberRows();
+      memberRounds.set(round, pending);
+    }
+    let fetched = await pending;
+    if (!fetched.byList.has(sharedId) && entry && entry.opened >= fetched.at) {
+      pending = fetchMemberRows();
+      memberRounds.set(round, pending);
+      fetched = await pending;
+    }
+    return fetched.byList.get(sharedId) ?? [];
+  }
+
   /** @param {string} sharedId @param {string | null} [fallbackCategoryId] */
   function open(sharedId, fallbackCategoryId = null) {
     const existing = lists.get(sharedId);
@@ -146,6 +178,10 @@ export function createSharedListsProjection(ctx) {
       } : null,
       pins: () => pins(sharedId),
       repin: (pin, members) => ctx.repin(sharedId, pin, members),
+      grantFor: async context => {
+        const rows = await listMembers(context, entry, sharedId);
+        return rows.find(row => row.user_id === owner) ?? null;
+      },
       heads: async context => {
         const rows = await heads(context, entry, sharedId);
         ctx.savePin(sharedId);
@@ -155,7 +191,7 @@ export function createSharedListsProjection(ctx) {
         const round = context?.round;
         if (categoryId) return rows;
         queueMicrotask(() => {
-          ctx.considerRecord(sharedId); ctx.considerRotation(sharedId); ctx.considerInvites(sharedId); ctx.considerHandover(sharedId, round);
+          ctx.considerRecord(sharedId, round); ctx.considerRotation(sharedId); ctx.considerInvites(sharedId); ctx.considerHandover(sharedId, round);
           // A list found gone that is still on the board, as while the workspace can't be taken in, is tried again.
           if (lists.get(sharedId) === entry && entry.container.status.mode === 'gone' && now() - (entry.tried ?? 0) > RETRY) void ctx.gone(sharedId);
         });
@@ -790,7 +826,7 @@ export function createSharedListsProjection(ctx) {
   const contentOf = list => stampSharedList(null, { version: 1, name: list.name, tasks: list.tasks.map(withoutReminder), trash: [] }, now());
 
   return {
-    tell, say, pins, takingOver, edit, raiseFloor, noteRole, fetchHeads, heads, open, close, track,
+    tell, say, pins, takingOver, edit, raiseFloor, noteRole, fetchHeads, heads, listMembers, open, close, track,
     canUploadWorkspace, readMoves, forgetMoves, unavailable, board, peek, roleOf, viewOnly, save, carry, beforeMerge, contentOf,
   };
 }

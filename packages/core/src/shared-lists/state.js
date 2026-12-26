@@ -41,6 +41,7 @@
  * @property {boolean} resumed
  * @property {boolean} swept
  * @property {WeakMap<object, Promise<any>>} rounds Rows fetched for one round of checks.
+ * @property {WeakMap<object, Promise<{ at: number, byList: Map<string, any[]> }>>} memberRounds List member grants fetched once per round.
  * @property {number} fetches
  * @property {any} lastBoard
  * @property {boolean} telling
@@ -56,6 +57,7 @@
  *   noteRole: (sharedId: string, role: string | null) => void,
  *   fetchHeads: () => Promise<{ at: number, rows: Map<string, any> }>,
  *   heads: (context: any, entry: any, sharedId: string) => Promise<Map<string, any>>,
+ *   listMembers: (context: any, entry: any, sharedId: string) => Promise<any[]>,
  *   open: (sharedId: string, fallbackCategoryId?: string | null) => any,
  *   close: (sharedId: string, forget?: boolean) => void,
  *   track: (workspace: any) => void,
@@ -126,9 +128,9 @@
  * }} SharedListsInviteMethods
  *
  * @typedef {{
- *   provenPeople: (sharedId: string, epoch: number, known?: Set<string>) => Promise<{ id: string, email: string, role: string, publicKey: string }[]>,
- *   completeRecord: (sharedId: string) => Promise<boolean>,
- *   considerRecord: (sharedId: string) => void,
+ *   provenPeople: (sharedId: string, epoch: number, known?: Set<string>, round?: object) => Promise<{ id: string, email: string, role: string, publicKey: string }[]>,
+ *   completeRecord: (sharedId: string, round?: object) => Promise<boolean>,
+ *   considerRecord: (sharedId: string, round?: object) => void,
  *   rotate: (sharedId: string) => Promise<boolean>,
  *   considerRotation: (sharedId: string) => void,
  * }} SharedListsRotationMethods
@@ -174,6 +176,7 @@ export function createSharedListsState() {
     resumed: false,
     swept: false,
     rounds: new WeakMap(),
+    memberRounds: new WeakMap(),
     fetches: 0,
     lastBoard: null,
     telling: false,

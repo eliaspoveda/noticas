@@ -67,9 +67,10 @@ export function createSharedListsRecovery(ctx) {
   async function sweep() {
     for (const id of await store.ids()) {
       if (state.stopped) return;
+      if (isCategoryRecord(id)) continue;
+      if (!id.startsWith(COPY) && (lists.has(id) || held.has(id) || awaited.has(id) || holderOf(sync.workspace, id))) continue;
       const stored = await store.get(id).catch(() => null);
       if (!stored) continue;
-      if (isCategoryRecord(id)) continue;
       if (id.startsWith(COPY)) {
         const copy = stored.record?.copy;
         if (typeof copy?.backup === 'string') {

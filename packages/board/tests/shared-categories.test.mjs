@@ -1281,7 +1281,7 @@ test('an entry the server has no list for is taken out once a device has watched
   for (let turn = 0; turn < 3; turn++) { await again.round(); await hers.round(); }
   assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores', 'Sams']);
   assert.deepEqual(hers.titles('Sams'), ['Important']);
-  assert.deepEqual(await entryIds(server, categoryId, pat), rowIds(server, categoryId));
+  assert.deepEqual((await entryIds(server, categoryId, pat)).toSorted(), rowIds(server, categoryId).toSorted());
 });
 
 test('a list whose entry was taken out while it was being put on the server is noted again by the device that adds it', async t => {

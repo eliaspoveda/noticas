@@ -1,8 +1,8 @@
 use crate::crypto::{
     aes_gcm_decrypt, aes_gcm_encrypt, base64url, from_base64url, import_p256_public_key,
-    is_account_public_key, is_b64url_chars, is_newer_version, is_uuid_lower,
+    is_account_public_key, is_b64url_chars, is_newer_version, is_uuid_lower, maybe_gunzip,
     parse_envelope_version, parse_generation, random_iv, ENVELOPE_VERSION,
-    MAX_WORKSPACE_GENERATION,
+    GZIP_DECOMPRESS_HEADROOM, MAX_WORKSPACE_GENERATION,
 };
 use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
 use crate::seeded::format_uuid_bytes;
@@ -177,7 +177,13 @@ pub fn decrypt_shared_list(
         .map_err(|_| CoreError::InvalidInput("Unrecognized encrypted shared list.".to_string()))?;
     let payload = from_base64url(parts[3])?;
     let aad = shared_aad(GrantKind::List, list_id, revision, generation, epoch)?;
-    let plaintext = aes_gcm_decrypt(key, &iv, aad.as_bytes(), &payload)?;
+    let raw = aes_gcm_decrypt(key, &iv, aad.as_bytes(), &payload)?;
+    let plaintext = maybe_gunzip(
+        raw,
+        MAX_SHARED_LIST_BYTES + GZIP_DECOMPRESS_HEADROOM,
+        || CoreError::workspace_limit(WorkspaceLimitDetail::shared_list_size(Some(list_id.to_string()))),
+        || CoreError::InvalidSharedList,
+    )?;
     let text = String::from_utf8(plaintext).map_err(|_| CoreError::InvalidSharedList)?;
     let val: serde_json::Value =
         serde_json::from_str(&text).map_err(|_| CoreError::InvalidSharedList)?;
@@ -257,7 +263,13 @@ pub fn decrypt_shared_category(
         .map_err(|_| CoreError::InvalidInput("Unrecognized encrypted shared category.".to_string()))?;
     let payload = from_base64url(parts[3])?;
     let aad = shared_aad(GrantKind::Category, category_id, revision, generation, epoch)?;
-    let plaintext = aes_gcm_decrypt(key, &iv, aad.as_bytes(), &payload)?;
+    let raw = aes_gcm_decrypt(key, &iv, aad.as_bytes(), &payload)?;
+    let plaintext = maybe_gunzip(
+        raw,
+        MAX_SHARED_CATEGORY_BYTES + GZIP_DECOMPRESS_HEADROOM,
+        || CoreError::InvalidSharedList,
+        || CoreError::InvalidSharedList,
+    )?;
     let text = String::from_utf8(plaintext).map_err(|_| CoreError::InvalidSharedList)?;
     let val: serde_json::Value =
         serde_json::from_str(&text).map_err(|_| CoreError::InvalidSharedList)?;

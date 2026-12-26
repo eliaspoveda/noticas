@@ -25,6 +25,51 @@ export const MAX_WORKSPACE_CIPHERTEXT_BYTES = 'v2.'.length + String(MAX_WORKSPAC
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
+export const GZIP_DECOMPRESS_HEADROOM = 1024;
+
+const isGzip = bytes => bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+
+/**
+ * Gunzips `bytes` if it begins with the gzip magic header (0x1f 0x8b), aborting immediately if output exceeds `maxBytes`.
+ * @param {Uint8Array} bytes
+ * @param {number} maxBytes
+ * @param {() => Error} onLimitError
+ * @returns {Promise<Uint8Array>}
+ */
+export async function maybeGunzip(bytes, maxBytes, onLimitError) {
+  if (!isGzip(bytes)) return bytes;
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  const writePromise = writer.write(/** @type {Uint8Array<ArrayBuffer>} */ (bytes)).then(() => writer.close()).catch(() => {});
+  const reader = ds.readable.getReader();
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        writer.abort().catch(() => {});
+        await reader.cancel().catch(() => {});
+        throw onLimitError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+    await writePromise;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 const workspaceContext = (owner, revision, generation) => `noticas.v2:${owner}:${revision}:${generation}`;
 
 export async function encryptWorkspace(key, owner, revision, workspace, generation = 1) {
@@ -50,11 +95,14 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
     throw new Error('Unrecognized encrypted workspace.');
   }
   const generation = Number(generationText);
-  const plaintext = await crypto.subtle.decrypt(aesGcmParameters(fromBase64url(iv), workspaceContext(owner, revision, generation)), key, fromBase64url(payload));
+  const decrypted = new Uint8Array(
+    await crypto.subtle.decrypt(aesGcmParameters(fromBase64url(iv), workspaceContext(owner, revision, generation)), key, fromBase64url(payload)),
+  );
   // Once the key has opened the snapshot, a Noticas holding that key saved it. A workspace that fails this version's
   // checks then comes from a later one, as when a limit was raised without a new format version: it is reported as
   // newer, so the device asks for an update and leaves it alone, rather than taking the key for the wrong one.
   try {
+    const plaintext = await maybeGunzip(decrypted, MAX_WORKSPACE_BYTES + GZIP_DECOMPRESS_HEADROOM, workspaceSizeError);
     const workspace = parseBackup(decoder.decode(plaintext));
     const updatedAt = Number.isSafeInteger(workspace?.updatedAt) && workspace.updatedAt > 0 ? workspace.updatedAt : null;
     if (workspace && 'updatedAt' in workspace) delete workspace.updatedAt;

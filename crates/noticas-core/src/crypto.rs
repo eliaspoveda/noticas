@@ -10,6 +10,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use flate2::read::GzDecoder;
 use hkdf::Hkdf;
 use hmac::Hmac;
 use p256::elliptic_curve::sec1::ToEncodedPoint;
@@ -18,11 +19,13 @@ use p256::{PublicKey, SecretKey};
 use pbkdf2::pbkdf2;
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::sync::atomic::{AtomicI64, Ordering};
 use zeroize::{Zeroize, Zeroizing};
 
 pub const ENVELOPE_VERSION: u64 = 2;
 pub const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
+pub const GZIP_DECOMPRESS_HEADROOM: usize = 1024;
 pub const MAX_WORKSPACE_GENERATION: u64 = 999_999_999_999_999;
 pub const MAX_WORKSPACE_CIPHERTEXT_BYTES: usize =
     3 + 15 + 1 + 16 + 1 + ((MAX_WORKSPACE_BYTES + 16) * 4).div_ceil(3);
@@ -239,6 +242,29 @@ pub fn random_iv() -> [u8; 12] {
     iv
 }
 
+pub fn is_gzip(bytes: &[u8]) -> bool {
+    bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
+}
+
+pub fn maybe_gunzip(
+    bytes: Vec<u8>,
+    max_bytes: usize,
+    limit_err: impl FnOnce() -> CoreError,
+    corrupt_err: impl FnOnce() -> CoreError,
+) -> CoreResult<Vec<u8>> {
+    if !is_gzip(&bytes) {
+        return Ok(bytes);
+    }
+    let decoder = GzDecoder::new(bytes.as_slice());
+    let mut limited = decoder.take((max_bytes as u64).saturating_add(1));
+    let mut out = Vec::new();
+    limited.read_to_end(&mut out).map_err(|_| corrupt_err())?;
+    if out.len() > max_bytes {
+        return Err(limit_err());
+    }
+    Ok(out)
+}
+
 fn workspace_context(owner: &str, revision: &str, generation: u64) -> String {
     format!("noticas.v2:{owner}:{revision}:{generation}")
 }
@@ -303,7 +329,13 @@ pub fn decrypt_workspace_snapshot(
         .map_err(|_| CoreError::InvalidInput("Unrecognized encrypted workspace.".to_string()))?;
     let payload = from_base64url(parts[3])?;
     let context = workspace_context(owner, revision, generation);
-    let plaintext = aes_gcm_decrypt(key, &iv, context.as_bytes(), &payload)?;
+    let raw = aes_gcm_decrypt(key, &iv, context.as_bytes(), &payload)?;
+    let plaintext = maybe_gunzip(
+        raw,
+        MAX_WORKSPACE_BYTES + GZIP_DECOMPRESS_HEADROOM,
+        || CoreError::workspace_limit(WorkspaceLimitDetail::size()),
+        || CoreError::NewerWorkspace,
+    )?;
 
     let text = match String::from_utf8(plaintext) {
         Ok(s) => s,

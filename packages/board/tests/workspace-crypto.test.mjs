@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
   newWorkspaceKey, encryptWorkspace, decryptWorkspaceSnapshot,
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,
-  prepareDeviceKey, unwrapDeviceKey,
+  prepareDeviceKey, unwrapDeviceKey, WorkspaceLimitError,
 } from '../src/core.js';
+import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup } from '../../core/src/workspace-backup.js';
+import { GZIP_DECOMPRESS_HEADROOM } from '../../core/src/workspace-crypto.js';
 import { changeAccountCredentials, createAccountCredentials, newAccountCredentials, unlockPasswordKey } from '../src/account-keys.js';
 
 const decryptWorkspace = async (key, owner, row) => (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
@@ -91,4 +94,37 @@ test('a remembered device can sync and recover the workspace key', async () => {
   const trusted = await unwrapDeviceKey(wrappedKey);
   assert.equal(trusted.extractable, true);
   assert.deepEqual(await decryptWorkspace(trusted, owner, { revision, ciphertext }), workspace);
+});
+
+test('workspace reader opens gzipped snapshots and rejects zip bombs while writer stays uncompressed', async () => {
+  const key = await newWorkspaceKey();
+  const owner = crypto.randomUUID();
+  const revision = crypto.randomUUID();
+  const workspace = sampleBoard();
+  workspace.categories[0].lists[0].tasks[0].details = 'Repeated workspace details. '.repeat(60);
+
+  // Phase A writer stays uncompressed.
+  const writerCt = await encryptWorkspace(key, owner, revision, workspace, 2);
+  const [, genStr, ivB64, payloadB64] = writerCt.split('.');
+  const writerPlain = new Uint8Array(await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: Buffer.from(ivB64, 'base64url'), additionalData: new TextEncoder().encode(`noticas.v2:${owner}:${revision}:${genStr}`) },
+    key,
+    Buffer.from(payloadB64, 'base64url'),
+  ));
+  assert.ok(!(writerPlain[0] === 0x1f && writerPlain[1] === 0x8b), 'Phase A writer must remain uncompressed');
+
+  // Reader opens gzipped workspace snapshot.
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = new TextEncoder().encode(`noticas.v2:${owner}:${revision}:3`);
+  const gzBytes = gzipSync(encodeWorkspaceData(serializeBackup(workspace)));
+  const gzEnc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, gzBytes);
+  const gzCt = `v2.3.${Buffer.from(iv).toString('base64url')}.${Buffer.from(gzEnc).toString('base64url')}`;
+  const opened = await decryptWorkspace(key, owner, { revision, ciphertext: gzCt });
+  assert.deepEqual(opened, workspace);
+
+  // Oversized gzip bomb is rejected as WorkspaceLimitError.
+  const bombBytes = gzipSync(Buffer.alloc(MAX_WORKSPACE_BYTES + GZIP_DECOMPRESS_HEADROOM + 1024, 0x61));
+  const bombEnc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, bombBytes);
+  const bombCt = `v2.3.${Buffer.from(iv).toString('base64url')}.${Buffer.from(bombEnc).toString('base64url')}`;
+  await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: bombCt }), WorkspaceLimitError);
 });

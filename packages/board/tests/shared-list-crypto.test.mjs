@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import {
-  decryptSharedList, encryptSharedList, importSigningPublicKey, InvalidSharedListError, ListGrantError, makeListGrant, MAX_SHARED_LIST_BYTES,
+  decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList, importSigningPublicKey,
+  InvalidSharedListError, ListGrantError, makeListGrant, MAX_SHARED_CATEGORY_BYTES, MAX_SHARED_LIST_BYTES,
   MAX_SHARED_LIST_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, newAccountKeyPair, newListKey, newSigningKeyPair, newWorkspaceKey,
   NewerWorkspaceError, openAccountPrivateKey, openListGrant, openSigningPrivateKey, StaleListEpochError, verifyListGrant,
   WorkspaceLimitError,
 } from '../src/core.js';
+import { GZIP_DECOMPRESS_HEADROOM } from '../../core/src/workspace-crypto.js';
 
 const exported = key => crypto.subtle.exportKey('raw', key).then(bytes => Buffer.from(bytes).toString('hex'));
 // Changes one character of a base64url value, keeping its length and alphabet. The first character is used
@@ -328,4 +331,49 @@ test('a grant nobody signed is refused as that, even from below the epoch floor'
 
   // Only a grant the owner did sign is called old.
   await assert.rejects(verifyListGrant({ ...received, epochFloor: 2 }), StaleListEpochError);
+});
+
+test('shared list and category readers open gzipped payloads and reject zip bombs while writers stay uncompressed', async () => {
+  const { key } = await newListKey();
+  const listId = crypto.randomUUID();
+  const categoryId = crypto.randomUUID();
+  const revision = crypto.randomUUID();
+  const epoch = 1;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+
+  // Shared list writer stays uncompressed.
+  const bigList = { name: 'Shared', tasks: Array.from({ length: 40 }, (_, i) => ({ id: `s-${i}`, title: `Item ${i}`, details: 'repeat '.repeat(10) })) };
+  const listCt = await encryptSharedList(key, { listId, revision, generation: 2, epoch }, bigList);
+  const [, lGen, lIv, lPayload] = listCt.split('.');
+  const lAad = new TextEncoder().encode(`noticas.shared-list.v1:${listId}:${revision}:${lGen}:${epoch}`);
+  const lPlain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(lIv, 'base64url'), additionalData: lAad }, key, Buffer.from(lPayload, 'base64url')));
+  assert.ok(!(lPlain[0] === 0x1f && lPlain[1] === 0x8b), 'Phase A shared list writer must remain uncompressed');
+
+  // Shared list reader opens gzipped & rejects bomb.
+  const listGz = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: lAad }, key, gzipSync(JSON.stringify(bigList)));
+  const listGzCt = `v2.2.${Buffer.from(iv).toString('base64url')}.${Buffer.from(listGz).toString('base64url')}`;
+  assert.deepEqual((await decryptSharedList(key, { listId, revision, epoch, ciphertext: listGzCt }, 1)).list, bigList);
+  const listBomb = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: lAad }, key, gzipSync(Buffer.alloc(MAX_SHARED_LIST_BYTES + GZIP_DECOMPRESS_HEADROOM + 1024, 0x61)));
+  await assert.rejects(
+    decryptSharedList(key, { listId, revision, epoch, ciphertext: `v2.2.${Buffer.from(iv).toString('base64url')}.${Buffer.from(listBomb).toString('base64url')}` }, 1),
+    WorkspaceLimitError,
+  );
+
+  // Shared category writer stays uncompressed.
+  const bigCat = { name: 'Shared Cat', lists: Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`l-${i}`, { key: 'k'.repeat(43) }])) };
+  const catCt = await encryptSharedCategory(key, { categoryId, revision, generation: 2, epoch }, bigCat);
+  const [, cGen, cIv, cPayload] = catCt.split('.');
+  const cAad = new TextEncoder().encode(`noticas.shared-category.v1:${categoryId}:${revision}:${cGen}:${epoch}`);
+  const cPlain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(cIv, 'base64url'), additionalData: cAad }, key, Buffer.from(cPayload, 'base64url')));
+  assert.ok(!(cPlain[0] === 0x1f && cPlain[1] === 0x8b), 'Phase A shared category writer must remain uncompressed');
+
+  // Shared category reader opens gzipped & rejects bomb.
+  const catGz = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: cAad }, key, gzipSync(JSON.stringify(bigCat)));
+  const catGzCt = `v2.2.${Buffer.from(iv).toString('base64url')}.${Buffer.from(catGz).toString('base64url')}`;
+  assert.deepEqual((await decryptSharedCategory(key, { categoryId, revision, epoch, ciphertext: catGzCt }, 1)).content, bigCat);
+  const catBomb = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: cAad }, key, gzipSync(Buffer.alloc(MAX_SHARED_CATEGORY_BYTES + GZIP_DECOMPRESS_HEADROOM + 1024, 0x61)));
+  await assert.rejects(
+    decryptSharedCategory(key, { categoryId, revision, epoch, ciphertext: `v2.2.${Buffer.from(iv).toString('base64url')}.${Buffer.from(catBomb).toString('base64url')}` }, 1),
+    InvalidSharedListError,
+  );
 });

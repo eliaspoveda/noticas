@@ -8,7 +8,8 @@
 // epoch it has accepted, its epoch floor.
 import { isNewerVersion, NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 import {
-  base64url, fromBase64url, importAccountPublicKey, importSigningPublicKey, isAccountPublicKey, MAX_WORKSPACE_GENERATION,
+  base64url, fromBase64url, GZIP_DECOMPRESS_HEADROOM, importAccountPublicKey, importSigningPublicKey,
+  isAccountPublicKey, MAX_WORKSPACE_GENERATION, maybeGunzip,
 } from './workspace-crypto.js';
 
 // The owner holds a grant too, signed by itself, so each of its devices gets the list key the way a member's does.
@@ -120,8 +121,17 @@ export async function decryptSharedList(key, { listId, revision, epoch, cipherte
     throw new Error('Unrecognized encrypted shared list.');
   }
   const generation = Number(generationText);
-  const plaintext = await crypto.subtle.decrypt(
-    listParameters(fromBase64url(iv), { listId, revision, generation, epoch }), key, fromBase64url(payload));
+  const decrypted = new Uint8Array(
+    await crypto.subtle.decrypt(
+      listParameters(fromBase64url(iv), { listId, revision, generation, epoch }), key, fromBase64url(payload)),
+  );
+  let plaintext;
+  try {
+    plaintext = await maybeGunzip(decrypted, MAX_SHARED_LIST_BYTES + GZIP_DECOMPRESS_HEADROOM, sharedListSizeError);
+  } catch (error) {
+    if (error instanceof WorkspaceLimitError) throw error;
+    throw new InvalidSharedListError();
+  }
   let list;
   try { list = JSON.parse(decoder.decode(plaintext)); }
   catch { throw new InvalidSharedListError(); }
@@ -450,8 +460,20 @@ export async function decryptSharedCategory(key, { categoryId, revision, epoch, 
     throw new Error('Unrecognized encrypted shared category.');
   }
   const generation = Number(generationText);
-  const plaintext = await crypto.subtle.decrypt(
-    listParameters(fromBase64url(iv), { listId: categoryId, revision, generation, epoch }, 'category'), key, fromBase64url(payload));
+  const decrypted = new Uint8Array(
+    await crypto.subtle.decrypt(
+      listParameters(fromBase64url(iv), { listId: categoryId, revision, generation, epoch }, 'category'), key, fromBase64url(payload)),
+  );
+  let plaintext;
+  try {
+    plaintext = await maybeGunzip(
+      decrypted,
+      MAX_SHARED_CATEGORY_BYTES + GZIP_DECOMPRESS_HEADROOM,
+      () => new InvalidSharedListError(),
+    );
+  } catch {
+    throw new InvalidSharedListError();
+  }
   let content;
   try { content = JSON.parse(decoder.decode(plaintext)); }
   catch { throw new InvalidSharedListError(); }

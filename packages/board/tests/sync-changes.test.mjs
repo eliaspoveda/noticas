@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workspaceChanges } from '../src/sync-changes.js';
+import { boardDiff, workspaceChanges } from '../src/sync-changes.js';
 
 const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
 const workspace = categories => ({ version: 1, selectedId: categories[0].id, trash: [], categories });
@@ -75,4 +75,37 @@ test('a shared list finishing its initial load reports no added tasks or rename'
   assert.deepEqual([...changes.addedTasks], ['c']);
   assert.deepEqual([...changes.editedTasks], ['a']);
   assert.equal(changes.count, 2);
+});
+
+test('boardDiff returns none, scoped listIds, or full redraw accurately', () => {
+  const base = workspace([
+    { id: 'c1', name: 'Home', lists: [
+      { id: 'l1', name: 'To-Do', tasks: [task('a'), task('b')] },
+      { id: 'l2', name: 'Later', tasks: [task('c')] },
+    ] },
+    { id: 'c2', name: 'Work', lists: [{ id: 'l3', name: 'Inbox', tasks: [task('d')] }] },
+  ]);
+  assert.deepEqual(boardDiff(base, base), { kind: 'none' });
+  assert.deepEqual(boardDiff(base, structuredClone(base)), { kind: 'none' });
+
+  const oneTaskEdited = structuredClone(base);
+  oneTaskEdited.categories[0].lists[0].tasks[0].title = 'Updated';
+  assert.deepEqual(boardDiff(base, oneTaskEdited), { kind: 'lists', listIds: ['l1'] });
+
+  const inactiveEdited = structuredClone(base);
+  inactiveEdited.categories[1].lists[0].tasks[0].title = 'Remote';
+  assert.deepEqual(boardDiff(base, inactiveEdited), { kind: 'none' });
+
+  const renamedList = structuredClone(base);
+  renamedList.categories[0].lists[0].name = 'Today';
+  assert.deepEqual(boardDiff(base, renamedList), { kind: 'full' });
+
+  const switchedCat = structuredClone(base);
+  switchedCat.selectedId = 'c2';
+  assert.deepEqual(boardDiff(base, switchedCat), { kind: 'full' });
+
+  const empty = workspace([{ id: 'c1', name: 'Home', lists: [{ id: 'l1', name: 'To-Do', tasks: [] }] }]);
+  const firstAdded = structuredClone(empty);
+  firstAdded.categories[0].lists[0].tasks.push(task('x'));
+  assert.deepEqual(boardDiff(empty, firstAdded), { kind: 'full' });
 });

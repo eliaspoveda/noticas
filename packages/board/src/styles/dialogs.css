@@ -1215,6 +1215,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head>.task-add-button {
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
+    /* A little more room below, inside the button so its highlight still reaches the header's edge. */
+    min-height:calc(var(--list-add-row-height) + var(--space-1)); padding-block:0 var(--space-1);
     border-radius:0; border-end-start-radius:inherit; border-end-end-radius:inherit;
     background:transparent; color:var(--subtle)
   }

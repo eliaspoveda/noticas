@@ -532,7 +532,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
         head.addView(titleRow);
 
-        // Tablet Add button (.task-add-button, 44dp row sharing the header's --surface-quiet fill)
+        // Tablet Add button (.task-add-button, 44dp row and 4dp below, sharing the header's --surface-quiet fill)
         LinearLayout addBtn = addButton(ctx, listId);
         if (unavailable) {
             addBtn.setEnabled(false);
@@ -540,7 +540,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             addBtn.setAlpha(0.35f);
         }
         head.addView(addBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
     }
 
     private LinearLayout addButton(Context ctx, String listId) {
@@ -548,8 +548,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
         button.setBackground(UiStyle.interactiveCardSlice(ctx, palette, 0x00000000, false, true));
-        button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), 0);
-        button.setMinimumHeight(UiStyle.dp(ctx, 44));
+        button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 4));
+        button.setMinimumHeight(UiStyle.dp(ctx, 48));
         button.setContentDescription("Add task or note");
         button.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);

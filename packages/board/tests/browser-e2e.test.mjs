@@ -272,10 +272,10 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       `getComputedStyle(document.querySelector('#category-menu')).opacity === '1'`,
       'category kebab icon visible on category bar hover'
     );
-    const listHeadCenter = await evaluate(`(() => { const r = document.querySelector('.list > .list-head > .list-title-wrap, .list > .list-head > [data-drag], .list > .list-head').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const listTitleCenter = await evaluate(`(() => { const r = document.querySelector('.list > .list-head [data-drag]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await evaluate(`window.__listDropMinOpacity = 1;`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: listHeadCenter.x, y: listHeadCenter.y, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: listHeadCenter.x + 16, y: listHeadCenter.y, buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: listTitleCenter.x, y: listTitleCenter.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: listTitleCenter.x + 16, y: listTitleCenter.y, buttons: 1 });
     await waitFor(`document.body.classList.contains('has-list-drag-ghost')`, 'list drag ghost active');
     await evaluate(`(() => {
       window.__watchListDrop = () => {
@@ -288,7 +288,7 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       window.__watchListDropActive = true;
       requestAnimationFrame(window.__watchListDrop);
     })()`);
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: listHeadCenter.x + 16, y: listHeadCenter.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: listTitleCenter.x + 16, y: listTitleCenter.y, button: 'left', clickCount: 1 });
     await waitFor(`!document.body.classList.contains('has-list-drag-ghost')`, 'list drag ghost removed');
     await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { window.__watchListDropActive = false; r(); })))');
     assert.equal(await evaluate(`window.__listDropMinOpacity`), 1, 'list kebab icon stays at opacity 1 on drop');

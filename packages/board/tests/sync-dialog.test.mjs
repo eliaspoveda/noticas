@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workspaceCount, workspaceDifferences } from '../src/sync-dialog.js';
+import { showSyncDialog, workspaceCount, workspaceDifferences } from '../src/sync-dialog.js';
 import { combineByChoice, workspaceUpdatedAt } from '../src/core.js';
 
 const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
@@ -124,4 +124,46 @@ test('workspaceCount skips shared list tasks so device and cloud counts match', 
 
   assert.equal(workspaceCount(device), '1 category, 2 tasks');
   assert.equal(workspaceCount(cloud), '1 category, 2 tasks');
+});
+
+test('showSyncDialog opens fullscreen with a close button for conflicts and compact modal for status', () => {
+  const stubDialog = {
+    querySelector: () => ({ focus() {}, onclick: null }),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const device = workspace([{ id: 'c1', name: 'Notes', lists: [{ id: 'l1', name: 'Today', tasks: [task('a', { title: 'One' })] }] }]);
+  const cloud = workspace([{ id: 'c2', name: 'Personal', lists: [{ id: 'l2', name: 'Inbox', tasks: [task('b', { title: 'Two' })] }] }]);
+
+  let conflictHtml = '';
+  showSyncDialog({
+    sync: {
+      status: { label: 'Needs review', mode: 'conflict', detail: '', error: '' },
+      conflict: { workspace: cloud, older: true, updatedAt: 1_790_000_000_000 },
+      updatedAt: 1_789_000_000_000,
+    },
+    workspace: device,
+    dialog: stubDialog,
+    open: html => { conflictHtml = html; },
+    close() {},
+    download: async () => 0,
+  });
+  assert.match(conflictHtml, /class="compact-dialog compact-dialog-fullscreen"/);
+  assert.match(conflictHtml, /data-dialog-control="close"/);
+  assert.match(conflictHtml, /<span class="sync-change-side"><input type="radio"/);
+
+  let statusHtml = '';
+  showSyncDialog({
+    sync: {
+      status: { label: 'Syncing', mode: 'idle', detail: 'Up to date', error: '' },
+      conflict: null,
+    },
+    workspace: device,
+    dialog: stubDialog,
+    open: html => { statusHtml = html; },
+    close() {},
+    download: async () => 0,
+  });
+  assert.match(statusHtml, /class="compact-dialog compact-dialog-wide"/);
+  assert.doesNotMatch(statusHtml, /compact-dialog-fullscreen/);
 });

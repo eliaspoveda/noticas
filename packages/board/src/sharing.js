@@ -149,7 +149,7 @@ export function clashReviewHTML(items) {
   const fields = items.map(({ name, field, mine, theirs, kept, both }, i) => {
     const group = `clash-${i}`;
     // The text that is in the list now is the one chosen to start with, and says so.
-    const option = (side, label, value) => `<label><span><input type="radio" name="${group}" value="${side}"${side === kept ? ' checked' : ''}> ${label}${side === kept ? ` <small>· ${t.clashShown}</small>` : ''}</span>
+    const option = (side, label, value) => `<label><span class="sync-change-side"><input type="radio" name="${group}" value="${side}"${side === kept ? ' checked' : ''}><span>${label}${side === kept ? ` <small>· ${t.clashShown}</small>` : ''}</span></span>
         <span class="sync-change-value">${e(value || t.clashEmpty)}</span></label>`;
     const combine = both === undefined ? '' : field === 'details'
       ? `<label class="sync-combine"><input type="radio" name="${group}" value="both"> ${t.clashBoth}</label>
@@ -163,8 +163,8 @@ export function clashReviewHTML(items) {
   }).join('');
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button type="submit" class="primary-button">${t.clashApply}</button>`;
-  return compactDialogHTML(t.reviewChanges, `<p class="dialog-description">${t.clashIntro}</p>${fields}
-    <p role="alert" class="danger-text share-error" hidden></p>`, actions, { wide: true, form: true });
+  return compactDialogHTML(t.reviewChanges, `<p class="dialog-description">${t.clashIntro}</p><div class="sync-changes">${fields}</div>
+    <p role="alert" class="danger-text share-error" hidden></p>`, actions, { fullscreen: true, headerClose: true, form: true });
 }
 
 /**

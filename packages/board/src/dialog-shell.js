@@ -11,14 +11,15 @@ export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
 }
 
 export function compactDialogHTML(title, body, actions, {
-  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, headerBladeClose = false, closeAction = 'dialog.close',
+  wide = false, fullscreen = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, headerBladeClose = false, closeAction = 'dialog.close',
 } = {}) {
   const tag = form ? 'form' : 'div';
   const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
   const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', 'data-dialog-control="back"', null) : '';
   const bladeClose = headerBladeClose ? iconButton(closeAction, t.close, 'chevron-left', 'data-dialog-control="blade-close"', null) : '';
   const close = headerClose ? iconButton(closeAction, t.close, 'close', 'data-dialog-control="close"', null) : '';
-  return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
+  const sizeClass = fullscreen ? ' compact-dialog-fullscreen' : wide ? ' compact-dialog-wide' : '';
+  return `<${tag} class="compact-dialog${sizeClass}">
     ${back || bladeClose || close ? `<div class="compact-dialog-heading">${back}${bladeClose}${heading}${close}</div>` : heading}
     <div class="compact-dialog-body">${body}</div>
     ${actions ? `<div class="dialog-actions">${actions}</div>` : ''}

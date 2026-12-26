@@ -3280,6 +3280,7 @@ function openDialog(content, returnTo, direction, { accountPanel = false, outgoi
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
+  syncDialogViewport();
   if (from) {
     // `page-moving` lasts while one page gives way to the next, so the blade's edge can stay still as they move.
     dialogMotion.start(direction, outgoing);
@@ -3316,6 +3317,7 @@ function closeDialog(force = false, { silent = false } = {}) {
   const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
   dialogReturn = null;
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
+  syncDialogViewport();
   delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
   if (categoryManager.contains(returnTo) && !categoryManager.open) {
@@ -3327,10 +3329,21 @@ function closeDialog(force = false, { silent = false } = {}) {
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
+function syncDialogViewport() {
+  if (dialog.open && dialog.querySelector(':scope > .compact-dialog-fullscreen')) {
+    positionFullScreenDialog(dialog);
+    return;
+  }
+  dialog.removeAttribute?.('data-short-viewport');
+  for (const prop of ['--dialog-viewport-top', '--dialog-viewport-left', '--dialog-viewport-width', '--dialog-viewport-height']) {
+    dialog.style?.removeProperty?.(prop);
+  }
+}
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
   if (activeTaskScreen) positionFullScreenDialog(taskScreen);
   if (activeNote) positionFullScreenDialog(noteScreen);
+  syncDialogViewport();
 }
 // Active new-item pulses, kept across a board redraw so a sync or re-render doesn't cut a landing glow short.
 const addedTaskPulses = new Map();

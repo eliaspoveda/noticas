@@ -346,6 +346,37 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog>.dialog-actions>.secondary-button[data-action="dialog.close"] { border-color:transparent; color:var(--ink) }
 .compact-dialog>.dialog-actions>button[hidden] { display:none }
 .compact-dialog>.dialog-actions:not(:has(>:not([hidden]))) { display:none }
+dialog:has(>.compact-dialog-fullscreen) {
+  position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
+  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
+  max-width:none; max-height:none; margin:0; border:0; border-radius:0; box-shadow:none;
+  background:var(--surface);
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+dialog[open]:has(>.compact-dialog-fullscreen) { animation:fade-in var(--duration-fast) var(--ease) }
+dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
+.compact-dialog-fullscreen {
+  --fullscreen-column:720px;
+  --fullscreen-gutter:max(var(--space-5),calc((100% - var(--fullscreen-column)) / 2));
+  height:100%; max-height:100%
+}
+.compact-dialog-fullscreen>.compact-dialog-heading {
+  padding:var(--space-3) var(--fullscreen-gutter);
+  border-bottom:1px solid var(--panel-line)
+}
+.compact-dialog-fullscreen>.compact-dialog-heading>[data-dialog-control="close"] {
+  margin-inline-end:calc(-1 * var(--space-2))
+}
+.compact-dialog-fullscreen>.compact-dialog-body {
+  flex:1 1 auto; align-content:start; gap:var(--space-5);
+  padding:var(--space-6) var(--fullscreen-gutter) var(--space-8);
+  scrollbar-width:thin
+}
+.compact-dialog-fullscreen>.dialog-actions {
+  padding:var(--space-4) var(--fullscreen-gutter);
+  gap:var(--space-3);
+  background:var(--surface)
+}
 .recovery-code-row { display:flex; align-items:center; gap:var(--space-2) }
 .recovery-saved {
   display:flex; align-items:flex-start; gap:var(--space-3-5); padding:var(--space-3-5) var(--space-4);

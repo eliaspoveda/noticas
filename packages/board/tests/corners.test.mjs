@@ -153,6 +153,16 @@ test("the landing page's sample board follows corner radius tokens", () => {
   ]) assert.match(landingCss, new RegExp(`\\n${selector}\\s*\\{[^}]*border-radius:var\\(--radius-${token}\\)`), selector);
 });
 
+test('sync conflict review elements follow corner radius tokens', () => {
+  const landingCss = readFileSync(new URL('../src/styles/landing-auth.css', import.meta.url), 'utf8');
+  for (const [selector, token] of [
+    ['\\.sync-summary-side', 'card'],
+    ['\\.sync-pick-all \\.text-button', 'control'],
+    ['\\.sync-change-options label', 'control'],
+    ['\\.sync-diff-side', 'control'],
+  ]) assert.match(landingCss, new RegExp(`\\n${selector}\\s*\\{[^}]*border-radius:var\\(--radius-${token}\\)`), selector);
+});
+
 test('pressed highlights follow corner radius tokens on web and Android', () => {
   const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
   const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');

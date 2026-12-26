@@ -58,7 +58,7 @@ function diffChoices(diffs) {
       return `<fieldset class="sync-change">
         <legend>${e(title)} <small>· ${e(context)}</small></legend>
         <div class="sync-change-options">${[['device', 'This device', device], ['cloud', 'Cloud', cloud]].map(([side, label, value]) => `
-          <label><span><input type="radio" name="${group}" value="${side}" required> ${label}</span>
+          <label><span class="sync-change-side"><input type="radio" name="${group}" value="${side}" required><span>${label}</span></span>
             <span class="sync-change-value">${e(value || 'Empty')}</span>
           </label>`).join('')}</div>
       </fieldset>`;
@@ -78,8 +78,8 @@ function diffPreview(diffs) {
     ${shown.map(({ title, context, device, cloud }) => `<div class="sync-diff-item">
       <div class="sync-diff-title">${e(title)} <small>· ${e(context)}</small></div>
       <div class="sync-change-options">
-        <div class="sync-diff-side"><span>This device</span><span class="sync-change-value">${e(device)}</span></div>
-        <div class="sync-diff-side"><span>Cloud</span><span class="sync-change-value">${e(cloud)}</span></div>
+        <div class="sync-diff-side"><span class="sync-change-side">This device</span><span class="sync-change-value">${e(device)}</span></div>
+        <div class="sync-diff-side"><span class="sync-change-side">Cloud</span><span class="sync-change-value">${e(cloud)}</span></div>
       </div>
     </div>`).join('')}
     ${more}
@@ -87,19 +87,19 @@ function diffPreview(diffs) {
 }
 
 function reviewChanges(issues) {
-  return issues.map(({ title, field, device, cloud }, i) => {
+  return `<div class="sync-changes">${issues.map(({ title, field, device, cloud }, i) => {
     const group = `sync-change-${i}`;
     const combine = field === 'Details';
     return `<fieldset class="sync-change">
       <legend>${e(title)} · ${e(field)}</legend>
       <div class="sync-change-options">${[['device', 'This device', device], ['cloud', 'Cloud', cloud]].map(([side, label, value]) => `
-        <label><span><input type="radio" name="${group}" value="${side}" required> ${label}</span>
+        <label><span class="sync-change-side"><input type="radio" name="${group}" value="${side}" required><span>${label}</span></span>
           <span class="sync-change-value">${e(value || 'Empty')}</span>
         </label>`).join('')}</div>
       ${combine ? `<label class="sync-combine"><input type="radio" name="${group}" value="combine"> Write a combined version</label>
         <textarea name="${group}-text" aria-label="Combined details for ${e(title)}" maxlength="10000" disabled hidden></textarea>` : ''}
     </fieldset>`;
-  }).join('');
+  }).join('')}</div>`;
 }
 
 function returnToPanel(dialog, control, restore) {
@@ -217,7 +217,9 @@ export function showSyncDialog(options) {
     <p class="danger-text" id="sync-error" role="alert" hidden></p>`;
   const actions = button('dialog.close', t.cancel, null, 'secondary-button') + primary;
   const title = perItem ? t.reviewChanges : conflict ? 'Choose a workspace' : label;
-  open(compactDialogHTML(title, content, actions, { wide: true, form: perItem }));
+  open(compactDialogHTML(title, content, actions, conflict
+    ? { fullscreen: true, headerClose: true, form: perItem }
+    : { wide: true, form: perItem }));
   dialog.querySelector('#dialog-title').focus();
 
   function showError(message) {

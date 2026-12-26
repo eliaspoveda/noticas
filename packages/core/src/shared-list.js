@@ -248,8 +248,18 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
   // Where both reordered the list, the order already saved stays; a reorder made on this device alone is kept.
   // Either way, what only the other side has goes in beside the item it follows there.
   const [before, mine, theirs] = orders;
-  const everywhere = new Set(before.filter(id => mine.includes(id) && theirs.includes(id)));
-  const moved = order => order.filter(id => everywhere.has(id)).some((id, index) => id !== before.filter(other => everywhere.has(other))[index]);
+  const mineSet = new Set(mine);
+  const theirsSet = new Set(theirs);
+  const baseCommon = before.filter(id => mineSet.has(id) && theirsSet.has(id));
+  const everywhere = new Set(baseCommon);
+  const moved = order => {
+    let i = 0;
+    for (const id of order) {
+      if (!everywhere.has(id)) continue;
+      if (id !== baseCommon[i++]) return true;
+    }
+    return false;
+  };
   const order = moved(mine) && !moved(theirs) ? placeMissing(mine, theirs) : placeMissing(theirs, mine);
   const tasks = order.map(id => merged.get(id));
   // A subtask whose parent was deleted while it was edited stays as a task of its own.
@@ -278,16 +288,21 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
   for (const [id, entry] of trashHere) if (!trashThere.has(id) && !trashBefore.has(id)) kept.push(entry);
   // The text that lost a clash waits in the trash under an ID made from what it replaced, so finding the same
   // clash twice keeps it once.
-  for (const clash of clashes) {
-    const item = merged.get(clash.id);
-    if (!item) continue;
-    const text = clash.kept === 'mine' ? clash.theirs : clash.mine;
-    clash.entry = `${clash.id.slice(0, 60)}-${clash.field[0]}${clash.at.toString(36)}`;
-    if (kept.some(entry => entry.entity.id === clash.entry)) continue;
-    kept.push({
-      kind: 'task', entity: { id: clash.entry, title: clash.field === 'title' ? text : item.title, details: clash.field === 'details' ? text : '', done: false },
-      index: tasks.indexOf(item), deleted: now, replaced: { id: clash.id, field: clash.field, at: clash.at },
-    });
+  if (clashes.length) {
+    const keptIds = new Set(kept.map(entry => entry.entity.id));
+    const taskIndex = new Map(tasks.map((task, index) => [task, index]));
+    for (const clash of clashes) {
+      const item = merged.get(clash.id);
+      if (!item) continue;
+      const text = clash.kept === 'mine' ? clash.theirs : clash.mine;
+      clash.entry = `${clash.id.slice(0, 60)}-${clash.field[0]}${clash.at.toString(36)}`;
+      if (keptIds.has(clash.entry)) continue;
+      keptIds.add(clash.entry);
+      kept.push({
+        kind: 'task', entity: { id: clash.entry, title: clash.field === 'title' ? text : item.title, details: clash.field === 'details' ? text : '', done: false },
+        index: taskIndex.get(item) ?? -1, deleted: now, replaced: { id: clash.id, field: clash.field, at: clash.at },
+      });
+    }
   }
   const seen = new Set(merged.keys());
   const trash = kept.map((entry, index) => ({ entry, index })).sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.index - b.index)

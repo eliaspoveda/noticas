@@ -7,14 +7,97 @@ export function workspaceStorageKey(owner) {
   return `noticas.account.${owner}.sync.v1`;
 }
 
+const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64URL_TABLE = new Int8Array(128).fill(-1);
+for (let i = 0; i < B64URL_ALPHABET.length; i++) B64URL_TABLE[B64URL_ALPHABET.charCodeAt(i)] = i;
+const hasNativeToBase64 = typeof /** @type {any} */ (Uint8Array.prototype).toBase64 === 'function';
+const hasNativeFromBase64 = typeof /** @type {any} */ (Uint8Array).fromBase64 === 'function';
+
+function encodeBase64urlFallback(bytes) {
+  const len = bytes.length;
+  const full = len - (len % 3);
+  const chunks = [];
+  let part = '';
+  for (let i = 0; i < full; i += 3) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    part += B64URL_ALPHABET[(n >>> 18) & 63]
+      + B64URL_ALPHABET[(n >>> 12) & 63]
+      + B64URL_ALPHABET[(n >>> 6) & 63]
+      + B64URL_ALPHABET[n & 63];
+    if (part.length >= 16384) { chunks.push(part); part = ''; }
+  }
+  const rem = len - full;
+  if (rem === 1) {
+    const n = bytes[full] << 16;
+    part += B64URL_ALPHABET[(n >>> 18) & 63] + B64URL_ALPHABET[(n >>> 12) & 63];
+  } else if (rem === 2) {
+    const n = (bytes[full] << 16) | (bytes[full + 1] << 8);
+    part += B64URL_ALPHABET[(n >>> 18) & 63] + B64URL_ALPHABET[(n >>> 12) & 63] + B64URL_ALPHABET[(n >>> 6) & 63];
+  }
+  if (part) chunks.push(part);
+  return chunks.length === 1 ? chunks[0] : chunks.join('');
+}
+
+function decodeBase64urlFallback(value) {
+  if (typeof value !== 'string') throw new TypeError('Expected a base64url string.');
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 61) end--;
+  const pad = value.length - end;
+  if (pad > 2) throw new SyntaxError('Invalid base64url padding.');
+  if (end % 4 === 1) throw new SyntaxError('Invalid base64url length.');
+  if (pad > 0 && value.length % 4 !== 0) throw new SyntaxError('Invalid base64url padding.');
+  const rem = end % 4;
+  const outLen = (Math.floor(end / 4) * 3) + (rem === 3 ? 2 : rem === 2 ? 1 : 0);
+  const out = new Uint8Array(outLen);
+  const full = end - rem;
+  let o = 0;
+  for (let i = 0; i < full; i += 4) {
+    const c0 = value.charCodeAt(i);
+    const c1 = value.charCodeAt(i + 1);
+    const c2 = value.charCodeAt(i + 2);
+    const c3 = value.charCodeAt(i + 3);
+    const v0 = c0 < 128 ? B64URL_TABLE[c0] : -1;
+    const v1 = c1 < 128 ? B64URL_TABLE[c1] : -1;
+    const v2 = c2 < 128 ? B64URL_TABLE[c2] : -1;
+    const v3 = c3 < 128 ? B64URL_TABLE[c3] : -1;
+    if ((v0 | v1 | v2 | v3) < 0) throw new SyntaxError('Invalid base64url character.');
+    const n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+    out[o++] = (n >>> 16) & 255;
+    out[o++] = (n >>> 8) & 255;
+    out[o++] = n & 255;
+  }
+  if (rem === 2) {
+    const c0 = value.charCodeAt(full);
+    const c1 = value.charCodeAt(full + 1);
+    const v0 = c0 < 128 ? B64URL_TABLE[c0] : -1;
+    const v1 = c1 < 128 ? B64URL_TABLE[c1] : -1;
+    if ((v0 | v1) < 0) throw new SyntaxError('Invalid base64url character.');
+    out[o] = ((v0 << 2) | (v1 >>> 4)) & 255;
+  } else if (rem === 3) {
+    const c0 = value.charCodeAt(full);
+    const c1 = value.charCodeAt(full + 1);
+    const c2 = value.charCodeAt(full + 2);
+    const v0 = c0 < 128 ? B64URL_TABLE[c0] : -1;
+    const v1 = c1 < 128 ? B64URL_TABLE[c1] : -1;
+    const v2 = c2 < 128 ? B64URL_TABLE[c2] : -1;
+    if ((v0 | v1 | v2) < 0) throw new SyntaxError('Invalid base64url character.');
+    const n = (v0 << 12) | (v1 << 6) | v2;
+    out[o++] = (n >>> 10) & 255;
+    out[o] = (n >>> 2) & 255;
+  }
+  return out;
+}
+
 /** Unpadded base64url, as used in stored ciphertexts, recovery codes and push keys. @param {Uint8Array} bytes */
 export function base64url(bytes) {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return hasNativeToBase64
+    ? /** @type {any} */ (bytes).toBase64({ alphabet: 'base64url', omitPadding: true })
+    : encodeBase64urlFallback(bytes);
 }
 /** @param {string} value */
-export const fromBase64url = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
+export const fromBase64url = value => hasNativeFromBase64
+  ? /** @type {any} */ (Uint8Array).fromBase64(value, { alphabet: 'base64url' })
+  : decodeBase64urlFallback(value);
 
 const encoder = new TextEncoder();
 

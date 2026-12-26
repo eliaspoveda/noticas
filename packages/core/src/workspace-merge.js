@@ -713,11 +713,16 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
 
   // 1. Categories: remove device-only chosen as cloud, add cloud-only chosen as cloud, update modified chosen as cloud.
   result.categories = result.categories.filter(cat => cldIdx.categories.has(cat.id) || pick(`cat:${cat.id}`) !== 'cloud');
+  const catById = new Map(result.categories.map(c => [c.id, c]));
   for (const cldCat of cloud.categories) {
     if (!devIdx.categories.has(cldCat.id)) {
-      if (pick(`cat:${cldCat.id}`) === 'cloud') result.categories.push(structuredClone(cldCat));
+      if (pick(`cat:${cldCat.id}`) === 'cloud') {
+        const added = structuredClone(cldCat);
+        result.categories.push(added);
+        catById.set(added.id, added);
+      }
     } else if (pick(`cat:${cldCat.id}`) === 'cloud') {
-      const target = result.categories.find(c => c.id === cldCat.id);
+      const target = catById.get(cldCat.id);
       if (target) {
         target.name = cldCat.name;
         if (cldCat.icon !== undefined) target.icon = cldCat.icon; else delete target.icon;
@@ -726,51 +731,53 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
     }
   }
 
-  const catById = new Map(result.categories.map(c => [c.id, c]));
-
   // 2. Lists: remove device-only chosen as cloud, add cloud-only chosen as cloud, update/move modified chosen as cloud.
+  const listLoc = new Map();
+  const dirtyCats = new Set();
   for (const cat of result.categories) {
     cat.lists = cat.lists.filter(list => {
       if (!devIdx.lists.has(list.id) || cldIdx.lists.has(list.id)) return true;
       if (!cldIdx.categories.has(cat.id)) return true;
       return pick(`list:${list.id}`) !== 'cloud';
     });
+    for (let i = 0; i < cat.lists.length; i++) listLoc.set(cat.lists[i].id, { cat, index: i });
   }
-  const existingListIds = new Set(result.categories.flatMap(c => c.lists.map(l => l.id)));
   for (const [listId, { list: cldList, category: cldCat }] of cldIdx.lists) {
     if (!devIdx.lists.has(listId)) {
-      if (devIdx.categories.has(cldCat.id) && pick(`list:${listId}`) === 'cloud' && !existingListIds.has(listId)) {
+      if (devIdx.categories.has(cldCat.id) && pick(`list:${listId}`) === 'cloud' && !listLoc.has(listId)) {
         const dest = catById.get(cldCat.id);
         if (dest) {
-          dest.lists.push(structuredClone(cldList));
-          existingListIds.add(listId);
+          const added = structuredClone(cldList);
+          listLoc.set(listId, { cat: dest, index: dest.lists.length });
+          dest.lists.push(added);
         }
       }
     } else if (pick(`list:${listId}`) === 'cloud') {
-      /** @type {any} */ let foundCat = null;
-      let foundIdx = -1;
-      for (const c of result.categories) {
-        const idx = c.lists.findIndex(l => l.id === listId);
-        if (idx !== -1) { foundCat = c; foundIdx = idx; break; }
-      }
-      if (foundCat) {
-        const target = foundCat.lists[foundIdx];
+      const loc = listLoc.get(listId);
+      if (loc) {
+        const target = loc.cat.lists[loc.index];
+        if (!target) continue;
         target.name = cldList.name;
         if (cldList.sortOrder !== undefined) target.sortOrder = cldList.sortOrder; else delete target.sortOrder;
         if (cldList.archivedAt !== undefined) target.archivedAt = cldList.archivedAt; else delete target.archivedAt;
         const destCat = catById.get(cldCat.id);
-        if (destCat && destCat.id !== foundCat.id) {
-          foundCat.lists.splice(foundIdx, 1);
+        if (destCat && destCat.id !== loc.cat.id) {
+          loc.cat.lists[loc.index] = null;
+          dirtyCats.add(loc.cat);
+          listLoc.set(listId, { cat: destCat, index: destCat.lists.length });
           destCat.lists.push(target);
         }
       }
     }
   }
+  for (const cat of dirtyCats) cat.lists = cat.lists.filter(Boolean);
 
   const listById = new Map();
   for (const cat of result.categories) for (const list of cat.lists) listById.set(list.id, list);
 
   // 3. Tasks/Notes: remove device-only chosen as cloud, add cloud-only chosen as cloud, update/move modified chosen as cloud.
+  const taskLoc = new Map();
+  const dirtyLists = new Set();
   for (const list of listById.values()) {
     if (list.sharedId !== undefined) continue;
     list.tasks = list.tasks.filter(task => {
@@ -778,37 +785,35 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
       if (!cldIdx.lists.has(list.id)) return true;
       return pick(`task:${task.id}`) !== 'cloud';
     });
+    for (let i = 0; i < list.tasks.length; i++) taskLoc.set(list.tasks[i].id, { list, index: i });
   }
-  const existingTaskIds = new Set([...listById.values()].flatMap(l => l.tasks.map(t => t.id)));
   for (const [taskId, { task: cldTask, list: cldList }] of cldIdx.tasks) {
     if (!devIdx.tasks.has(taskId)) {
-      if (devIdx.lists.has(cldList.id) && pick(`task:${taskId}`) === 'cloud' && !existingTaskIds.has(taskId)) {
+      if (devIdx.lists.has(cldList.id) && pick(`task:${taskId}`) === 'cloud' && !taskLoc.has(taskId)) {
         const dest = listById.get(cldList.id);
         if (dest && dest.sharedId === undefined) {
-          dest.tasks.push(structuredClone(cldTask));
-          existingTaskIds.add(taskId);
+          const added = structuredClone(cldTask);
+          taskLoc.set(taskId, { list: dest, index: dest.tasks.length });
+          dest.tasks.push(added);
         }
       }
     } else if (pick(`task:${taskId}`) === 'cloud') {
-      /** @type {any} */ let foundList = null;
-      let foundIdx = -1;
-      for (const l of listById.values()) {
-        if (l.sharedId !== undefined) continue;
-        const idx = l.tasks.findIndex(t => t.id === taskId);
-        if (idx !== -1) { foundList = l; foundIdx = idx; break; }
-      }
-      if (foundList) {
+      const loc = taskLoc.get(taskId);
+      if (loc) {
         const replacement = structuredClone(cldTask);
         const destList = listById.get(cldList.id);
-        if (destList && destList.sharedId === undefined && destList.id !== foundList.id) {
-          foundList.tasks.splice(foundIdx, 1);
+        if (destList && destList.sharedId === undefined && destList.id !== loc.list.id) {
+          loc.list.tasks[loc.index] = null;
+          dirtyLists.add(loc.list);
+          taskLoc.set(taskId, { list: destList, index: destList.tasks.length });
           destList.tasks.push(replacement);
         } else {
-          foundList.tasks[foundIdx] = replacement;
+          loc.list.tasks[loc.index] = replacement;
         }
       }
     }
   }
+  for (const list of dirtyLists) list.tasks = list.tasks.filter(Boolean);
 
   // 4. Repair any broken parentId references (deleted parent, moved parent, or note parent).
   for (const list of listById.values()) {

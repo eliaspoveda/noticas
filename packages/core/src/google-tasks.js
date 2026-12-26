@@ -4,7 +4,7 @@
 // Takeout's Tasks.json: { items: [{ title, items: [{ id, title, notes, status, due, completed,
 // parent, position, hidden, deleted, links, scheduled_time }] }] }. Repeat rules are not exported.
 import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, hasListTitleText, oneLine, transition, uid } from './model.js';
-import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
+import { MAX_WORKSPACE_BYTES, WorkspaceLimitError, serializeBackup } from './workspace-backup.js';
 import { isReminderDate, localDate } from './reminders.js';
 import { isZip, readZip } from './backup-archive.js';
 
@@ -160,12 +160,31 @@ function completedUnits(groups) {
   return units.sort((a, b) => b.at - a.at);
 }
 
+const encoder = new TextEncoder();
+const utf8Bytes = str => {
+  for (let i = 0; i < str.length; i++) {
+    if (str.charCodeAt(i) >= 0x80) return encoder.encode(str).byteLength;
+  }
+  return str.length;
+};
+const taskJsonBytes = task => {
+  const { completedAt: _c, ...rest } = task;
+  return utf8Bytes(JSON.stringify(rest)) + 20; // comma + worst-case "completedOrder":999999
+};
+
 function listTasks(groups, leftOut) {
-  const tasks = groups.flat().filter(task => !leftOut.has(task)).map(({ completedAt, ...task }) => {
-    // A subtask whose completed parent was left out becomes a task of its own.
-    if (task.parentId && groups.some(([root]) => root.id === task.parentId && leftOut.has(root))) delete task.parentId;
-    return task;
-  });
+  const leftOutRootIds = new Set();
+  for (const [root] of groups) if (leftOut.has(root)) leftOutRootIds.add(root.id);
+  const tasks = [];
+  for (const group of groups) {
+    for (const raw of group) {
+      if (leftOut.has(raw)) continue;
+      const { completedAt: _c, ...task } = raw;
+      // A subtask whose completed parent was left out becomes a task of its own.
+      if (task.parentId && leftOutRootIds.has(task.parentId)) delete task.parentId;
+      tasks.push(task);
+    }
+  }
   const order = completedUnits(groups).flatMap(unit => unit.tasks).filter(task => !leftOut.has(task));
   const byId = new Map(tasks.map(task => [task.id, task]));
   order.forEach((task, index) => { byId.get(task.id).completedOrder = order.length - index; });
@@ -189,15 +208,6 @@ export function importGoogleTasks(workspace, lists) {
     throw new WorkspaceLimitError(`You can have up to ${MAX_CATEGORIES} categories. Delete ${plural(workspace.categories.length + categoryCount - MAX_CATEGORIES, 'category', 'categories')} to make room for Google Tasks.`);
   }
 
-  const leftOut = new Set();
-  const leaveOut = (units, excess) => {
-    for (const unit of units.slice().reverse()) {
-      if (excess <= 0) break;
-      if (unit.tasks.some(task => leftOut.has(task))) continue;
-      unit.tasks.forEach(task => leftOut.add(task));
-      excess -= unit.tasks.length;
-    }
-  };
   for (const { name, groups } of lists) {
     const open = groups.flat().filter(task => !task.done).length;
     if (open > TASKS_PER_LIST) throw new WorkspaceLimitError(`“${name}” has ${plural(open, 'open task')}. A Noticas list can have up to ${TASKS_PER_LIST} open tasks.`);
@@ -219,31 +229,64 @@ export function importGoogleTasks(workspace, lists) {
       }
     }
   };
+  const categoryIds = Array.from({ length: categoryCount }, () => uid());
+  const categoryNames = Array.from({ length: categoryCount }, () => categoryName());
+  const listIds = lists.map(() => uid());
+
+  const allUnits = completedUnits(allGroups);
+  const leftOut = new Set();
   const build = () => Array.from({ length: categoryCount }, (_, index) => ({
-    id: uid(), name: categoryName(),
+    id: categoryIds[index], name: categoryNames[index],
     lists: lists.slice(index * LISTS_PER_CATEGORY, (index + 1) * LISTS_PER_CATEGORY)
-      .map(list => ({ id: uid(), name: list.name, tasks: listTasks(list.groups, leftOut) })),
+      .map((list, offset) => ({ id: listIds[index * LISTS_PER_CATEGORY + offset], name: list.name, tasks: listTasks(list.groups, leftOut) })),
   }));
 
-  // The saved workspace is limited to MAX_WORKSPACE_BYTES. Leave out more completed tasks until it fits.
-  const names = [...taken];
+  // Compute the byte budget once using only open tasks, then pick the newest completed-unit cutoff in O(U).
+  const openOnlyLeftOut = new Set();
+  for (const unit of allUnits) for (const task of unit.tasks) openOnlyLeftOut.add(task);
+  const openCategories = Array.from({ length: categoryCount }, (_, index) => ({
+    id: categoryIds[index], name: categoryNames[index],
+    lists: lists.slice(index * LISTS_PER_CATEGORY, (index + 1) * LISTS_PER_CATEGORY)
+      .map((list, offset) => ({ id: listIds[index * LISTS_PER_CATEGORY + offset], name: list.name, tasks: listTasks(list.groups, openOnlyLeftOut) })),
+  }));
+  const openWorkspace = { ...workspace, categories: [...workspace.categories, ...openCategories], selectedId: categoryIds[0] ?? workspace.selectedId };
+  let baseBytes = Infinity;
+  try { baseBytes = utf8Bytes(serializeBackup(openWorkspace)); }
+  catch (error) {
+    if (!(error instanceof WorkspaceLimitError) || error.code !== 'size') throw error;
+  }
+
+  let keepUnits = 0;
+  if (baseBytes > MAX_WORKSPACE_BYTES) {
+    if (!allUnits.length) {
+      throw new WorkspaceLimitError('Google Tasks doesn’t fit: Noticas would be too full. Delete some tasks, notes or lists and try again.');
+    }
+  } else {
+    let used = baseBytes;
+    for (let i = 0; i < allUnits.length; i++) {
+      let unitCost = 0;
+      for (const task of allUnits[i].tasks) unitCost += taskJsonBytes(task);
+      if (used + unitCost > MAX_WORKSPACE_BYTES) break;
+      used += unitCost;
+      keepUnits = i + 1;
+    }
+  }
+
   for (;;) {
-    taken.clear();
-    names.forEach(name => taken.add(name));
+    leftOut.clear();
+    for (let i = keepUnits; i < allUnits.length; i++) {
+      for (const task of allUnits[i].tasks) leftOut.add(task);
+    }
     const categories = build();
     let next;
-    // Adding the lists checks the workspace's limits as every change does, its size among them.
     try {
       next = transition(workspace, { type: 'category.import', categories });
-      encodeWorkspaceData(serializeBackup(next));
     } catch (error) {
-      // Only the size gives way to leaving completed tasks out; anything else is said as it is.
       if (!(error instanceof WorkspaceLimitError) || error.code !== 'size') throw error;
-      const units = completedUnits(allGroups).filter(unit => !unit.tasks.some(task => leftOut.has(task)));
-      if (!units.length) {
+      if (keepUnits === 0) {
         throw new WorkspaceLimitError('Google Tasks doesn’t fit: Noticas would be too full. Delete some tasks, notes or lists and try again.');
       }
-      leaveOut(units, Math.ceil(units.reduce((n, unit) => n + unit.tasks.length, 0) / 4));
+      keepUnits = Math.floor(keepUnits * 0.9);
       continue;
     }
     const imported = categories.flatMap(category => category.lists);

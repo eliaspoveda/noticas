@@ -239,8 +239,8 @@
       }
     },
     {
-      "id": "proton-light",
-      "label": "Proton Light",
+      "id": "violet-light",
+      "label": "Violet Light",
       "mode": "light",
       "noticas": true,
       "colors": {
@@ -329,8 +329,8 @@
       }
     },
     {
-      "id": "proton-dark",
-      "label": "Proton Dark",
+      "id": "violet-dark",
+      "label": "Violet Dark",
       "mode": "dark",
       "noticas": true,
       "colors": {

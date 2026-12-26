@@ -119,8 +119,8 @@
   /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
-/* Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Proton Light and Proton Dark are Noticas's own. The Proton pair takes its colours
-   from Proton's Duotone and Carbon themes in ProtonMail/WebClients. The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
+/* Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Violet Light and Violet Dark are Noticas's own.
+   The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
    colours come only from those roles, so adding a theme is copying its file. Where Omarchy's backgrounds are too close
    for lists to stand out from the page, as in the near-black themes, they are spread apart. Where Omarchy's accent, red or green is too
    pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
@@ -257,13 +257,13 @@
   --primary-fill:var(--theme-primary-fill,var(--accent-text));
   --primary-bg:var(--theme-primary-bg,var(--primary-fill));
   --primary-fill-pressed:var(--theme-primary-pressed,color-mix(in srgb,var(--primary-fill) 86%,var(--ink)));
-  /* The main button is outlined in the accent over a faint tint of it. A theme can fill it solid instead, as Proton
-     does, in the colours of the primary fill above. */
+  /* The main button is outlined in the accent over a faint tint of it. A theme can fill it solid instead, as the
+     Violet themes do, in the colours of the primary fill above. */
   --button-fill:var(--theme-button-fill,var(--accent-tint));
   --button-fill-hover:var(--theme-button-fill-hover,var(--accent-tint-strong));
   --button-line:var(--theme-button-line,var(--accent));
   --button-ink:var(--theme-button-ink,var(--ink));
-  /* The sidebar shares the page's colours unless a theme gives it its own, as Proton Light does. chrome.css hands
+  /* The sidebar shares the page's colours unless a theme gives it its own, as Violet Light does. chrome.css hands
      these to everything drawn in the sidebar. */
   --sidebar-fill:var(--theme-sidebar-background,var(--chrome-fill));
   --sidebar-ink:var(--theme-sidebar-foreground,var(--ink));
@@ -364,7 +364,7 @@
   --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
   --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
-[data-palette="proton-light"] {
+[data-palette="violet-light"] {
   --theme-accent:#6d4aff; --theme-selection:#e2dbff; --theme-muted:#c5c9f8;
   --theme-background:#ffffff; --theme-dark-background:#f1f3fd; --theme-lighter-background:#f1f3fd;
   --theme-foreground:#0c0c14;
@@ -384,7 +384,7 @@
   --theme-red-text:#f69490; --theme-detail-strength:74%; --theme-quiet-strength:46%; --theme-highlight-strength:8%;
   --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
-[data-palette="proton-dark"] {
+[data-palette="violet-dark"] {
   --theme-accent:#8a6eff; --theme-selection:#343140; --theme-muted:#4a4658;
   --theme-background:#1f1f1f; --theme-dark-background:#151515; --theme-lighter-background:#303030;
   --theme-foreground:#ffffff;

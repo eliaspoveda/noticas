@@ -181,8 +181,8 @@ export const copy = {
   // @generated:theme-labels:start
   colorThemes: {
     'noticas-light': 'Noticas Light', 'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
-    lupine: 'Lupine', white: 'White', 'miri-rosa': 'Rosa Miri', 'proton-light': 'Proton Light',
-    'noticas-dark': 'Noticas Dark', 'proton-dark': 'Proton Dark', 'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox',
+    lupine: 'Lupine', white: 'White', 'miri-rosa': 'Rosa Miri', 'violet-light': 'Violet Light',
+    'noticas-dark': 'Noticas Dark', 'violet-dark': 'Violet Dark', 'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox',
     kanagawa: 'Kanagawa', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin', ethereal: 'Ethereal',
     everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse', 'last-horizon': 'Last Horizon',
     lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',

@@ -75,7 +75,7 @@ test('choosing Theme, Sharp, or Rounded persists the choice, updates data-corner
   assert.match(appearanceHTML(), /name="corners" value="theme"[^>]*checked/);
 });
 
-test('Rounder is kept like the other choices and gives any theme the Proton themes\' radii', () => {
+test('Rounder is kept like the other choices and gives any theme the Violet themes\' radii', () => {
   stored.clear();
   delete dataset.corners;
   initializeTheme();
@@ -89,7 +89,7 @@ test('Rounder is kept like the other choices and gives any theme the Proton them
   const { themes } = JSON.parse(readFileSync(new URL('../../core/src/themes.json', import.meta.url), 'utf8'));
   const css = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
   const rule = css.match(/:root\[data-corners="rounder"\],:root\[data-corners="rounder"\] \[data-palette\] \{([^}]*)\}/)?.[1];
-  for (const { surface } of themes.filter(({ id }) => id.startsWith('proton-'))) {
+  for (const { surface } of themes.filter(({ id }) => id.startsWith('violet-'))) {
     for (const part of ['Control', 'Card', 'Panel', 'Chip', 'Check']) {
       assert.match(rule, new RegExp(`--radius-${part.toLowerCase()}:${surface[`radius${part}`]}px`), part);
     }
@@ -127,7 +127,7 @@ test('Appearance keeps Omarchy themes in a section that starts closed unless one
   initializeTheme();
   const themesIn = html => [...html.matchAll(/name="(?:light|dark)-theme" value="([^"]+)"/g)].map(match => match[1]);
   const [own, omarchy] = appearanceHTML().split('<details class="omarchy-themes"');
-  assert.deepEqual(themesIn(own), ['noticas-light', 'miri-rosa', 'proton-light', 'noticas-dark', 'proton-dark']);
+  assert.deepEqual(themesIn(own), ['noticas-light', 'miri-rosa', 'violet-light', 'noticas-dark', 'violet-dark']);
   assert.equal(themesIn(omarchy).length, 24);
   assert.doesNotMatch(omarchy, /^ open/);
 

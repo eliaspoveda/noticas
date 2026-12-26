@@ -31,9 +31,9 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertNotEquals(0, p.quietText);
-            if (!id.startsWith("proton-")) assertEquals(p.accentText, p.primaryFill);
+            if (!id.startsWith("violet-")) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            if (!id.startsWith("proton-")) assertEquals(p.background, p.primaryInk);
+            if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -54,9 +54,9 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertNotEquals(0, p.quietText);
-            if (!id.startsWith("proton-")) assertEquals(p.accentText, p.primaryFill);
+            if (!id.startsWith("violet-")) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            if (!id.startsWith("proton-")) assertEquals(p.background, p.primaryInk);
+            if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -79,8 +79,8 @@ public final class ThemePaletteTest {
     }
 
     @Test
-    public void protonFillsMainButtonsAndFramesPanelsInItsOwnColours() {
-        for (String id : new String[]{"proton-light", "proton-dark"}) {
+    public void violetFillsMainButtonsAndFramesPanelsInItsOwnColours() {
+        for (String id : new String[]{"violet-light", "violet-dark"}) {
             ThemePalette p = ThemePalette.byId(id);
             assertEquals(0xFF6d4aff, p.buttonFill);
             assertEquals(0xFFffffff, p.buttonInk);
@@ -98,8 +98,8 @@ public final class ThemePaletteTest {
 
     @Test
     public void noticasThemesAreKeptApartFromOmarchys() {
-        assertArrayEquals(new String[]{"noticas-light", "miri-rosa", "proton-light"}, ThemePalette.idsOf(false, false));
-        assertArrayEquals(new String[]{"noticas-dark", "proton-dark"}, ThemePalette.idsOf(true, false));
+        assertArrayEquals(new String[]{"noticas-light", "miri-rosa", "violet-light"}, ThemePalette.idsOf(false, false));
+        assertArrayEquals(new String[]{"noticas-dark", "violet-dark"}, ThemePalette.idsOf(true, false));
         assertEquals(5, ThemePalette.idsOf(false, true).length);
         assertEquals(19, ThemePalette.idsOf(true, true).length);
         assertFalse(ThemePalette.isOmarchy("miri-rosa"));
@@ -232,14 +232,14 @@ public final class ThemePaletteTest {
         assertEquals(6f, tokyoRounded.surfaceStyle.radiusControlDp, 0.001f);
         assertEquals(4f, tokyoRounded.surfaceStyle.radiusChipDp, 0.001f);
         assertEquals(4f, tokyoRounded.surfaceStyle.radiusCheckDp, 0.001f);
-        // Rounder gives any theme the Proton themes' radii.
+        // Rounder gives any theme the Violet themes' radii.
         ThemePalette.Surface rounder = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounder").surfaceStyle;
-        ThemePalette.Surface proton = ThemePalette.byId("proton-dark").surfaceStyle;
-        assertEquals(proton.radiusControlDp, rounder.radiusControlDp, 0.001f);
-        assertEquals(proton.radiusCardDp, rounder.radiusCardDp, 0.001f);
-        assertEquals(proton.radiusPanelDp, rounder.radiusPanelDp, 0.001f);
-        assertEquals(proton.radiusChipDp, rounder.radiusChipDp, 0.001f);
-        assertEquals(proton.radiusCheckDp, rounder.radiusCheckDp, 0.001f);
+        ThemePalette.Surface violet = ThemePalette.byId("violet-dark").surfaceStyle;
+        assertEquals(violet.radiusControlDp, rounder.radiusControlDp, 0.001f);
+        assertEquals(violet.radiusCardDp, rounder.radiusCardDp, 0.001f);
+        assertEquals(violet.radiusPanelDp, rounder.radiusPanelDp, 0.001f);
+        assertEquals(violet.radiusChipDp, rounder.radiusChipDp, 0.001f);
+        assertEquals(violet.radiusCheckDp, rounder.radiusCheckDp, 0.001f);
         assertEquals(tokyoTheme.background, tokyoRounded.background);
         assertEquals(tokyoTheme.accent, tokyoRounded.accent);
         assertEquals(tokyoTheme.foreground, tokyoRounded.foreground);

@@ -280,14 +280,14 @@ public final class ThemePalette {
 
     // @generated:themes:start
     public static final String[] LIGHT_IDS = {
-            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa", "proton-light"
+            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa", "violet-light"
     };
 
     public static final String[] DARK_IDS = {
-            "noticas-dark", "proton-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
+            "noticas-dark", "violet-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
     };
 
-    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "proton-light", "noticas-dark", "proton-dark");
+    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "violet-light", "noticas-dark", "violet-dark");
 
     /** The Corners setting's choices: control, card, panel, chip and check radii. */
     private static final Map<String, float[]> CORNERS = Map.of(
@@ -337,7 +337,7 @@ public final class ThemePalette {
                 0xFFf7bd4f, 0xFF211600,
                 80, 90, 85, 59, 12, 10,
                 new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
-        put(m, "proton-light", "Proton Light", false,
+        put(m, "violet-light", "Violet Light", false,
                 0xFFffffff, 0xFFf1f3fd, 0xFFf1f3fd, 0xFFe2dbff, 0xFFc5c9f8, 0xFF0c0c14,
                 0xFF6d4aff, 0xFF6441e6, 0xFFb02841, 0xFF1ea885, 0xFF14735b,
                 0xFFff9900, 0xFF211600,
@@ -352,7 +352,7 @@ public final class ThemePalette {
                 0xFFedc264, 0xFF211600,
                 74, 90, 85, 46, 8, 0,
                 new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
-        put(m, "proton-dark", "Proton Dark", true,
+        put(m, "violet-dark", "Violet Dark", true,
                 0xFF1f1f1f, 0xFF151515, 0xFF303030, 0xFF343140, 0xFF4a4658, 0xFFffffff,
                 0xFF8a6eff, 0xFFa18bff, 0xFFf8748c, 0xFF1ea885, 0xFF4bb99d,
                 0xFFff9900, 0xFF211600,

@@ -53,6 +53,9 @@ function clearScrollbarFade(scroller) {
 function shouldRevealScrollbar(scroller, container) {
   const root = scroller.ownerDocument?.documentElement;
   if (!root) return false;
+  if (container.classList?.contains('drop-placeholder') || container.classList?.contains('drag-ghost')) {
+    return false;
+  }
   if (scroller.classList.contains('completed-expanding') || scroller.classList.contains('completed-collapsing')) {
     return false;
   }
@@ -62,6 +65,89 @@ function shouldRevealScrollbar(scroller, container) {
   return scroller.matches('.list-body')
     ? container.matches(':has(:focus-visible)')
     : scroller.matches(':has(:focus-visible)');
+}
+
+/** @param {HTMLElement} body */
+function currentScrollbarOpacity(body) {
+  if (hasWebkitScrollbar) {
+    const active = scrollbarFades.get(body);
+    if (active) return active.value;
+    const tracked = scrollbarValues.get(body);
+    if (tracked !== undefined) return tracked;
+    const inline = parseFloat(body.style?.getPropertyValue?.('--list-scrollbar-opacity') ?? '');
+    return Number.isFinite(inline) ? inline : 0;
+  }
+  if (typeof getComputedStyle === 'function') {
+    const computed = parseFloat(getComputedStyle(body)?.getPropertyValue?.('--list-scrollbar-opacity') ?? '');
+    if (Number.isFinite(computed)) return computed;
+  }
+  return 0;
+}
+
+/**
+ * Fades a dragged list ghost's scrollbar out from the source list's current opacity and resets
+ * the hidden placeholder list to 0 so it can fade back in on drop if hovered.
+ * @param {Element | null | undefined} sourceList
+ * @param {Element | null | undefined} ghostList
+ */
+export function fadeOutListDragScrollbar(sourceList, ghostList) {
+  const sourceBody = /** @type {HTMLElement | null} */ (sourceList?.querySelector?.('.list-body'));
+  const ghostBody = /** @type {HTMLElement | null} */ (ghostList?.querySelector?.('.list-body'));
+  if (!sourceBody?.style || !ghostBody?.style) return;
+  const startOpacity = currentScrollbarOpacity(sourceBody);
+  clearScrollbarFade(sourceBody);
+  scrollbarValues.set(sourceBody, 0);
+  if (startOpacity <= 0.001
+    || !anyHoverQuery?.matches
+    || (forcedColorsNoneQuery && !forcedColorsNoneQuery.matches)
+    || prefersReducedMotion()) {
+    clearScrollbarFade(ghostBody);
+    scrollbarValues.set(ghostBody, 0);
+    return;
+  }
+  if (hasWebkitScrollbar) {
+    if (cachedOverflow.has(sourceBody)) cachedOverflow.set(ghostBody, Boolean(cachedOverflow.get(sourceBody)));
+    scrollbarValues.set(ghostBody, startOpacity);
+    animateScrollbarOpacity(ghostBody, 0, SCROLLBAR_FADE_OUT_MS);
+    return;
+  }
+  ghostBody.style.setProperty('--list-scrollbar-opacity', startOpacity.toFixed(3));
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      if (!ghostBody.isConnected) return;
+      requestAnimationFrame(() => {
+        if (ghostBody.isConnected) ghostBody.style.removeProperty('--list-scrollbar-opacity');
+      });
+    });
+  } else {
+    ghostBody.style.removeProperty('--list-scrollbar-opacity');
+  }
+}
+
+/**
+ * Syncs a list's hover-reveal scrollbar after a drag settles, including across animation frames
+ * while the browser recomputes `:hover` after removing `.drop-placeholder` (`visibility: hidden`).
+ * @param {Element | null | undefined} list
+ */
+export function syncDroppedListScrollbar(list) {
+  if (!hasWebkitScrollbar || !list?.querySelector) return;
+  const syncElement = el => {
+    if (!el?.isConnected) return;
+    const body = /** @type {HTMLElement | null} */ (el.querySelector('.list-body'));
+    if (body?.style) syncHoverScrollbar(body, el);
+  };
+  const sync = () => {
+    syncElement(list);
+    const hovered = list.ownerDocument?.querySelector?.('.list:hover');
+    if (hovered && hovered !== list) syncElement(hovered);
+  };
+  sync();
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      sync();
+      requestAnimationFrame(sync);
+    });
+  }
 }
 
 /**

@@ -1,4 +1,5 @@
 import { pauseMouseHover } from './mouse-hover.js';
+import { fadeOutListDragScrollbar } from './list-scroll.js';
 import { ease } from './motion.js';
 
 // Own the temporary listeners and timers for a gesture. The controllers own
@@ -155,8 +156,10 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
   if (lockHeight) ghost.style.height = `${rect.height}px`;
   ghost.style.left = '0';
   ghost.style.top = '0';
-  if (element.matches?.('.list')) frameListGhost(element, ghost);
+  const isList = Boolean(element.matches?.('.list'));
+  if (isList) frameListGhost(element, ghost);
   host.append(ghost);
+  if (isList) fadeOutListDragScrollbar(element, ghost);
   if (marker) {
     markerOf.set(ghost, marker);
     if (!ghostsByMarker.has(marker)) ghostsByMarker.set(marker, new Set());

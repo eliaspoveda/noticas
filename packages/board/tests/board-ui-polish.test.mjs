@@ -870,3 +870,188 @@ test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via 
     globalThis.Node = prevNode;
   }
 });
+
+test('dragging a list fades its scrollbar out and fades it back in on drop only if hovered', async () => {
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+  assert.match(chromeCss, /:root \.list\.drop-placeholder>\.list-body\s*\{\s*--list-scrollbar-opacity:0;\s*transition:none\s*\}/);
+
+  const prevCSS = globalThis.CSS;
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevRAF = globalThis.requestAnimationFrame;
+  const prevCancelRAF = globalThis.cancelAnimationFrame;
+  const prevPerf = globalThis.performance;
+  const prevComputed = globalThis.getComputedStyle;
+  const prevElement = globalThis.Element;
+  const prevNode = globalThis.Node;
+
+  let now = 0;
+  let nextId = 1;
+  const callbacks = new Map();
+  let reducedMotion = false;
+
+  class FakeNode {}
+  class FakeElement extends FakeNode {
+    constructor(classes = [], parent = null) {
+      super();
+      this.classes = new Set(classes);
+      this.parent = parent;
+      this.children = [];
+      this.isConnected = true;
+      this.scrollHeight = 500;
+      this.clientHeight = 200;
+      this.hovered = false;
+      this.focused = false;
+      this.styleMap = new Map();
+      this.ownerDocument = null;
+      this.classList = {
+        contains: name => this.classes.has(name),
+        add: (...names) => names.forEach(n => this.classes.add(n)),
+        remove: (...names) => names.forEach(n => this.classes.delete(n)),
+      };
+      this.style = {
+        setProperty: (k, v) => this.styleMap.set(k, String(v)),
+        removeProperty: k => this.styleMap.delete(k),
+        getPropertyValue: k => this.styleMap.get(k) ?? '',
+      };
+    }
+    append(child) {
+      child.parent = this;
+      child.ownerDocument = this.ownerDocument;
+      this.children.push(child);
+    }
+    contains(node) {
+      let cur = node;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches?.(selector)) return cur;
+        cur = cur.parent;
+      }
+      return null;
+    }
+    querySelector(selector) {
+      const targetClass = selector.replace(/^:scope\s*>\s*\./, '').replace(/^\./, '');
+      return this.children.find(c => c.classes.has(targetClass)) ?? null;
+    }
+    matches(selector) {
+      if (selector === ':hover') return this.hovered;
+      if (selector === ':has(:focus-visible)') return this.focused;
+      if (selector.startsWith('.')) return this.classes.has(selector.slice(1));
+      return false;
+    }
+  }
+
+  const flush = dt => {
+    now += dt;
+    const pending = [...callbacks.values()];
+    callbacks.clear();
+    for (const cb of pending) cb(now);
+  };
+
+  try {
+    globalThis.Node = FakeNode;
+    globalThis.Element = FakeElement;
+    globalThis.matchMedia = query => ({
+      matches: query.includes('reduced-motion') ? reducedMotion : true,
+    });
+    globalThis.performance = { now: () => now };
+    globalThis.requestAnimationFrame = cb => {
+      const id = nextId++;
+      callbacks.set(id, cb);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = id => callbacks.delete(id);
+
+    // 1. WebKit/Blink path: rAF fade-out on ghost, reset on source, fade-in on drop only when hovered.
+    globalThis.CSS = { supports: q => q.includes('webkit-scrollbar-thumb') };
+    const webkitMod = await import(`../src/list-scroll.js?drag-webkit=${Date.now()}`);
+
+    const root = new FakeElement(['mouse-hover']);
+    const list = new FakeElement(['list']);
+    const body = new FakeElement(['list-body']);
+    const ghost = new FakeElement(['list', 'drag-ghost', 'list-drag-ghost']);
+    const ghostBody = new FakeElement(['list-body']);
+    const doc = {
+      documentElement: root,
+      querySelector: sel => (sel === '.list:hover' && list.hovered ? list : null),
+    };
+    root.ownerDocument = doc;
+    list.ownerDocument = doc;
+    list.append(body);
+    ghost.ownerDocument = doc;
+    ghost.append(ghostBody);
+
+    // Simulate list already hovered with scrollbar at 1 before pickup.
+    body.style.setProperty('--list-scrollbar-opacity', '1');
+    ghostBody.style.setProperty('--list-scrollbar-opacity', '1');
+    webkitMod.fadeOutListDragScrollbar(list, ghost);
+    assert.equal(body.styleMap.has('--list-scrollbar-opacity'), false, 'hidden source list resets to 0');
+
+    // Pause mouse-hover as createDragGhost does.
+    root.classList.remove('mouse-hover');
+    list.classList.add('drop-placeholder');
+    assert.equal(ghostBody.styleMap.get('--list-scrollbar-opacity'), '1.000');
+    flush(100);
+    const midOut = Number(ghostBody.styleMap.get('--list-scrollbar-opacity'));
+    assert.ok(midOut > 0.3 && midOut < 0.7, `expected ghost scrollbar mid-fade-out, got ${midOut}`);
+    flush(120);
+    assert.equal(ghostBody.styleMap.has('--list-scrollbar-opacity'), false, 'ghost scrollbar finishes at 0');
+
+    // Drop while NOT hovering: stays hidden.
+    root.classList.add('mouse-hover');
+    list.classList.remove('drop-placeholder');
+    list.hovered = false;
+    webkitMod.syncDroppedListScrollbar(list);
+    flush(16);
+    flush(16);
+    assert.equal(body.styleMap.has('--list-scrollbar-opacity'), false);
+
+    // Drop while cursor IS hovering (becomes :hover on next frame after visibility:hidden is removed): fades in.
+    webkitMod.syncDroppedListScrollbar(list);
+    assert.equal(body.styleMap.has('--list-scrollbar-opacity'), false);
+    list.hovered = true;
+    flush(16);
+    assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '0.000');
+    flush(75);
+    const midIn = Number(body.styleMap.get('--list-scrollbar-opacity'));
+    assert.ok(midIn > 0.3 && midIn < 0.7, `expected dropped list scrollbar mid-fade-in, got ${midIn}`);
+    flush(100);
+    assert.equal(body.styleMap.get('--list-scrollbar-opacity'), '1');
+
+    // 2. Firefox path: ghost starts at source computed opacity and removes inline override after paint to transition to 0.
+    callbacks.clear();
+    globalThis.CSS = { supports: q => q.includes('moz-range-thumb') };
+    globalThis.getComputedStyle = el => ({
+      getPropertyValue: prop => (prop === '--list-scrollbar-opacity' && el === ffBody ? '1' : '0'),
+    });
+    const ffMod = await import(`../src/list-scroll.js?drag-ff=${Date.now()}`);
+    const ffList = new FakeElement(['list']);
+    const ffBody = new FakeElement(['list-body']);
+    const ffGhost = new FakeElement(['list', 'drag-ghost', 'list-drag-ghost']);
+    const ffGhostBody = new FakeElement(['list-body']);
+    ffList.append(ffBody);
+    ffGhost.append(ffGhostBody);
+
+    ffMod.fadeOutListDragScrollbar(ffList, ffGhost);
+    assert.equal(ffGhostBody.styleMap.get('--list-scrollbar-opacity'), '1.000');
+    flush(16);
+    assert.equal(ffGhostBody.styleMap.get('--list-scrollbar-opacity'), '1.000', 'holds starting opacity for first painted frame');
+    flush(16);
+    assert.equal(ffGhostBody.styleMap.has('--list-scrollbar-opacity'), false, 'releases inline opacity so CSS transitions to 0');
+  } finally {
+    globalThis.CSS = prevCSS;
+    globalThis.matchMedia = prevMatchMedia;
+    globalThis.requestAnimationFrame = prevRAF;
+    globalThis.cancelAnimationFrame = prevCancelRAF;
+    globalThis.performance = prevPerf;
+    globalThis.getComputedStyle = prevComputed;
+    globalThis.Element = prevElement;
+    globalThis.Node = prevNode;
+  }
+});

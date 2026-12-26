@@ -442,6 +442,7 @@
   .list-body { --list-scrollbar-opacity:0 }
   :where(.mouse-hover) .list:hover>.list-body,
   :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
+  :root .list.drop-placeholder>.list-body { --list-scrollbar-opacity:0; transition:none }
 }
 @media (any-hover:hover) and (forced-colors:none) and (prefers-reduced-motion:no-preference) {
   :where(.mouse-hover) .list:hover>.list-body,

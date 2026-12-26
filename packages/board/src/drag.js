@@ -1,4 +1,5 @@
 import { attachDragInput, categoryPreviewTransform, createDragGhost, frameListGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
+import { syncDroppedListScrollbar } from './list-scroll.js';
 import {
   categoryIdOf, categoryTargetAt, copyForStack, openCategoryTabAt, createCategoryHover, fadeStack, flyStackInto, followStack, landStack,
   liftStack, removeStack, returnStack,
@@ -426,6 +427,7 @@ function attachReorderDrag({
       // The haptic and the drop sound play as the item lands, not when the finger lifts.
       if (landed && placed) pulse('confirm', dropSound);
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
+      if (lists) syncDroppedListScrollbar(previous.element);
     };
     settlePrevious = settle;
     if (category) previous.element.classList.add('drop-settling');
@@ -524,6 +526,7 @@ function attachReorderDrag({
     const settle = () => {
       if (--remaining > 0) return;
       for (const card of cards) card.classList.remove(placeholder);
+      if (lists) syncDroppedListScrollbar(element);
       pulse('confirm', dropSound);
     };
     settleDragGhost(previous.ghost, element.getBoundingClientRect(), reducedMotion, () => { removeDragGhost(previous.ghost); settle(); });

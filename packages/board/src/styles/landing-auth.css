@@ -418,6 +418,28 @@
 .signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:var(--radius-control); font-size:var(--text-lg) }
 .signin-form input.auth-code-input { font-size:var(--text-xl); font-variant-numeric:tabular-nums; letter-spacing:.22em; text-align:center }
 .signin-note { margin-top:var(--space-4); font-size:var(--text-sm) }
+.auth-verified {
+  display:flex; flex-direction:column; align-items:center; text-align:center;
+  padding-block:var(--space-10) var(--space-8)
+}
+.auth-verified-mark {
+  position:relative; display:grid; place-items:center; width:52px; height:52px; margin-bottom:var(--space-5);
+  border-radius:var(--radius-control); background:var(--success); color:var(--success-ink)
+}
+.auth-verified-mark svg { width:26px; height:26px; stroke-width:2.6 }
+.auth-verified h1 { margin:0 0 var(--space-2) }
+.auth-verified .signin-hint { margin:0 }
+@media(prefers-reduced-motion:no-preference) {
+  .auth-verified-mark { animation:auth-verified-pop 460ms var(--ease) both }
+  .auth-verified-mark::after {
+    content:""; position:absolute; inset:-1px; border:1.5px solid var(--success); border-radius:var(--radius-control);
+    animation:check-ripple 480ms 80ms var(--ease) both
+  }
+  .auth-verified-mark path { stroke-dasharray:1; animation:check-draw 340ms 90ms ease-out both }
+  .auth-verified h1,.auth-verified .signin-hint { animation:auth-verified-copy 340ms 120ms var(--ease) both }
+}
+@keyframes auth-verified-pop { 0% { opacity:0; scale:.6 } 60% { opacity:1; scale:1.12 } 100% { opacity:1; scale:1 } }
+@keyframes auth-verified-copy { from { opacity:0; translate:0 8px } to { opacity:1; translate:0 0 } }
 @media(forced-colors:none) {
   dialog .signin-fields { --signin-autofill-background:var(--panel) }
   /* The browser's autofill background takes precedence over background-color. */

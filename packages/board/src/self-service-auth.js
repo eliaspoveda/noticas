@@ -6,6 +6,8 @@ import {
   openRecoveryCode,
 } from './account-keys.js';
 import { claimAccount } from './sign-up-claim.js';
+import { icon } from './icons.js';
+import { prefersReducedMotion, revealScreen } from './motion.js';
 
 const emailField = email => `
   <label class="field-label" for="auth-email">${t.email}</label>
@@ -246,7 +248,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
    * @param {{ leave?: any, switchTo?: any }} [options]
    */
   function createAccount(email, { leave, switchTo } = {}) {
-    render({ step: phrases.signUpStep(1, 3), title: t.createAccount, description: t.createAccountIntro,
+    render({ step: phrases.signUpStep(1, 3), title: t.createAccount,
       fields: emailField(email),
       submit: t.createAccountContinue, working: t.sendingCode, email, leave, switchTo,
       async action(fields, isCurrent) {
@@ -294,6 +296,26 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     return openSession({ ...session, user }, wrappingKey, isCurrent);
   }
 
+  // Brief confirmation after a sign-up code is accepted, before moving to password creation.
+  function showEmailVerified(client, session, email, { fromSignUp = false } = {}) {
+    panel.innerHTML = `<div class="auth-verified" role="status">
+      <span class="auth-verified-mark" aria-hidden="true">${icon('check')}</span>
+      <h1 id="auth-title" tabindex="-1">${t.emailVerifiedTitle}</h1>
+      <p class="signin-hint">${e(email)}</p>
+    </div>`;
+    const view = panel.firstElementChild;
+    view.querySelector('h1').focus();
+    const delay = prefersReducedMotion() ? 700 : 1200;
+    setTimeout(() => {
+      if (!view.isConnected) {
+        void discardSession(client.auth);
+        return;
+      }
+      firstPassword(client, session, email, { fromSignUp });
+      revealScreen(panel.firstElementChild);
+    }, delay);
+  }
+
   // The address is proved and this device holds the only session, and the account now gets its password and keys.
   function firstPassword(client, session, email, { error = '', trusted = null, fromSignUp = false } = {}) {
     const { auth } = client;
@@ -303,7 +325,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       finished = true;
       void discardSession(auth);
     }
-    const form = render({ step: fromSignUp ? phrases.signUpStep(3, 3) : '', title: t.choosePassword, description: t.choosePasswordIntro,
+    const form = render({ step: fromSignUp ? phrases.signUpStep(3, 3) : '', title: t.choosePassword,
       fields: `<input type="email" name="email" autocomplete="username" value="${e(email)}" hidden readonly>`
         + newPasswordFields({ id: 'auth-password' }),
       submit: t.createAccount, working: t.creatingAccount, email, back: finish,
@@ -396,7 +418,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
             } catch (problem) { failure = errorMessage(problem, t.signUpUnfinished); }
           }
           if (!isCurrent()) return;
-          firstPassword(client, data.session, email, { error: failure, fromSignUp: isSignUpFlow });
+          if (failure) firstPassword(client, data.session, email, { error: failure, fromSignUp: isSignUpFlow });
+          else showEmailVerified(client, data.session, email, { fromSignUp: isSignUpFlow });
           keepSession = true;
         } finally {
           // A saved session now belongs to this device.

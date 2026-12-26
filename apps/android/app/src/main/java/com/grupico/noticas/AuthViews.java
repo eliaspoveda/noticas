@@ -844,7 +844,6 @@ final class AuthViews {
             begin(() -> { showLanding.run(); return true; });
             stepLabel("Step 1 of 3");
             heading("Create account");
-            description("We’ll send an 8-digit verification code to confirm your email.");
             EditText em = email(email);
             messages();
             TextView[] submit = new TextView[1];
@@ -942,7 +941,8 @@ final class AuthViews {
                     org.json.JSONObject session = r.optJSONObject("session");
                     if (session == null) { setAlert("Something went wrong. Try again."); return; }
                     if (recovering && r.optBoolean("hasPasswordKey")) choosePassword(session, email, r.optBoolean("trustedDevice"));
-                    else firstPassword(session, email, null, isSignUpFlow);
+                    else if (!recovering) emailVerified(session, email, isSignUpFlow);
+                    else firstPassword(session, email, null, false);
                 });
             };
             submit[0] = primary("Verify code", go);
@@ -998,13 +998,73 @@ final class AuthViews {
             };
         }
 
+        /** Brief animated confirmation after a sign-up code is accepted, before moving to password creation. */
+        void emailVerified(org.json.JSONObject session, String email, boolean fromSignUp) {
+            final boolean[] discarded = {false};
+            Runnable discard = () -> {
+                if (discarded[0]) return;
+                discarded[0] = true;
+                listener.call("step", json("type", "discard", "session", session), r -> {});
+            };
+            begin(() -> { discard.run(); signIn(email, null); return true; });
+            View screen = host.getChildAt(0);
+            LinearLayout box = new LinearLayout(ctx);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.setPadding(0, dp(40), 0, dp(32));
+
+            NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "check", 26f, p.background);
+            mark.setBackground(UiStyle.controlBox(ctx, p, p.success, 0, 0f));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(52), dp(52));
+            mlp.bottomMargin = dp(20);
+            box.addView(mark, mlp);
+
+            heading = new TextView(ctx);
+            heading.setText("Email verified");
+            heading.setTypeface(fonts.bold);
+            heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+            heading.setTextColor(p.foreground);
+            heading.setGravity(Gravity.CENTER);
+            heading.setIncludeFontPadding(false);
+            heading.setFocusable(true);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.bottomMargin = dp(8);
+            box.addView(heading, hlp);
+
+            TextView addr = hintText(email, 13, p.muted);
+            addr.setGravity(Gravity.CENTER);
+            box.addView(addr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            form.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            mark.setAlpha(0f);
+            mark.setScaleX(0.6f);
+            mark.setScaleY(0.6f);
+            mark.animate().alpha(1f).scaleX(1.1f).scaleY(1.1f).setDuration(260L).setInterpolator(UiStyle.EASE)
+                    .withEndAction(() -> mark.animate().scaleX(1f).scaleY(1f).setDuration(180L).setInterpolator(UiStyle.EASE).start())
+                    .start();
+            heading.setAlpha(0f);
+            heading.setTranslationY(dp(8));
+            heading.animate().alpha(1f).translationY(0f).setStartDelay(100L).setDuration(300L).setInterpolator(UiStyle.EASE).start();
+            addr.setAlpha(0f);
+            addr.setTranslationY(dp(8));
+            addr.animate().alpha(1f).translationY(0f).setStartDelay(140L).setDuration(300L).setInterpolator(UiStyle.EASE).start();
+
+            finish();
+            box.postDelayed(() -> {
+                if (host.getChildAt(0) != screen) {
+                    discard.run();
+                    return;
+                }
+                firstPassword(session, email, null, fromSignUp);
+            }, 1200L);
+        }
+
         /** firstPassword: a verified sign-up that has no password yet. */
         void firstPassword(org.json.JSONObject session, String email, String error, boolean fromSignUp) {
             Runnable leave = leaving(session, email);
             begin(() -> { leave.run(); return true; });
             if (fromSignUp) stepLabel("Step 3 of 3");
             heading("Choose your password");
-            description("Your email is verified. Your password encrypts your tasks and notes, so not even Noticas can read them. A passphrase or password manager works best.");
             EditText[] pw = newPasswords("Password");
             messages();
             setAlert(error);

@@ -312,7 +312,6 @@ export const copy = {
   landingHeadline: ['A ', 'private', ' board\nfor tasks and notes.'],
   landingWords: ['private', 'beautiful', 'fun'],
   landingHeadlineText: 'A private, beautiful and fun board for tasks and notes.',
-  createAccountIntro: 'We’ll send an 8-digit verification code to confirm your email.',
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {
     label: 'A Noticas board with lists of tasks and notes.',
@@ -390,8 +389,8 @@ export const copy = {
   passwordTooWeak: 'Choose a stronger password.', samePassword: 'Choose a different password from your current one.',
   resetSessionExpired: 'This password reset has expired. Return to sign in and request a new code.',
   emailVerified: 'Email verified. Sign in to open your workspace.',
+  emailVerifiedTitle: 'Email verified',
   choosePassword: 'Choose your password',
-  choosePasswordIntro: 'Your email is verified. Your password encrypts your tasks and notes, so not even Noticas can read them. A passphrase or password manager works best.',
   signUpUnfinished: 'Couldn’t finish creating your account. Check your connection and try again.',
   passwordUpdated: 'Password updated. Sign in with your new password.',
   newPasswordTrustedIntro: 'This device can recover your tasks and notes when you reset your password.',

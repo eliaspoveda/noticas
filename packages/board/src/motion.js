@@ -20,7 +20,8 @@ export function prefersReducedMotion() {
 export function scrollToOpened(section, heading, scroller) {
   const view = scroller.getBoundingClientRect();
   const overflow = section.getBoundingClientRect().bottom - view.bottom;
-  const delta = Math.min(overflow, heading.getBoundingClientRect().top - view.top);
+  const clear = parseFloat(globalThis.getComputedStyle?.(scroller).scrollPaddingTop ?? '') || 0;
+  const delta = Math.min(overflow, heading.getBoundingClientRect().top - view.top - clear);
   if (delta > 0) scroller.scrollBy({ top: delta, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 }
 

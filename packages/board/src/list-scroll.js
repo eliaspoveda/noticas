@@ -13,6 +13,8 @@ const forcedColorsNoneQuery = globalThis.matchMedia?.('(forced-colors: none)');
 const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (pointer: coarse)');
 /** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
 const touchScrollTimers = new WeakMap();
+// The space between a list's header and its first card (--space-2).
+const HEADER_GAP = 8;
 const TOUCH_SCROLLBAR_HIDE_MS = 600;
 const SCROLLBAR_FADE_IN_MS = 150;
 const SCROLLBAR_FADE_OUT_MS = 200;
@@ -422,6 +424,9 @@ function measureListScroll(body) {
 }
 
 function applyListScroll({ list, control, scrollTop, limit }) {
+  // The header's shadow comes in as the list scrolls, and is whole once the first card reaches the header.
+  const shadow = String(Math.min(1, Math.max(0, scrollTop) / HEADER_GAP));
+  if ((list.style.getPropertyValue('--list-head-shadow') || '0') !== shadow) list.style.setProperty('--list-head-shadow', shadow);
   if (control) control.value = Math.round(scrollTop);
   if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
 }

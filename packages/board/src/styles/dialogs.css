@@ -1180,7 +1180,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head:not(:has(.list-title-input)) { cursor:grab }
   /* The name's row lights under the pointer, as a button does, so it reads as the handle that moves the list. Not
      over Add or the menu, which light up themselves and don't move it. The title and Add share one header surface,
-     joined directly to the cards below by a hairline divider. */
+     a card apart from the ones below. */
   .list-head {
     isolation:isolate; margin-block-start:var(--space-2-5); padding-block-start:0;
     background:var(--surface-quiet); border-radius:var(--radius-card)
@@ -1211,7 +1211,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }
   /* On wider screens, Android tablets included, Add is a compact labelled row under the name,
-     sharing the header's surface and meeting the cards below at a divider. */
+     sharing the header's surface. */
   .list-head>.task-add-button {
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
@@ -1220,19 +1220,25 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--accent-text) }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0; border-radius:inherit }
-  .list-body { margin-block-start:0 }
   .new-list-setup,.list-empty-hint { margin-block-start:var(--space-2) }
-  .list:has(>.list-body .list-card>:not([hidden]),>.list-body .completed-section[data-undrawn],>.list-body .completed-drag-source,>.list-body .completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))>.list-head {
-    border-end-start-radius:0; border-end-end-radius:0; border-block-end:1px solid var(--panel-line)
+  /* The list starts behind the header's rounded corners, so cards scrolled under it show around them uncropped. The gap
+     between the header and the first card is the cards' own, and scrolls with them. */
+  .list-body { margin-block-start:calc(-1 * var(--radius-card)); scroll-padding-top:calc(var(--radius-card) + var(--space-2)) }
+  .list-content { padding-block-start:var(--radius-card) }
+  .list:has(>.list-body .list-card>:not([hidden]),>.list-body .completed-section[data-undrawn],>.list-body .completed-drag-source,>.list-body .completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))>.list-body>.list-content {
+    padding-block-start:calc(var(--radius-card) + var(--space-2))
   }
-  .task-list:not(:has(>.list-card>:not([hidden]))) ~ .completed-section-container {
-    border-start-start-radius:0; border-start-end-radius:0
-  }
-  .task-list>.list-card:has(>:not([hidden])):not(.list-card:has(>:not([hidden])) ~ .list-card) {
-    border-start-start-radius:0; border-start-end-radius:0;
-    &>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before,
-    &>.task-draft:nth-child(1 of :not([hidden]))>.task>.task-highlight::before,
-    &>.note>.task-highlight { border-start-start-radius:0; border-start-end-radius:0 }
+  .list-scrollbar-track { inset-block-start:var(--radius-card) }
+  .list-body::-webkit-scrollbar-track { margin-block-start:var(--radius-card) }
+  /* The header casts a soft shadow on the cards under it, as strong as the list is scrolled (list-scroll.js). It follows
+     the header's corners and is cut off at its sides. With square corners it starts past them, so it is even from edge
+     to edge. */
+  .list-head { z-index:1 }
+  .list-head::after {
+    --shadow-overhang:max(0px,calc(var(--space-3) - 12 * var(--radius-card)));
+    content:''; position:absolute; inset:0 calc(-1 * var(--shadow-overhang)); border-radius:inherit; pointer-events:none;
+    clip-path:inset(0 var(--shadow-overhang) calc(-1 * var(--space-3)));
+    box-shadow:0 2px 5px light-dark(rgb(0 0 0 / 14%),rgb(0 0 0 / 50%)); opacity:var(--list-head-shadow,0)
   }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */

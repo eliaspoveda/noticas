@@ -3,9 +3,16 @@
 // transaction callbacks so promises never hang, and resets caches if `globalThis.indexedDB` changes.
 
 /**
- * @param {{ database: string, storeName: string, busyMessage: string, keepOpen?: boolean }} options
+ * @param {{
+ *   database: string,
+ *   storeName: string,
+ *   busyMessage: string,
+ *   keepOpen?: boolean,
+ *   version?: number,
+ *   onUpgrade?: (db: IDBDatabase, tx: IDBTransaction, oldVersion: number) => void,
+ * }} options
  */
-export function createIdbStore({ database, storeName, busyMessage, keepOpen = true }) {
+export function createIdbStore({ database, storeName, busyMessage, keepOpen = true, version = 1, onUpgrade }) {
   /** @type {IDBFactory | null} */
   let cachedFactory = null;
   /** @type {IDBDatabase | null} */
@@ -25,17 +32,18 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
 
   /**
    * @param {IDBDatabase} db
+   * @param {string | string[]} stores
    * @param {IDBTransactionMode} mode
-   * @param {(store: IDBObjectStore) => any} run
+   * @param {(target: any) => any} run
    * @param {(value: any) => void} resolve
    * @param {(err: any) => void} reject
    */
-  function runOn(db, mode, run, resolve, reject) {
+  function runOn(db, stores, mode, run, resolve, reject) {
     let tx;
     let request;
     try {
-      tx = db.transaction(storeName, mode);
-      request = run(tx.objectStore(storeName));
+      tx = db.transaction(stores, mode);
+      request = run(Array.isArray(stores) ? tx : tx.objectStore(stores));
     } catch (error) {
       if (!keepOpen) db.close();
       reject(error);
@@ -53,13 +61,14 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
 
   /**
    * @param {IDBFactory} factory
+   * @param {string | string[]} stores
    * @param {IDBTransactionMode} mode
-   * @param {(store: IDBObjectStore) => any} run
+   * @param {(target: any) => any} run
    * @returns {Promise<any>}
    */
-  function openAndRun(factory, mode, run) {
+  function openAndRun(factory, stores, mode, run) {
     return new Promise((resolve, reject) => {
-      const start = db => runOn(db, mode, run, resolve, reject);
+      const start = db => runOn(db, stores, mode, run, resolve, reject);
       if (keepOpen && cachedDb) {
         start(cachedDb);
         return;
@@ -74,8 +83,12 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
         opening = true;
         waiters = currentWaiters;
       }
-      const open = factory.open(database, 1);
-      open.onupgradeneeded = () => open.result.createObjectStore(storeName);
+      const open = factory.open(database, version);
+      open.onupgradeneeded = event => {
+        const db = open.result;
+        if (onUpgrade) onUpgrade(db, /** @type {IDBTransaction} */ (open.transaction), event.oldVersion);
+        else if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName);
+      };
       open.onerror = () => {
         if (keepOpen) {
           opening = false;
@@ -116,21 +129,31 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
   }
 
   /**
+   * @param {string | string[]} stores
    * @param {IDBTransactionMode} mode
-   * @param {(store: IDBObjectStore) => any} run
+   * @param {(target: any) => any} run
    * @returns {Promise<any>}
    */
-  function transaction(mode, run) {
+  function transactionOn(stores, mode, run) {
     const factory = indexedDB;
     syncFactory(factory);
-    return openAndRun(factory, mode, run).catch(error => {
+    return openAndRun(factory, stores, mode, run).catch(error => {
       if (keepOpen && error instanceof Error && error.name === 'InvalidStateError') {
         cachedDb = null;
-        return openAndRun(factory, mode, run);
+        return openAndRun(factory, stores, mode, run);
       }
       throw error;
     });
   }
 
-  return { transaction };
+  /**
+   * @param {IDBTransactionMode} mode
+   * @param {(store: IDBObjectStore) => any} run
+   * @returns {Promise<any>}
+   */
+  function transaction(mode, run) {
+    return transactionOn(storeName, mode, run);
+  }
+
+  return { transaction, transactionOn };
 }

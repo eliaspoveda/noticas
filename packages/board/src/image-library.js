@@ -396,17 +396,24 @@ export function createImageLibrary({
     let copied;
     try { copied = kept(); } catch { copied = new Map(); }
     if (!copied.size) return copied;
-    const here = new Set((await store.list()).map(entry => entry.id));
+    const here = store.hasMany
+      ? await store.hasMany([...copied.keys()])
+      : new Set((await store.list()).map(entry => entry.id));
+    const toStore = [];
     for (const [id, { image, folders }] of copied) {
       if (isStarterImage(image) || here.has(id)) continue;
       try {
         for (const folder of folders) {
           const file = await filesOf(folder)?.download(id);
           if (!file) continue;
-          await store.put(id, (await decryptImage(image, file)).buffer, false);
+          toStore.push({ id, bytes: (await decryptImage(image, file)).buffer, pending: false });
           break;
         }
       } catch { /* Tried again at the next collection, while the server still has it. */ }
+    }
+    if (toStore.length) {
+      if (store.putMany) await store.putMany(toStore);
+      else for (const entry of toStore) await store.put(entry.id, entry.bytes, entry.pending);
     }
     return copied;
   }
@@ -420,15 +427,16 @@ export function createImageLibrary({
       await folder.remove(remove);
       void usage();
     }
-    const here = new Set((await store.list()).map(entry => entry.id));
-    let lost = false;
-    for (const id of missing) {
-      if (!here.has(id)) continue;
-      await store.setPending(id, true);
+    const here = store.hasMany
+      ? await store.hasMany(missing)
+      : new Set((await store.list()).map(entry => entry.id));
+    const toMark = missing.filter(id => here.has(id));
+    if (toMark.length) {
+      if (store.setPendingMany) await store.setPendingMany(toMark, true);
+      else for (const id of toMark) await store.setPending(id, true);
       hasPending = true;
-      lost = true;
     }
-    return lost;
+    return toMark.length > 0;
   }
 
   /**
@@ -585,15 +593,21 @@ export function createImageLibrary({
     if (files && online()) {
       try { onServer = new Set((await files.list()).map(file => file.id)); } catch { /* Offer them all. */ }
     }
+    /** @type {Map<string, boolean>} */
+    const existing = new Map();
+    if (store.list) {
+      for (const entry of await store.list().catch(() => [])) existing.set(entry.id, entry.pending);
+    }
+    const toMark = [];
+    const toStore = [];
     for (const [id, read] of pictures) {
       const known = find(id);
       if (known && isStarterImage(known)) continue;
       try {
         const lacking = !onServer?.has(id);
-        const kept = await store.get(id).catch(() => undefined);
-        if (kept) {
-          if (lacking && !kept.pending) {
-            await store.setPending(id, true);
+        if (existing.has(id)) {
+          if (lacking && !existing.get(id)) {
+            toMark.push(id);
             hasPending = true;
           }
           continue;
@@ -601,10 +615,18 @@ export function createImageLibrary({
         const bytes = await read();
         // Only a JPEG, as Noticas saves them.
         if (bytes[0] === 0xff && bytes[1] === 0xd8) {
-          await store.put(id, bytes.buffer, lacking);
+          toStore.push({ id, bytes: bytes.buffer, pending: lacking });
           if (lacking) hasPending = true;
         }
       } catch { /* The other pictures are still restored. */ }
+    }
+    if (toMark.length) {
+      if (store.setPendingMany) await store.setPendingMany(toMark, true);
+      else for (const id of toMark) await store.setPending(id, true);
+    }
+    if (toStore.length) {
+      if (store.putMany) await store.putMany(toStore);
+      else for (const entry of toStore) await store.put(entry.id, entry.bytes, entry.pending);
     }
     failed.clear();
     await upload();

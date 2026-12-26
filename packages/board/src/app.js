@@ -2943,7 +2943,7 @@ function showMenu(kind, id, trigger, point) {
     const manageListsItem = kind === 'list' && narrow.matches
       ? button('list.manage', t.manageLists, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
       : '';
-    el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, 'edit', '', attrs))
+    el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? t.renameList : t.renameCategory, 'edit', '', attrs))
       + archive + shareCategory + manageCategoriesItem
       + listShareItem
       + (kind === 'list' && destinationCategories(null).filter(cat => cat.id !== state.selectedId).length && compactCategories()
@@ -3224,36 +3224,6 @@ function openListReorder({ haptic = true } = {}) {
   trackOverlayHistory();
   if (haptic) pulse('pickup');
   return true;
-}
-function renameListDialog(id, returnTo) {
-  const cat = current();
-  const list = cat?.lists.find(item => item.id === id);
-  if (!list) return;
-  const field = `<input id="dialog-name" type="text" maxlength="${LIST_NAME_LIMIT}" value="${e(list.name)}" required autofocus
-    autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.listName}" placeholder="${t.listName}">
-    ${workspaceLimitHTML}`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-    <button class="primary-button" type="submit">${t.save}</button>`;
-  openDialog(compactDialogHTML(t.renameList, field, actions, { form: true }), returnTo);
-  const input = dialog.querySelector('#dialog-name');
-  input.setSelectionRange(input.value.length, input.value.length);
-  dialogDirty = () => input.value.trim() !== list.name;
-  input.addEventListener('input', () => input.setCustomValidity(''));
-  dialog.querySelector('form').addEventListener('submit', event => {
-    event.preventDefault();
-    const name = input.value.trim();
-    if (!name) return;
-    if (!hasListTitleText(name)) {
-      input.setCustomValidity(t.listNameNeedsText);
-      input.reportValidity();
-      return;
-    }
-    if (name !== list.name) {
-      if (!dispatch({ type: 'list.rename', categoryId: cat.id, listId: id, name }, { message: p.renamed(name) })) return;
-    }
-    closeDialog(true);
-    if (categoryManager.open) renderCategoryManager(id, 'list.rename-dialog');
-  });
 }
 function cancelDialogMotion() {
   dialogMotion.cancel();
@@ -3734,44 +3704,64 @@ function settleCategoryAddButtons() {
   }));
 }
 
-function newListPage(categoryId, trigger) {
+function listNamePage({ categoryId, list = null, trigger }) {
   activeInlineEdit?.();
   const cat = state.categories.find(c => c.id === categoryId);
+  const isRename = Boolean(list);
+  const label = isRename ? t.renameList : t.newList;
   const heading = cat
-    ? `<span>${t.newList} in</span><span class="new-list-category">${categoryIconHTML(cat)}<span>${e(cat.name)}</span></span>`
-    : t.newList;
+    ? `<span>${label} in</span><span class="new-list-category">${categoryIconHTML(cat)}<span>${e(cat.name)}</span></span>`
+    : label;
+  const initial = isRename ? list.name : '';
   openDialog(`<form class="new-list-page">
     <header class="new-list-header">
       <h2 id="dialog-title" class="new-list-heading">${heading}</h2>
     </header>
     <div class="new-list-body">
       <label class="sr-only" for="new-list-name">${t.listName}</label>
-      <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" placeholder="${e(t.listName)}" required autofocus
+      <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" value="${e(initial)}" placeholder="${e(t.listName)}" required autofocus
         autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
       ${workspaceLimitHTML}
     </div>
     <footer class="new-list-footer">
-      <button class="fullscreen-primary-action" type="submit" disabled>${t.create}</button>
+      <button class="fullscreen-primary-action" type="submit" disabled>${isRename ? t.saveTask : t.create}</button>
     </footer>
   </form>`, trigger);
   const form = dialog.querySelector('form');
   const input = form.querySelector('input');
-  const create = form.querySelector('[type="submit"]');
+  const submit = form.querySelector('[type="submit"]');
+  if (isRename) input.setSelectionRange(input.value.length, input.value.length);
   const swipeEvents = new AbortController();
   attachSheetSwipe(dialog, dialog, { signal: swipeEvents.signal, dismiss: () => dismissDialog() });
   dialog.addEventListener('close', () => swipeEvents.abort(), { once: true });
-  dialogDirty = () => Boolean(input.value.trim());
+  dialogDirty = () => (isRename ? input.value.trim() !== initial : Boolean(input.value.trim()));
   input.addEventListener('input', () => {
     input.setCustomValidity('');
-    create.disabled = !input.value.trim();
+    const value = input.value.trim();
+    submit.disabled = !value || (isRename && value === initial);
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const name = input.value.trim();
     if (!name) return;
+    if (isRename && name === initial) {
+      dismissDialog(true);
+      return;
+    }
     if (!hasListTitleText(name)) {
       input.setCustomValidity(t.listNameNeedsText);
       input.reportValidity();
+      return;
+    }
+    if (isRename) {
+      if (!dispatch({ type: 'list.rename', categoryId, listId: list.id, name }, { message: p.renamed(name) })) return;
+      if (categoryManager.open) {
+        renderCategoryManager();
+        dialogReturn = categoryManager.querySelector(`[data-managed-list="${list.id}"] [data-action="list.rename-dialog"]`) || managerCloseButton();
+      } else {
+        dialogReturn = listTab(list.id) || document.querySelector(listMenuSelector(list.id));
+      }
+      dismissDialog(true);
       return;
     }
     const listId = uid();
@@ -3788,6 +3778,17 @@ function newListPage(categoryId, trigger) {
     animateArrival(document.getElementById(`board-list-${listId}`), { delay: 160, inert: true });
     playSound('listAdd', 160);
   });
+}
+
+function newListPage(categoryId, trigger) {
+  listNamePage({ categoryId, trigger });
+}
+
+function renameListPage(listId, trigger) {
+  const cat = current();
+  const list = cat?.lists.find(item => item.id === listId);
+  if (!cat || !list) return;
+  listNamePage({ categoryId: cat.id, list, trigger });
 }
 
 function addList(trigger) {
@@ -3873,12 +3874,10 @@ function editListTitle(listId, { added = false } = {}) {
         renderApp();
         return;
       }
-      if (cancel || escape || (submit && compactCategories())) {
+      if (cancel || escape) {
         const nextTitle = document.querySelector(`[data-list="${listId}"] .list-title-drag`);
-        const nextMenu = document.querySelector(listMenuSelector(listId));
-        const focus = compactCategories() ? nextMenu : nextTitle;
-        if (escape) focusQuietly(focus);
-        else focus?.focus({ preventScroll: true });
+        if (escape) focusQuietly(nextTitle);
+        else nextTitle?.focus({ preventScroll: true });
       }
       return;
     }
@@ -3904,10 +3903,9 @@ function editListTitle(listId, { added = false } = {}) {
     events.abort();
     input.replaceWith(title);
     setup?.remove();
-    if (cancel || escape || (submit && compactCategories())) {
-      const focus = compactCategories() ? menuButton : title;
-      if (escape) focusQuietly(focus);
-      else focus.focus({ preventScroll: true });
+    if (cancel || escape) {
+      if (escape) focusQuietly(title);
+      else title.focus({ preventScroll: true });
     }
   }
 
@@ -3915,7 +3913,7 @@ function editListTitle(listId, { added = false } = {}) {
   title.replaceWith(input);
   const events = watchInlineEdit([input], finish);
   // On a board, Add list makes a list at once and names it in place, with a button that finishes naming it.
-  const setup = added && !compactCategories() ? newListSetup(list, input, events, finish) : null;
+  const setup = added ? newListSetup(list, input, events, finish) : null;
   showList(listId, { animate: added });
   if (added) {
     if (!narrow.matches) boardNavigation?.reveal(list);
@@ -5882,8 +5880,11 @@ document.addEventListener('click', event => {
       addList(target);
       break;
     case 'list.manage': openListReorder({ haptic: false }); break;
-    case 'list.rename': editListTitle(id); break;
-    case 'list.rename-dialog': renameListDialog(id, target); break;
+    case 'list.rename':
+      if (compactCategories()) renameListPage(id, target);
+      else editListTitle(id);
+      break;
+    case 'list.rename-dialog': renameListPage(id, target); break;
     case 'list.share': showShare(id, target); break;
     case 'category.share': {
       const trigger = menu?.trigger || target;

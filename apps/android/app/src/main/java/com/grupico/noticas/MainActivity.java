@@ -511,11 +511,6 @@ public final class MainActivity extends Activity
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
             edgeArmed = false;
             edgeDir = 0;
-            // A press anywhere but the field finishes naming a list in place, keeping the name (watchInlineEdit).
-            if (boardAdapter != null && boardAdapter.isRenaming()
-                    && !boardAdapter.renameFieldContains(event.getRawX(), event.getRawY())) {
-                boardAdapter.finishRename(false);
-            }
         }
         return super.dispatchTouchEvent(event);
     }
@@ -594,9 +589,6 @@ public final class MainActivity extends Activity
     }
 
     private void flushPendingEditsNow() {
-        if (boardAdapter != null && boardAdapter.isRenaming()) {
-            boardAdapter.finishRename(false);
-        }
         for (Runnable flusher : new ArrayList<>(openDialogs.values())) {
             if (flusher != null) {
                 flusher.run();
@@ -3185,16 +3177,7 @@ public final class MainActivity extends Activity
         PopoverMenus.showListOptionsMenu(
                 anchor, l, board, curCatId,
                 BuildConfig.AUTHENTICATED && signedIn, accountId, palette, fonts,
-                () -> {
-                    boardAdapter.startRename(listId);
-                    // Predictive back skips onBackPressed: Back ends the rename without keeping it.
-                    if (android.os.Build.VERSION.SDK_INT >= 33 && renameBack == null) {
-                        android.window.OnBackInvokedCallback cb = () -> boardAdapter.finishRename(true);
-                        renameBack = cb;
-                        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
-                    }
-                },
+                () -> SettingsAndScreens.showRenameListScreen(this, this, curCatId, listId, listName, null),
                 () -> {
                     if (!inCat.isEmpty() && currentCategory != null) openCategorySharing(currentCategory);
                     else openListSharing(listId);
@@ -3262,29 +3245,8 @@ public final class MainActivity extends Activity
                 } : null);
     }
 
-    private Object renameBack;
-
-    @Override
-    public void onRenameFinished(String listId, String name) {
-        if (android.os.Build.VERSION.SDK_INT >= 33 && renameBack != null) {
-            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) renameBack);
-            renameBack = null;
-        }
-        if (name == null || name.isEmpty()) return;
-        JSONObject l = findListObj(listId);
-        if (l != null && name.equals(l.optString("name"))) return;
-        try {
-            dispatch(new JSONObject().put("type", "list.rename").put("id", listId).put("name", name));
-        } catch (JSONException ignored) {}
-    }
-
-    // Back first ends a list's rename without keeping it, as Escape does on the web.
     @Override
     public void onBackPressed() {
-        if (boardAdapter != null && boardAdapter.isRenaming()) {
-            boardAdapter.finishRename(true);
-            return;
-        }
         if (cancelDragForBack()) return;
         if (boardOverlay == null && authBack != null && authBack.getAsBoolean()) return;
         moveTaskToBack(true);
@@ -4730,7 +4692,7 @@ public final class MainActivity extends Activity
         if (!started) return true;
         if (touching || carry != null || !hasWindowFocus()) return false;
         if (android.os.SystemClock.uptimeMillis() - lastTouchAt < 450L) return false;
-        if (boardAdapter != null && (boardAdapter.isRenaming() || boardAdapter.isListScrolling())) return false;
+        if (boardAdapter != null && boardAdapter.isListScrolling()) return false;
         if (getCurrentFocus() instanceof android.widget.EditText) return false;
         return boardRecycler == null || boardRecycler.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
     }

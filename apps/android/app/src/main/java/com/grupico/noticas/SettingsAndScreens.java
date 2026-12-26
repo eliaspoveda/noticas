@@ -1493,6 +1493,10 @@ final class SettingsAndScreens {
     static void showNewListScreen(Context ctx, Host host, String categoryId, Runnable onCreated) {
         NewListScreen.showNewListScreen(ctx, host, categoryId, onCreated);
     }
+    static void showRenameListScreen(
+            Context ctx, Host host, String categoryId, String listId, String currentName, Runnable onRenamed) {
+        NewListScreen.showRenameListScreen(ctx, host, categoryId, listId, currentName, onRenamed);
+    }
 
     // =========================================================================
     // SHARED ROW / INPUT HELPERS

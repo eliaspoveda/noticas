@@ -70,6 +70,18 @@ final class NewListScreen {
     }
 
     static void showNewListScreen(Context ctx, Host host, String categoryId, Runnable onCreated) {
+        showListNameSheet(ctx, host, categoryId, null, null, onCreated);
+    }
+
+    static void showRenameListScreen(
+            Context ctx, Host host, String categoryId, String listId, String currentName, Runnable onRenamed) {
+        showListNameSheet(ctx, host, categoryId, listId, currentName, onRenamed);
+    }
+
+    private static void showListNameSheet(
+            Context ctx, Host host, String categoryId, String listId, String currentName, Runnable onDone) {
+        boolean isRename = listId != null;
+        String initial = isRename && currentName != null ? currentName : "";
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
         KeyboardBottomSheet kbs = new KeyboardBottomSheet(ctx, p);
@@ -80,7 +92,7 @@ final class NewListScreen {
         String catIcon = "folder";
         JSONObject board = host.currentBoard();
         JSONArray cats = board != null ? board.optJSONArray("categories") : null;
-        if (cats != null) {
+        if (cats != null && categoryId != null) {
             for (int i = 0; i < cats.length(); i++) {
                 JSONObject c = cats.optJSONObject(i);
                 if (c != null && categoryId.equals(c.optString("id"))) {
@@ -91,7 +103,7 @@ final class NewListScreen {
             }
         }
 
-        // Header: "New list in" + category badge
+        // Header: "New list in" / "Rename list in" + category badge
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -101,8 +113,9 @@ final class NewListScreen {
         heading.setOrientation(LinearLayout.HORIZONTAL);
         heading.setGravity(Gravity.CENTER_VERTICAL);
 
+        String label = isRename ? "Rename list" : "New list";
         TextView titleView = new TextView(ctx);
-        titleView.setText(catName.isEmpty() ? "New list" : "New list in");
+        titleView.setText(catName.isEmpty() ? label : label + " in");
         titleView.setTypeface(fonts.medium);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         titleView.setTextColor(p.muted);
@@ -134,7 +147,7 @@ final class NewListScreen {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
 
-        EditText nameInput = styledInput(ctx, p, fonts, "List name", "",
+        EditText nameInput = styledInput(ctx, p, fonts, "List name", initial,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
         nameInput.setHintTextColor(p.quietText);
@@ -145,10 +158,11 @@ final class NewListScreen {
         nameInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
         nameInput.setBackground(null);
         nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        if (!initial.isEmpty()) nameInput.setSelection(initial.length());
         body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.addView(body);
 
-        // Footer: Create action at bottom right
+        // Footer: Create / Save action at bottom right
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -156,43 +170,57 @@ final class NewListScreen {
         footer.setClipToPadding(false);
         footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
 
-        Button createBtn = UiStyle.addSheetPrimaryButton(footer, "Create", p, fonts);
-        Runnable syncCreate = () -> {
-            boolean ok = !nameInput.getText().toString().trim().isEmpty();
-            createBtn.setEnabled(ok);
-            createBtn.setAlpha(ok ? 1f : .4f);
+        Button submitBtn = UiStyle.addSheetPrimaryButton(footer, isRename ? "Save" : "Create", p, fonts);
+        Runnable syncSubmit = () -> {
+            String trimmed = nameInput.getText().toString().trim();
+            boolean ok = !trimmed.isEmpty() && (!isRename || !trimmed.equals(initial));
+            submitBtn.setEnabled(ok);
+            submitBtn.setAlpha(ok ? 1f : .4f);
         };
-        syncCreate.run();
+        syncSubmit.run();
         nameInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) { syncCreate.run(); }
+            @Override public void afterTextChanged(Editable s) { syncSubmit.run(); }
         });
 
-        Runnable create = () -> {
+        Runnable submit = () -> {
             String name = nameInput.getText().toString().trim();
             if (name.isEmpty()) return;
-            String listId = java.util.UUID.randomUUID().toString();
+            if (isRename && name.equals(initial)) {
+                kbs.slideAway();
+                return;
+            }
             try {
-                host.showListWhenAdded(listId);
-                host.dispatch(new JSONObject()
-                        .put("type", "list.add")
-                        .put("categoryId", categoryId)
-                        .put("id", listId)
-                        .put("name", name));
-                if (onCreated != null) onCreated.run();
+                if (isRename) {
+                    host.dispatch(new JSONObject()
+                            .put("type", "list.rename")
+                            .put("id", listId)
+                            .put("name", name));
+                } else {
+                    String newListId = java.util.UUID.randomUUID().toString();
+                    host.showListWhenAdded(newListId);
+                    host.dispatch(new JSONObject()
+                            .put("type", "list.add")
+                            .put("categoryId", categoryId)
+                            .put("id", newListId)
+                            .put("name", name));
+                }
+                if (onDone != null) onDone.run();
             } catch (JSONException ignored) {}
             kbs.slideAway();
         };
-        createBtn.setOnClickListener(v -> create.run());
+        submitBtn.setOnClickListener(v -> submit.run());
         nameInput.setOnEditorActionListener((v, actionId, ev) -> {
-            create.run();
+            submit.run();
             return true;
         });
         sheet.addView(footer);
 
         kbs.setOnCloseRequest(() -> {
-            if (!nameInput.getText().toString().trim().isEmpty()) {
+            String trimmed = nameInput.getText().toString().trim();
+            boolean dirty = isRename ? !trimmed.equals(initial) : !trimmed.isEmpty();
+            if (dirty) {
                 UiStyle.showDiscardDialog(ctx, p, fonts,
                         "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard",
                         kbs::slideAway);

@@ -816,7 +816,7 @@ final class CategoryAndListManagerScreens {
                     NoticasIcons.IconView shIcon = new NoticasIcons.IconView(ctx, "people", 15f, p.muted);
                     edit.addView(shIcon, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
                 }
-                edit.setOnClickListener(v -> showRenameListDialog(ctx, host, categoryId, listId, listName, refreshSelf));
+                edit.setOnClickListener(v -> showRenameListScreen(ctx, host, categoryId, listId, listName, refreshSelf));
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 elp.rightMargin = UiStyle.dp(ctx, 8);
                 row.addView(edit, elp);
@@ -859,82 +859,6 @@ final class CategoryAndListManagerScreens {
                 () -> showNewListScreen(ctx, host, categoryId, refreshSelf));
 
         return wrap;
-    }
-
-    private static void showRenameListDialog(
-            Context ctx, Host host, String categoryId, String listId, String currentName, Runnable refreshSelf) {
-        ThemePalette p = host.palette();
-        UiStyle.Fonts fonts = host.fonts();
-        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
-        Dialog dlg = cd.dialog;
-        LinearLayout box = cd.root;
-
-        TextView title = new TextView(ctx);
-        title.setText("Rename list");
-        title.setTypeface(fonts.bold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTextColor(p.foreground);
-        title.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
-        box.addView(title);
-
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 3), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        EditText input = UiStyle.styledInput(ctx, p, fonts, "List name", currentName,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        body.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 42)));
-        box.addView(body);
-
-        box.addView(UiStyle.lineView(ctx, p.selection));
-
-        LinearLayout actions = new LinearLayout(ctx);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        actions.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
-
-        Button cancel = new Button(ctx);
-        cancel.setText("Cancel");
-        UiStyle.styleTextButton(cancel, ctx, p, p.foreground, fonts);
-        cancel.setBackground(UiStyle.pressedControl(ctx, p));
-        cancel.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
-        cancel.setMinHeight(UiStyle.dp(ctx, 44));
-        cancel.setMinimumHeight(UiStyle.dp(ctx, 44));
-        cancel.setOnClickListener(v -> dlg.dismiss());
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.rightMargin = UiStyle.dp(ctx, 8);
-        actions.addView(cancel, clp);
-
-        Runnable save = () -> {
-            String next = input.getText().toString().trim();
-            if (next.isEmpty()) return;
-            if (!next.equals(currentName)) {
-                try {
-                    host.dispatch(new JSONObject()
-                            .put("type", "list.rename")
-                            .put("id", listId)
-                            .put("name", next));
-                    refreshSelf.run();
-                } catch (JSONException ignored) {}
-            }
-            dlg.dismiss();
-        };
-
-        Button saveBtn = new Button(ctx);
-        saveBtn.setText("Save");
-        UiStyle.stylePrimaryButton(saveBtn, ctx, p, fonts);
-        saveBtn.setMinHeight(UiStyle.dp(ctx, 44));
-        saveBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
-        saveBtn.setOnClickListener(v -> save.run());
-        input.setOnEditorActionListener((v, actionId, ev) -> { save.run(); return true; });
-        actions.addView(saveBtn);
-        box.addView(actions);
-
-        cd.show(350, 24, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        input.requestFocus();
-        input.setSelection(input.getText().length());
     }
 
     /** 350dp centered modal for creating or editing a category with live-auto-suggesting 50-icon grid. */

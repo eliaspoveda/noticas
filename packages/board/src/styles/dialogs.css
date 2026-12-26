@@ -1262,10 +1262,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-body { margin-block-start:0 }
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-content { padding-block-start:var(--space-4) }
-  /* While a list is renamed its header shows above the cards, with the usual gaps around it. */
-  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head:not(:has(.list-title-input)) { display:none }
-  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head:has(.list-title-input) { margin-block-start:var(--space-2) }
-  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
+  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head { display:none }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .sidebar { display:none }
   .category-navigation { display:flex; flex:1; min-width:0; align-self:stretch; align-items:center; gap:var(--space-2); order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }

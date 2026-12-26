@@ -121,7 +121,7 @@ export const copy = {
   workspaceUpdatedInAnotherTab: 'This tab is out of date',
   unsavedTabChanges: 'Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.',
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
-  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', newNote: 'New note', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
+  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', newNote: 'New note', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category', renameList: 'Rename list',
   categoryName: 'Category name', titlePlaceholder: 'Title', details: 'Details', description: 'Description', addDescription: 'Add description', links: 'Links',
   inlineHelp: 'Edit in place. Press Control+Enter or Escape, or click away, to save, or Enter in a title. Enter in a description starts a new line.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',

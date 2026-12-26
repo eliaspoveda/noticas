@@ -50,8 +50,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     interface Listener {
         void onListMenu(View anchor, String listId, String listName, boolean isShared);
         void onListShare(String listId);
-        /** The list named in place: name is null when cancelled, or the new name (maybe unchanged). */
-        void onRenameFinished(String listId, String name);
         /** The list's Add button; its sheet says whether it adds a task or a note. */
         void onQuickAdd(String listId);
         /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
@@ -402,13 +400,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
             h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
-        } else if (listId.equals(renamingListId)) {
-            h.tabletHead.setVisibility(View.VISIBLE);
-            if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
-                bindRenameHead(ctx, h.tabletHead, listName);
-                UiStyle.applyExactText(h.tabletHead);
-            }
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
@@ -436,103 +427,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     }
 
     private final java.util.Map<String, SingleListAdapter> pagesByList = new java.util.HashMap<>();
-
-    // A list renamed in place shows its name as a field above its cards (editListTitle), until it is finished.
-    private String renamingListId;
-    private android.widget.EditText renameField;
-
-    void startRename(String listId) {
-        renamingListId = listId;
-        int i = indexOfListOrMinus(listId);
-        if (i >= 0) notifyItemChanged(i);
-    }
-
-    boolean isRenaming() { return renamingListId != null; }
-
-    /** True when (x, y) on the screen lies in the rename field. */
-    boolean renameFieldContains(float x, float y) {
-        if (renameField == null || !renameField.isAttachedToWindow()) return false;
-        int[] loc = new int[2];
-        renameField.getLocationOnScreen(loc);
-        return x >= loc[0] && x < loc[0] + renameField.getWidth() && y >= loc[1] && y < loc[1] + renameField.getHeight();
-    }
-
-    /** Ends the rename: kept unless cancelled. */
-    void finishRename(boolean cancel) {
-        String id = renamingListId;
-        if (id == null) return;
-        android.widget.EditText field = renameField;
-        renamingListId = null;
-        renameField = null;
-        if (field != null) {
-            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
-                    field.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
-        }
-        int i = indexOfListOrMinus(id);
-        if (i >= 0) notifyItemChanged(i);
-        listener.onRenameFinished(id, cancel || field == null ? null : field.getText().toString().trim());
-    }
-
-    private int indexOfListOrMinus(String listId) {
-        for (int i = 0; i < lists.size(); i++) if (listId.equals(lists.get(i).optString("id"))) return i;
-        return -1;
-    }
-
-    private void bindRenameHead(Context ctx, LinearLayout head, String listName) {
-        // A redraw while naming keeps what was typed so far.
-        CharSequence typed = renameField != null ? renameField.getText().toString() : listName;
-        head.removeAllViews();
-        android.widget.EditText field = new android.widget.EditText(ctx);
-        field.setText(typed);
-        field.setHint("List name");
-        field.setHintTextColor(palette.quietText);
-        field.setTypeface(fonts.bold);
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        field.setTextColor(palette.foreground);
-        field.setBackground(null);
-        field.setSingleLine(true);
-        field.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
-        field.setMinHeight(UiStyle.dp(ctx, 40));
-        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
-        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            android.graphics.drawable.GradientDrawable caret = new android.graphics.drawable.GradientDrawable();
-            caret.setColor(palette.foreground);
-            caret.setSize(UiStyle.dp(ctx, 2), 1);
-            field.setTextCursorDrawable(caret);
-        }
-        field.setOnEditorActionListener((v, actionId, ev) -> {
-            if (v.getText().toString().trim().isEmpty() && !listName.isEmpty()) {
-                v.setText(listName);
-            }
-            finishRename(false);
-            return true;
-        });
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // Lined up with the cards' text: board gutter plus the card's inset, 8dp under the tabs' line.
-        flp.setMargins(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 24), 0);
-        head.addView(field, flp);
-        renameField = field;
-        field.post(() -> {
-            field.requestFocus();
-            field.setSelection(field.getText().length());
-            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
-                    ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-            // The menu that asked for this is still folding away with the focus; ask again once it has gone.
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                field.postDelayed(() -> {
-                    if (field == renameField && field.getWindowInsetsController() != null) {
-                        field.requestFocus();
-                        field.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
-                    }
-                }, 160);
-            }
-        });
-    }
 
     /** Tasks that just landed from the new-task sheet, highlighted when their rows next show (markAddedTasks). */
     private final java.util.Set<String> addedTasks = new java.util.HashSet<>();

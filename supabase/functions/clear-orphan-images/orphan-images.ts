@@ -1,7 +1,7 @@
 // Image files that belong to nobody. A shared list's pictures sit in a folder named for the list, and a list can
 // go while files are still there: its owner's account was deleted, or an editor added a picture in the moment the
 // folder was being emptied. Such files count toward no account's storage, so they are removed once a day.
-import { emptyImageFolder, IMAGE_BUCKET, type ImageBucket } from '../_shared/image-folders.ts';
+import { emptyImageFolders, IMAGE_BUCKET, type ImageBucket } from '../_shared/image-folders.ts';
 
 // The parts of the service-role client this needs.
 type Folders = { data: { folder: string }[] | null, error: { code?: string, message: string } | null };
@@ -19,10 +19,5 @@ export async function clearOrphanImages(admin: Admin) {
   const { data, error } = await admin.rpc('noticas_orphan_image_folders', { p_limit: FOLDERS_PER_RUN });
   if (error) throw new Error(`Listing the orphan image folders failed: ${error.message}`);
   const bucket = admin.storage.from(IMAGE_BUCKET);
-  const result = { folders: 0, failed: 0 };
-  for (const { folder } of data ?? []) {
-    if (await emptyImageFolder(bucket, folder)) result.folders++;
-    else result.failed++;
-  }
-  return result;
+  return emptyImageFolders(bucket, (data ?? []).map(row => row.folder));
 }

@@ -114,7 +114,7 @@ function fakeAdmin({ lists = {}, files = [], failing = {}, onDeleteUser = null }
         async list(folder, { limit }) {
           if (failing.list === folder) return { data: null, error: { message: 'Listing failed' } };
           const names = [...admin.files].filter(path => path.startsWith(`${folder}/`)).map(path => ({ name: path.slice(folder.length + 1) }));
-          return { data: names.slice(0, Math.min(limit, 2)), error: null };
+          return { data: names.slice(0, limit), error: null };
         },
         async remove(paths) {
           if (paths.some(path => path.startsWith(`${failing.remove}/`))) return { error: { message: 'Removing failed' } };
@@ -130,9 +130,10 @@ function fakeAdmin({ lists = {}, files = [], failing = {}, onDeleteUser = null }
 }
 
 test('account deletion deletes the user first, then empties only confirmed-orphaned folders', async () => {
+  const ownerFiles = Array.from({ length: 1001 }, (_, i) => `owner/${i}`);
   const admin = fakeAdmin({
     lists: { owner: ['list-a', 'list-b'], other: ['list-c'] },
-    files: ['owner/1', 'owner/2', 'owner/3', 'list-a/1', 'list-b/1', 'list-b/2', 'list-b/3', 'list-c/1', 'other/1', 'list-joined/1'],
+    files: [...ownerFiles, 'list-a/1', 'list-b/1', 'list-b/2', 'list-b/3', 'list-c/1', 'other/1', 'list-joined/1'],
   });
   const result = await deleteAccountAndImages(admin, 'owner');
   assert.equal(result.deleted, true);

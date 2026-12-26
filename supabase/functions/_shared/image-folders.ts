@@ -11,11 +11,13 @@ export const IMAGE_BUCKET = 'noticas-images';
 
 // Removes every file in one folder. Returns false when its files could not be listed or removed.
 const MAX_EMPTY_PASSES = 100;
+export const LIST_PAGE_SIZE = 1000;
+export const FOLDER_CONCURRENCY = 15;
 
 export async function emptyImageFolder(bucket: ImageBucket, folder: string) {
   let previousSignature = '';
   for (let pass = 0; pass < MAX_EMPTY_PASSES; pass++) {
-    const { data, error } = await bucket.list(folder, { limit: 1000 });
+    const { data, error } = await bucket.list(folder, { limit: LIST_PAGE_SIZE });
     if (error || !data) {
       console.error('Listing an image folder failed', error?.message);
       return false;
@@ -32,7 +34,30 @@ export async function emptyImageFolder(bucket: ImageBucket, folder: string) {
       console.error('Removing image files failed', removeError.message);
       return false;
     }
+    if (data.length < LIST_PAGE_SIZE) return true;
   }
   console.error('Removing image files exceeded pass limit');
   return false;
+}
+
+// Empties several folders with bounded concurrency. Returns how many were emptied and how many failed.
+export async function emptyImageFolders(bucket: ImageBucket, folders: string[], concurrency = FOLDER_CONCURRENCY) {
+  const result = { folders: 0, failed: 0 };
+  if (!folders.length) return result;
+  let next = 0;
+  let stopped = false;
+  const workerCount = Math.min(Math.max(1, concurrency), folders.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (!stopped && next < folders.length) {
+      const folder = folders[next++];
+      try {
+        if (await emptyImageFolder(bucket, folder)) result.folders++;
+        else result.failed++;
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
+    }
+  }));
+  return result;
 }

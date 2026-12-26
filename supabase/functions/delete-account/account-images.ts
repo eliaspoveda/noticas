@@ -2,7 +2,7 @@
 // but they are ONLY removed AFTER the account is deleted and each shared-list folder is confirmed orphaned
 // (no longer present in noticas_shared_lists). That way, a failed account deletion or a list concurrently
 // handed over to a new owner never loses its images. Anything left behind is reclaimed by clear-orphan-images.
-import { emptyImageFolder, IMAGE_BUCKET, type ImageBucket } from '../_shared/image-folders.ts';
+import { emptyImageFolders, IMAGE_BUCKET, type ImageBucket } from '../_shared/image-folders.ts';
 
 // The parts of the service-role client this needs.
 type Lists = { data: { id: string }[] | null, error: { code?: string, message: string } | null };
@@ -61,9 +61,8 @@ export async function removeAccountImages(admin: Admin, owner: string, candidate
     }
   }
   const bucket = admin.storage.from(IMAGE_BUCKET);
-  for (const folder of [...orphaned, owner]) {
-    if (!await emptyImageFolder(bucket, folder)) ok = false;
-  }
+  const { failed } = await emptyImageFolders(bucket, [...orphaned, owner]);
+  if (failed > 0) ok = false;
   return ok;
 }
 

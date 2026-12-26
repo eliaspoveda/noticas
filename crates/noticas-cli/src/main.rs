@@ -6,7 +6,7 @@ mod mcp;
 mod secrets;
 mod supabase;
 
-use crate::account::{open_workspace, read_account, sign_in, sign_out};
+use crate::account::{open_workspace, open_workspace_with_options, read_account, sign_in, sign_out, OpenOptions};
 use crate::commands::{execute, ExecContext};
 use crate::files::{
     ensure_private_dir, home_folder, read_scope_config, write_private_bytes, write_scope_config,
@@ -121,6 +121,25 @@ fn shared_lists_state(shared_on: bool, count: usize) -> String {
         };
         format!("Off: commands and AI agents don’t show or change {what}{kept}. To let them, run `noticas scope shared on` at a terminal. That question keeps out an AI app that has only the Noticas tools; one that can run commands or change files as you on this computer can turn it on without you.")
     }
+}
+
+fn is_read_only_command(argv: &[String]) -> bool {
+    matches!(
+        argv.first().map(|s| s.as_str()),
+        Some("show" | "search" | "trash" | "image" | "scope")
+    )
+}
+
+fn open_for_scope(folder: &Path, config: &ServerConfig) -> Result<account::OpenWorkspace, String> {
+    let scope = read_scope_config(folder);
+    open_workspace_with_options(
+        folder,
+        config,
+        OpenOptions {
+            secrets_cache: None,
+            hydrate_shared: scope.shared_lists,
+        },
+    )
 }
 
 fn print_json(value: &Value) {
@@ -276,7 +295,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                     _ => return Err("Usage: noticas scope [set <category>... | all | shared on | shared off]".to_string()),
                 }
             }
-            let opened = open_workspace(&folder, &config)?;
+            let opened = open_for_scope(&folder, &config)?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
@@ -524,7 +543,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             if pos.is_empty() || pos.len() > 2 {
                 return Err("Usage: noticas image <task or note> [<image>] [--out <folder>]".to_string());
             }
-            let opened = open_workspace(&folder, &config)?;
+            let opened = open_for_scope(&folder, &config)?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
@@ -660,7 +679,11 @@ fn run(argv: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => {
-            let mut opened = open_workspace(&folder, &config)?;
+            let mut opened = if is_read_only_command(argv) {
+                open_for_scope(&folder, &config)?
+            } else {
+                open_workspace(&folder, &config)?
+            };
             if !opened.synced {
                 eprintln!("noticas: Noticas could not be reached. This is the copy saved on this computer.");
             }

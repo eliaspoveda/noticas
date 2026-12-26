@@ -1,4 +1,4 @@
-use crate::account::open_workspace;
+use crate::account::{open_workspace_with_options, OpenOptions, UnlockedSecretsCache};
 use crate::commands::{execute, ExecContext};
 use crate::files::{
     ensure_private_dir, read_scope_config, write_scope_config, FolderLock,
@@ -89,6 +89,7 @@ fn run_mcp_commands(
     lines: Vec<Vec<String>>,
     batch: bool,
     images_id: Option<&str>,
+    secrets_cache: &mut UnlockedSecretsCache,
 ) -> (String, bool, Vec<(String, String)>) {
     let config = match ServerConfig::from_env() {
         Ok(c) => c,
@@ -98,7 +99,15 @@ fn run_mcp_commands(
         Ok(l) => l,
         Err(e) => return (e, true, Vec::new()),
     };
-    let mut opened = match open_workspace(folder, &config) {
+    let mut scope_cfg = read_scope_config(folder);
+    let mut opened = match open_workspace_with_options(
+        folder,
+        &config,
+        OpenOptions {
+            secrets_cache: Some(secrets_cache),
+            hydrate_shared: batch || scope_cfg.shared_lists,
+        },
+    ) {
         Ok(w) => w,
         Err(e) => return (e, true, Vec::new()),
     };
@@ -110,7 +119,6 @@ fn run_mcp_commands(
         prefix.push_str(&format!("noticas: {n}\n"));
     }
 
-    let mut scope_cfg = read_scope_config(folder);
     let mut ctx = ExecContext {
         scope: scope_cfg.categories.clone(),
         names: HashMap::new(),
@@ -244,6 +252,7 @@ pub fn serve(folder: &Path) -> Result<(), String> {
     ensure_private_dir(folder)?;
     let stdin = io::stdin();
     let mut stdout = io::stdout();
+    let mut secrets_cache = UnlockedSecretsCache::default();
     let mut send = |msg: Value| {
         let _ = writeln!(stdout, "{}", serde_json::to_string(&msg).unwrap());
         let _ = stdout.flush();
@@ -303,7 +312,8 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                             cmd.push("--".to_string());
                             cmd.push(id_s.to_string());
                         }
-                        let (text, failed, pics) = run_mcp_commands(folder, vec![cmd], false, id_arg);
+                        let (text, failed, pics) =
+                            run_mcp_commands(folder, vec![cmd], false, id_arg, &mut secrets_cache);
                         let mut content = vec![json!({ "type": "text", "text": text })];
                         for (data, mime) in pics {
                             content.push(json!({ "type": "image", "data": data, "mimeType": mime }));
@@ -323,12 +333,18 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                             vec![vec!["search".to_string(), "--".to_string(), q]],
                             false,
                             None,
+                            &mut secrets_cache,
                         );
                         Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
                     }
                     "trash" => {
-                        let (text, failed, _) =
-                            run_mcp_commands(folder, vec![vec!["trash".to_string()]], false, None);
+                        let (text, failed, _) = run_mcp_commands(
+                            folder,
+                            vec![vec!["trash".to_string()]],
+                            false,
+                            None,
+                            &mut secrets_cache,
+                        );
                         Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
                     }
                     "change" => {
@@ -376,7 +392,8 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                         })();
                         let (text, failed) = match valid_cmds {
                             Ok(lines) => {
-                                let (t, f, _) = run_mcp_commands(folder, lines, true, None);
+                                let (t, f, _) =
+                                    run_mcp_commands(folder, lines, true, None, &mut secrets_cache);
                                 (t, f)
                             }
                             Err(e) => (e, true),

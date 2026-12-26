@@ -606,7 +606,8 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const tabsBefore = previousTabs && captureListTabs(previousTabs);
   const lists = deletingList && compact ? current()?.lists : null;
   const deletedIndex = lists?.findIndex(list => list.id === action.listId) ?? -1;
-  const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id : restoringId;
+  const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id
+    : action.type === 'list.move' && action.selectDestination ? action.listId : restoringId;
   const outgoing = animateLayout && deletingList && app.querySelector('#board');
   const deletedBounds = outgoing && before.get(action.listId);
   const boardBounds = deletedBounds && outgoing.getBoundingClientRect();
@@ -669,6 +670,11 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     return false;
   }
   if (recordHistory) undoHistory.record(rollback, action, state);
+  const switchedCategory = state.selectedId !== previousState.selectedId;
+  if (switchedCategory && openArchivedListId
+      && !state.categories.find(c => c.id === state.selectedId)?.lists.some(l => l.id === openArchivedListId && isArchivedList(l))) {
+    openArchivedListId = null;
+  }
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
   // A change that went through takes away a notice about one that didn't.
@@ -697,7 +703,10 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   }
   if (render) {
     renderApp(banner ? null : focus, {
-      addingList, switchingCategory: action.type === 'category.select', nextListId, listIds: caughtUp ? undefined : changedLists(action),
+      addingList,
+      switchingCategory: action.type === 'category.select' || Boolean(action.selectDestination && switchedCategory),
+      nextListId,
+      listIds: caughtUp ? undefined : changedLists(action),
     });
   }
   else toasts.render();
@@ -806,7 +815,10 @@ function undoStillApplies(entry) {
   const deleted = entry.deletedIds ?? (entry.deletedId ? [entry.deletedId] : null);
   if (deleted) return deleted.every(id => state.trash.some(item => item.entity.id === id));
   if (entry.taskMoves) return entry.taskMoves.every(move => locateTask(move.taskId));
-  if (entry.listMove) return state.categories.some(cat => cat.lists.some(list => list.id === entry.listMove.listId));
+  if (entry.listMove) {
+    return Boolean(state.categories.find(cat => cat.id === entry.listMove.categoryId)
+      ?.lists.some(list => list.id === entry.listMove.listId));
+  }
   if (entry.completedRestore) return state.categories.some(cat => cat.lists.some(list => list.id === entry.completedRestore.listId));
   if (entry.archiveUndo) return isArchivedCategory(state.categories.find(cat => cat.id === entry.archiveUndo.categoryId));
   if (entry.archiveListUndo) {
@@ -1519,10 +1531,18 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
 }
 function moveAcrossSharedCategory(lists, source, destination, index) {
   const into = isSharedCategory(destination);
+  const showDestination = shownId => {
+    if (compactCategories() && state.selectedId !== destination.id) {
+      selectCategory(destination.id, () => { if (shownId) showList(shownId); });
+    } else {
+      renderApp();
+      if (compactCategories() && shownId) showList(shownId);
+    }
+  };
   if (into && !isSharedCategory(source) && !lists.some(isSharedList)) {
     let at = Math.min(index ?? destination.lists.length, destination.lists.length);
     for (const list of lists) dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id, index: at++ }, { render: false });
-    renderApp();
+    showDestination(lists[0].id);
     const message = lists.length === 1 ? p.movedIntoSharedCategory(lists[0].name, destination.name) : p.movedIntoSharedCategory('', destination.name, lists.length);
     toasts.show({ message, wrap: true, timed: true });
     announce(message);
@@ -1532,9 +1552,10 @@ function moveAcrossSharedCategory(lists, source, destination, index) {
     let at = index;
     for (const list of lists) {
       const outOf = isSharedCategory(source);
+      let shownId = null, movedSharedId = null;
       try {
-        if (outOf) await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
-        else if (isSharedList(list)) await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
+        if (outOf) shownId = await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
+        else if (isSharedList(list)) movedSharedId = await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
         else if (!dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id,
           index: at ?? state.categories.find(cat => cat.id === destination.id)?.lists.length ?? 0 }, { render: false })) break;
         if (at !== undefined) at++;
@@ -1544,7 +1565,8 @@ function moveAcrossSharedCategory(lists, source, destination, index) {
       }
       sharedBehind = true;
       takeSharedLists();
-      renderApp();
+      const destCat = state.categories.find(cat => cat.id === destination.id);
+      showDestination(shownId ?? (movedSharedId && destCat?.lists.find(each => each.sharedId === movedSharedId)?.id) ?? list.id);
       const message = !outOf ? p.movedIntoSharedCategory(list.name, destination.name) : into ? p.movedBetweenSharedCategories(list.name, source.name, destination.name) : p.movedOutOfSharedCategory(list.name, source.name);
       toasts.show({ message, wrap: true, timed: true });
       announce(message);
@@ -1581,9 +1603,11 @@ function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCateg
     listMove: moves.find(move => move.listId === listId) ?? moves[0],
     ...(moves.length > 1 && { listMoves: moves }),
   };
+  const selectDestination = compactCategories();
   const moved = lastIndex >= 0 && dispatch({
     type: 'list.move', listId: lastId, categoryId: source.id, toCategoryId,
     index: state.categories.find(cat => cat.id === toCategoryId)?.lists.length ?? 0,
+    ...(selectDestination && { selectDestination: true }),
   }, {
     message: announcement, banner: moveToast, arrival,
     afterRender: () => app.querySelector('#board').focus({ preventScroll: true }),
@@ -1592,7 +1616,7 @@ function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCateg
     if (ids.length > 1) renderApp();
     return;
   }
-  trackListArrival(arrival, toCategoryId);
+  if (!selectDestination) trackListArrival(arrival, toCategoryId);
 }
 
 // Holding a dragged list over another category's tab opens it and hands the floating cards to the new board.
@@ -1692,6 +1716,7 @@ function undoListMove(banner) {
   if (!list) return showActionError(t.undoListMoveMissingList);
   // Several lists moved together go back in reverse, each to the place it left.
   const moves = banner.listMoves ?? [move];
+  const stayingInCategory = state.selectedId === destination.id;
   for (const earlier of moves.slice(1).reverse()) dispatch({ type: 'list.move', ...earlier }, { render: false });
   if (dispatch({ type: 'list.move', ...moves[0], selectDestination: true }, {
     dismissBanner: banner,
@@ -1711,7 +1736,7 @@ function undoListMove(banner) {
     restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
     if (categoryManager.open) return;
     const handle = restored.querySelector('[data-drag]');
-    const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}`);
+    const tab = stayingInCategory && !compactCategories() && app.querySelector(`#category-tab-${source.id}`);
     if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
     return new Promise(resolve => {
       settleListReturn = animateListReturn(restored, tab, () => {
@@ -5919,7 +5944,7 @@ document.addEventListener('click', event => {
     }
     case 'list.set-sort': dispatch({ type: 'list.sort', listId: id, sortOrder: target.dataset.sortOrder },
       { focus: listMenuSelector(id) }); break;
-    case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
+    case 'list.move-picker': if (menu) showMenu('category-picker', id, menu.trigger); break;
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
@@ -6155,6 +6180,7 @@ function runKeyboardUndo(redo = false) {
   const verb = redo ? 'Redone' : 'Undone';
   const label = `${verb}: ${entry.label}`;
   if (!dispatch(nextAction, { recordHistory: false, message: label })) return false;
+  toasts.clear(undoStillApplies, { keepTimed: true });
   toasts.show({ message: label, timed: true });
   announce(label);
   playSound('undo');

@@ -143,7 +143,8 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
         if (msg.error) reject(new Error(msg.error.message));
         else resolve(msg.result);
       } else if (msg.method === 'Runtime.exceptionThrown') {
-        errors.push(`exception: ${msg.params.exceptionDetails.text}`);
+        const d = msg.params.exceptionDetails;
+        errors.push(`exception: ${d.text} ${d.exception?.description || ''}`);
       } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
         errors.push(`console.error: ${msg.params.args.map(a => a.value ?? a.description ?? '').join(' ')}`);
       }
@@ -384,7 +385,81 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     assert.deepEqual(mobileContextItems, mobileKebabItems, 'mobile right-click matches category menu');
     await pressEscape();
     await waitFor('!document.querySelector(".popover-menu")', 'mobile context menu closed');
+
+    // 5b. Mobile: moving the first list to a new category opens that category, and Undo puts it back at position 0.
+    const mobileMoveSetup = await evaluate(`(() => {
+      const catHeading = document.querySelector('#category-heading')?.textContent?.trim() || '';
+      const listIds = [...document.querySelectorAll('#category-panel .list-tabs .list-tab')].map(el => el.dataset.id);
+      const firstTab = document.querySelector('#category-panel .list-tabs .list-tab');
+      if (firstTab && !firstTab.hasAttribute('aria-current')) firstTab.click();
+      return { catHeading, listIds, movedListId: listIds[0] };
+    })()`);
+    assert.ok(mobileMoveSetup.listIds.length >= 2, 'initial category has multiple lists on mobile');
+    await waitFor(`document.querySelector('#category-panel .list-tabs .list-tab[aria-current]')?.dataset.id === '${mobileMoveSetup.movedListId}'`, 'first list active on mobile');
+    await settleAnimations();
+    await evaluate(`document.querySelector('#category-panel .list-tabs .list-tab[aria-current]').click()`);
+    await waitFor('Boolean(document.querySelector(".popover-menu [data-action=\\"list.move-picker\\"]"))', 'mobile list options menu');
+    await evaluate(`document.querySelector('.popover-menu [data-action="list.move-picker"]').click()`);
+    await waitFor('Boolean(document.querySelector(".popover-menu.category-picker-menu [data-action=\\"list.move-to-category\\"]"))', 'mobile move-to-category picker');
+    const mobileDestName = await evaluate(`(() => {
+      const btn = document.querySelector('.popover-menu.category-picker-menu [data-action="list.move-to-category"]');
+      const name = btn?.textContent?.trim() || '';
+      btn?.click();
+      return name;
+    })()`);
+    assert.ok(mobileDestName && mobileDestName !== mobileMoveSetup.catHeading, 'picked different destination category on mobile');
+    await waitFor(
+      `document.querySelector('#category-heading')?.textContent?.trim() === ${JSON.stringify(mobileDestName)}`
+      + ` && document.querySelector('#category-panel .list-tabs .list-tab[aria-current]')?.dataset.id === '${mobileMoveSetup.movedListId}'`
+      + ` && Boolean(document.querySelector('[data-action="list.undo-move"]'))`,
+      'mobile switched to destination category with moved list active and Undo toast shown',
+    );
+    await evaluate(`document.querySelector('[data-action="list.undo-move"]').click()`);
+    await waitFor(
+      `document.querySelector('#category-heading')?.textContent?.trim() === ${JSON.stringify(mobileMoveSetup.catHeading)}`,
+      'mobile Undo switched back to original category',
+    );
+    const restoredMobileListIds = await evaluate(`[...document.querySelectorAll('#category-panel .list-tabs .list-tab')].map(el => el.dataset.id)`);
+    assert.deepEqual(restoredMobileListIds, mobileMoveSetup.listIds, 'mobile Undo restored list to original index 0');
+
     await send('Emulation.clearDeviceMetricsOverride');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await waitFor('window.innerWidth === 1280 && Boolean(document.querySelector(".category-tabs .category-tab[aria-selected=\\"false\\"]"))', 'desktop category tabs ready');
+    await settleAnimations();
+
+    // 5c. Desktop: dragging the first list onto another category tab and undoing (toast + Ctrl+Z) restores index 0.
+    const desktopBeforeLists = await evaluate(`[...document.querySelectorAll('#board > .list')].map(el => el.dataset.list)`);
+    assert.ok(desktopBeforeLists.length >= 2, 'desktop category has multiple lists');
+    const dragCoords = await evaluate(`(() => {
+      const handle = document.querySelector('#board > .list [data-drag]');
+      const destTab = document.querySelector('.category-tabs .category-tab[aria-selected="false"]');
+      if (!handle || !destTab) return null;
+      const hr = handle.getBoundingClientRect();
+      const tr = destTab.getBoundingClientRect();
+      return {
+        from: { x: hr.left + hr.width / 2, y: hr.top + hr.height / 2 },
+        to: { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 },
+      };
+    })()`);
+    assert.ok(dragCoords, 'desktop drag handle and destination category tab found');
+    await dragMouse(dragCoords.from, dragCoords.to);
+    await waitFor('Boolean(document.querySelector("[data-action=\\"list.undo-move\\"]"))', 'desktop list move Undo toast shown');
+    await evaluate(`document.querySelector('[data-action="list.undo-move"]').click()`);
+    await waitFor(
+      `JSON.stringify([...document.querySelectorAll('#board > .list')].map(el => el.dataset.list)) === ${JSON.stringify(JSON.stringify(desktopBeforeLists))}`,
+      'desktop Undo toast restored moved list to index 0',
+    );
+    await settleAnimations();
+
+    // Repeat and undo with Ctrl+Z on desktop
+    await dragMouse(dragCoords.from, dragCoords.to);
+    await waitFor('Boolean(document.querySelector("[data-action=\\"list.undo-move\\"]"))', 'second desktop list move Undo toast shown');
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))`);
+    await waitFor(
+      `JSON.stringify([...document.querySelectorAll('#board > .list')].map(el => el.dataset.list)) === ${JSON.stringify(JSON.stringify(desktopBeforeLists))}`,
+      'desktop Ctrl+Z restored moved list to index 0',
+    );
+    assert.equal(await evaluate(`Boolean(document.querySelector('#notification [data-action="list.undo-move"]'))`), false, 'Ctrl+Z cleared obsolete Undo toast');
 
     // 6. Open and close Settings dialog
     await evaluate(`document.querySelector('[data-action="settings"]').click()`);

@@ -933,6 +933,62 @@ public final class NoticasCoreJniTest {
         assertEquals(initialCategories + 1, imported.getJSONObject("board").getJSONArray("categories").length());
     }
 
+    @Test
+    public void moveListToCategorySwitchesCategoryAndUndoRestoresOriginalPosition() throws Exception {
+        String path = tempDir().getAbsolutePath();
+        long now = 1_800_000_000_000L;
+
+        JSONObject opened = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        assertTrue(opened.getBoolean("ok"));
+        JSONObject boardBefore = opened.getJSONObject("board");
+        JSONArray catsBefore = boardBefore.getJSONArray("categories");
+        JSONObject fromCat = catsBefore.getJSONObject(0);
+        JSONObject toCat = catsBefore.getJSONObject(1);
+        String fromCatId = fromCat.getString("id");
+        String toCatId = toCat.getString("id");
+
+        JSONObject withThird = new JSONObject(NoticasCore.nativeTransition(
+                path,
+                new JSONObject().put("type", "list.add").put("categoryId", fromCatId).put("name", "Extra").toString(),
+                now));
+        assertTrue(withThird.optString("error"), withThird.getBoolean("ok"));
+        JSONArray fromListsBefore = withThird.getJSONObject("board")
+                .getJSONArray("categories").getJSONObject(0).getJSONArray("lists");
+        assertTrue(fromListsBefore.length() >= 3);
+        List<String> expectedOrder = new ArrayList<>();
+        for (int i = 0; i < fromListsBefore.length(); i++) {
+            expectedOrder.add(fromListsBefore.getJSONObject(i).getString("id"));
+        }
+
+        // Move the first list (index 0) and then undo: must return to index 0, not the end.
+        for (int moveIndex : new int[]{0, 1}) {
+            JSONObject currentBoard = new JSONObject(NoticasCore.nativeOpenLocal(path, true)).getJSONObject("board");
+            String listId = expectedOrder.get(moveIndex);
+            JSONObject moveAction = MainActivity.buildMoveListToCategoryAction(listId, toCatId);
+            JSONObject undoAction = MainActivity.buildUndoListMoveAction(currentBoard, moveAction);
+            assertNotNull(undoAction);
+            assertEquals(moveIndex, undoAction.getInt("index"));
+            assertTrue(undoAction.getBoolean("selectDestination"));
+
+            JSONObject moved = new JSONObject(NoticasCore.nativeTransition(path, moveAction.toString(), now));
+            assertTrue(moved.optString("error"), moved.getBoolean("ok"));
+            JSONObject movedBoard = moved.getJSONObject("board");
+            assertEquals(toCatId, movedBoard.getString("selectedId"));
+
+            JSONObject undone = new JSONObject(NoticasCore.nativeTransition(path, undoAction.toString(), now + 500));
+            assertTrue(undone.optString("error"), undone.getBoolean("ok"));
+            JSONObject undoneBoard = undone.getJSONObject("board");
+            assertEquals(fromCatId, undoneBoard.getString("selectedId"));
+
+            JSONArray restoredLists = undoneBoard.getJSONArray("categories").getJSONObject(0).getJSONArray("lists");
+            List<String> actualOrder = new ArrayList<>();
+            for (int i = 0; i < restoredLists.length(); i++) {
+                actualOrder.add(restoredLists.getJSONObject(i).getString("id"));
+            }
+            assertEquals(expectedOrder, actualOrder);
+        }
+    }
+
     private static JSONObject signUpAndSignIn(String dir, String url, String pk, String email, String password) throws Exception {
         JSONObject up = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, email, password));
         assertTrue(up.optString("error"), up.getBoolean("ok"));

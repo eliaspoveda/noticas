@@ -366,7 +366,11 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
         }
         "list.move" => {
-            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let id = action
+                .get("id")
+                .or_else(|| action.get("listId"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             let mut found = None;
             for (ci, cat) in next.categories.iter().enumerate() {
                 if let Some(li) = cat.lists.iter().position(|l| l.id == id) {
@@ -376,7 +380,8 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             let (ci, li) = found.ok_or_else(|| CoreError::NotFound("List not found.".to_string()))?;
             let target_cat_id = action
-                .get("categoryId")
+                .get("toCategoryId")
+                .or_else(|| action.get("categoryId"))
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| next.categories[ci].id.clone());
@@ -404,7 +409,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 list.archived_at = None;
             }
             let lists = &mut next.categories[target_ci].lists;
-            let pos = if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
+            let pos = if let Some(index) = action.get("index").and_then(|v| v.as_i64()) {
+                (index.max(0) as usize).min(lists.len())
+            } else if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
                 lists.iter().position(|l| l.id == before).unwrap_or(lists.len())
             } else if let Some(after) = action.get("after").and_then(|v| v.as_str()) {
                 lists.iter().position(|l| l.id == after).map(|i| i + 1).unwrap_or(lists.len())
@@ -414,6 +421,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 lists.len()
             };
             lists.insert(pos, list);
+            if action.get("selectDestination").and_then(|v| v.as_bool()) == Some(true) {
+                next.selected_id = Some(target_cat_id.clone());
+            }
             for entry in &mut next.trash {
                 if entry.kind == "task" && entry.list_id.as_deref() == Some(id) {
                     entry.category_id = Some(target_cat_id.clone());
@@ -1361,4 +1371,71 @@ fn find_task_mut<'a>(ws: &'a mut Workspace, task_id: &str) -> CoreResult<(&'a mu
         }
     }
     Err(CoreError::NotFound("Task not found.".to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::initial_state;
+    use serde_json::json;
+
+    #[test]
+    fn list_move_selects_destination_and_undo_restores_original_index() {
+        let now = 1_800_000_000_000i64;
+        let mut base = initial_state(None);
+        assert!(base.categories.len() >= 2);
+        let from_cat_id = base.categories[0].id.clone();
+        base = transition(
+            &base,
+            &json!({ "type": "list.add", "categoryId": from_cat_id, "name": "Extra" }),
+            now,
+        )
+        .expect("list.add succeeds");
+        assert!(base.categories[0].lists.len() >= 3);
+
+        let to_cat_id = base.categories[1].id.clone();
+        let original_ids: Vec<String> = base.categories[0].lists.iter().map(|l| l.id.clone()).collect();
+        let first_list_id = original_ids[0].clone();
+
+        let moved = transition(
+            &base,
+            &json!({
+                "type": "list.move",
+                "id": first_list_id,
+                "categoryId": to_cat_id,
+                "selectDestination": true,
+            }),
+            now,
+        )
+        .expect("forward list.move succeeds");
+
+        assert_eq!(moved.selected_id.as_deref(), Some(to_cat_id.as_str()));
+        assert_eq!(
+            moved.categories[0].lists.iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
+            original_ids[1..].to_vec()
+        );
+        assert_eq!(
+            moved.categories[1].lists.last().map(|l| l.id.as_str()),
+            Some(first_list_id.as_str())
+        );
+
+        let undone = transition(
+            &moved,
+            &json!({
+                "type": "list.move",
+                "id": first_list_id,
+                "categoryId": from_cat_id,
+                "index": 0,
+                "selectDestination": true,
+            }),
+            now + 1000,
+        )
+        .expect("undo list.move succeeds");
+
+        assert_eq!(undone.selected_id.as_deref(), Some(from_cat_id.as_str()));
+        assert_eq!(
+            undone.categories[0].lists.iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
+            original_ids
+        );
+    }
 }

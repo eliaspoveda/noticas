@@ -98,3 +98,38 @@ test('undoHistory handles task kind conversion, reminder changes, and list clear
   state = transition(state, history.popRedo().redo);
   assert.deepEqual(state.categories[0].lists[0].tasks.find(t => t.id === task.id).reminder, { date: '2027-01-15', time: '10:00' });
 });
+
+test('undoHistory restores original list position and category selection when undoing cross-category list moves', () => {
+  const history = createUndoHistory();
+  let state = exampleWorkspace();
+  const [fromCat, toCat] = state.categories;
+  const originalOrder = fromCat.lists.map(l => l.id);
+  const firstListId = originalOrder[0];
+
+  const moveAction = {
+    type: 'list.move',
+    categoryId: fromCat.id,
+    listId: firstListId,
+    toCategoryId: toCat.id,
+    index: toCat.lists.length,
+    selectDestination: true,
+  };
+  const afterMove = transition(state, moveAction);
+  assert.equal(afterMove.selectedId, toCat.id);
+  assert.equal(history.record(state, moveAction, afterMove), true);
+  state = afterMove;
+
+  const entry = history.popUndo();
+  assert.equal(entry.label, 'Move list');
+  assert.equal(entry.undo.index, 0);
+  assert.equal(entry.undo.selectDestination, true);
+  state = transition(state, entry.undo);
+  assert.equal(state.selectedId, fromCat.id);
+  assert.deepEqual(state.categories[0].lists.map(l => l.id), originalOrder);
+
+  const redoEntry = history.popRedo();
+  assert.equal(redoEntry.redo.selectDestination, true);
+  state = transition(state, redoEntry.redo);
+  assert.equal(state.selectedId, toCat.id);
+  assert.equal(state.categories[1].lists.at(-1).id, firstListId);
+});

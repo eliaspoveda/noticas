@@ -221,10 +221,26 @@ export function buildHistoryEntry(before, action, after) {
       const toCatId = action.toCategoryId ?? prev.category?.id;
       const next = locate(after, { categoryId: toCatId, listId: action.listId });
       if (!prev.list || !next.list || !prev.category || !next.category) return null;
+      if (prev.category.id === next.category.id && prev.listIndex === next.listIndex) return null;
+      const crossCategory = prev.category.id !== next.category.id;
       return {
         label: 'Move list',
-        undo: { type: 'list.move', categoryId: next.category.id, listId: next.list.id, toCategoryId: prev.category.id, index: prev.listIndex },
-        redo: { type: 'list.move', categoryId: prev.category.id, listId: prev.list.id, toCategoryId: next.category.id, index: next.listIndex },
+        undo: {
+          type: 'list.move',
+          categoryId: next.category.id,
+          listId: next.list.id,
+          toCategoryId: prev.category.id,
+          index: prev.listIndex,
+          ...(crossCategory && { selectDestination: true }),
+        },
+        redo: {
+          type: 'list.move',
+          categoryId: prev.category.id,
+          listId: prev.list.id,
+          toCategoryId: next.category.id,
+          index: next.listIndex,
+          ...(crossCategory && after.selectedId === next.category.id && { selectDestination: true }),
+        },
       };
     }
     case 'list.delete-completed': {

@@ -1429,6 +1429,9 @@ public final class MainActivity extends Activity
                     boardLayoutManager.scrollToPositionWithOffset(target, 0);
                     listTabBar.setScrollPosition(target, 0f);
                 });
+            } else if (tabletMode && showingNewList) {
+                final int target = currentListIndex;
+                boardRecycler.post(() -> boardRecycler.scrollToPosition(target));
             }
         }
 
@@ -3054,6 +3057,52 @@ public final class MainActivity extends Activity
         return currentCategory != null ? currentCategory.optString("name", "Category") : "Category";
     }
 
+    static JSONObject buildMoveListToCategoryAction(String listId, String toCatId) throws JSONException {
+        return new JSONObject()
+                .put("type", "list.move")
+                .put("id", listId)
+                .put("categoryId", toCatId)
+                .put("selectDestination", true);
+    }
+
+    static JSONObject buildUndoListMoveAction(JSONObject board, JSONObject action) throws JSONException {
+        String id = action.optString("id", action.optString("listId", ""));
+        String toCatId = action.has("toCategoryId")
+                ? action.optString("toCategoryId", "")
+                : action.optString("categoryId", "");
+        if (id.isEmpty() || toCatId.isEmpty() || board == null) return null;
+        JSONArray catsArr = board.optJSONArray("categories");
+        if (catsArr == null) return null;
+        JSONObject dest = null;
+        String fromCatId = null;
+        int fromIndex = -1;
+        for (int i = 0; i < catsArr.length(); i++) {
+            JSONObject c = catsArr.optJSONObject(i);
+            if (c == null) continue;
+            if (toCatId.equals(c.optString("id"))) dest = c;
+            if (fromCatId == null) {
+                JSONArray ls = c.optJSONArray("lists");
+                for (int j = 0; ls != null && j < ls.length(); j++) {
+                    JSONObject l = ls.optJSONObject(j);
+                    if (l != null && id.equals(l.optString("id"))) {
+                        if (!c.optString("sharedCategoryId").isEmpty()) return null;
+                        fromCatId = c.optString("id");
+                        fromIndex = j;
+                        break;
+                    }
+                }
+            }
+        }
+        if (dest == null || !dest.optString("sharedCategoryId").isEmpty()) return null;
+        if (fromCatId == null || fromCatId.equals(toCatId)) return null;
+        return new JSONObject()
+                .put("type", "list.move")
+                .put("id", id)
+                .put("categoryId", fromCatId)
+                .put("index", fromIndex)
+                .put("selectDestination", true);
+    }
+
     /**
      * Moves a list to another category. Into or out of a shared category Undo can't take it back, since the list
      * becomes everyone's in it or is deleted there for them, so it is asked first (app.js sharedCategoryMove).
@@ -3062,7 +3111,7 @@ public final class MainActivity extends Activity
         String listId = list.optString("id");
         Runnable move = () -> {
             try {
-                dispatch(new JSONObject().put("type", "list.move").put("id", listId).put("categoryId", toCatId));
+                dispatch(buildMoveListToCategoryAction(listId, toCatId));
             } catch (JSONException ignored) {}
         };
         JSONObject from = findCategoryObj(fromCatId), to = findCategoryObj(toCatId);
@@ -3109,6 +3158,9 @@ public final class MainActivity extends Activity
                                     if (toasts != null) toasts.showError(r.optString("error", "Couldn’t move list out."));
                                     return;
                                 }
+                                String movedId = r.optString("listId", "");
+                                if (!movedId.isEmpty()) pendingShowListId = movedId;
+                                onSelectCategory(toCatId);
                                 notice("“" + name + "” moved to “" + to.optString("name") + "”.");
                             });
                         } catch (JSONException ignored) {}
@@ -3162,6 +3214,9 @@ public final class MainActivity extends Activity
                                         if (toasts != null) toasts.showError(moved.optString("error", "Couldn’t move the list."));
                                         return;
                                     }
+                                    String movedId = moved.optString("listId", "");
+                                    if (!movedId.isEmpty()) pendingShowListId = movedId;
+                                    onSelectCategory(to.optString("id"));
                                     notice("“" + name + "” moved to “" + toName + "”.");
                                 });
                             } catch (JSONException ignored) {}
@@ -3383,11 +3438,21 @@ public final class MainActivity extends Activity
         runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                noteMovedListToShow(action, obj);
                 applyCoreResponse(obj);
                 if (then != null) then.run();
                 if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
             });
         });
+    }
+
+    private void noteMovedListToShow(JSONObject action, JSONObject res) {
+        if (res != null && res.optBoolean("ok")
+                && "list.move".equals(action.optString("type"))
+                && action.optBoolean("selectDestination")) {
+            String listId = action.optString("id", action.optString("listId", ""));
+            if (!listId.isEmpty()) pendingShowListId = listId;
+        }
     }
 
     // The largest side and quality of a picture kept here, as ImageShrinker keeps one chosen from the phone.
@@ -3753,6 +3818,10 @@ public final class MainActivity extends Activity
             final int lost = withImages ? storeNewImages(action, newImages) : 0;
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                if (toast != null && (obj == null || !obj.optBoolean("ok"))) {
+                    mainHandler.removeCallbacks(toast);
+                }
+                noteMovedListToShow(action, obj);
                 applyCoreResponse(obj);
                 if (then != null) then.run();
                 if (lost > 0 && obj != null && obj.optBoolean("ok") && toasts != null) {
@@ -3810,31 +3879,30 @@ public final class MainActivity extends Activity
                     return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
                 }
                 case "list.move": {
-                    String toCatId = action.optString("categoryId", action.optString("toCategoryId", ""));
-                    if (toCatId.isEmpty() || board == null) return null;
+                    JSONObject back = buildUndoListMoveAction(board, action);
+                    if (back == null) return null;
+                    String toCatId = action.has("toCategoryId")
+                            ? action.optString("toCategoryId", "")
+                            : action.optString("categoryId", "");
                     JSONObject dest = findCategoryObj(toCatId);
-                    if (dest == null || !dest.optString("sharedCategoryId").isEmpty()) return null;
                     JSONObject list = findListObj(id);
-                    if (list == null) return null;
-                    String fromCatId = null;
-                    JSONArray catsArr = board.optJSONArray("categories");
-                    for (int i = 0; catsArr != null && i < catsArr.length() && fromCatId == null; i++) {
-                        JSONObject c = catsArr.optJSONObject(i);
-                        JSONArray ls = c != null ? c.optJSONArray("lists") : null;
-                        for (int j = 0; ls != null && j < ls.length(); j++) {
-                            JSONObject l = ls.optJSONObject(j);
-                            if (l != null && id.equals(l.optString("id"))) {
-                                if (!c.optString("sharedCategoryId").isEmpty()) return null;
-                                fromCatId = c.optString("id");
-                                break;
-                            }
-                        }
-                    }
-                    if (fromCatId == null || fromCatId.equals(toCatId)) return null;
+                    if (dest == null || list == null) return null;
+                    String fromCatId = back.optString("categoryId");
                     String listName = list.optString("name", "List");
                     String destName = dest.optString("name", "Category");
-                    JSONObject back = new JSONObject().put("type", "list.move").put("id", id).put("categoryId", fromCatId);
-                    return () -> toasts.showUndo("“" + listName + "” moved to “" + destName + "”.", () -> undoWith(back));
+                    return () -> toasts.showUndo("“" + listName + "” moved to “" + destName + "”.", () -> {
+                        if (findCategoryObj(fromCatId) == null) {
+                            toasts.showError("Restore the original category before undoing this move.");
+                            return;
+                        }
+                        JSONObject currentDest = findCategoryObj(toCatId);
+                        JSONArray destLists = currentDest != null ? currentDest.optJSONArray("lists") : null;
+                        if (indexOfListOrMinus(destLists, id) < 0) {
+                            toasts.showError("The list must be in the category it was moved to before you can undo this move.");
+                            return;
+                        }
+                        undoWith(back);
+                    });
                 }
                 case "category.delete": {
                     JSONObject cat = findCategoryObj(id);
@@ -4183,7 +4251,9 @@ public final class MainActivity extends Activity
             case "list.add": Sounds.play("listAdd"); return;
             case "list.delete": Sounds.play("listDelete"); return;
             case "list.move": {
-                String toCatId = action.optString("categoryId", action.optString("toCategoryId", ""));
+                String toCatId = action.has("toCategoryId")
+                        ? action.optString("toCategoryId", "")
+                        : action.optString("categoryId", "");
                 String listId = action.optString("id");
                 boolean sameCategory = false;
                 JSONArray cats = board != null ? board.optJSONArray("categories") : null;

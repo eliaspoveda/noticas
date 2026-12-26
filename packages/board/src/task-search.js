@@ -6,6 +6,7 @@ import { reduce } from './board-motion.js';
 import { playSound } from './sounds.js';
 
 const searchHistoryLimit = 10;
+export const INITIAL_RESULT_LIMIT = 80;
 
 /**
  * @param {{
@@ -37,6 +38,10 @@ export function createTaskSearch({
   let lastCategoryId = null;
   let lastMatched = false;
   let scopedToCategory = false;
+  /** @type {any[]} */
+  let currentMatches = [];
+  let currentScopedToCategory = false;
+  let shownLimit = INITIAL_RESULT_LIMIT;
   const active = () => /** @type {HTMLFormElement | null} */ (document.querySelector('#task-search:not([inert])'));
   const currentCategory = () => {
     const ws = state();
@@ -101,6 +106,9 @@ export function createTaskSearch({
     const query = normalizeSearchQuery(value);
     const categoryId = activeCategoryId();
     const matches = query ? searchTasks(state(), query, { categoryId }) : [];
+    currentMatches = matches;
+    currentScopedToCategory = Boolean(categoryId);
+    shownLimit = INITIAL_RESULT_LIMIT;
     const showHistory = !value.trim() && recentSearches.length > 0;
     const results = find(form, '.search-results');
     find(form, '.search-panel').hidden = !query && !showHistory && !showScope;
@@ -108,13 +116,40 @@ export function createTaskSearch({
     find(form, '.search-status').hidden = !query || matches.length > 0;
     results.innerHTML = showHistory
       ? recentSearchesHTML(recentSearches)
-      : searchResultsHTML(matches, { scopedToCategory: Boolean(categoryId) });
+      : searchResultsHTML(matches.slice(0, shownLimit), {
+          scopedToCategory: currentScopedToCategory,
+          totalCount: matches.length,
+          shownCount: Math.min(shownLimit, matches.length),
+        });
     results.hidden = !showHistory && !matches.length;
     results.scrollTop = 0;
     lastQuery = query;
     lastCategoryId = categoryId;
     lastMatched = matches.length > 0;
     return matches.length ? query : '';
+  }
+  /** @param {HTMLFormElement} form */
+  function showMoreResults(form) {
+    if (shownLimit >= currentMatches.length) return;
+    const results = find(form, '.search-results');
+    const prevCount = Math.min(shownLimit, currentMatches.length);
+    shownLimit = Math.min(currentMatches.length, shownLimit + INITIAL_RESULT_LIMIT);
+    const nextRows = searchResultsHTML(currentMatches.slice(prevCount, shownLimit), {
+      scopedToCategory: currentScopedToCategory,
+      totalCount: currentMatches.length,
+      shownCount: shownLimit,
+    });
+    const moreItem = results.querySelector('.search-results-more');
+    if (moreItem && typeof results.insertAdjacentHTML === 'function') {
+      moreItem.remove();
+      results.insertAdjacentHTML('beforeend', nextRows);
+    } else {
+      results.innerHTML = searchResultsHTML(currentMatches.slice(0, shownLimit), {
+        scopedToCategory: currentScopedToCategory,
+        totalCount: currentMatches.length,
+        shownCount: shownLimit,
+      });
+    }
   }
   /** @param {HTMLButtonElement} target */
   function setScope(target) {
@@ -165,6 +200,13 @@ export function createTaskSearch({
     const input = inputOf(form);
     const results = find(form, '.search-results');
     input.oninput = () => renderTaskSearch(form);
+    results.onclick = event => {
+      const target = /** @type {HTMLElement | null} */ (event.target);
+      if (target?.closest?.('[data-action="search.more"]')) {
+        event.preventDefault();
+        showMoreResults(form);
+      }
+    };
     form.onsubmit = event => {
       event.preventDefault();
       /** @type {HTMLElement | null} */ (results.querySelector('[data-action="search.open"]'))?.click();
@@ -220,6 +262,7 @@ export function createTaskSearch({
     form.inert = true;
     const finish = () => {
       finishSearchClose = null;
+      currentMatches = [];
       find(form, '.search-panel').hidden = true;
       find(form, '.search-results').replaceChildren();
       const trigger = searchTrigger();

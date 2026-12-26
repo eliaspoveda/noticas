@@ -219,3 +219,134 @@ test('task search hides the scope bar when there is only one category', async ()
   assert.equal(fx.scopeBar.hidden, true);
   assert.equal(fx.panel.hidden, true);
 });
+
+test('searchTasks ASCII fast path preserves ranking and highlight indices', async () => {
+  const { searchTasks } = await import('../../core/src/model.js');
+  const state = {
+    selectedId: 'work',
+    categories: [
+      {
+        id: 'work',
+        name: 'Work',
+        lists: [
+          {
+            id: 'l1',
+            name: 'Tasks',
+            tasks: [
+              { id: 'exact', title: 'Task', details: '', done: false },
+              { id: 'prefix', title: 'Task planner', details: 'Check task backlog and another TASK', done: false },
+              { id: 'mid', title: 'Plan task review', details: '', done: false },
+              { id: 'detail', title: 'Backlog item', details: 'Prepare task outline before standup', done: false },
+              { id: 'miss', title: 'Buy groceries', details: 'Milk and bread', done: false },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const results = searchTasks(state, 'TASK');
+  assert.deepEqual(results.map(r => r.task.id), ['exact', 'prefix', 'mid', 'detail']);
+  assert.deepEqual(results[0].titleMatches, [[0, 4]]);
+  assert.deepEqual(results[1].titleMatches, [[0, 4]]);
+  assert.deepEqual(results[1].excerptMatches, [[6, 10], [31, 35]]);
+  assert.deepEqual(results[2].titleMatches, [[5, 9]]);
+  assert.deepEqual(results[3].titleMatches, []);
+  assert.deepEqual(results[3].excerptMatches, [[8, 12]]);
+  assert.deepEqual(searchTasks(state, 'zzzznomatch'), []);
+});
+
+test('searchTasks preserves accented Unicode folding and mixed ASCII/non-ASCII highlights', async () => {
+  const { searchTasks } = await import('../../core/src/model.js');
+  const state = {
+    selectedId: 'work',
+    categories: [
+      {
+        id: 'work',
+        name: 'Work',
+        lists: [
+          {
+            id: 'l1',
+            name: 'Notes',
+            tasks: [
+              { id: 'decomposed', title: 'Cafe\u0301 meetup', details: 'Order cre\u0300me bru\u0302le\u0301e', done: false },
+              { id: 'composed', title: 'Résumé draft', details: 'Discuss jalapeños', done: false },
+              { id: 'mixed', title: 'ASCII title', details: 'Meeting at São Paulo café', done: false },
+              { id: 'miss', title: 'Unrelated café', details: 'Nothing else', done: false },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const cafe = searchTasks(state, 'cafe');
+  assert.deepEqual(cafe.map(r => r.task.id), ['decomposed', 'miss', 'mixed']);
+  assert.equal(cafe[0].task.title.normalize().slice(...cafe[0].titleMatches[0]), 'Café');
+  assert.deepEqual(cafe[2].titleMatches, []);
+  assert.equal(cafe[2].excerpt.slice(...cafe[2].excerptMatches[0]), 'café');
+
+  const resume = searchTasks(state, 'resume');
+  assert.deepEqual(resume.map(r => r.task.id), ['composed']);
+  assert.equal(resume[0].task.title.normalize().slice(...resume[0].titleMatches[0]), 'Résumé');
+
+  const multi = searchTasks(state, 'creme brulee');
+  assert.deepEqual(multi.map(r => r.task.id), ['decomposed']);
+  assert.equal(multi[0].excerptMatches.length, 2);
+});
+
+test('task search caps initially rendered results and paginates with search.more', async () => {
+  const tasks = Array.from({ length: 175 }, (_, i) => ({
+    id: `t${i + 1}`,
+    title: `Task ${i + 1}`,
+    details: '',
+    done: false,
+  }));
+  const state = {
+    selectedId: 'work',
+    categories: [{ id: 'work', name: 'Work', lists: [{ id: 'l1', name: 'Sprint', tasks }] }],
+  };
+  const fx = createSearchFixture(state);
+  const { createTaskSearch, INITIAL_RESULT_LIMIT } = await import('../src/task-search.js');
+  const search = createTaskSearch({
+    storage: fx.storage,
+    historyKey: 'noticas.recent-searches',
+    state: fx.getState,
+    closeEdit() {},
+    closeMenu() {},
+    fullScreen: () => false,
+    searchScreen: fx.searchScreen,
+    positionFullScreenDialog() {},
+    trackOverlayHistory() {},
+    releaseOverlayHistory() {},
+    wakeSync() {},
+  });
+
+  const countRows = html => (html.match(/data-action="search\.open"/g) ?? []).length;
+
+  search.show(fx.trigger);
+  fx.input.value = 'task';
+  fx.input.oninput();
+  assert.equal(countRows(fx.results.innerHTML), INITIAL_RESULT_LIMIT);
+  assert.match(fx.results.innerHTML, /data-action="search\.more"/);
+  assert.match(fx.results.innerHTML, /Show more \(80 of 175\)/);
+
+  const clickMore = () => fx.results.onclick({
+    preventDefault() {},
+    target: { closest: sel => (sel === '[data-action="search.more"]' ? {} : null) },
+  });
+
+  clickMore();
+  assert.equal(countRows(fx.results.innerHTML), INITIAL_RESULT_LIMIT * 2);
+  assert.match(fx.results.innerHTML, /Show more \(160 of 175\)/);
+
+  clickMore();
+  assert.equal(countRows(fx.results.innerHTML), 175);
+  assert.doesNotMatch(fx.results.innerHTML, /data-action="search\.more"/);
+
+  // Typing a new query resets pagination back to INITIAL_RESULT_LIMIT.
+  fx.input.value = 'tas';
+  fx.input.oninput();
+  assert.equal(countRows(fx.results.innerHTML), INITIAL_RESULT_LIMIT);
+  assert.match(fx.results.innerHTML, /Show more \(80 of 175\)/);
+});

@@ -703,14 +703,18 @@ export function searchScopeCurrentHTML(category) {
   return `${categoryIconHTML(category)}<span class="search-scope-name">${e(category.name)}</span>`;
 }
 
-export function searchResultsHTML(results, { scopedToCategory = false } = {}) {
-  return results.map(({ category, list, task, excerpt, titleMatches, excerptMatches }) => `<li>
+export function searchResultsHTML(results, { scopedToCategory = false, totalCount = results.length, shownCount = results.length } = {}) {
+  const rows = results.map(({ category, list, task, excerpt, titleMatches, excerptMatches }) => `<li>
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
       <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
       <span class="search-result-meta">${isArchivedCategory(category) || isArchivedList(list) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${scopedToCategory ? '' : `${categoryIconHTML(category)}${e(category.name)} <span aria-hidden="true">›</span> `}${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
+  if (totalCount <= shownCount) return rows;
+  return `${rows}<li class="search-results-more">
+    <button type="button" class="search-more-button" data-action="search.more">Show more (${shownCount} of ${totalCount})</button>
+  </li>`;
 }
 
 export function recentSearchesHTML(queries) {

@@ -887,7 +887,7 @@ test('dragging a list fades its scrollbar out and fades it back in on drop only 
   let now = 0;
   let nextId = 1;
   const callbacks = new Map();
-  let reducedMotion = false;
+  const reducedMotion = false;
 
   class FakeNode {}
   class FakeElement extends FakeNode {

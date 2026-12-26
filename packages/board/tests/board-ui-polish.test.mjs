@@ -1055,3 +1055,13 @@ test('dragging a list fades its scrollbar out and fades it back in on drop only 
     globalThis.Node = prevNode;
   }
 });
+
+test('renaming a list keeps its Add button visible while new-list setup hides it, and the landing nesting arrow does not shift left', () => {
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+  const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
+
+  assert.match(chromeCss, /\.list-head:where\(:has\(\.list-title-input\)\)>\[data-action="list\.menu"\]\s*\{\s*display:none\s*\}/);
+  assert.doesNotMatch(chromeCss, /\.list-head:where\(:has\(\.list-title-input\)\)[^>]*\.task-add-button/);
+  assert.match(boardCss, /\.list:has\(\.new-list-setup\)\s+\.list-head>\.task-add-button\s*\{\s*display:none\s*\}/);
+  assert.match(boardCss, /\.task-drop-nesting-arrow:not\(\.is-confirmed,\.task-drop-nesting-arrow-landing\)\s*\{\s*transform:translateX\(-4px\)\s*\}/);
+});

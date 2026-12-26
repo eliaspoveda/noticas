@@ -264,7 +264,7 @@ body.category-manager-open #desktop-category-manage,
   opacity:1; visibility:visible; transform:none; transition:none
 }
 @media(prefers-reduced-motion:no-preference) {
-  .task-drop-nesting-arrow:not(.is-confirmed) { transform:translateX(-4px) }
+  .task-drop-nesting-arrow:not(.is-confirmed,.task-drop-nesting-arrow-landing) { transform:translateX(-4px) }
   .task-drop-nesting-arrow.is-visible {
     transform:translateX(0);
     transition:opacity var(--duration-fast) ease,transform var(--duration-fast) var(--ease)

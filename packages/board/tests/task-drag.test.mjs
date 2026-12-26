@@ -639,6 +639,7 @@ test('the nesting arrow stays above the landing ghost until confirmation takes o
     assert.equal(landingArrow.style.left, `${box.left + 17}px`);
     assert.equal(landingArrow.style.top, `${box.top + 8}px`);
     assert.equal(landingArrow.classList.contains('is-visible'), false);
+    assert.equal(arrow.classList.contains('is-visible'), false);
     await Promise.resolve();
     assert.equal(f.floating.length, 0);
     assert.equal(arrow.classList.contains('is-confirmed'), true);

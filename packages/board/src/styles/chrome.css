@@ -556,7 +556,7 @@ input.list-title-input[type="text"] {
   /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
   width:var(--task-circle-size); height:var(--task-circle-size); scale:1.35
 }
-.list-head:where(:has(.list-title-input))>:is(.task-add-button,[data-action="list.menu"]) { display:none }
+.list-head:where(:has(.list-title-input))>[data-action="list.menu"] { display:none }
 .list-head>[data-action="list.menu"] {
   grid-area:1 / 3; z-index:1; border-radius:var(--radius-control); color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }

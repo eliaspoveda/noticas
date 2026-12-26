@@ -971,6 +971,7 @@ export function attachTaskDrag({
     landing.setAttribute?.('aria-hidden', 'true');
     landing.style.left = `${rect.left - tx}px`;
     landing.style.top = `${rect.top}px`;
+    arrow.classList.remove('is-visible');
     document.body.append(landing);
     if (Number.isFinite(opacity) && opacity < .99) {
       landing.animate(

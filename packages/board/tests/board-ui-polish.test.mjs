@@ -649,6 +649,7 @@ test('consecutive same-direction swipes keep heading to the target, completion f
   assert.match(taskScreens, /showStagedImageViewer\(/);
   assert.doesNotMatch(taskScreens, /if \(compactIconOnly\) pillLp\.leftMargin/);
   assert.match(dialogsCss, /dialog\.account-panel-dialog:not\(\.dialog-closing\):has\(\.appearance-page\)::backdrop\s*\{[^}]*rgb\(0 0 0 \/ 24%\)/);
+  assert.match(dialogsCss, /\.task-screen-reminder-button\s*\{[^}]*color:var\(--quiet-icon\)/);
   const selfServiceAuthJs = readFileSync(new URL('../src/self-service-auth.js', import.meta.url), 'utf8');
   assert.match(selfServiceAuthJs, /danger \? 'danger-button' : 'primary-button is-solid'/);
 });

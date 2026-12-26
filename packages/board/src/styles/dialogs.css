@@ -1508,8 +1508,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 .task-screen-reminder-button {
   justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:var(--control-lg); padding:0 var(--space-3) 0 0; border-radius:var(--radius-control);
-  color:var(--subtle); font-size:var(--text-lg); text-align:start
+  color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
 }
+.mouse-hover .task-screen-reminder-button:not(.has-value):hover,
+.task-screen-reminder-button:not(.has-value)[aria-expanded="true"] { color:var(--ink) }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }
 .task-screen-reminder-button>svg:last-child { width:18px; height:18px }
 .task-screen-reminder-button.has-value {

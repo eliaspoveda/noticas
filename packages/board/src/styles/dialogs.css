@@ -1148,11 +1148,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root { --list-inset:17px; --list-menu-overhang:8px }
   .list-head:not(:has(.list-title-input)) { cursor:grab }
   /* The name's row lights under the pointer, as a button does, so it reads as the handle that moves the list. Not
-     over Add or the menu, which light up themselves and don't move it. */
-  .list-head { isolation:isolate }
+     over Add or the menu, which light up themselves and don't move it. The title and Add share one header surface,
+     joined directly to the cards below by a hairline divider. */
+  .list-head {
+    isolation:isolate; margin-block-start:var(--space-2-5); padding-block-start:0;
+    background:var(--surface-quiet); border-radius:var(--radius-card)
+  }
   .list-head::before {
     content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
-    border-radius:var(--radius-card); background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
+    border-radius:var(--radius-card) var(--radius-card) 0 0; background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
   }
   :root.mouse-hover
     .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
@@ -1176,14 +1180,29 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }
   /* On wider screens, Android tablets included, Add is a compact labelled row under the name,
-     as wide as the cards below it. */
+     sharing the header's surface and meeting the cards below at a divider. */
   .list-head>.task-add-button {
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
-    background:var(--surface-quiet); color:var(--subtle)
+    border-radius:0; border-end-start-radius:inherit; border-end-end-radius:inherit;
+    background:transparent; color:var(--subtle)
   }
   .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--accent-text) }
-  .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
+  .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0; border-radius:inherit }
+  .list-body { margin-block-start:0 }
+  .new-list-setup,.list-empty-hint { margin-block-start:var(--space-2) }
+  .list:has(>.list-body .list-card>:not([hidden]),>.list-body .completed-section[data-undrawn],>.list-body .completed-drag-source,>.list-body .completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))>.list-head {
+    border-end-start-radius:0; border-end-end-radius:0; border-block-end:1px solid var(--panel-line)
+  }
+  .task-list:not(:has(>.list-card>:not([hidden]))) ~ .completed-section-container {
+    border-start-start-radius:0; border-start-end-radius:0
+  }
+  .task-list>.list-card:has(>:not([hidden])):not(.list-card:has(>:not([hidden])) ~ .list-card) {
+    border-start-start-radius:0; border-start-end-radius:0;
+    &>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before,
+    &>.task-draft:nth-child(1 of :not([hidden]))>.task>.task-highlight::before,
+    &>.note>.task-highlight { border-start-start-radius:0; border-start-end-radius:0 }
+  }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {

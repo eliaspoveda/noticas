@@ -399,9 +399,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             JSONObject sharedObj = list.optJSONObject("shared");
             boolean inSharedCategory = sharedObj != null && !sharedObj.optString("category").isEmpty();
             boolean unavailable = !list.optString("unavailable").isEmpty();
-            bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
+            JSONArray tasks = list.optJSONArray("tasks");
+            boolean hasCards = !unavailable && tasks != null && tasks.length() > 0;
+            bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable, hasCards);
             UiStyle.applyExactText(h.tabletHead);
-            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
+            h.rv.setPadding(0, hasCards ? 0 : UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
         } else if (listId.equals(renamingListId)) {
             h.tabletHead.setVisibility(View.VISIBLE);
             if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
@@ -483,6 +485,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         // A redraw while naming keeps what was typed so far.
         CharSequence typed = renameField != null ? renameField.getText().toString() : listName;
         head.removeAllViews();
+        head.setBackground(null);
         android.widget.EditText field = new android.widget.EditText(ctx);
         field.setText(typed);
         field.setHint("List name");
@@ -588,12 +591,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private void bindTabletHeader(
             Context ctx, LinearLayout head, String listId, String listName,
-            boolean isShared, boolean inSharedCategory, boolean unavailable) {
+            boolean isShared, boolean inSharedCategory, boolean unavailable, boolean hasCards) {
         head.removeAllViews();
+        head.setBackground(UiStyle.cardSliceBox(ctx, palette, palette.surfaceQuiet, true, !hasCards));
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.setPadding(UiStyle.dp(ctx, 17), 0, 0, UiStyle.dp(ctx, 4));
+        titleRow.setPadding(UiStyle.dp(ctx, 17), 0, 0, 0);
 
         TextView title = new TextView(ctx);
         title.setText(listName);
@@ -627,8 +631,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
         head.addView(titleRow);
 
-        // Tablet Add button (.task-add-button, 44dp --surface-quiet row as wide as the cards below it)
-        LinearLayout addBtn = addButton(ctx, listId);
+        // Tablet Add button (.task-add-button, 44dp row sharing the header's --surface-quiet fill)
+        LinearLayout addBtn = addButton(ctx, listId, !hasCards);
         if (unavailable) {
             addBtn.setEnabled(false);
             addBtn.setClickable(false);
@@ -636,13 +640,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
         head.addView(addBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
+        if (hasCards) {
+            head.addView(UiStyle.lineView(ctx, palette.selection));
+        }
     }
 
-    private LinearLayout addButton(Context ctx, String listId) {
+    private LinearLayout addButton(Context ctx, String listId, boolean roundBottom) {
         LinearLayout button = new LinearLayout(ctx);
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surfaceQuiet, true, true));
+        button.setBackground(UiStyle.interactiveCardSlice(ctx, palette, 0x00000000, false, roundBottom));
         button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 44));
         button.setContentDescription("Add task or note");
@@ -1403,7 +1410,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         roundBottom = pos == rows.size() - 1
                                 || (rows.get(pos + 1).type != ITEM_TASK && rows.get(pos + 1).type != ITEM_SHOW_MORE);
                     } else {
-                        roundTop = pos == 0 || rows.get(pos - 1).type != ITEM_TASK || rows.get(pos - 1).done;
+                        roundTop = (pos == 0 && !tabletMode)
+                                || (pos > 0 && (rows.get(pos - 1).type != ITEM_TASK || rows.get(pos - 1).done));
                         roundBottom = pos == rows.size() - 1 || rows.get(pos + 1).type != ITEM_TASK || rows.get(pos + 1).done;
                     }
                 }
@@ -1941,7 +1949,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (row.firstInGroup && row.lastInGroup) {
                     sh.slot.setBackgroundColor(palette.page);
                 } else {
-                    sh.slot.setBackground(UiStyle.cardSliceBox(ctx, palette, palette.surface, row.firstInGroup, row.lastInGroup));
+                    boolean roundTop = row.firstInGroup && !(tabletMode && !row.topGap);
+                    sh.slot.setBackground(UiStyle.cardSliceBox(ctx, palette, palette.surface, roundTop, row.lastInGroup));
                 }
                 int targetH = Math.max(UiStyle.dp(ctx, 48), row.completedCount);
                 int gap = row.topGap ? UiStyle.dp(ctx, 8) : 0;
@@ -1987,7 +1996,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.cb.setTranslationX(0f);
             h.textCol.animate().cancel();
             h.textCol.setTranslationX(0f);
-            slice.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, row.firstInGroup, row.lastInGroup));
+            boolean roundTop = row.firstInGroup && !(tabletMode && !row.topGap);
+            slice.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, roundTop, row.lastInGroup));
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
             int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
             int padStart = UiStyle.dp(ctx, tabletMode ? (row.isSubtask ? 43 : 6) : (row.isSubtask ? 38 : 1));
@@ -2113,7 +2123,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private void bindNoteCard(Context ctx, NoteRowHolder h, Row row) {
             LinearLayout card = h.card;
             cancelGlow(card);
-            card.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, true, true));
+            boolean roundTop = !(tabletMode && !row.topGap);
+            card.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, roundTop, true));
             card.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.cardElevationDp));
             int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
             if (h.cardLp.topMargin != topMargin) {
@@ -2303,7 +2314,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private void bindCompletedHeader(Context ctx, CompletedHeaderHolder h, Row row) {
-            h.hdr.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, true, !row.completedExpanded));
+            boolean roundTop = !(tabletMode && !row.topGap);
+            h.hdr.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, roundTop, !row.completedExpanded));
             int padL = UiStyle.dp(ctx, tabletMode ? 16 : 11);
             int padR = UiStyle.dp(ctx, tabletMode ? 17 : 12);
             int padV = UiStyle.dp(ctx, 6);

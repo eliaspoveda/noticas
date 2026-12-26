@@ -62,16 +62,19 @@ export function createRealtimeWake({
         schema: 'public',
         table: 'noticas_workspaces',
         filter: `user_id=eq.${owner}`,
+        select: ['user_id', 'revision'],
       }, payload => handleChange('noticas_workspaces', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_categories',
+        select: ['id', 'revision', 'rotation_due'],
       }, payload => handleChange('noticas_shared_categories', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_lists',
+        select: ['id', 'revision', 'rotation_due', 'deleted_at'],
       }, payload => handleChange('noticas_shared_lists', payload));
     channel = next;
     next.subscribe(status => {

@@ -76,6 +76,11 @@ test('realtime wake triggers sync on remote changes and ignores echoes of the lo
     'noticas_shared_categories',
     'noticas_shared_lists',
   ]);
+  assert.deepEqual(ch.listeners.map(l => l.filter.select), [
+    ['user_id', 'revision'],
+    ['id', 'revision', 'rotation_due'],
+    ['id', 'revision', 'rotation_due', 'deleted_at'],
+  ]);
 
   ch.emitStatus('SUBSCRIBED');
   assert.equal(wake.connected, true);

@@ -186,9 +186,16 @@ final class UiStyle {
         return d;
     }
 
+    /** A panel's frame alone, as its foreground, so lines and scrollbars that reach its sides pass under the frame. */
+    static GradientDrawable panelFrame(Context ctx, ThemePalette p) {
+        ThemePalette.Surface s = p.surfaceStyle;
+        return surfaceBox(0, 0, p.panelBorder,
+                s.panelBorderDp > 0f ? dp(ctx, s.panelBorderDp) : 0, dp(ctx, s.radiusPanelDp));
+    }
+
     static GradientDrawable panelBox(Context ctx, ThemePalette p) {
         ThemePalette.Surface s = p.surfaceStyle;
-        return surfaceBox(p.background, s.paperGradientEnd, p.accent,
+        return surfaceBox(p.background, s.paperGradientEnd, p.panelBorder,
                 s.panelBorderDp > 0f ? dp(ctx, s.panelBorderDp) : 0, dp(ctx, s.radiusPanelDp));
     }
 
@@ -340,6 +347,7 @@ final class UiStyle {
             this.root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setBackground(panelBox(ctx, p));
+            root.setForeground(panelFrame(ctx, p));
             root.setElevation(dp(ctx, p.surfaceStyle.panelElevationDp));
             if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
         }
@@ -377,8 +385,8 @@ final class UiStyle {
         btn.setAllCaps(false);
         btn.setTypeface(fonts.bold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        btn.setTextColor(p.foreground);
-        btn.setBackground(pressedBox(ctx, p, p.accentTint, p.accent, 1f, p.accentTintStrong, p.surfaceStyle.radiusControlDp));
+        btn.setTextColor(p.buttonInk);
+        btn.setBackground(pressedBox(ctx, p, p.buttonFill, p.buttonLine, 1f, p.buttonFillPressed, p.surfaceStyle.radiusControlDp));
         btn.setPadding(dp(ctx, 20), dp(ctx, 10), dp(ctx, 20), dp(ctx, 10));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);

@@ -165,7 +165,7 @@ export const copy = {
   loadingListsRetry: 'Can’t reach Noticas right now. Your lists will load when it connects.',
   loadingListsOffline: 'You’re offline. Your lists will load when you reconnect.',
   mode: 'Mode', modes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
-  corners: 'Corners', cornerModes: { theme: 'Theme', sharp: 'Sharp', rounded: 'Rounded' },
+  corners: 'Corners', cornerModes: { theme: 'Theme', sharp: 'Sharp', rounded: 'Rounded', rounder: 'Rounder' },
   cornersSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   font: 'Font', fontModes: { theme: 'Theme', mono: 'Mono', sans: 'Sans' },
   fontSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
@@ -181,12 +181,13 @@ export const copy = {
   // @generated:theme-labels:start
   colorThemes: {
     'noticas-light': 'Noticas Light', 'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
-    lupine: 'Lupine', white: 'White', 'miri-rosa': 'Rosa Miri', 'noticas-dark': 'Noticas Dark',
-    'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox', kanagawa: 'Kanagawa', 'anduril-bluechip': 'Anduril Bluechip',
-    catppuccin: 'Catppuccin', ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman',
-    'jade-horse': 'Jade Horse', 'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black',
-    miasma: 'Miasma', nord: 'Nord', 'retro-82': 'Retro 82', ristretto: 'Ristretto',
-    solitude: 'Solitude', starship: 'Starship', vantablack: 'Vantablack',
+    lupine: 'Lupine', white: 'White', 'miri-rosa': 'Rosa Miri', 'proton-light': 'Proton Light',
+    'noticas-dark': 'Noticas Dark', 'proton-dark': 'Proton Dark', 'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox',
+    kanagawa: 'Kanagawa', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin', ethereal: 'Ethereal',
+    everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse', 'last-horizon': 'Last Horizon',
+    lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
+    'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
+    vantablack: 'Vantablack',
   },
   // @generated:theme-labels:end
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',

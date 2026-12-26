@@ -50,8 +50,8 @@
   }
   .topbar { display:contents }
   #category-panel { grid-area:panel }
-  /* The sidebar takes the page's colour, as the phone's category bar does, so it frames the lists instead of reading
-     as one more of them, and the same line marks its edge, where lists scrolled sideways pass under it. The line is
+  /* Unless the theme gives it its own, the sidebar takes the page's colour, as the phone's category bar does, so it
+     frames the lists instead of reading as one more of them, and the same line marks its edge, where lists scrolled sideways pass under it. The line is
      drawn inside the edge, so nothing in the sidebar moves. */
   .sidebar { position:relative; z-index:3 }
   .sidebar {
@@ -59,7 +59,7 @@
     padding:var(--sidebar-padding); overflow:clip;
     display:grid; align-items:center; gap:0;
     grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto "toggle" auto / minmax(0,1fr);
-    background:var(--chrome-fill); backdrop-filter:var(--chrome-backdrop-filter); box-shadow:inset -1px 0 var(--panel-line);
+    background:var(--sidebar-fill); backdrop-filter:var(--chrome-backdrop-filter); box-shadow:inset -1px 0 var(--panel-line);
     user-select:none; --tooltip-side:end
   }
   :root[data-topbar="hidden"] .sidebar {

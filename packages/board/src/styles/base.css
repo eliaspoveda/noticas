@@ -44,12 +44,12 @@ a { color:inherit; text-underline-offset:3px }
 .skip-link { position:fixed; top:-100px; left:16px; background:var(--surface); padding:var(--space-3); z-index:var(--layer-skip-link) }
 .skip-link:focus { top:12px }
 
-/* Buttons are outlined squares, as in Omarchy's own apps. */
+/* Buttons are outlined squares, as in Omarchy's own apps, unless the theme fills the main one. */
 .primary-button {
-  min-height:var(--control-md); border:1px solid var(--accent); border-radius:var(--radius-control); background:var(--accent-tint);
-  color:var(--ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
+  min-height:var(--control-md); border:1px solid var(--button-line); border-radius:var(--radius-control); background:var(--button-fill);
+  color:var(--button-ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
 }
-.mouse-hover .primary-button:enabled:hover { background:var(--accent-tint-strong) }
+.mouse-hover .primary-button:enabled:hover { background:var(--button-fill-hover) }
 .primary-button svg { width:18px; height:18px }
 .secondary-button {
   min-height:var(--control-md); border:1px solid var(--line); border-radius:var(--radius-control);

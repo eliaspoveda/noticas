@@ -55,6 +55,24 @@ function shortfalls(palette, mode) {
   check('The focus ring', color('focus'), ['the page', 'panels', 'lists', 'highlighted rows'], edge);
 
   check('Text on the main button', color('primary-ink'), [fill('primary-fill')], text);
+  // The main button is a faint tint over a panel or the page in most themes, and solid in others.
+  for (const place of ['panels', 'the page']) {
+    for (const role of ['button-fill', 'button-fill-hover']) {
+      check('Text on a main button', color('button-ink'), [{ name: `the ${role} on ${place}`, colour: over(color(role), surfaces[place]) }], text);
+    }
+  }
+  check('Text on a chosen option', color('ink'), [
+    { name: 'the chosen fill on panels', colour: over(color('chosen-fill'), panel) },
+    { name: 'the chosen icon fill on panels', colour: over(color('chosen-icon-fill'), panel) },
+  ], text);
+  // The sidebar, which a theme can colour apart from the page.
+  const sidebar = { name: 'the sidebar', colour: color('sidebar-fill') };
+  const pointedAt = { name: 'a hovered category', colour: over(color('sidebar-highlight'), sidebar.colour) };
+  const open = { name: "the sidebar's open category", colour: color('sidebar-open-category') };
+  check('Text', color('sidebar-ink'), [sidebar, pointedAt, open], text);
+  check('Quiet text', color('sidebar-quiet-text'), [sidebar], text);
+  check("The open category's icon", color('sidebar-accent-text'), [open], edge);
+  check('The focus ring', color('sidebar-focus'), [sidebar], edge);
   check('Text on a delete button', color('danger-ink'), [fill('danger')], text);
   check('Text on a success mark', color('success-ink'), [fill('success')], text);
   check('Text on a warning', color('warning-ink'), [fill('warning')], text);
@@ -120,6 +138,21 @@ test('hover highlights show on lists and the page, and stay weaker than the open
     }
     const lead = step(color('open-category'), 'paper') - hovered('paper');
     assert.ok(lead >= 2.5, `${palette}: the open category is only ${lead.toFixed(1)} stronger than a hovered one`);
+    const inSidebar = step(over(color('sidebar-highlight'), color('sidebar-fill')), 'sidebar-fill');
+    assert.ok(inSidebar >= 7, `${palette}: the hover highlight is only ${inSidebar.toFixed(1)} from the sidebar, too faint to show`);
+    const sidebarLead = step(color('sidebar-open-category'), 'sidebar-fill') - inSidebar;
+    assert.ok(sidebarLead >= 2.5, `${palette}: the sidebar's open category is only ${sidebarLead.toFixed(1)} stronger than a hovered one`);
+  }
+});
+
+test("a chosen option without an edge shows by its fill alone, in Noticas's own themes only", () => {
+  for (const palette of Object.values(colorThemes).flat()) {
+    const { color } = themeColors(palette);
+    const edged = color('chosen-line')[3] > 0;
+    assert.equal(edged, !manifestById.get(palette).noticas, palette);
+    if (edged) continue;
+    const gap = Math.abs(lightness(over(color('chosen-fill'), color('panel'))) - lightness(color('panel')));
+    assert.ok(gap >= 7, `${palette}: a chosen option is only ${gap.toFixed(1)} from the panel, too faint without an edge`);
   }
 });
 

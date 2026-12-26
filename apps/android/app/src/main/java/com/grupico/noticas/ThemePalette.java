@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * All 27 Noticas colour themes (7 light, 20 dark) with exact hex values and Omarchy CSS role tokens
+ * All 29 Noticas colour themes (8 light, 21 dark) with exact hex values and Omarchy CSS role tokens
  * from `packages/board/src/styles.css`. Pure integer ARGB arithmetic so palette resolution has zero
  * runtime parsing cost and works in host JVM unit tests.
  */
@@ -18,7 +18,7 @@ public final class ThemePalette {
      * without changing UI code.
      */
     public static final class Surface {
-        public static final Surface OMARCHY = new Surface(0f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0, 0, 0f, "mono");
+        public static final Surface OMARCHY = new Surface(0f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0, 0, 0f, "mono", 0, true);
 
         public final float radiusControlDp;
         public final float radiusCardDp;
@@ -32,12 +32,14 @@ public final class ThemePalette {
         public final int surfaceGradientEnd;  // 0 = solid surface
         public final float blurRadiusDp;      // 0 = opaque (no window blur)
         public final String font;             // "mono" or "sans"
+        public final int panelBorder;         // 0 = the accent frames panels
+        public final boolean chosenEdge;      // whether the accent frames a chosen option, over its tint
 
         public Surface(
                 float radiusControlDp, float radiusCardDp, float radiusPanelDp,
                 float radiusChipDp, float radiusCheckDp, float panelBorderDp,
                 float cardElevationDp, float panelElevationDp,
-                int paperGradientEnd, int surfaceGradientEnd, float blurRadiusDp, String font) {
+                int paperGradientEnd, int surfaceGradientEnd, float blurRadiusDp, String font, int panelBorder, boolean chosenEdge) {
             this.radiusControlDp = radiusControlDp;
             this.radiusCardDp = radiusCardDp;
             this.radiusPanelDp = radiusPanelDp;
@@ -50,6 +52,8 @@ public final class ThemePalette {
             this.surfaceGradientEnd = surfaceGradientEnd;
             this.blurRadiusDp = blurRadiusDp;
             this.font = "sans".equals(font) ? "sans" : "mono";
+            this.panelBorder = panelBorder;
+            this.chosenEdge = chosenEdge;
         }
 
         public Surface withRadii(float control, float card, float panel, float chip, float check) {
@@ -58,7 +62,7 @@ public final class ThemePalette {
                 return this;
             }
             return new Surface(control, card, panel, chip, check, panelBorderDp,
-                    cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd, blurRadiusDp, font);
+                    cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd, blurRadiusDp, font, panelBorder, chosenEdge);
         }
 
         public Surface withFont(String nextFont) {
@@ -66,7 +70,20 @@ public final class ThemePalette {
             if (normalized.equals(font)) return this;
             return new Surface(radiusControlDp, radiusCardDp, radiusPanelDp, radiusChipDp, radiusCheckDp,
                     panelBorderDp, cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd,
-                    blurRadiusDp, normalized);
+                    blurRadiusDp, normalized, panelBorder, chosenEdge);
+        }
+    }
+
+    /** A theme's own colours for its solid fills. Its main buttons are then solid too, rather than outlined. */
+    private static final class Primary {
+        final int fill;
+        final int ink;
+        final int pressed;
+
+        Primary(int fill, int ink, int pressed) {
+            this.fill = fill;
+            this.ink = ink;
+            this.pressed = pressed;
         }
     }
 
@@ -93,7 +110,15 @@ public final class ThemePalette {
     public final int accentText;      // --accent-text / --primary-fill
     public final int primaryFill;     // --primary-fill (= accentText)
     public final int primaryFillPressed; // --primary-fill-pressed (86% primaryFill over fg)
-    public final int primaryInk;      // --primary-ink (= background)
+    public final int primaryInk;      // --primary-ink (= background, or the theme's own)
+    public final int buttonFill;      // --button-fill (= accentTint, or primaryFill where main buttons are solid)
+    public final int buttonFillPressed; // --button-fill-hover
+    public final int buttonLine;      // --button-line (= accent, or primaryFill)
+    public final int buttonInk;       // --button-ink (= foreground, or primaryInk)
+    public final int chosenLine;      // --chosen-line (= accent, or none)
+    public final int chosenFill;      // --chosen-fill (= accentTintStrong, or 22% accent without the line)
+    public final int chosenIconFill;  // --chosen-icon-fill (= selection, or chosenFill without the line)
+    public final int panelBorder;     // the frame around menus, dialogs and notices (= accent, or the theme's own)
     public final int accentTint;      // --accent-tint (8% accent)
     public final int accentTintStrong;// --accent-tint-strong (16% accent)
     public final int accentSelected;  // --accent-selected (24% accent over surface)
@@ -115,7 +140,7 @@ public final class ThemePalette {
             int accent, int accentText, int danger, int green, int success,
             int yellow, int yellowInk,
             int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
-            Surface surfaceStyle) {
+            Surface surfaceStyle, Primary primary) {
         this.id = id;
         this.label = label;
         this.dark = dark;
@@ -137,11 +162,16 @@ public final class ThemePalette {
         this.hoverHighlight = (foreground & 0x00FFFFFF) | (Math.round(highlightStrength * 2.55f) << 24);
         this.accent = accent;
         this.accentText = accentText;
-        this.primaryFill = accentText;
-        this.primaryFillPressed = mix(accentText, foreground, 86);
-        this.primaryInk = background;
+        this.primaryFill = primary != null ? primary.fill : accentText;
+        this.primaryFillPressed = primary != null ? primary.pressed : mix(accentText, foreground, 86);
+        this.primaryInk = primary != null ? primary.ink : background;
         this.accentTint = (accent & 0x00FFFFFF) | 0x14000000;
         this.accentTintStrong = (accent & 0x00FFFFFF) | 0x29000000;
+        boolean solid = primary != null;
+        this.buttonFill = solid ? primaryFill : accentTint;
+        this.buttonFillPressed = solid ? primaryFillPressed : accentTintStrong;
+        this.buttonLine = solid ? primaryFill : accent;
+        this.buttonInk = solid ? primaryInk : foreground;
         this.accentSelected = mix(accent, surface, 24);
         this.dangerTint = (danger & 0x00FFFFFF) | 0x14000000;
         this.dangerBorderSoft = (danger & 0x00FFFFFF) | 0x73000000;
@@ -152,6 +182,10 @@ public final class ThemePalette {
         this.danger = danger;
         this.success = success;
         this.surfaceStyle = surfaceStyle != null ? surfaceStyle : Surface.OMARCHY;
+        this.panelBorder = this.surfaceStyle.panelBorder != 0 ? this.surfaceStyle.panelBorder : accent;
+        this.chosenLine = this.surfaceStyle.chosenEdge ? accent : 0;
+        this.chosenFill = this.surfaceStyle.chosenEdge ? accentTintStrong : (accent & 0x00FFFFFF) | 0x38000000;
+        this.chosenIconFill = this.surfaceStyle.chosenEdge ? selection : chosenFill;
     }
 
     private ThemePalette(ThemePalette base, Surface surfaceStyle) {
@@ -179,6 +213,10 @@ public final class ThemePalette {
         this.primaryFill = base.primaryFill;
         this.primaryFillPressed = base.primaryFillPressed;
         this.primaryInk = base.primaryInk;
+        this.buttonFill = base.buttonFill;
+        this.buttonFillPressed = base.buttonFillPressed;
+        this.buttonLine = base.buttonLine;
+        this.buttonInk = base.buttonInk;
         this.accentTint = base.accentTint;
         this.accentTintStrong = base.accentTintStrong;
         this.accentSelected = base.accentSelected;
@@ -191,6 +229,10 @@ public final class ThemePalette {
         this.danger = base.danger;
         this.success = base.success;
         this.surfaceStyle = surfaceStyle != null ? surfaceStyle : Surface.OMARCHY;
+        this.panelBorder = base.panelBorder;
+        this.chosenLine = base.chosenLine;
+        this.chosenFill = base.chosenFill;
+        this.chosenIconFill = base.chosenIconFill;
     }
 
     /** The open category's icon: the accent, or the main text colour for an archived one, whose icon is faded. */
@@ -212,15 +254,15 @@ public final class ThemePalette {
     }
 
     public ThemePalette withAppearance(String corners, String font) {
-        String c = ("sharp".equals(corners) || "rounded".equals(corners)) ? corners : "theme";
+        float[] r = corners != null ? CORNERS.get(corners) : null;
+        String c = r != null ? corners : "theme";
         String f = ("mono".equals(font) || "sans".equals(font)) ? font : "theme";
         if ("theme".equals(c) && "theme".equals(f)) return this;
         String key = c + ":" + f;
         ThemePalette cached = appearanceCache.get(key);
         if (cached != null) return cached;
         Surface next = surfaceStyle;
-        if ("sharp".equals(c)) next = next.withRadii(0f, 0f, 0f, 0f, 0f);
-        else if ("rounded".equals(c)) next = next.withRadii(6f, 6f, 6f, 4f, 4f);
+        if (r != null) next = next.withRadii(r[0], r[1], r[2], r[3], r[4]);
         if ("mono".equals(f) || "sans".equals(f)) next = next.withFont(f);
         ThemePalette variant = withSurface(next);
         ThemePalette existing = appearanceCache.putIfAbsent(key, variant);
@@ -238,26 +280,32 @@ public final class ThemePalette {
 
     // @generated:themes:start
     public static final String[] LIGHT_IDS = {
-            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa"
+            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa", "proton-light"
     };
 
     public static final String[] DARK_IDS = {
-            "noticas-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
+            "noticas-dark", "proton-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
     };
 
-    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "noticas-dark");
+    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "proton-light", "noticas-dark", "proton-dark");
+
+    /** The Corners setting's choices: control, card, panel, chip and check radii. */
+    private static final Map<String, float[]> CORNERS = Map.of(
+            "sharp", new float[]{0f, 0f, 0f, 0f, 0f},
+            "rounded", new float[]{6f, 6f, 6f, 4f, 4f},
+            "rounder", new float[]{12f, 12f, 16f, 6f, 4f});
 
     private static final Map<String, ThemePalette> ALL;
 
     static {
         Map<String, ThemePalette> m = new LinkedHashMap<>();
-        // 7 Light palettes
+        // 8 Light palettes
         put(m, "noticas-light", "Noticas Light", false,
                 0xFFffffff, 0xFFf0f3f8, 0xFFedf1f8, 0xFFd9e1f5, 0xFFc6cede, 0xFF1c2435,
                 0xFF3158d8, 0xFF2a4dc4, 0xFFb3262f, 0xFF2f9467, 0xFF1d6b48,
                 0xFFf6c851, 0xFF211600,
                 74, 90, 85, 57, 10, 6,
-                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
         put(m, "catppuccin-latte", "Catppuccin Latte", false,
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFb90a31, 0xFF40a02b, 0xFF1b6a03,
@@ -288,15 +336,29 @@ public final class ThemePalette {
                 0xFFec4d8f, 0xFFba1459, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
                 80, 90, 85, 59, 12, 10,
-                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
+        put(m, "proton-light", "Proton Light", false,
+                0xFFffffff, 0xFFf1f3fd, 0xFFf1f3fd, 0xFFe2dbff, 0xFFc5c9f8, 0xFF0c0c14,
+                0xFF6d4aff, 0xFF6441e6, 0xFFb02841, 0xFF1ea885, 0xFF14735b,
+                0xFFff9900, 0xFF211600,
+                70, 90, 85, 49, 10, 5,
+                new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 0f, 0, 0, 0f, "sans", 0xFFdee1fb, false),
+                new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
 
-        // 20 Dark palettes
+        // 21 Dark palettes
         put(m, "noticas-dark", "Noticas Dark", true,
                 0xFF1a1e29, 0xFF10131b, 0xFF252b39, 0xFF2d3752, 0xFF3f4963, 0xFFdee4f0,
                 0xFF8caaff, 0xFF8caaff, 0xFFf69490, 0xFF7fd0a2, 0xFF7fd0a2,
                 0xFFedc264, 0xFF211600,
                 74, 90, 85, 46, 8, 0,
-                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
+        put(m, "proton-dark", "Proton Dark", true,
+                0xFF1f1f1f, 0xFF151515, 0xFF303030, 0xFF343140, 0xFF4a4658, 0xFFffffff,
+                0xFF8a6eff, 0xFFa18bff, 0xFFf8748c, 0xFF1ea885, 0xFF4bb99d,
+                0xFFff9900, 0xFF211600,
+                70, 90, 85, 40, 7, 0,
+                new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 0f, 0, 0, 0f, "sans", 0xFF4a4658, false),
+                new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
         put(m, "tokyo-night", "Tokyo Night", true,
                 0xFF1a1b26, 0xFF13141c, 0xFF24283b, 0xFF292e42, 0xFF414868, 0xFFa9b1d6,
                 0xFF7aa2f7, 0xFF7aa2f7, 0xFFf7768e, 0xFF9ece6a, 0xFF9ece6a,
@@ -382,7 +444,7 @@ public final class ThemePalette {
                 0xFF798186, 0xFF899194, 0xFFe46772, 0xFF9fa5a9, 0xFF9fa5a9,
                 0xFFd9dbdc, 0xFF211600,
                 70, 90, 85, 43, 9, 0,
-                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "mono"));
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "mono", 0, true));
         put(m, "starship", "Starship", true,
                 0xFF1c1c1e, 0xFF131315, 0xFF2c2c2e, 0xFF3a3a3c, 0xFF8e8e93, 0xFFf5f5f7,
                 0xFFff9f0a, 0xFFff9f0a, 0xFFff5f4a, 0xFFff9f0a, 0xFFff9f0a,
@@ -414,10 +476,22 @@ public final class ThemePalette {
             int yellow, int yellowInk,
             int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
             Surface surfaceStyle) {
+        put(m, id, label, dark, bg, page, card, sel, line, fg, accent, accentText, danger, green, success,
+                yellow, yellowInk, detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength,
+                surfaceStyle, null);
+    }
+
+    private static void put(
+            Map<String, ThemePalette> m, String id, String label, boolean dark,
+            int bg, int page, int card, int sel, int line, int fg,
+            int accent, int accentText, int danger, int green, int success,
+            int yellow, int yellowInk,
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
+            Surface surfaceStyle, Primary primary) {
         m.put(id, new ThemePalette(
                 id, label, dark, bg, page, card, sel, line, fg, accent, accentText, danger, green, success,
                 yellow, yellowInk,
-                detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, surfaceStyle));
+                detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, surfaceStyle, primary));
     }
 
     /** The light or dark themes that are Noticas's own, or those that are Omarchy's, in order. */

@@ -5,7 +5,7 @@ import { compactDialogHTML } from './dialog-shell.js';
 import { scrollToOpened } from './motion.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
-const cornerIcons = { theme: 'palette', sharp: 'corners-sharp', rounded: 'corners-rounded' };
+const cornerIcons = { theme: 'palette', sharp: 'corners-sharp', rounded: 'corners-rounded', rounder: 'corners-rounder' };
 const fontIcons = { theme: 'palette', mono: 'font-mono', sans: 'font-sans' };
 
 // Light and dark when the mode follows the device, otherwise only the one in use.
@@ -57,7 +57,7 @@ export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '')
     </section>
     <section>
       <h3 id="corners-label">${t.corners}</h3>
-      <div id="corners-picker" class="mode-picker" role="radiogroup" aria-labelledby="corners-label">
+      <div id="corners-picker" class="mode-picker mode-picker-pairs" role="radiogroup" aria-labelledby="corners-label">
         ${Object.keys(cornerIcons).map(corners => `<label class="theme-option mode-option">
           <input type="radio" name="corners" value="${corners}" class="sr-only"${corners === appearance.corners ? ' checked' : ''}>
           ${icon(cornerIcons[corners])}<span>${t.cornerModes[corners]}</span>

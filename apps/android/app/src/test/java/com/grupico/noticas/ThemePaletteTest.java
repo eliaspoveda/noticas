@@ -15,10 +15,10 @@ import static org.junit.Assert.assertTrue;
 
 public final class ThemePaletteTest {
     @Test
-    public void all27PalettesResolveWithValidContrastAndOmarchyRoles() {
-        assertEquals(7, ThemePalette.LIGHT_IDS.length);
-        assertEquals(20, ThemePalette.DARK_IDS.length);
-        assertEquals(27, ThemePalette.all().size());
+    public void all29PalettesResolveWithValidContrastAndOmarchyRoles() {
+        assertEquals(8, ThemePalette.LIGHT_IDS.length);
+        assertEquals(21, ThemePalette.DARK_IDS.length);
+        assertEquals(29, ThemePalette.all().size());
 
         for (String id : ThemePalette.LIGHT_IDS) {
             ThemePalette p = ThemePalette.byId(id);
@@ -31,9 +31,9 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertNotEquals(0, p.quietText);
-            assertEquals(p.accentText, p.primaryFill);
+            if (!id.startsWith("proton-")) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            assertEquals(p.background, p.primaryInk);
+            if (!id.startsWith("proton-")) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -54,9 +54,9 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertNotEquals(0, p.quietText);
-            assertEquals(p.accentText, p.primaryFill);
+            if (!id.startsWith("proton-")) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            assertEquals(p.background, p.primaryInk);
+            if (!id.startsWith("proton-")) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -69,9 +69,37 @@ public final class ThemePaletteTest {
     }
 
     @Test
+    public void onlyNoticasOwnThemesDropTheEdgeOfAChosenOption() {
+        for (ThemePalette p : ThemePalette.all().values()) {
+            boolean omarchy = ThemePalette.isOmarchy(p.id);
+            assertEquals(p.id, omarchy ? p.accent : 0, p.chosenLine);
+            assertEquals(p.id, omarchy ? p.accentTintStrong : (p.accent & 0x00FFFFFF) | 0x38000000, p.chosenFill);
+            assertEquals(p.id, p.chosenLine, p.withAppearance("rounder", "mono").chosenLine);
+        }
+    }
+
+    @Test
+    public void protonFillsMainButtonsAndFramesPanelsInItsOwnColours() {
+        for (String id : new String[]{"proton-light", "proton-dark"}) {
+            ThemePalette p = ThemePalette.byId(id);
+            assertEquals(0xFF6d4aff, p.buttonFill);
+            assertEquals(0xFFffffff, p.buttonInk);
+            assertNotEquals(p.accent, p.panelBorder);
+            // The Corners and Font settings keep both.
+            ThemePalette sharp = p.withAppearance("sharp", "mono");
+            assertEquals(p.panelBorder, sharp.panelBorder);
+            assertEquals(p.buttonFill, sharp.buttonFill);
+        }
+        ThemePalette noticas = ThemePalette.byId("noticas-light");
+        assertEquals(noticas.accentTint, noticas.buttonFill);
+        assertEquals(noticas.foreground, noticas.buttonInk);
+        assertEquals(noticas.accent, noticas.panelBorder);
+    }
+
+    @Test
     public void noticasThemesAreKeptApartFromOmarchys() {
-        assertArrayEquals(new String[]{"noticas-light", "miri-rosa"}, ThemePalette.idsOf(false, false));
-        assertArrayEquals(new String[]{"noticas-dark"}, ThemePalette.idsOf(true, false));
+        assertArrayEquals(new String[]{"noticas-light", "miri-rosa", "proton-light"}, ThemePalette.idsOf(false, false));
+        assertArrayEquals(new String[]{"noticas-dark", "proton-dark"}, ThemePalette.idsOf(true, false));
         assertEquals(5, ThemePalette.idsOf(false, true).length);
         assertEquals(19, ThemePalette.idsOf(true, true).length);
         assertFalse(ThemePalette.isOmarchy("miri-rosa"));
@@ -204,6 +232,14 @@ public final class ThemePaletteTest {
         assertEquals(6f, tokyoRounded.surfaceStyle.radiusControlDp, 0.001f);
         assertEquals(4f, tokyoRounded.surfaceStyle.radiusChipDp, 0.001f);
         assertEquals(4f, tokyoRounded.surfaceStyle.radiusCheckDp, 0.001f);
+        // Rounder gives any theme the Proton themes' radii.
+        ThemePalette.Surface rounder = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounder").surfaceStyle;
+        ThemePalette.Surface proton = ThemePalette.byId("proton-dark").surfaceStyle;
+        assertEquals(proton.radiusControlDp, rounder.radiusControlDp, 0.001f);
+        assertEquals(proton.radiusCardDp, rounder.radiusCardDp, 0.001f);
+        assertEquals(proton.radiusPanelDp, rounder.radiusPanelDp, 0.001f);
+        assertEquals(proton.radiusChipDp, rounder.radiusChipDp, 0.001f);
+        assertEquals(proton.radiusCheckDp, rounder.radiusCheckDp, 0.001f);
         assertEquals(tokyoTheme.background, tokyoRounded.background);
         assertEquals(tokyoTheme.accent, tokyoRounded.accent);
         assertEquals(tokyoTheme.foreground, tokyoRounded.foreground);

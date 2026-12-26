@@ -986,7 +986,7 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
             theme.dark = d.to_string();
         }
         if let Some(c) = action.get("corners").and_then(|v| v.as_str()) {
-            if matches!(c, "theme" | "sharp" | "rounded") {
+            if matches!(c, "theme" | "sharp" | "rounded" | "rounder") {
                 theme.corners = c.to_string();
             }
         }
@@ -1601,6 +1601,17 @@ mod tests {
         assert_eq!(reloaded.dark, "gruvbox");
         assert_eq!(reloaded.corners, "sharp");
         assert_eq!(reloaded.font, "mono");
+
+        // Every corners choice is kept, and an unknown one leaves the last in place.
+        for (sent, kept) in [("rounded", "rounded"), ("rounder", "rounder"), ("square", "rounder")] {
+            transition_impl(
+                dir.to_str().unwrap(),
+                &format!(r#"{{"type":"theme","corners":"{sent}"}}"#),
+                0,
+            );
+            hold(&runtime().theme_cache).as_mut().map(|m| m.remove(&dir));
+            assert_eq!(read_theme(&dir).corners, kept);
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -522,10 +522,11 @@ final class TaskAndNoteScreens {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(host.isTabletMode()
-                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.accent,
+                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.panelBorder,
                         p.surfaceStyle.panelBorderDp > 0f ? UiStyle.dp(ctx, p.surfaceStyle.panelBorderDp) : 0, UiStyle.dp(ctx, p.surfaceStyle.radiusPanelDp))
                 : new ColorDrawable(p.surface));
         if (host.isTabletMode()) {
+            root.setForeground(UiStyle.panelFrame(ctx, p));
             root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
             if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
         }
@@ -1119,10 +1120,11 @@ final class TaskAndNoteScreens {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(host.isTabletMode()
-                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.accent,
+                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.panelBorder,
                         p.surfaceStyle.panelBorderDp > 0f ? UiStyle.dp(ctx, p.surfaceStyle.panelBorderDp) : 0, UiStyle.dp(ctx, p.surfaceStyle.radiusPanelDp))
                 : new ColorDrawable(p.surface));
         if (host.isTabletMode()) {
+            root.setForeground(UiStyle.panelFrame(ctx, p));
             root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
             if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
         }

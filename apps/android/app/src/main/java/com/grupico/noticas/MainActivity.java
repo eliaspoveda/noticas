@@ -94,7 +94,9 @@ public final class MainActivity extends Activity
             Map.entry("lupine", R.style.ThemeOverlay_Noticas_Lupine),
             Map.entry("white", R.style.ThemeOverlay_Noticas_White),
             Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa),
+            Map.entry("proton-light", R.style.ThemeOverlay_Noticas_ProtonLight),
             Map.entry("noticas-dark", R.style.ThemeOverlay_Noticas_NoticasDark),
+            Map.entry("proton-dark", R.style.ThemeOverlay_Noticas_ProtonDark),
             Map.entry("tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight),
             Map.entry("gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox),
             Map.entry("kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa),
@@ -1747,10 +1749,10 @@ public final class MainActivity extends Activity
             newCatBtn.setGravity(Gravity.CENTER);
             newCatBtn.setMinimumHeight(UiStyle.dp(this, 56));
             newCatBtn.setPadding(UiStyle.dp(this, 28), UiStyle.dp(this, 14), UiStyle.dp(this, 28), UiStyle.dp(this, 14));
-            newCatBtn.setBackground(UiStyle.pressedBox(this, palette, palette.accentTint, palette.accent, 1f, palette.accentTintStrong,
+            newCatBtn.setBackground(UiStyle.pressedBox(this, palette, palette.buttonFill, palette.buttonLine, 1f, palette.buttonFillPressed,
                     palette.surfaceStyle.radiusControlDp));
             newCatBtn.setContentDescription("New category");
-            NoticasIcons.IconView plusIcon = new NoticasIcons.IconView(this, "plus", 22f, palette.foreground);
+            NoticasIcons.IconView plusIcon = new NoticasIcons.IconView(this, "plus", 22f, palette.buttonInk);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 22), UiStyle.dp(this, 22));
             ilp.rightMargin = UiStyle.dp(this, 10);
             newCatBtn.addView(plusIcon, ilp);
@@ -1758,7 +1760,7 @@ public final class MainActivity extends Activity
             newCatLabel.setText("New category");
             newCatLabel.setTypeface(fonts.bold);
             newCatLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            newCatLabel.setTextColor(palette.foreground);
+            newCatLabel.setTextColor(palette.buttonInk);
             newCatBtn.addView(newCatLabel);
             newCatBtn.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);

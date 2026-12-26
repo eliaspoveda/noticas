@@ -119,7 +119,8 @@
   /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
-/* Noticas Light and Noticas Dark, the defaults, and Rosa Miri are Noticas's own. The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
+/* Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Proton Light and Proton Dark are Noticas's own. The Proton pair takes its colours
+   from Proton's Duotone and Carbon themes in ProtonMail/WebClients. The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
    colours come only from those roles, so adding a theme is copying its file. Where Omarchy's backgrounds are too close
    for lists to stand out from the page, as in the near-black themes, they are spread apart. Where Omarchy's accent, red or green is too
    pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
@@ -188,12 +189,18 @@
   --theme-chrome-fill:initial; --theme-primary-bg:initial;
   --theme-card-border:initial; --theme-card-shadow:initial; --theme-panel-shadow:initial;
   --theme-popover-shadow:initial; --theme-panel-backdrop-filter:initial; --theme-chrome-backdrop-filter:initial;
+  --theme-chosen-line:initial; --theme-chosen-fill:initial;
+  --theme-primary-fill:initial; --theme-primary-ink:initial; --theme-primary-pressed:initial;
+  --theme-button-fill:initial; --theme-button-fill-hover:initial; --theme-button-line:initial; --theme-button-ink:initial;
+  --theme-sidebar-background:initial; --theme-sidebar-foreground:initial; --theme-sidebar-text:initial;
+  --theme-sidebar-selection:initial; --theme-sidebar-line:initial; --theme-sidebar-accent-text:initial;
+  --theme-sidebar-red:initial; --theme-sidebar-highlight:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
   --red-text:var(--theme-red-text,var(--theme-red));
   --green-text:var(--theme-green-text,var(--theme-green));
-  --primary-ink:var(--theme-background);
+  --primary-ink:var(--theme-primary-ink,var(--theme-background));
   --danger:var(--red-text);
   --danger-ink:var(--theme-background);
   --success:var(--green-text);
@@ -203,6 +210,11 @@
      contrast is checked against a short list. */
   --accent-tint:color-mix(in srgb,var(--theme-accent) 8%,transparent);
   --accent-tint-strong:color-mix(in srgb,var(--theme-accent) 16%,transparent);
+  /* A chosen option, as in Appearance: the accent frames a tint of it. A theme can drop the frame, and then its tint is
+     a little stronger, so the choice still shows at a glance. */
+  --chosen-line:var(--theme-chosen-line,var(--accent));
+  --chosen-fill:var(--theme-chosen-fill,var(--accent-tint-strong));
+  --chosen-icon-fill:var(--theme-chosen-fill,var(--selected));
   --accent-selected:color-mix(in srgb,var(--theme-accent) 24%,var(--surface));
   --danger-tint:color-mix(in srgb,var(--red-text) 8%,transparent);
   --search-match-fill:var(--theme-yellow);
@@ -242,17 +254,42 @@
   /* The search target's tint is about as strong as it can be while a task's title keeps 4.5:1 on it; Everforest is the closest. */
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 23%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
-  --primary-fill:var(--accent-text);
+  --primary-fill:var(--theme-primary-fill,var(--accent-text));
   --primary-bg:var(--theme-primary-bg,var(--primary-fill));
-  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink))
+  --primary-fill-pressed:var(--theme-primary-pressed,color-mix(in srgb,var(--primary-fill) 86%,var(--ink)));
+  /* The main button is outlined in the accent over a faint tint of it. A theme can fill it solid instead, as Proton
+     does, in the colours of the primary fill above. */
+  --button-fill:var(--theme-button-fill,var(--accent-tint));
+  --button-fill-hover:var(--theme-button-fill-hover,var(--accent-tint-strong));
+  --button-line:var(--theme-button-line,var(--accent));
+  --button-ink:var(--theme-button-ink,var(--ink));
+  /* The sidebar shares the page's colours unless a theme gives it its own, as Proton Light does. chrome.css hands
+     these to everything drawn in the sidebar. */
+  --sidebar-fill:var(--theme-sidebar-background,var(--chrome-fill));
+  --sidebar-ink:var(--theme-sidebar-foreground,var(--ink));
+  --sidebar-quiet-text:var(--theme-sidebar-text,var(--quiet-text));
+  --sidebar-quiet-icon:var(--theme-sidebar-text,var(--quiet-icon));
+  --sidebar-subtle:var(--theme-sidebar-text,var(--subtle));
+  --sidebar-open-category:var(--theme-sidebar-selection,var(--open-category));
+  --sidebar-line:var(--theme-sidebar-line,var(--panel-line));
+  --sidebar-accent-text:var(--theme-sidebar-accent-text,var(--accent-text));
+  --sidebar-danger:var(--theme-sidebar-red,var(--danger));
+  --sidebar-highlight:var(--theme-sidebar-highlight,var(--hover-highlight));
+  --sidebar-focus:var(--theme-sidebar-accent-text,var(--focus));
+  --sidebar-scroll-thumb:var(--theme-sidebar-text,var(--scroll-thumb))
 }
 /* User overrides for window/surface corners. Without data-corners, each theme sets its own via --theme-radius-*. */
+/* @generated:corners:start */
 :root[data-corners="sharp"],:root[data-corners="sharp"] [data-palette] {
   --radius-control:0px; --radius-card:0px; --radius-panel:0px; --radius-chip:0px; --radius-check:0px
 }
 :root[data-corners="rounded"],:root[data-corners="rounded"] [data-palette] {
   --radius-control:6px; --radius-card:6px; --radius-panel:6px; --radius-chip:4px; --radius-check:4px
 }
+:root[data-corners="rounder"],:root[data-corners="rounder"] [data-palette] {
+  --radius-control:12px; --radius-card:12px; --radius-panel:16px; --radius-chip:6px; --radius-check:4px
+}
+/* @generated:corners:end */
 /* User overrides for typography. Without data-font, each theme sets its own via --theme-font*. */
 :root[data-font="mono"],:root[data-font="mono"] [data-palette] {
   --font:var(--font-mono); --font-scale:0px; --font-optical-offset:1px
@@ -282,7 +319,7 @@
   --theme-foreground:#1c2435;
   --theme-red:#cf3a40; --theme-yellow:#f6c851; --theme-green:#2f9467;
   --theme-accent-text:#2a4dc4; --theme-red-text:#b3262f; --theme-green-text:#1d6b48; --theme-detail-strength:74%; --theme-quiet-strength:57%; --theme-open-category-strength:6%;
-  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 [data-palette="catppuccin-latte"] {
   --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
@@ -325,7 +362,19 @@
   --theme-foreground:#5b2c4a;
   --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
   --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
-  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+}
+[data-palette="proton-light"] {
+  --theme-accent:#6d4aff; --theme-selection:#e2dbff; --theme-muted:#c5c9f8;
+  --theme-background:#ffffff; --theme-dark-background:#f1f3fd; --theme-lighter-background:#f1f3fd;
+  --theme-foreground:#0c0c14;
+  --theme-red:#dc3251; --theme-yellow:#ff9900; --theme-green:#1ea885;
+  --theme-accent-text:#6441e6; --theme-red-text:#b02841; --theme-green-text:#14735b; --theme-detail-strength:70%; --theme-quiet-strength:49%; --theme-open-category-strength:5%;
+  --theme-primary-fill:#6d4aff; --theme-primary-ink:#ffffff; --theme-primary-pressed:#6243e6;
+  --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-sidebar-background:#221e3e; --theme-sidebar-foreground:#ffffff; --theme-sidebar-text:#bdbcc5; --theme-sidebar-selection:#413e59;
+  --theme-sidebar-line:#1b1340; --theme-sidebar-accent-text:#ad9aff; --theme-sidebar-red:#f5385a; --theme-sidebar-highlight:color-mix(in srgb,#ffffff 8%,transparent);
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #dee1fb,0 8px 24px rgb(0 0 0 / 16%); --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 [data-palette="noticas-dark"] {
   --theme-accent:#8caaff; --theme-selection:#2d3752; --theme-muted:#3f4963;
@@ -333,7 +382,17 @@
   --theme-foreground:#dee4f0;
   --theme-red:#f4837f; --theme-yellow:#edc264; --theme-green:#7fd0a2;
   --theme-red-text:#f69490; --theme-detail-strength:74%; --theme-quiet-strength:46%; --theme-highlight-strength:8%;
-  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
+}
+[data-palette="proton-dark"] {
+  --theme-accent:#8a6eff; --theme-selection:#343140; --theme-muted:#4a4658;
+  --theme-background:#1f1f1f; --theme-dark-background:#151515; --theme-lighter-background:#303030;
+  --theme-foreground:#ffffff;
+  --theme-red:#f5385a; --theme-yellow:#ff9900; --theme-green:#1ea885;
+  --theme-accent-text:#a18bff; --theme-red-text:#f8748c; --theme-green-text:#4bb99d; --theme-quiet-strength:40%; --theme-highlight-strength:7%;
+  --theme-primary-fill:#6d4aff; --theme-primary-ink:#ffffff; --theme-primary-pressed:#6243e6;
+  --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;

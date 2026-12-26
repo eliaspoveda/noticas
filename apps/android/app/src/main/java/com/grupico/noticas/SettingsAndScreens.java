@@ -345,6 +345,7 @@ final class SettingsAndScreens {
         if (modal && container.getParent() instanceof ModalFrame) {
             View frame = (View) container.getParent();
             frame.setBackground(UiStyle.panelBox(ctx, p));
+            frame.setForeground(UiStyle.panelFrame(ctx, p));
             frame.setClipToOutline(p.surfaceStyle.radiusPanelDp > 0f);
             container.setBackgroundColor(0);
         } else {
@@ -744,10 +745,10 @@ final class SettingsAndScreens {
 
     // ---- Appearance Sub-Page (Mode + 25 Mini-Board Preview Cards + Tablet List Width) ----
 
-    // A choice in Settings (.theme-option): 1px --line frame, the picked one framed in --accent on --accent-tint-strong.
+    // A choice in Settings (.theme-option): 1px --line frame, the picked one in --chosen-line on --chosen-fill.
     static void styleOption(Context ctx, ThemePalette p, View v, boolean selected) {
-        v.setBackground(UiStyle.pressedBox(ctx, p, selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, 1f,
-                selected ? p.accentTintStrong : p.hoverHighlight, p.surfaceStyle.radiusControlDp));
+        v.setBackground(UiStyle.pressedBox(ctx, p, selected ? p.chosenFill : 0, selected ? p.chosenLine : p.line, 1f,
+                selected ? p.chosenFill : p.hoverHighlight, p.surfaceStyle.radiusControlDp));
     }
 
     // A section's title on a settings page (.settings-page h3 on touch screens): 17px, weight 700, the page's text
@@ -790,9 +791,9 @@ final class SettingsAndScreens {
         settingsBreak(ctx, p, body);
         body.addView(pageHeading(ctx, p, fonts, "Corners"));
         body.addView(optionRow(ctx, host,
-                new String[]{"theme", "sharp", "rounded"},
-                new String[]{"Theme", "Sharp", "Rounded"},
-                new String[]{"palette", "corners-sharp", "corners-rounded"},
+                new String[]{"theme", "sharp", "rounded", "rounder"},
+                new String[]{"Theme", "Sharp", "Rounded", "Rounder"},
+                new String[]{"palette", "corners-sharp", "corners-rounded", "corners-rounder"},
                 host.corners(),
                 (cId, v) -> {
                     Sounds.play("choose");
@@ -967,14 +968,25 @@ final class SettingsAndScreens {
         return row;
     }
 
+    // The choices share the width, up to three in a row; four sit two by two (.mode-picker, .mode-picker-pairs).
     private static LinearLayout optionRow(
             Context ctx, Host host, String[] ids, String[] labels, String[] icons,
             String selectedId, java.util.function.BiConsumer<String, View> onPick) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        int perRow = ids.length > 3 ? 2 : ids.length;
+        LinearLayout rows = new LinearLayout(ctx);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = null;
         for (int i = 0; i < ids.length; i++) {
+            if (i % perRow == 0) {
+                row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) rlp.topMargin = UiStyle.dp(ctx, 12);
+                rows.addView(row, rlp);
+            }
             final String id = ids[i];
             boolean selected = id.equals(selectedId);
             LinearLayout cell = new LinearLayout(ctx);
@@ -997,10 +1009,10 @@ final class SettingsAndScreens {
                 if (!selected) onPick.accept(id, v);
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 52), 1f);
-            if (i > 0) clp.leftMargin = UiStyle.dp(ctx, 12);
+            if (i % perRow > 0) clp.leftMargin = UiStyle.dp(ctx, 12);
             row.addView(cell, clp);
         }
-        return row;
+        return rows;
     }
 
     private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text,

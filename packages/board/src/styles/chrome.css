@@ -149,6 +149,16 @@
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
 }
+/* Everything drawn in the sidebar takes the sidebar's colours, which are the page's unless the theme sets its own. A
+   category dragged out of it floats over the lists, outside this element, and keeps theirs. */
+.sidebar,.landing-demo-sidebar {
+  --ink:var(--sidebar-ink); --quiet-text:var(--sidebar-quiet-text); --quiet-icon:var(--sidebar-quiet-icon);
+  --subtle:var(--sidebar-subtle); --open-category:var(--sidebar-open-category); --panel-line:var(--sidebar-line);
+  --accent-text:var(--sidebar-accent-text); --danger:var(--sidebar-danger); --hover-highlight:var(--sidebar-highlight);
+  --focus:var(--sidebar-focus); --focus-ring:2px solid var(--focus); --scroll-thumb:var(--sidebar-scroll-thumb);
+  color:var(--ink)
+}
+
 .category-tab-actions { display:flex; flex:none; align-items:center; gap:var(--space-2) }
 .category-tabs:not(:empty) + .category-tab-actions { padding-inline-start:var(--space-2) }
 .category-tabs {

@@ -25,8 +25,14 @@
     <style name="ThemeOverlay.Noticas.MiriRosa" parent="android:ThemeOverlay.Material.Light">
         <item name="android:colorAccent">#BA1459</item>
     </style>
+    <style name="ThemeOverlay.Noticas.ProtonLight" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#6441E6</item>
+    </style>
     <style name="ThemeOverlay.Noticas.NoticasDark" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#8CAAFF</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.ProtonDark" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#A18BFF</item>
     </style>
     <style name="ThemeOverlay.Noticas.TokyoNight" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#7AA2F7</item>

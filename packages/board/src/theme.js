@@ -2,20 +2,20 @@ import { copy as t } from './text.js';
 import { prefersReducedMotion } from './motion.js';
 import { playSound } from './sounds.js';
 
-// Noticas Light and Noticas Dark, the defaults, and Rosa Miri are Noticas's own; the other colour themes are
-// Omarchy's, which Appearance keeps in a section of their own. As in Omarchy, each is either light or dark. The mode
+// Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Proton Light and Proton Dark are Noticas's own; the other
+// colour themes are Omarchy's, which Appearance keeps in a section of their own. As in Omarchy, each is either light or dark. The mode
 // picks which of the two chosen themes shows: Auto follows the system.
 // @generated:theme-ids:start
 export const colorThemes = {
-  light: ['noticas-light', 'catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa'],
+  light: ['noticas-light', 'catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa', 'proton-light'],
   dark: [
-    'noticas-dark', 'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman', 'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord', 'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
+    'noticas-dark', 'proton-dark', 'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman', 'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord', 'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
   ],
 };
-const noticasThemes = ['noticas-light', 'miri-rosa', 'noticas-dark'];
+const noticasThemes = ['noticas-light', 'miri-rosa', 'proton-light', 'noticas-dark', 'proton-dark'];
 // @generated:theme-ids:end
 export const isOmarchyTheme = theme => !noticasThemes.includes(theme);
-const cornerOptions = ['theme', 'sharp', 'rounded'];
+const cornerOptions = ['theme', 'sharp', 'rounded', 'rounder'];
 const fontOptions = ['theme', 'mono', 'sans'];
 // Theme, corners and font keys bumped to v2 so existing users see Noticas Light and Noticas Dark as designed, while keeping Auto/Light/Dark mode.
 const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v2', dark: 'noticas.dark-theme.v2', corners: 'noticas.corners.v2', font: 'noticas.font.v2' };

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Keeps all 6 platform theme files in sync with packages/core/src/themes.json:
-//   - packages/board/src/styles/tokens-themes.css (CSS palette rules + optional shape/surface overrides)
+//   - packages/board/src/styles/tokens-themes.css (CSS palette rules + optional shape/surface overrides, and the Corners choices)
 //   - packages/board/src/theme.js (light/dark ID lists, and which are Noticas's own)
 //   - packages/board/src/text.js (display labels)
-//   - apps/android/.../ThemePalette.java (Android palette table + optional surface style)
+//   - apps/android/.../ThemePalette.java (Android palette table + optional surface style, and the Corners choices)
 //   - apps/android/.../res/values/theme_accents.xml (Android native control accent overlays)
 //   - apps/android/.../MainActivity.java (palette -> ThemeOverlay resource map)
 //
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const manifest = JSON.parse(readFileSync(root('packages/core/src/themes.json'), 'utf8'));
-const { themes } = manifest;
+const { corners, themes } = manifest;
 
 const styleName = id => id.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join('');
 const javaHex = hex => `0xFF${hex.slice(1).toLowerCase()}`;
@@ -51,6 +51,8 @@ function renderCssThemes() {
     const r = theme.readable ?? {};
     const s = theme.strengths ?? {};
     const sf = theme.surface ?? {};
+    const pr = theme.primary;
+    const sb = theme.sidebar;
     const lines = [
       `[data-palette="${theme.id}"] {`,
       `  --theme-accent:${c.accent}; --theme-selection:${c.selection}; --theme-muted:${c.muted};`,
@@ -71,9 +73,21 @@ function renderCssThemes() {
     if (s.openCategory !== undefined) extras.push(`--theme-open-category-strength:${s.openCategory}%`);
     if (extras.length) lines.push(`  ${extras.join('; ')};`);
 
+    if (pr) {
+      lines.push(`  --theme-primary-fill:${pr.fill}; --theme-primary-ink:${pr.ink}; --theme-primary-pressed:${pr.pressed};`);
+      lines.push('  --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);');
+    }
+    if (sb) {
+      lines.push(`  --theme-sidebar-background:${sb.background}; --theme-sidebar-foreground:${sb.foreground}; --theme-sidebar-text:${sb.text}; --theme-sidebar-selection:${sb.selection};`);
+      lines.push(`  --theme-sidebar-line:${sb.line}; --theme-sidebar-accent-text:${sb.accentText}; --theme-sidebar-red:${sb.red}; --theme-sidebar-highlight:color-mix(in srgb,${sb.foreground} ${sb.highlight}%,transparent);`);
+    }
+
     const surfaceExtras = [];
     for (const [key, cssVar, format] of SURFACE_CSS_MAP) {
       if (sf[key] !== undefined) surfaceExtras.push(`${cssVar}:${format(sf[key])}`);
+    }
+    if (sf.chosenEdge === false) {
+      surfaceExtras.push('--theme-chosen-line:transparent', '--theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent)');
     }
     if (sf.font === 'sans') {
       surfaceExtras.push('--theme-font:var(--font-sans)', '--theme-font-scale:1px', '--theme-font-optical-offset:0px');
@@ -87,6 +101,15 @@ function renderCssThemes() {
     lines.push('}');
     return lines.join('\n');
   }).join('\n');
+}
+
+// The Corners setting's choices, which override the theme's own radii.
+function renderCssCorners() {
+  return Object.entries(corners).map(([name, r]) => [
+    `:root[data-corners="${name}"],:root[data-corners="${name}"] [data-palette] {`,
+    `  --radius-control:${px(r.radiusControl)}; --radius-card:${px(r.radiusCard)}; --radius-panel:${px(r.radiusPanel)}; --radius-chip:${px(r.radiusChip)}; --radius-check:${px(r.radiusCheck)}`,
+    '}',
+  ].join('\n')).join('\n');
 }
 
 function renderThemeJsIds() {
@@ -135,15 +158,17 @@ function renderJavaThemes() {
     const muted = s.muted ?? 90;
     const subtle = s.subtle ?? 85;
     const quiet = s.quiet ?? 52;
+    const pr = theme.primary;
+    const primaryArg = pr ? `,\n                new Primary(${javaHex(pr.fill)}, ${javaHex(pr.ink)}, ${javaHex(pr.pressed)})` : '';
     const surfaceArg = sf
-      ? `,\n                new Surface(${sf.radiusControl ?? 0}f, ${sf.radiusCard ?? 0}f, ${sf.radiusPanel ?? 0}f, ${sf.radiusChip ?? 0}f, ${sf.radiusCheck ?? 0}f, ${sf.panelBorderDp ?? 2}f, ${sf.cardElevationDp ?? 0}f, ${sf.panelElevationDp ?? 0}f, ${sf.paperGradientEnd ? javaHex(sf.paperGradientEnd) : '0'}, ${sf.surfaceGradientEnd ? javaHex(sf.surfaceGradientEnd) : '0'}, ${sf.blurRadiusDp ?? 0}f, "${sf.font ?? 'mono'}")`
+      ? `,\n                new Surface(${sf.radiusControl ?? 0}f, ${sf.radiusCard ?? 0}f, ${sf.radiusPanel ?? 0}f, ${sf.radiusChip ?? 0}f, ${sf.radiusCheck ?? 0}f, ${sf.panelBorderDp ?? 2}f, ${sf.cardElevationDp ?? 0}f, ${sf.panelElevationDp ?? 0}f, ${sf.paperGradientEnd ? javaHex(sf.paperGradientEnd) : '0'}, ${sf.surfaceGradientEnd ? javaHex(sf.surfaceGradientEnd) : '0'}, ${sf.blurRadiusDp ?? 0}f, "${sf.font ?? 'mono'}", ${sf.panelBorder ? javaHex(sf.panelBorder) : '0'}, ${sf.chosenEdge !== false})`
       : '';
     return [
       `        put(m, "${theme.id}", "${theme.label}", ${theme.mode === 'dark'},`,
       `                ${javaHex(c.background)}, ${javaHex(c.darkBackground)}, ${javaHex(c.lighterBackground)}, ${javaHex(c.selection)}, ${javaHex(c.muted)}, ${javaHex(c.foreground)},`,
       `                ${javaHex(c.accent)}, ${javaHex(accentText)}, ${javaHex(danger)}, ${javaHex(c.green)}, ${javaHex(success)},`,
       `                ${javaHex(c.yellow)}, ${javaHex(yellowInk)},`,
-      `                ${detail}, ${muted}, ${subtle}, ${quiet}, ${highlightStrength(theme)}, ${s.openCategory ?? 0}${surfaceArg});`,
+      `                ${detail}, ${muted}, ${subtle}, ${quiet}, ${highlightStrength(theme)}, ${s.openCategory ?? 0}${surfaceArg}${primaryArg});`,
     ].join('\n');
   };
 
@@ -153,6 +178,10 @@ function renderJavaThemes() {
     formatIds('DARK_IDS', dark),
     '',
     `    private static final Set<String> NOTICAS_IDS = Set.of(${themes.filter(t => t.noticas).map(t => `"${t.id}"`).join(', ')});`,
+    '',
+    '    /** The Corners setting\'s choices: control, card, panel, chip and check radii. */',
+    '    private static final Map<String, float[]> CORNERS = Map.of(',
+    Object.entries(corners).map(([name, r]) => `            "${name}", new float[]{${r.radiusControl}f, ${r.radiusCard}f, ${r.radiusPanel}f, ${r.radiusChip}f, ${r.radiusCheck}f}`).join(',\n') + ');',
     '',
     '    private static final Map<String, ThemePalette> ALL;',
     '',
@@ -197,6 +226,12 @@ const TARGETS = [
     start: '/* @generated:themes:start */',
     end: '/* @generated:themes:end */',
     render: renderCssThemes,
+  },
+  {
+    file: 'packages/board/src/styles/tokens-themes.css',
+    start: '/* @generated:corners:start */',
+    end: '/* @generated:corners:end */',
+    render: renderCssCorners,
   },
   {
     file: 'packages/board/src/theme.js',

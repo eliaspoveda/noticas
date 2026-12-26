@@ -352,9 +352,9 @@ final class AccountSettingsScreens {
             submit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             submit.setGravity(Gravity.CENTER);
             submit.setPadding(dp(20), 0, dp(20), 0);
-            submit.setTextColor(danger ? p.background : p.foreground);
+            submit.setTextColor(danger ? p.background : p.buttonInk);
             submit.setBackground(danger ? UiStyle.controlBox(ctx, p, p.danger, p.danger, 1f)
-                    : UiStyle.controlBox(ctx, p, p.accentTint, p.accent, 1f));
+                    : UiStyle.controlBox(ctx, p, p.buttonFill, p.buttonLine, 1f));
             submit.setForeground(pressedBackground(ctx, p));
             submit.setClickable(true);
             submit.setFocusable(true);

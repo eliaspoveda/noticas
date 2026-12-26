@@ -883,6 +883,7 @@ final class CategoryAndListManagerScreens {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(UiStyle.panelBox(ctx, p));
+        root.setForeground(UiStyle.panelFrame(ctx, p));
         root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
         if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
 
@@ -949,8 +950,8 @@ final class CategoryAndListManagerScreens {
                 String icName = NoticasIcons.CATEGORY_ICONS[i];
                 boolean sel = icName.equals(selectedIcon[0]);
                 FrameLayout cell = iconCells.get(i);
-                cell.setBackground(UiStyle.pressedBox(ctx, p, sel ? p.selection : 0x00000000,
-                        sel ? p.accent : 0x00000000, 1f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
+                cell.setBackground(UiStyle.pressedBox(ctx, p, sel ? p.chosenIconFill : 0x00000000,
+                        sel ? p.chosenLine : 0x00000000, 1f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
                 ((NoticasIcons.IconView) cell.getChildAt(0)).setTint(sel ? p.foreground : p.muted);
             }
         };

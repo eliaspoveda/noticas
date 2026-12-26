@@ -8,6 +8,7 @@
  *   owner: string,
  *   wake: (delay?: number) => void,
  *   syncedRevision: () => string | null,
+ *   syncedSharedRevision?: (table: string, id: string) => string | null,
  *   isHidden?: () => boolean,
  *   onConnectedChange?: (connected: boolean) => void,
  *   debounceMs?: number,
@@ -18,6 +19,7 @@ export function createRealtimeWake({
   owner,
   wake,
   syncedRevision,
+  syncedSharedRevision = () => null,
   isHidden = () => false,
   onConnectedChange = () => {},
   debounceMs = 150,
@@ -40,6 +42,15 @@ export function createRealtimeWake({
     const rev = payload?.new?.revision;
     // Ignore echo of our own just-uploaded workspace revision.
     if (table === 'noticas_workspaces' && rev && rev === syncedRevision()) return;
+    // Ignore echo of our own just-uploaded shared category or shared list revision.
+    // Still wake on hard deletes, rotation_due flags, or soft-deletes since those can happen without bumping revision.
+    if ((table === 'noticas_shared_lists' || table === 'noticas_shared_categories') && rev) {
+      const id = payload?.new?.id;
+      const metadataChanged = payload?.eventType === 'DELETE'
+        || payload?.new?.rotation_due === true
+        || (table === 'noticas_shared_lists' && payload?.new?.deleted_at != null);
+      if (id && !metadataChanged && rev === syncedSharedRevision(table, id)) return;
+    }
     wake(debounceMs);
   }
 
@@ -51,16 +62,19 @@ export function createRealtimeWake({
         schema: 'public',
         table: 'noticas_workspaces',
         filter: `user_id=eq.${owner}`,
+        select: ['user_id', 'revision'],
       }, payload => handleChange('noticas_workspaces', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_categories',
+        select: ['id', 'revision', 'rotation_due'],
       }, payload => handleChange('noticas_shared_categories', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_lists',
+        select: ['id', 'revision', 'rotation_due', 'deleted_at'],
       }, payload => handleChange('noticas_shared_lists', payload));
     channel = next;
     next.subscribe(status => {

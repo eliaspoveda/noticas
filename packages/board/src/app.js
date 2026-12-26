@@ -6474,6 +6474,11 @@ if (sync) {
     owner: account.id,
     wake: delay => sync.wake(delay),
     syncedRevision: () => sync.syncedRevision,
+    syncedSharedRevision: (table, id) => {
+      if (table === 'noticas_shared_lists') return shared.list(id)?.syncedRevision ?? null;
+      if (table === 'noticas_shared_categories') return shared.categoryRevision(id);
+      return null;
+    },
     isHidden: () => document.hidden,
     onConnectedChange: connected => {
       if (connected) disconnectedPollStep = 0;

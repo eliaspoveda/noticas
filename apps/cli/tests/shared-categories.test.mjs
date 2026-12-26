@@ -191,14 +191,15 @@ test('CLI writes to an un-migrated list inside a rotated shared category use the
 
   const catRowBefore = server.tables.noticas_shared_categories.find(r => r.id === categoryId);
   assert.ok(catRowBefore.epoch >= 2, 'category rotated to epoch >= 2');
-  const groceriesRowBefore = server.tables.noticas_shared_lists.find(r => r.category_id === categoryId);
+  const groceriesSharedId = hers.list('Groceries').sharedId;
+  const groceriesRowBefore = server.tables.noticas_shared_lists.find(r => r.id === groceriesSharedId);
   assert.equal(groceriesRowBefore.epoch, 1, 'list row on server is still at epoch 1 before CLI edit');
 
   // Fresh CLI signs into Pat, loads rotated category key (epoch 2), and writes to Groceries.
   const cli = await http.computer(pat);
   assert.equal((await cli.answering('yes', 'scope', 'shared', 'on')).code, 0);
   const shown = (await cli.run('show')).json;
-  const groceries = shown.categories.find(c => c.shared).lists[0];
+  const groceries = shown.categories.find(c => c.shared).lists.find(l => l.name === 'Groceries');
   const added = await cli.run('task', 'add', groceries.id, 'After rotation');
   assert.equal(added.code, 0, added.err);
 

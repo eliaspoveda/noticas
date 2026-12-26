@@ -108,11 +108,34 @@ fn prune_expired(dir: &Path, account: &str, now: i64) {
 
 fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
     let p = path(dir, account);
-    if copies.is_empty() {
-        return fs::remove_file(&p).is_ok() || !p.exists();
+    let ok = if copies.is_empty() {
+        fs::remove_file(&p).is_ok() || !p.exists()
+    } else if let Ok(s) = serde_json::to_string(copies) {
+        crate::write_atomic(&p, s.as_bytes()).is_ok()
+    } else {
+        return false;
+    };
+    invalidate_summary_cache(&p);
+    ok
+}
+
+fn invalidate_summary_cache(p: &Path) {
+    if let Some(map) = crate::runtime::hold(&crate::runtime::runtime().recovery_summary_cache).as_mut() {
+        map.remove(p);
     }
-    let Ok(s) = serde_json::to_string(copies) else { return false };
-    crate::write_atomic(&p, s.as_bytes()).is_ok()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct RecoverySummary {
+    id: String,
+    #[serde(default = "list_side")]
+    side: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(rename = "savedAt")]
+    saved_at: i64,
 }
 
 /// Keeps a copy of the list as this device has it. False when it couldn't be written.
@@ -180,27 +203,39 @@ pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
 }
 
 pub fn summaries_at(dir: &Path, account: &str, now: i64) -> Vec<Value> {
-    #[derive(Deserialize)]
-    struct SummaryProbe {
-        id: String,
-        #[serde(default = "list_side")]
-        side: String,
-        #[serde(default)]
-        name: String,
-        #[serde(default)]
-        reason: Option<String>,
-        #[serde(rename = "savedAt")]
-        saved_at: i64,
-    }
-    let Ok(text) = fs::read_to_string(path(dir, account)) else {
-        return Vec::new();
+    let p = path(dir, account);
+    let stamp = crate::store::file_stamp_opt(&p);
+    let cached = {
+        crate::runtime::hold(&crate::runtime::runtime().recovery_summary_cache)
+            .as_ref()
+            .and_then(|map| map.get(&p))
+            .filter(|(s, _)| *s == stamp)
+            .map(|(_, entries)| entries.clone())
     };
-    let mut copies: Vec<SummaryProbe> = serde_json::from_str(&text).unwrap_or_default();
+    let mut copies = if let Some(entries) = cached {
+        entries
+    } else {
+        let parsed = match stamp {
+            None => Vec::new(),
+            Some(_) => match fs::read_to_string(&p) {
+                Ok(text) => serde_json::from_str::<Vec<RecoverySummary>>(&text).unwrap_or_default(),
+                Err(_) => Vec::new(),
+            },
+        };
+        let mut sorted = parsed;
+        sorted.sort_by_key(|a| std::cmp::Reverse(a.saved_at));
+        let final_stamp = crate::store::file_stamp_opt(&p);
+        if final_stamp == stamp {
+            crate::runtime::hold(&crate::runtime::runtime().recovery_summary_cache)
+                .get_or_insert_with(HashMap::new)
+                .insert(p, (stamp, sorted.clone()));
+        }
+        sorted
+    };
     if copies.iter().any(|c| is_expired(c.saved_at, now)) {
         prune_expired(dir, account, now);
         copies.retain(|c| !is_expired(c.saved_at, now));
     }
-    copies.sort_by_key(|a| std::cmp::Reverse(a.saved_at));
     copies
         .iter()
         .map(|c| {

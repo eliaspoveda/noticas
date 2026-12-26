@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Issue {
@@ -57,28 +58,65 @@ fn path(dir: &Path, account_id: &str) -> PathBuf {
     }
 }
 
-pub fn read(dir: &Path, account_id: &str) -> Option<Conflict> {
+fn invalidate_cache(p: &Path) {
+    if let Some(map) = crate::runtime::hold(&crate::runtime::runtime().conflict_cache).as_mut() {
+        map.remove(p);
+    }
+}
+
+fn read_cached(dir: &Path, account_id: &str) -> Option<Arc<Conflict>> {
     if account_id.is_empty() {
         return None;
     }
-    let mut c: Conflict = fs::read_to_string(path(dir, account_id))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())?;
-    // TEMPORARY: a conflict kept when lists were for tasks or for notes (convert_workspace_notes_lists).
-    noticas_core::model::convert_workspace_notes_lists(&mut c.workspace);
-    (c.account_id == account_id).then_some(c)
+    let p = path(dir, account_id);
+    let stamp = crate::store::file_stamp_opt(&p);
+    if let Some(hit) = crate::runtime::hold(&crate::runtime::runtime().conflict_cache)
+        .as_ref()
+        .and_then(|map| map.get(&p))
+        .filter(|(s, _)| *s == stamp)
+        .map(|(_, val)| val.clone())
+    {
+        return hit;
+    }
+    let parsed = match stamp {
+        None => None,
+        Some(_) => fs::read_to_string(&p)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Conflict>(&s).ok())
+            .and_then(|mut c| {
+                // TEMPORARY: a conflict kept when lists were for tasks or for notes (convert_workspace_notes_lists).
+                noticas_core::model::convert_workspace_notes_lists(&mut c.workspace);
+                (c.account_id == account_id).then(|| Arc::new(c))
+            }),
+    };
+    let final_stamp = crate::store::file_stamp_opt(&p);
+    if final_stamp == stamp {
+        crate::runtime::hold(&crate::runtime::runtime().conflict_cache)
+            .get_or_insert_with(HashMap::new)
+            .insert(p, (stamp, parsed.clone()));
+    }
+    parsed
+}
+
+pub fn read(dir: &Path, account_id: &str) -> Option<Conflict> {
+    read_cached(dir, account_id).map(|arc| (*arc).clone())
 }
 
 pub fn write(dir: &Path, c: &Conflict) -> Result<(), String> {
     if c.account_id.is_empty() {
         return Ok(());
     }
+    let p = path(dir, &c.account_id);
     let s = serde_json::to_string(c).map_err(|e| e.to_string())?;
-    crate::write_atomic(&path(dir, &c.account_id), s.as_bytes())
+    let res = crate::write_atomic(&p, s.as_bytes());
+    invalidate_cache(&p);
+    res
 }
 
 pub fn clear(dir: &Path, account_id: &str) {
-    let _ = fs::remove_file(path(dir, account_id));
+    let p = path(dir, account_id);
+    let _ = fs::remove_file(&p);
+    invalidate_cache(&p);
 }
 
 fn task_count(c: &Category) -> usize {
@@ -597,7 +635,7 @@ pub fn combine_by_choice(
 /// What the board response carries while a conflict waits: enough for the banner and the dialog.
 pub fn summary(dir: &Path, account_id: Option<&str>, device: &Workspace) -> Value {
     let Some(id) = account_id else { return Value::Null };
-    let Some(c) = read(dir, id) else { return Value::Null };
+    let Some(c) = read_cached(dir, id) else { return Value::Null };
     json!({
         "older": c.older,
         "first": c.first,

@@ -668,6 +668,7 @@ fn position_undo_entries(
             *edited_parents.entry(rec.parent.clone()).or_insert(0) |= side;
         }
     }
+    let mut order_sets: HashMap<Option<String>, HashSet<String>> = HashMap::new();
     let mut rev: Vec<TrashEntry> = entries
         .into_iter()
         .rev()
@@ -689,9 +690,12 @@ fn position_undo_entries(
             let Some(previous) = original.orders.get(&parent) else {
                 return entry;
             };
+            let current_set = order_sets
+                .entry(parent)
+                .or_insert_with(|| current.iter().cloned().collect());
             let pos = previous.iter().position(|x| x == &eid);
-            let next = pos.and_then(|p| previous[p + 1..].iter().find(|id| current.contains(id)));
-            let before = pos.and_then(|p| previous[..p].iter().rev().find(|id| current.contains(id)));
+            let next = pos.and_then(|p| previous[p + 1..].iter().find(|id| current_set.contains(*id)));
+            let before = pos.and_then(|p| previous[..p].iter().rev().find(|id| current_set.contains(*id)));
             let index = if let Some(n) = next {
                 current.iter().position(|x| x == n).unwrap_or(entry.index)
             } else if let Some(b) = before {
@@ -699,7 +703,8 @@ fn position_undo_entries(
             } else {
                 entry.index
             };
-            current.insert(index.min(current.len()), eid);
+            current.insert(index.min(current.len()), eid.clone());
+            current_set.insert(eid);
             entry.index = index;
             entry
         })

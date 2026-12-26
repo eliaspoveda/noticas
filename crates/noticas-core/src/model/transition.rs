@@ -985,17 +985,24 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 let tasks = &mut target_list.tasks;
                 let at = pos;
                 let mut after = at;
-                for i in at + 1..tasks.len() {
-                    if tasks[i].done {
-                        continue;
-                    }
-                    let parent_at = tasks[i]
-                        .parent_id
-                        .as_deref()
-                        .and_then(|p| tasks.iter().position(|t| t.id == p));
-                    match parent_at {
-                        Some(p) if p <= at => after = i,
-                        _ => break,
+                if at + 1 < tasks.len() {
+                    let task_pos: std::collections::HashMap<&str, usize> = tasks
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| (t.id.as_str(), i))
+                        .collect();
+                    for (i, task) in tasks.iter().enumerate().skip(at + 1) {
+                        if task.done {
+                            continue;
+                        }
+                        let parent_at = task
+                            .parent_id
+                            .as_deref()
+                            .and_then(|p| task_pos.get(p).copied());
+                        match parent_at {
+                            Some(p) if p <= at => after = i,
+                            _ => break,
+                        }
                     }
                 }
                 if after > at {

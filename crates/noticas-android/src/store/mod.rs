@@ -178,7 +178,7 @@ fn write_atomic_opts(path: &Path, bytes: &[u8], fsync_file: bool) -> Result<(), 
     Ok(())
 }
 
-fn file_stamp_opt(path: &Path) -> Option<FileStamp> {
+pub(crate) fn file_stamp_opt(path: &Path) -> Option<FileStamp> {
     fs::metadata(path).ok().map(|m| FileStamp::from_meta(&m))
 }
 

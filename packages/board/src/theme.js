@@ -17,7 +17,8 @@ const noticasThemes = ['noticas-light', 'miri-rosa', 'noticas-dark'];
 export const isOmarchyTheme = theme => !noticasThemes.includes(theme);
 const cornerOptions = ['theme', 'sharp', 'rounded'];
 const fontOptions = ['theme', 'mono', 'sans'];
-const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1', corners: 'noticas.corners.v1', font: 'noticas.font.v1' };
+// Theme, corners and font keys bumped to v2 so existing users see Noticas Light and Noticas Dark as designed, while keeping Auto/Light/Dark mode.
+const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v2', dark: 'noticas.dark-theme.v2', corners: 'noticas.corners.v2', font: 'noticas.font.v2' };
 const defaults = { mode: 'auto', light: 'noticas-light', dark: 'noticas-dark', corners: 'theme', font: 'theme' };
 let choice = { ...defaults };
 let system;

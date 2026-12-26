@@ -30,7 +30,7 @@ globalThis.document = {
 
 const { currentAppearance, initializeTheme, selectCorners } = await import('../src/theme.js');
 const { appearanceHTML } = await import('../src/appearance.js');
-const key = 'noticas.corners.v1';
+const key = 'noticas.corners.v2';
 
 test('corners follow the theme by default, and unexpected stored values fall back to theme', () => {
   stored.clear();
@@ -111,12 +111,42 @@ test('Appearance keeps Omarchy themes in a section that starts closed unless one
   assert.doesNotMatch(omarchy, /^ open/);
 
   // Only the themes the mode uses count: a dark Omarchy theme doesn't open the section in Light.
-  stored.set('noticas.dark-theme.v1', 'tokyo-night');
+  stored.set('noticas.dark-theme.v2', 'tokyo-night');
   initializeTheme();
   assert.match(appearanceHTML(), /<details class="omarchy-themes" open>/);
   stored.set('noticas.theme.v1', 'light');
   initializeTheme();
   assert.match(appearanceHTML(), /<details class="omarchy-themes">/);
+});
+
+test('existing v1 appearance choices reset to Noticas defaults while keeping mode', () => {
+  stored.clear();
+  stored.set('noticas.theme.v1', 'dark');
+  stored.set('noticas.light-theme.v1', 'rose-pine');
+  stored.set('noticas.dark-theme.v1', 'gruvbox');
+  stored.set('noticas.corners.v1', 'sharp');
+  stored.set('noticas.font.v1', 'mono');
+  initializeTheme();
+  assert.deepEqual(currentAppearance(), {
+    mode: 'dark',
+    light: 'noticas-light',
+    dark: 'noticas-dark',
+    corners: 'theme',
+    font: 'theme',
+  });
+  assert.equal(dataset.palette, 'noticas-dark');
+  assert.equal(dataset.corners, undefined);
+  assert.equal(dataset.font, undefined);
+
+  // Once the user picks choices again, the v2 values persist.
+  stored.set('noticas.dark-theme.v2', 'gruvbox');
+  stored.set('noticas.corners.v2', 'sharp');
+  stored.set('noticas.font.v2', 'mono');
+  initializeTheme();
+  assert.equal(currentAppearance().dark, 'gruvbox');
+  assert.equal(currentAppearance().corners, 'sharp');
+  assert.equal(currentAppearance().font, 'mono');
+  assert.equal(dataset.palette, 'gruvbox');
 });
 
 test('scrollbars, list tab underlines, and drag ghosts follow corner radius tokens', () => {

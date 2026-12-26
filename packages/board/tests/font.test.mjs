@@ -30,7 +30,7 @@ globalThis.document = {
 
 const { currentAppearance, initializeTheme, selectFont } = await import('../src/theme.js');
 const { appearanceHTML } = await import('../src/appearance.js');
-const key = 'noticas.font.v1';
+const key = 'noticas.font.v2';
 
 test('font follows the theme by default, and unexpected stored values fall back to theme', () => {
   stored.clear();

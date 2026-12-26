@@ -54,6 +54,12 @@ impl Clone for SyncStamp {
     }
 }
 
+const THEME_PREFS_VERSION: u8 = 2;
+
+fn default_theme_version() -> u8 {
+    1
+}
+
 fn default_corners() -> String {
     "theme".to_string()
 }
@@ -64,6 +70,8 @@ fn default_font() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ThemePrefs {
+    #[serde(default = "default_theme_version")]
+    version: u8,
     mode: String,
     light: String,
     dark: String,
@@ -76,6 +84,7 @@ pub(crate) struct ThemePrefs {
 impl Default for ThemePrefs {
     fn default() -> Self {
         Self {
+            version: THEME_PREFS_VERSION,
             mode: "auto".to_string(),
             light: "noticas-light".to_string(),
             dark: "noticas-dark".to_string(),
@@ -193,14 +202,22 @@ fn read_theme(dir: &Path) -> ThemePrefs {
             }
         }
     }
-    let prefs = if stamp.is_some() {
+    let mut prefs = if stamp.is_some() {
         fs::read_to_string(&p)
             .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .and_then(|s| serde_json::from_str::<ThemePrefs>(&s).ok())
             .unwrap_or_default()
     } else {
         ThemePrefs::default()
     };
+    if prefs.version < THEME_PREFS_VERSION {
+        let defaults = ThemePrefs::default();
+        prefs.light = defaults.light;
+        prefs.dark = defaults.dark;
+        prefs.corners = defaults.corners;
+        prefs.font = defaults.font;
+        prefs.version = THEME_PREFS_VERSION;
+    }
     let mut guard = hold(&runtime().theme_cache);
     let map = guard.get_or_insert_with(HashMap::new);
     if !map.contains_key(dir) && map.len() >= MAX_CACHED_STORES {
@@ -1531,5 +1548,61 @@ pub(crate) fn load_image_impl(
         }
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("noticas-theme-test-{label}-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn v1_theme_prefs_migrate_to_noticas_defaults_and_keep_mode() {
+        let dir = temp_dir("migrate");
+        fs::write(
+            dir.join("theme.json"),
+            r#"{"mode":"dark","light":"rose-pine","dark":"gruvbox","corners":"sharp","font":"mono"}"#,
+        )
+        .unwrap();
+
+        let migrated = read_theme(&dir);
+        assert_eq!(migrated.version, THEME_PREFS_VERSION);
+        assert_eq!(migrated.mode, "dark");
+        assert_eq!(migrated.light, "noticas-light");
+        assert_eq!(migrated.dark, "noticas-dark");
+        assert_eq!(migrated.corners, "theme");
+        assert_eq!(migrated.font, "theme");
+
+        // Subsequent appearance selection persists as v2 and is no longer reset.
+        let res = transition_impl(
+            dir.to_str().unwrap(),
+            r#"{"type":"theme","mode":"dark","light":"noticas-light","dark":"gruvbox","corners":"sharp","font":"mono"}"#,
+            0,
+        );
+        let parsed: Value = serde_json::from_str(&res).unwrap();
+        assert_eq!(parsed["theme"]["dark"], "gruvbox");
+        assert_eq!(parsed["theme"]["corners"], "sharp");
+        assert_eq!(parsed["theme"]["font"], "mono");
+
+        // Clear cache and re-read from disk to confirm persistence.
+        hold(&runtime().theme_cache).as_mut().map(|m| m.remove(&dir));
+        let reloaded = read_theme(&dir);
+        assert_eq!(reloaded.version, THEME_PREFS_VERSION);
+        assert_eq!(reloaded.mode, "dark");
+        assert_eq!(reloaded.dark, "gruvbox");
+        assert_eq!(reloaded.corners, "sharp");
+        assert_eq!(reloaded.font, "mono");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 

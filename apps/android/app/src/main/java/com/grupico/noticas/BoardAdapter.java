@@ -827,6 +827,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         final JSONArray images;
         final int completedCount;
         final boolean completedExpanded;
+        boolean canMoveUp;
+        boolean canMoveDown;
 
         Row(int type, String key, String listId, String listSharedId, boolean isViewer,
             boolean firstInGroup, boolean lastInGroup, boolean topGap,
@@ -1202,6 +1204,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             applyCarry(next);
+            computeCanMove(next);
             // Rows are coloured when they are bound, so after a theme change every row is bound again, not only
             // those whose content changed: unchanged rows would keep the colours of an earlier theme.
             boolean themeChanged = drawnPalette != palette;
@@ -1236,8 +1239,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             && imageIds(a.images).equals(imageIds(b.images))
                             && a.completedCount == b.completedCount
                             && a.completedExpanded == b.completedExpanded
-                            && canMoveIn(rows, o, -1) == canMoveIn(next, n, -1)
-                            && canMoveIn(rows, o, 1) == canMoveIn(next, n, 1);
+                            && a.canMoveUp == b.canMoveUp
+                            && a.canMoveDown == b.canMoveDown;
                 }
             });
             rows.clear();
@@ -1496,13 +1499,51 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             List<Boolean> blockIsImage = new ArrayList<>();
             List<Integer> blockHeights = new ArrayList<>();
             int total = 0, totalFlex = 0;
+            int fixedLowerBound = 0;
+            int minTitleH = Math.round(titlePaint.getFontSpacing()) + UiStyle.dp(ctx, 3);
             RecyclerView.LayoutManager lm = rv.getLayoutManager();
+            int[] nonNoteHeights = new int[rows.size()];
+            for (int pos = 0; pos < rows.size(); pos++) {
+                Row row = rows.get(pos);
+                if (row.type != ITEM_NOTE) {
+                    View v = lm != null ? lm.findViewByPosition(pos) : null;
+                    int h = v != null && v.getHeight() > 0 ? v.getHeight() : UiStyle.dp(ctx, 48);
+                    nonNoteHeights[pos] = h;
+                    fixedLowerBound += h;
+                    continue;
+                }
+                boolean hasImages = row.images != null && row.images.length() > 0;
+                boolean onlyImages = hasImages && row.title.isEmpty() && row.details.isEmpty();
+                fixedLowerBound += UiStyle.dp(ctx, onlyImages ? 24 : 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
+                if (!row.title.isEmpty()) fixedLowerBound += minTitleH;
+                if (!Links.distinct(row.title, row.details).isEmpty()) fixedLowerBound += UiStyle.dp(ctx, 34);
+                if (hasImages) {
+                    fixedLowerBound += onlyImages ? 0 : UiStyle.dp(ctx, 6);
+                    if (row.images.length() > 1) fixedLowerBound += minImageH;
+                }
+                if (!row.details.isEmpty() && !row.title.isEmpty()) {
+                    fixedLowerBound += UiStyle.dp(ctx, 4);
+                }
+            }
+            java.util.Map<String, Integer> nextLines = new java.util.HashMap<>();
+            java.util.Map<String, Integer> nextImages = new java.util.HashMap<>();
+            if (fixedLowerBound >= budget) {
+                for (Row row : rows) {
+                    if (row.type != ITEM_NOTE) continue;
+                    if (row.images != null && row.images.length() == 1) nextImages.put(row.taskId, minImageH);
+                    if (!row.details.isEmpty()) nextLines.put(row.taskId, minLines);
+                }
+                if (nextLines.equals(noteLines) && nextImages.equals(noteImageHeights)) return;
+                noteLines = nextLines;
+                noteImageHeights = nextImages;
+                for (int i = 0; i < rows.size(); i++) if (rows.get(i).type == ITEM_NOTE) notifyItemChanged(i);
+                return;
+            }
             for (int pos = 0; pos < rows.size(); pos++) {
                 Row row = rows.get(pos);
                 if (row.type != ITEM_NOTE) {
                     // Tasks and the Completed header keep their height: as drawn, or a row's least before then.
-                    View v = lm != null ? lm.findViewByPosition(pos) : null;
-                    total += v != null && v.getHeight() > 0 ? v.getHeight() : UiStyle.dp(ctx, 48);
+                    total += nonNoteHeights[pos];
                     continue;
                 }
                 boolean hasImages = row.images != null && row.images.length() > 0;
@@ -1536,8 +1577,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
                 total += card;
             }
-            java.util.Map<String, Integer> nextLines = new java.util.HashMap<>();
-            java.util.Map<String, Integer> nextImages = new java.util.HashMap<>();
             if (total > budget) {
                 int remaining = budget - (total - totalFlex);
                 Integer[] order = new Integer[blockIds.size()];
@@ -2174,33 +2213,33 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             bindReorderAccessibility(card, row);
         }
 
-        private boolean canMoveIn(List<Row> list, int pos, int delta) {
-            if (pos < 0 || pos >= list.size()) return false;
-            Row row = list.get(pos);
-            if (row.done || (row.type != ITEM_TASK && row.type != ITEM_NOTE)) return false;
-            if (!"manual".equals(TaskOrder.sortOrderOf(currentList))) return false;
-            int idx = -1;
-            int count = 0;
-            if (row.isSubtask) {
-                int parentPos = pos - 1;
-                while (parentPos >= 0 && list.get(parentPos).isSubtask) parentPos--;
-                for (int i = parentPos + 1; i < list.size(); i++) {
-                    Row r = list.get(i);
-                    if (!r.isSubtask) break;
-                    if (r.done || r.type != ITEM_TASK) continue;
-                    if (i == pos) idx = count;
-                    count++;
-                }
-            } else {
-                for (int i = 0; i < list.size(); i++) {
-                    Row r = list.get(i);
-                    if (r.done || r.isSubtask || (r.type != ITEM_TASK && r.type != ITEM_NOTE)) continue;
-                    if (i == pos) idx = count;
-                    count++;
+        private void computeCanMove(List<Row> list) {
+            for (Row r : list) {
+                r.canMoveUp = false;
+                r.canMoveDown = false;
+            }
+            if (currentList == null || !"manual".equals(TaskOrder.sortOrderOf(currentList))) return;
+            Row prevTop = null;
+            Row prevSub = null;
+            for (int i = 0; i < list.size(); i++) {
+                Row r = list.get(i);
+                if (!r.isSubtask) {
+                    prevSub = null;
+                    if (!r.done && (r.type == ITEM_TASK || r.type == ITEM_NOTE)) {
+                        if (prevTop != null) {
+                            prevTop.canMoveDown = true;
+                            r.canMoveUp = true;
+                        }
+                        prevTop = r;
+                    }
+                } else if (!r.done && r.type == ITEM_TASK) {
+                    if (prevSub != null) {
+                        prevSub.canMoveDown = true;
+                        r.canMoveUp = true;
+                    }
+                    prevSub = r;
                 }
             }
-            int target = idx + delta;
-            return idx >= 0 && target >= 0 && target < count;
         }
 
         private void moveTaskByAccessibility(String taskId, int delta) {
@@ -2248,15 +2287,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private void bindReorderAccessibility(View view, Row row) {
-            int rowPos = -1;
-            for (int i = 0; i < rows.size(); i++) {
-                if (row.taskId.equals(rows.get(i).taskId)) {
-                    rowPos = i;
-                    break;
-                }
-            }
-            boolean canUp = canMoveIn(rows, rowPos, -1);
-            boolean canDown = canMoveIn(rows, rowPos, 1);
+            boolean canUp = row.canMoveUp;
+            boolean canDown = row.canMoveDown;
             if (!canUp && !canDown) {
                 UiStyle.setReorderAccessibilityActions(view, null, null, null);
                 return;

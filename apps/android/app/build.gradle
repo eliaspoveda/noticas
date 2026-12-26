@@ -14,29 +14,56 @@ dependencies {
 def repoRoot = rootProject.layout.projectDirectory.dir('../..').asFile
 def generatedJniLibsDir = layout.buildDirectory.dir('generated/jniLibs/main')
 
-def buildRustJni = tasks.register('buildRustJni', Exec) {
+def rustJniInputs = [
+    new File(repoRoot, 'crates/noticas-core/src'),
+    new File(repoRoot, 'crates/noticas-remote/src'),
+    new File(repoRoot, 'crates/noticas-android/src'),
+]
+def rustJniInputFiles = [
+    // Built into noticas-core.
+    new File(repoRoot, 'packages/core/src/starter.json'),
+    new File(repoRoot, 'crates/noticas-core/Cargo.toml'),
+    new File(repoRoot, 'crates/noticas-remote/Cargo.toml'),
+    new File(repoRoot, 'crates/noticas-android/Cargo.toml'),
+    new File(repoRoot, 'Cargo.toml'),
+    new File(repoRoot, 'Cargo.lock'),
+]
+def rustNdkDir = System.getenv('ANDROID_NDK_HOME')
+    ?: "${System.getenv('ANDROID_HOME') ?: "${System.getProperty('user.home')}/.local/share/android/Sdk"}/ndk/28.2.13676358"
+def rustCargoBin = "${System.getProperty('user.home')}/.cargo/bin:${System.getProperty('user.home')}/.local/bin"
+def baseRustFlags = System.getenv('RUSTFLAGS') ?: ''
+def arm64RustFlags = "${baseRustFlags} --cfg aes_armv8 --cfg polyval_armv8".trim()
+
+def buildRustJniArm64 = tasks.register('buildRustJniArm64', Exec) {
     workingDir repoRoot
-    def ndkDir = System.getenv('ANDROID_NDK_HOME')
-        ?: "${System.getenv('ANDROID_HOME') ?: "${System.getProperty('user.home')}/.local/share/android/Sdk"}/ndk/28.2.13676358"
-    environment 'ANDROID_NDK_HOME', ndkDir
-    def pathEnv = System.getenv('PATH') ?: ''
-    def cargoBin = "${System.getProperty('user.home')}/.cargo/bin:${System.getProperty('user.home')}/.local/bin"
-    environment 'PATH', "${cargoBin}:${pathEnv}"
+    environment 'ANDROID_NDK_HOME', rustNdkDir
+    environment 'PATH', "${rustCargoBin}:${System.getenv('PATH') ?: ''}"
+    // Enable ARMv8 AES/PMULL hardware crypto with runtime cpufeatures fallback on arm64-v8a only.
+    environment 'RUSTFLAGS', arm64RustFlags
     commandLine 'cargo', 'ndk', '--platform', '30',
-        '-t', 'arm64-v8a', '-t', 'x86_64',
+        '-t', 'arm64-v8a',
         '-o', generatedJniLibsDir.get().asFile.absolutePath,
         'build', '--release', '-p', 'noticas-android'
-    inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
-    // Built into noticas-core.
-    inputs.file(new File(repoRoot, 'packages/core/src/starter.json'))
-    inputs.dir(new File(repoRoot, 'crates/noticas-remote/src'))
-    inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
-    inputs.file(new File(repoRoot, 'crates/noticas-core/Cargo.toml'))
-    inputs.file(new File(repoRoot, 'crates/noticas-remote/Cargo.toml'))
-    inputs.file(new File(repoRoot, 'crates/noticas-android/Cargo.toml'))
-    inputs.file(new File(repoRoot, 'Cargo.toml'))
-    inputs.file(new File(repoRoot, 'Cargo.lock'))
-    outputs.dir(generatedJniLibsDir)
+    rustJniInputs.each { inputs.dir(it) }
+    rustJniInputFiles.each { inputs.file(it) }
+    outputs.file(generatedJniLibsDir.map { it.file('arm64-v8a/libnoticas_core.so') })
+}
+
+def buildRustJniX86_64 = tasks.register('buildRustJniX86_64', Exec) {
+    workingDir repoRoot
+    environment 'ANDROID_NDK_HOME', rustNdkDir
+    environment 'PATH', "${rustCargoBin}:${System.getenv('PATH') ?: ''}"
+    commandLine 'cargo', 'ndk', '--platform', '30',
+        '-t', 'x86_64',
+        '-o', generatedJniLibsDir.get().asFile.absolutePath,
+        'build', '--release', '-p', 'noticas-android'
+    rustJniInputs.each { inputs.dir(it) }
+    rustJniInputFiles.each { inputs.file(it) }
+    outputs.file(generatedJniLibsDir.map { it.file('x86_64/libnoticas_core.so') })
+}
+
+def buildRustJni = tasks.register('buildRustJni') {
+    dependsOn(buildRustJniArm64, buildRustJniX86_64)
 }
 
 def buildHostRustJni = tasks.register('buildHostRustJni', Exec) {

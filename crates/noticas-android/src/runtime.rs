@@ -1,3 +1,5 @@
+use crate::conflict::Conflict;
+use crate::recovery::RecoverySummary;
 use crate::store::{AccountState, FileStamp, LocalStore, ThemePrefs};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -9,6 +11,8 @@ use zeroize::Zeroizing;
 type StoreCacheMap = HashMap<PathBuf, (FileStamp, Arc<LocalStore>)>;
 type ThemeCacheMap = HashMap<PathBuf, (Option<FileStamp>, ThemePrefs)>;
 type AccountCacheMap = HashMap<PathBuf, (Option<FileStamp>, Option<AccountState>)>;
+type RecoverySummaryCacheMap = HashMap<PathBuf, (Option<FileStamp>, Vec<RecoverySummary>)>;
+type ConflictCacheMap = HashMap<PathBuf, (Option<FileStamp>, Option<Arc<Conflict>>)>;
 type CachedWorkspaceKey = (String, String, Zeroizing<[u8; 32]>);
 
 /// Consolidated process-global synchronization and runtime state for the Android JNI bridge.
@@ -37,6 +41,8 @@ pub struct RuntimeState {
     pub(crate) canonical_dirs: Mutex<Option<HashMap<PathBuf, PathBuf>>>,
     pub(crate) theme_cache: Mutex<Option<ThemeCacheMap>>,
     pub(crate) account_cache: Mutex<Option<AccountCacheMap>>,
+    pub(crate) recovery_summary_cache: Mutex<Option<RecoverySummaryCacheMap>>,
+    pub(crate) conflict_cache: Mutex<Option<ConflictCacheMap>>,
     pub(crate) synced_base_rev: Mutex<Option<HashMap<PathBuf, String>>>,
     pub(crate) workspace_key_cache: Mutex<Option<CachedWorkspaceKey>>,
     pub(crate) last_maintenance_rev: Mutex<Option<HashMap<PathBuf, String>>>,
@@ -72,6 +78,8 @@ impl RuntimeState {
             canonical_dirs: Mutex::new(None),
             theme_cache: Mutex::new(None),
             account_cache: Mutex::new(None),
+            recovery_summary_cache: Mutex::new(None),
+            conflict_cache: Mutex::new(None),
             synced_base_rev: Mutex::new(None),
             workspace_key_cache: Mutex::new(None),
             last_maintenance_rev: Mutex::new(None),

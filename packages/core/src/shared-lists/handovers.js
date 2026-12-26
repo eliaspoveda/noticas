@@ -15,6 +15,8 @@ export function createSharedListsHandovers(ctx) {
     lists, repinned, held, requestRounds, remembered, taking, answered, toldEnded,
     renewed, yesTried, toldBlocked, endTried, toldNoRoom, rotating,
   } = state;
+  let lastRequestsAt = -Infinity;
+  let lastRequestsRound = null;
 
   /**
    * Pins the owner a list was handed to, once the container has followed the handovers to them. For everyone
@@ -111,6 +113,7 @@ export function createSharedListsHandovers(ctx) {
    * (`declined`) or let it run out (`expired`). Null when there is none.
    */
   async function handoverRequest(sharedId) {
+    lastRequestsAt = -Infinity;
     const holder = ctx.owned(sharedId);
     const [found, called] = await Promise.all([requests({}), ctx.names(sharedId)]);
     const row = found.get(sharedId);
@@ -137,6 +140,7 @@ export function createSharedListsHandovers(ctx) {
 
   /** Takes back the request to take over a list this account owns. */
   async function withdrawHandover(sharedId) {
+    lastRequestsAt = -Infinity;
     await ctx.ask(client.rpc('noticas_withdraw_list_handover', { p_list_id: sharedId }));
     remembered.delete(sharedId);
     ctx.tell();
@@ -145,6 +149,7 @@ export function createSharedListsHandovers(ctx) {
   // Takes back a request that was declined or has run out, by the server's clock: one this device takes for run
   // out because its own clock is ahead stays. Resolves with whether it was taken back.
   async function endHandover(sharedId) {
+    lastRequestsAt = -Infinity;
     const ended = await ctx.ask(client.rpc('noticas_withdraw_list_handover', { p_list_id: sharedId, p_ended: true }));
     if (ended) {
       remembered.delete(sharedId);
@@ -210,6 +215,7 @@ export function createSharedListsHandovers(ctx) {
         if (granted?.role !== 'owner' || container.hasPendingChanges) throw new SharedListError('not-now');
         const error = await sendRequest(sharedId, granted, next);
         if (!error) {
+          lastRequestsAt = -Infinity;
           remembered.set(sharedId, { to_user: next.id });
           ctx.notify(sharedId, 'asked', next.id);
           break;
@@ -245,6 +251,7 @@ export function createSharedListsHandovers(ctx) {
     // The key changed a moment ago and this device hasn't read the list under it yet: tried again next time.
     if (granted.epoch !== entry.epoch) {
       renewed.delete(sharedId);
+      lastRequestsAt = -Infinity;
       return;
     }
     if (row.epoch === granted.epoch && namesRecord(row.payload, record)) return;
@@ -300,8 +307,13 @@ export function createSharedListsHandovers(ctx) {
    * checked it, and again a minute later when it didn't go through. One their limits stop is told about once,
    * and goes through by itself once they have made room, while the request lasts.
    */
-  function considerHandover(sharedId, round) {
+  function considerHandover(sharedId, round, force = false) {
     if (!rotates || state.stopped || held.has(sharedId) || !lists.has(sharedId)) return;
+    if (!force && round !== lastRequestsRound) {
+      if (now() - lastRequestsAt < RENEW_AGAIN) return;
+      lastRequestsAt = now();
+      lastRequestsRound = round ?? null;
+    }
     void requests(round).then(async found => {
       const row = found.get(sharedId);
       const pointer = pointerOf(sync.workspace, sharedId);

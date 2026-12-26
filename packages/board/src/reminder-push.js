@@ -9,6 +9,7 @@ import { pendingReminders } from './reminder-alerts.js';
 // Receiving: a browser with notification permission subscribes to push, publishes right away so
 // its reminders start, and its service worker shows them.
 const keyCacheName = 'noticas.push.public-key';
+const publishedCachePrefix = 'noticas.push.published.';
 const KEY_CACHE_MS = 24 * 60 * 60 * 1000;
 
 export const webPushSupported = () => 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
@@ -23,11 +24,18 @@ function scheduleSignature(workspace) {
 /**
  * Decides when to publish. `publish(revision, workspace)` resolves true when the server took the
  * schedule and false when the revision was no longer current; it rejects when it couldn't tell.
+ * @param {{
+ *   publish: (revision: any, workspace: any) => Promise<boolean>,
+ *   delay?: number,
+ *   loadPublished?: (() => { revision: string, signature: string } | null) | null,
+ *   savePublished?: ((entry: { revision: string, signature: string } | null) => void) | null,
+ * }} options
  */
-export function createSchedulePublisher({ publish, delay = 1500 }) {
+export function createSchedulePublisher({ publish, delay = 1500, loadPublished = null, savePublished = null }) {
   /** @typedef {{ revision: any, workspace: any }} Job */
   /** @type {{ revision: any, signature: string } | null} */
   let published = null;
+  let loaded = false;
   /** @type {Job | null} */
   let owed = null;
   /** @type {Job | null} */
@@ -35,6 +43,24 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   let reconciled = false, running = false, stopped = false;
+
+  function ensureLoaded() {
+    if (loaded) return;
+    loaded = true;
+    if (!loadPublished) return;
+    try {
+      const saved = loadPublished();
+      if (saved && typeof saved.revision === 'string' && typeof saved.signature === 'string') {
+        published = { revision: saved.revision, signature: saved.signature };
+      }
+    } catch { /* Ignore unreadable cache entries. */ }
+  }
+
+  function rememberPublished(entry) {
+    published = entry;
+    if (!savePublished) return;
+    try { savePublished(entry); } catch { /* Best-effort cache. */ }
+  }
 
   async function run() {
     if (running || !owed || stopped) return;
@@ -44,7 +70,7 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
     let failed = false;
     try {
       const accepted = await publish(revision, workspace);
-      if (accepted) published = { revision, signature: scheduleSignature(workspace) };
+      if (accepted) rememberPublished({ revision, signature: scheduleSignature(workspace) });
       // Not accepted: a newer revision was uploaded by another device, which publishes its own schedule.
       if (owed === job) owed = null;
     } catch { failed = true; }
@@ -61,10 +87,11 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
   return {
     /** After this device uploads a workspace. */
     uploaded({ revision, previous, workspace }) {
+      ensureLoaded();
       reconciled = true;
       // Unchanged reminders on top of what this device published need nothing new.
       if (published && published.revision === previous && published.signature === scheduleSignature(workspace)) {
-        published = { ...published, revision };
+        rememberPublished({ ...published, revision });
         owed = null;
         return;
       }
@@ -74,11 +101,13 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
     /** Whenever the sync status changes. `revision` is set while the workspace matches the cloud. */
     synced(revision, workspace) {
       if (!revision) return;
+      ensureLoaded();
       current = { revision, workspace };
       if (owed && owed.revision !== revision) owed = null;
       // Once per page load, publish what the cloud has, in case an earlier publish never arrived.
       if (!reconciled) {
         reconciled = true;
+        if (published && published.revision === revision && published.signature === scheduleSignature(workspace)) return;
         owed = { revision, workspace };
       }
       if (owed) schedule();
@@ -89,6 +118,7 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
      */
     changed(revision, workspace) {
       if (!revision) return;
+      ensureLoaded();
       current = { revision, workspace };
       if (published && published.revision === revision && published.signature === scheduleSignature(workspace)) return;
       reconciled = true;
@@ -97,7 +127,8 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
     },
     /** Publishes what the cloud has now, for example once this browser has subscribed. */
     refresh() {
-      published = null;
+      loaded = true;
+      rememberPublished(null);
       // Before the first sync the page-load publish still comes.
       if (!current) return;
       reconciled = true;
@@ -125,7 +156,17 @@ export function createReminderPush({ client, owner, receive }) {
   let subscribing = null;
   const registration = () => navigator.serviceWorker.getRegistration().catch(() => null);
 
+  const publishedCacheKey = `${publishedCachePrefix}${owner}`;
   const publisher = createSchedulePublisher({
+    loadPublished() {
+      try { return JSON.parse(localStorage.getItem(publishedCacheKey) || 'null'); } catch { return null; }
+    },
+    savePublished(entry) {
+      try {
+        if (entry) localStorage.setItem(publishedCacheKey, JSON.stringify(entry));
+        else localStorage.removeItem(publishedCacheKey);
+      } catch { /* Ignore storage quota errors. */ }
+    },
     async publish(revision, workspace) {
       const key = await deviceKey(owner);
       if (!key) return false;

@@ -522,11 +522,17 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       if (!sessionChecked && verifySession && !await verifySession()) return;
     } catch { return; }
     const context = { key, round };
-    for (const container of [...containers.values()]) {
-      if (stopped) return;
-      if (!containers.has(container.id)) continue;
-      try { await container.check(context); } catch { /* One container never stops the others. */ }
+    const list = [...containers.values()];
+    const concurrency = 6;
+    let next = 0;
+    async function worker() {
+      while (!stopped && next < list.length) {
+        const container = list[next++];
+        if (!containers.has(container.id)) continue;
+        try { await container.check(context); } catch { /* One container never stops the others. */ }
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker));
   }
 
   async function run() {

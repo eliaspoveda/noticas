@@ -1,14 +1,14 @@
 import { isSharedCategory, isSharedList, uid } from '../model.js';
 import { knownOwnerSigningKey as findOwnerSigningKey } from '../shared-common.js';
-import { newSharedCategory, readSharedCategory } from '../shared-category.js';
+import { newSharedCategory, readSharedCategory, SHARED_CATEGORY_LIMITS } from '../shared-category.js';
 import { sharedListFits } from '../shared-list.js';
 import {
-  decryptSharedCategory, encryptSharedCategory, makeCategoryGrant, newListKey, openCategoryGrant,
+  decryptSharedCategory, encryptSharedCategory, encryptSharedList, exportListKey, makeCategoryGrant, newListKey, openCategoryGrant,
 } from '../shared-list-crypto.js';
 import { isAccountPublicKey } from '../workspace-crypto.js';
 import {
-  ABANDONED, beingShared, categoryOf, changeCategory, changePins, inviteId, isCategoryIcon,
-  MAX_CATEGORIES, noteOf, withoutSharing,
+  ABANDONED, beingShared, categoryListId, categoryOf, changeCategory, changePins, inviteId, isCategoryIcon,
+  MAX_CATEGORIES, noteOf, same, withoutSharing,
 } from './helpers.js';
 
 /**
@@ -21,8 +21,8 @@ export function createCategoryInvites(ctx) {
   const { sync, client, owner, store, accountKeys, now } = env;
   const acceptedCategoryKey = categoryId => `accepted-category:${categoryId}`;
   const knownOwnerSigningKey = ownerId => findOwnerSigningKey(sync.workspace, ownerId);
-  const { edit, say, contentOf, error: makeError } = coordinator;
-  const { entries, busy, sharingNow, sharingTried } = state;
+  const { edit, say, openList, carry, contentOf, ownReminders, error: makeError } = coordinator;
+  const { entries, busy, arriving, sharingNow, sharingTried } = state;
 
   /**
    * Shares a category of the person's own: an empty shared category is made, the person invited first, and then
@@ -120,9 +120,116 @@ export function createCategoryInvites(ctx) {
         if (!noted()?.taken && !edit(workspace => changeCategory(workspace, categoryId, category => beingShared(category) ? { ...category, sharing: { ...category.sharing, taken: true } } : category))) {
           throw makeError('not-saved');
         }
-        for (const list of categoryOf(sync.workspace, categoryId)?.lists ?? []) {
-          if (isSharedList(list)) continue;
+        const ownLists = (categoryOf(sync.workspace, categoryId)?.lists ?? []).filter(list => !isSharedList(list));
+        if (!ownLists.length) return;
+        if (ownLists.length === 1) {
+          try { await ctx.addList(categoryId, ownLists[0].id); } catch (/** @type {any} */ error) { if (error?.code !== 'too-large') throw error; }
+          return;
+        }
+        const entry = ctx.entryOf(categoryId);
+        const candidates = [];
+        for (const list of ownLists) {
+          const content = contentOf(list);
           // A list that has grown too large since the dialog checked stays the person's own, and the rest go in.
+          if (!sharedListFits(content)) continue;
+          candidates.push({ list, content });
+        }
+        if (!candidates.length) return;
+        const prepared = await Promise.all(candidates.map(async ({ list, content }) => {
+          const sharedId = await categoryListId(categoryId, list.id);
+          const fresh = await exportListKey((await newListKey()).key);
+          return { listId: list.id, tasks: list.tasks, content, sharedId, fresh };
+        }));
+        /** @type {Set<string>} */
+        const deferred = new Set();
+        /** @type {Set<string>} */
+        const batchIds = new Set();
+        for (const item of prepared) arriving.set(`${categoryId}:${item.listId}`, item.sharedId);
+        try {
+          // Persist all new list keys in a single category commit before creating any list rows.
+          await ctx.commit(categoryId, current => {
+            const existingIds = new Set([...current.lists, ...current.deleted].map(each => each.id));
+            const nextLists = [...current.lists];
+            for (const item of prepared) {
+              const row = entry.rows?.get(item.sharedId);
+              if (existingIds.has(item.sharedId) || row) {
+                deferred.add(item.listId);
+                continue;
+              }
+              if (nextLists.length >= SHARED_CATEGORY_LIMITS.lists) {
+                deferred.add(item.listId);
+                continue;
+              }
+              nextLists.push({ id: item.sharedId, at: now(), keys: { [entry.epoch]: item.fresh } });
+              existingIds.add(item.sharedId);
+              batchIds.add(item.listId);
+            }
+            return nextLists.length === current.lists.length ? current : { ...current, lists: nextLists };
+          });
+          const ready = prepared.filter(item => batchIds.has(item.listId));
+          const created = [];
+          const concurrency = 6;
+          let nextIdx = 0;
+          async function createWorker() {
+            while (nextIdx < ready.length) {
+              const item = ready[nextIdx++];
+              const key = await ctx.listKey(categoryId, item.sharedId, entry.epoch);
+              if (!key) { deferred.add(item.listId); continue; }
+              const revision = uid();
+              try {
+                await ctx.ask(client.rpc('noticas_create_category_list', {
+                  p_category_id: categoryId, p_list_id: item.sharedId, p_revision: revision, p_epoch: entry.epoch,
+                  p_ciphertext: await encryptSharedList(key.key, { listId: item.sharedId, revision, generation: 1, epoch: entry.epoch }, item.content),
+                }));
+              } catch (/** @type {any} */ createError) {
+                if (createError?.code === 'already') {
+                  deferred.add(item.listId);
+                  continue;
+                }
+                throw createError;
+              }
+              const seeded = { content: item.content, revision, generation: 1 };
+              entry.rows?.set(item.sharedId, { epoch: entry.epoch, revision, deleted_at: null });
+              ctx.keyOpened(categoryId, item.sharedId, entry.epoch, key.key, revision);
+              if (env.images) await env.images.copy(item.tasks, item.sharedId);
+              created.push({ ...item, seeded });
+            }
+          }
+          await Promise.all(Array.from({ length: Math.min(concurrency, ready.length) }, createWorker));
+          if (created.length) {
+            const byListId = new Map(created.map(item => [item.listId, item]));
+            const pin = ctx.pinsOf(categoryId);
+            /** @type {Map<string, any>} */
+            const latestTasks = new Map();
+            if (!edit(workspace => changeCategory(workspace, categoryId, category => ({
+              ...category,
+              lists: category.lists.map(each => {
+                const item = !isSharedList(each) ? byListId.get(each.id) : null;
+                if (!item) return each;
+                const { tasks, ...rest } = each;
+                latestTasks.set(item.listId, tasks);
+                const reminders = ownReminders(tasks);
+                return {
+                  ...rest, tasks: [], sharedId: item.sharedId,
+                  shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
+                  ...(Object.keys(reminders).length ? { reminders } : {}),
+                };
+              }),
+            })))) throw makeError('not-saved');
+            for (const item of created) {
+              const opened = openList(item.sharedId);
+              opened.container.seed(item.seeded);
+              const currentTasks = latestTasks.get(item.listId);
+              if (currentTasks && !same(currentTasks, item.tasks)) carry(item.sharedId, item.tasks, currentTasks);
+            }
+            ctx.reconcile(categoryId);
+          }
+        } finally {
+          for (const item of prepared) arriving.delete(`${categoryId}:${item.listId}`);
+        }
+        // Handle any lists that collided or need individual fallback (e.g. already on server, soft-deleted, full).
+        for (const list of ownLists) {
+          if (!deferred.has(list.id) || isSharedList(list)) continue;
           try { await ctx.addList(categoryId, list.id); } catch (/** @type {any} */ error) { if (error?.code !== 'too-large') throw error; }
         }
       };

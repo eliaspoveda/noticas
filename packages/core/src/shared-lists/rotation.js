@@ -24,8 +24,11 @@ export function createSharedListsRotation(ctx) {
    * whose address only labels the person. People in `known` are left out.
    * @returns {Promise<{ id: string, email: string, role: string, publicKey: string }[]>}
    */
-  async function provenPeople(sharedId, epoch, known = new Set()) {
-    const rows = await ctx.ask(client.from('noticas_list_members').select('user_id,epoch,role,wrapped_key,signature').eq('list_id', sharedId)) ?? [];
+  /** @param {string} sharedId @param {number} epoch @param {Set<string>} [known] @param {object} [round] */
+  async function provenPeople(sharedId, epoch, known = new Set(), round = undefined) {
+    const rows = round
+      ? await ctx.listMembers({ round }, lists.get(sharedId), sharedId)
+      : (await ctx.ask(client.from('noticas_list_members').select('user_id,epoch,role,wrapped_key,signature').eq('list_id', sharedId)) ?? []);
     const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
     if (!others.length) return [];
     const [found, keys] = await Promise.all([ctx.ask(client.rpc('noticas_list_people_keys', { p_list_id: sharedId })), accountKeys()]);
@@ -55,7 +58,8 @@ export function createSharedListsRotation(ctx) {
    * grant, so only a device whose workspace is as the cloud has it does this, and the person it puts back is one
    * that device's own record would name. Resolves with whether anyone was put back.
    */
-  async function completeRecord(sharedId) {
+  /** @param {string} sharedId @param {object} [round] */
+  async function completeRecord(sharedId, round = undefined) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!entry?.epoch || !pointer || pointer.shared.owner !== owner || ctx.takingOver(sharedId) || !sync.inStep) return false;
@@ -64,7 +68,7 @@ export function createSharedListsRotation(ctx) {
     const pinned = Math.max(pointer.shared.epoch, floors.get(sharedId) ?? 1);
     if (entry.epoch !== pinned) return false;
     const named = new Set((pointer.shared.members ?? []).filter(member => !member.pending).map(member => member.id));
-    const people = await provenPeople(sharedId, pinned, named);
+    const people = await provenPeople(sharedId, pinned, named, round);
     if (!people.length || !sync.inStep || lists.get(sharedId) !== entry) return false;
     const current = pointerOf(sync.workspace, sharedId)?.shared.members ?? [];
     const missing = people.filter(person => !current.some(member => member.id === person.id));
@@ -78,13 +82,14 @@ export function createSharedListsRotation(ctx) {
   }
 
   // After each look at the server, every few minutes for each list this account owns.
-  function considerRecord(sharedId) {
+  /** @param {string} sharedId @param {object} [round] */
+  function considerRecord(sharedId, round = undefined) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!rotates || state.stopped || !entry || !pointer || pointer.shared.owner !== owner || held.has(sharedId) || !sync.inStep) return;
     if (now() - (entry.recorded ?? -Infinity) < RECORD_AGAIN) return;
     entry.recorded = now();
-    completeRecord(sharedId).catch(() => {});
+    completeRecord(sharedId, round).catch(() => {});
   }
 
   /**

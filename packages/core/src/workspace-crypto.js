@@ -25,9 +25,45 @@ export const MAX_WORKSPACE_CIPHERTEXT_BYTES = 'v2.'.length + String(MAX_WORKSPAC
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
+export const GZIP_COMPRESS_THRESHOLD = 512;
 export const GZIP_DECOMPRESS_HEADROOM = 1024;
 
 const isGzip = bytes => bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+
+/** @param {Uint8Array} bytes @returns {Promise<Uint8Array>} */
+export async function maybeGzip(bytes) {
+  if (bytes.byteLength < GZIP_COMPRESS_THRESHOLD || typeof CompressionStream !== 'function') return bytes;
+  const cs = new CompressionStream('gzip');
+  const writer = cs.writable.getWriter();
+  const writePromise = writer.write(/** @type {Uint8Array<ArrayBuffer>} */ (bytes)).then(() => writer.close()).catch(() => {});
+  const reader = cs.readable.getReader();
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total >= bytes.byteLength) {
+        writer.abort().catch(() => {});
+        await reader.cancel().catch(() => {});
+        return bytes;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+    await writePromise;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 /**
  * Gunzips `bytes` if it begins with the gzip magic header (0x1f 0x8b), aborting immediately if output exceeds `maxBytes`.
@@ -76,9 +112,9 @@ export async function encryptWorkspace(key, owner, revision, workspace, generati
   if (!Number.isSafeInteger(generation) || generation < 1 || generation > MAX_WORKSPACE_GENERATION) {
     throw new Error('Invalid workspace generation.');
   }
-  const plaintext = encodeWorkspaceData(serializeBackup(workspace));
+  const plaintext = await maybeGzip(encodeWorkspaceData(serializeBackup(workspace)));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(aesGcmParameters(iv, workspaceContext(owner, revision, generation)), key, plaintext);
+  const ciphertext = await crypto.subtle.encrypt(aesGcmParameters(iv, workspaceContext(owner, revision, generation)), key, /** @type {Uint8Array<ArrayBuffer>} */ (plaintext));
   return `v2.${generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
 

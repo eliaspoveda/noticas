@@ -130,9 +130,10 @@ test('UTF-8 backup bytes, encrypted bytes and the database constraint share a bo
   const key = await newWorkspaceKey();
   const revision = crypto.randomUUID();
   const ciphertext = await encryptWorkspace(key, 'owner', revision, board, MAX_WORKSPACE_GENERATION);
-  assert.equal(Buffer.byteLength(ciphertext), MAX_WORKSPACE_CIPHERTEXT_BYTES);
+  assert.ok(Buffer.byteLength(ciphertext) <= MAX_WORKSPACE_CIPHERTEXT_BYTES);
+  assert.ok(Buffer.byteLength(ciphertext) < MAX_WORKSPACE_BYTES / 10, 'compressible workspace shrinks substantially with gzip');
   assert.deepEqual(await decryptWorkspace(key, 'owner', { revision, ciphertext }), board);
-  await assert.rejects(decryptWorkspace(key, 'owner', { revision, ciphertext: `${ciphertext}A` }), WorkspaceLimitError);
+  await assert.rejects(decryptWorkspace(key, 'owner', { revision, ciphertext: `${'A'.repeat(MAX_WORKSPACE_CIPHERTEXT_BYTES + 1)}` }), WorkspaceLimitError);
   const migration = await readFile(new URL('../../../supabase/migrations/20261116230000_workspace_generations.sql', import.meta.url), 'utf8');
   assert.match(migration, new RegExp(`octet_length\\(ciphertext\\) <= ${MAX_WORKSPACE_CIPHERTEXT_BYTES}\\)`));
 });

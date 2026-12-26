@@ -9,7 +9,7 @@
 import { isNewerVersion, NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 import {
   base64url, fromBase64url, GZIP_DECOMPRESS_HEADROOM, importAccountPublicKey, importSigningPublicKey,
-  isAccountPublicKey, MAX_WORKSPACE_GENERATION, maybeGunzip,
+  isAccountPublicKey, MAX_WORKSPACE_GENERATION, maybeGunzip, maybeGzip,
 } from './workspace-crypto.js';
 
 // The owner holds a grant too, signed by itself, so each of its devices gets the list key the way a member's does.
@@ -94,9 +94,10 @@ export async function encryptSharedList(key, version, list) {
   const text = JSON.stringify(list);
   if (text === undefined) throw new Error('Invalid shared list.');
   if (text.length > MAX_SHARED_LIST_BYTES) throw sharedListSizeError();
-  const plaintext = encoder.encode(text);
-  if (plaintext.byteLength > MAX_SHARED_LIST_BYTES) throw sharedListSizeError();
-  const ciphertext = await crypto.subtle.encrypt(parameters, key, plaintext);
+  const raw = encoder.encode(text);
+  if (raw.byteLength > MAX_SHARED_LIST_BYTES) throw sharedListSizeError();
+  const plaintext = await maybeGzip(raw);
+  const ciphertext = await crypto.subtle.encrypt(parameters, key, /** @type {Uint8Array<ArrayBuffer>} */ (plaintext));
   return `v2.${version.generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
 
@@ -442,9 +443,10 @@ export async function encryptSharedCategory(key, { categoryId, revision, generat
   const parameters = listParameters(iv, { listId: categoryId, revision, generation, epoch }, 'category');
   const text = JSON.stringify(content);
   if (text === undefined) throw new Error('Invalid shared category.');
-  const plaintext = encoder.encode(text);
-  if (plaintext.byteLength > MAX_SHARED_CATEGORY_BYTES) throw new WorkspaceLimitError(SHARED_CATEGORY_SIZE_ERROR, { code: 'shared-size' });
-  const ciphertext = await crypto.subtle.encrypt(parameters, key, plaintext);
+  const raw = encoder.encode(text);
+  if (raw.byteLength > MAX_SHARED_CATEGORY_BYTES) throw new WorkspaceLimitError(SHARED_CATEGORY_SIZE_ERROR, { code: 'shared-size' });
+  const plaintext = await maybeGzip(raw);
+  const ciphertext = await crypto.subtle.encrypt(parameters, key, /** @type {Uint8Array<ArrayBuffer>} */ (plaintext));
   return `v2.${generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
 

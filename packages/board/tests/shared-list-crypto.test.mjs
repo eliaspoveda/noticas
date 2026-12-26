@@ -140,14 +140,14 @@ test('a shared list is held to its size limit, and the largest one fits the enve
   const largest = 'a'.repeat(MAX_SHARED_LIST_BYTES - 2);
   const ciphertext = await encryptSharedList(key, version, largest);
   assert.ok(ciphertext.length <= MAX_SHARED_LIST_CIPHERTEXT_BYTES);
-  assert.ok(ciphertext.length > MAX_SHARED_LIST_CIPHERTEXT_BYTES - 4, 'the limit on the contents uses the whole envelope');
+  assert.ok(ciphertext.length < largest.length / 10, 'compressible list contents shrink substantially with gzip');
   const row = { listId: version.listId, revision: version.revision, epoch, ciphertext };
   assert.equal((await decryptSharedList(key, row)).list, largest);
 
   await assert.rejects(encryptSharedList(key, version, `${largest}a`), WorkspaceLimitError);
   // Characters that take several bytes count as their bytes.
   await assert.rejects(encryptSharedList(key, version, '☕'.repeat(Math.ceil(MAX_SHARED_LIST_BYTES / 3))), WorkspaceLimitError);
-  await assert.rejects(decryptSharedList(key, { ...row, ciphertext: `${ciphertext}A` }), WorkspaceLimitError);
+  await assert.rejects(decryptSharedList(key, { ...row, ciphertext: `${'A'.repeat(MAX_SHARED_LIST_CIPHERTEXT_BYTES + 1)}` }), WorkspaceLimitError);
 });
 
 test('contents that open with the list key and are not readable have an error of their own', async () => {
@@ -347,7 +347,7 @@ test('shared list and category readers open gzipped payloads and reject zip bomb
   const [, lGen, lIv, lPayload] = listCt.split('.');
   const lAad = new TextEncoder().encode(`noticas.shared-list.v1:${listId}:${revision}:${lGen}:${epoch}`);
   const lPlain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(lIv, 'base64url'), additionalData: lAad }, key, Buffer.from(lPayload, 'base64url')));
-  assert.ok(!(lPlain[0] === 0x1f && lPlain[1] === 0x8b), 'Phase A shared list writer must remain uncompressed');
+  assert.ok(lPlain[0] === 0x1f && lPlain[1] === 0x8b, 'Phase B shared list writer should gzip-compress large lists');
 
   // Shared list reader opens gzipped & rejects bomb.
   const listGz = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: lAad }, key, gzipSync(JSON.stringify(bigList)));
@@ -365,7 +365,7 @@ test('shared list and category readers open gzipped payloads and reject zip bomb
   const [, cGen, cIv, cPayload] = catCt.split('.');
   const cAad = new TextEncoder().encode(`noticas.shared-category.v1:${categoryId}:${revision}:${cGen}:${epoch}`);
   const cPlain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(cIv, 'base64url'), additionalData: cAad }, key, Buffer.from(cPayload, 'base64url')));
-  assert.ok(!(cPlain[0] === 0x1f && cPlain[1] === 0x8b), 'Phase A shared category writer must remain uncompressed');
+  assert.ok(cPlain[0] === 0x1f && cPlain[1] === 0x8b, 'Phase B shared category writer should gzip-compress large categories');
 
   // Shared category reader opens gzipped & rejects bomb.
   const catGz = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: cAad }, key, gzipSync(JSON.stringify(bigCat)));

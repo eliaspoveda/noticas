@@ -11,6 +11,8 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use hkdf::Hkdf;
 use hmac::Hmac;
 use p256::elliptic_curve::sec1::ToEncodedPoint;
@@ -19,12 +21,13 @@ use p256::{PublicKey, SecretKey};
 use pbkdf2::pbkdf2;
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicI64, Ordering};
 use zeroize::{Zeroize, Zeroizing};
 
 pub const ENVELOPE_VERSION: u64 = 2;
 pub const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
+pub const GZIP_COMPRESS_THRESHOLD: usize = 512;
 pub const GZIP_DECOMPRESS_HEADROOM: usize = 1024;
 pub const MAX_WORKSPACE_GENERATION: u64 = 999_999_999_999_999;
 pub const MAX_WORKSPACE_CIPHERTEXT_BYTES: usize =
@@ -246,6 +249,20 @@ pub fn is_gzip(bytes: &[u8]) -> bool {
     bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
 }
 
+pub fn maybe_gzip(bytes: &[u8]) -> Vec<u8> {
+    if bytes.len() < GZIP_COMPRESS_THRESHOLD {
+        return bytes.to_vec();
+    }
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    if encoder.write_all(bytes).is_err() {
+        return bytes.to_vec();
+    }
+    match encoder.finish() {
+        Ok(compressed) if compressed.len() < bytes.len() => compressed,
+        _ => bytes.to_vec(),
+    }
+}
+
 pub fn maybe_gunzip(
     bytes: Vec<u8>,
     max_bytes: usize,
@@ -282,7 +299,8 @@ pub fn encrypt_workspace(
         ));
     }
     let serialized = serialize_backup(workspace)?;
-    let plaintext = encode_workspace_data(&serialized)?;
+    let raw = encode_workspace_data(&serialized)?;
+    let plaintext = maybe_gzip(&raw);
     let iv = random_iv();
     let context = workspace_context(owner, revision, generation);
     let ciphertext = aes_gcm_encrypt(key, &iv, context.as_bytes(), &plaintext)?;

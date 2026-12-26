@@ -1,7 +1,7 @@
 use crate::crypto::{
     aes_gcm_decrypt, aes_gcm_encrypt, base64url, from_base64url, import_p256_public_key,
     is_account_public_key, is_b64url_chars, is_newer_version, is_uuid_lower, maybe_gunzip,
-    parse_envelope_version, parse_generation, random_iv, ENVELOPE_VERSION,
+    maybe_gzip, parse_envelope_version, parse_generation, random_iv, ENVELOPE_VERSION,
     GZIP_DECOMPRESS_HEADROOM, MAX_WORKSPACE_GENERATION,
 };
 use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
@@ -121,7 +121,8 @@ pub fn encrypt_shared_list(
         ));
     }
     let iv = random_iv();
-    let ct = aes_gcm_encrypt(key, &iv, aad.as_bytes(), text.as_bytes())?;
+    let plaintext = maybe_gzip(text.as_bytes());
+    let ct = aes_gcm_encrypt(key, &iv, aad.as_bytes(), &plaintext)?;
     Ok(format!(
         "v2.{generation}.{}.{}",
         base64url(&iv),
@@ -207,7 +208,8 @@ pub fn encrypt_shared_category(
         ));
     }
     let iv = random_iv();
-    let ct = aes_gcm_encrypt(key, &iv, aad.as_bytes(), text.as_bytes())?;
+    let plaintext = maybe_gzip(text.as_bytes());
+    let ct = aes_gcm_encrypt(key, &iv, aad.as_bytes(), &plaintext)?;
     Ok(format!(
         "v2.{generation}.{}.{}",
         base64url(&iv),

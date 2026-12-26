@@ -69,10 +69,10 @@ fn reader_accepts_gzipped_and_uncompressed_while_writers_stay_uncompressed() {
     let key = [0x42u8; 32];
     let ws = big_workspace();
 
-    // Phase A: writers must continue emitting uncompressed JSON for older clients.
+    // Phase B: writers emit gzip-compressed plaintext for payloads >= 512 B.
     let ws_ct = encrypt_workspace(&key, OWNER, REVISION, &ws, 2).unwrap();
     let ws_raw = raw_decrypt_v2(&key, &format!("noticas.v2:{OWNER}:{REVISION}:2"), &ws_ct);
-    assert!(!is_gzip(&ws_raw), "Phase A writer must remain uncompressed");
+    assert!(is_gzip(&ws_raw), "Phase B writer should gzip-compress large workspaces");
 
     // Reader opens gzipped workspace snapshot.
     let ws_json = encode_workspace_data(&serialize_backup(&ws).unwrap()).unwrap();
@@ -95,7 +95,7 @@ fn reader_accepts_gzipped_and_uncompressed_while_writers_stay_uncompressed() {
         "tasks": (0..60).map(|i| json!({ "id": format!("s-{i}"), "title": format!("Item {i}"), "details": "repeat ".repeat(10) })).collect::<Vec<_>>(),
     });
     let list_ct = encrypt_shared_list(&key, LIST_ID, REVISION, 1, 1, &list).unwrap();
-    assert!(!is_gzip(&raw_decrypt_v2(&key, &format!("noticas.shared-list.v1:{LIST_ID}:{REVISION}:1:1"), &list_ct)));
+    assert!(is_gzip(&raw_decrypt_v2(&key, &format!("noticas.shared-list.v1:{LIST_ID}:{REVISION}:1:1"), &list_ct)));
 
     let gz_list_ct = raw_encrypt_v2(
         &key,
@@ -120,7 +120,7 @@ fn reader_accepts_gzipped_and_uncompressed_while_writers_stay_uncompressed() {
         "lists": (0..25).map(|i| (format!("l-{i}"), json!({ "key": "k".repeat(43) }))).collect::<serde_json::Map<String, serde_json::Value>>(),
     });
     let cat_ct = encrypt_shared_category(&key, CAT_ID, REVISION, 1, 1, &cat).unwrap();
-    assert!(!is_gzip(&raw_decrypt_v2(&key, &format!("noticas.shared-category.v1:{CAT_ID}:{REVISION}:1:1"), &cat_ct)));
+    assert!(is_gzip(&raw_decrypt_v2(&key, &format!("noticas.shared-category.v1:{CAT_ID}:{REVISION}:1:1"), &cat_ct)));
 
     let gz_cat_ct = raw_encrypt_v2(
         &key,

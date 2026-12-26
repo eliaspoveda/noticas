@@ -103,7 +103,7 @@ test('workspace reader opens gzipped snapshots and rejects zip bombs while write
   const workspace = sampleBoard();
   workspace.categories[0].lists[0].tasks[0].details = 'Repeated workspace details. '.repeat(60);
 
-  // Phase A writer stays uncompressed.
+  // Phase B writer gzip-compresses large workspaces.
   const writerCt = await encryptWorkspace(key, owner, revision, workspace, 2);
   const [, genStr, ivB64, payloadB64] = writerCt.split('.');
   const writerPlain = new Uint8Array(await crypto.subtle.decrypt(
@@ -111,7 +111,7 @@ test('workspace reader opens gzipped snapshots and rejects zip bombs while write
     key,
     Buffer.from(payloadB64, 'base64url'),
   ));
-  assert.ok(!(writerPlain[0] === 0x1f && writerPlain[1] === 0x8b), 'Phase A writer must remain uncompressed');
+  assert.ok(writerPlain[0] === 0x1f && writerPlain[1] === 0x8b, 'Phase B writer should gzip-compress large workspaces');
 
   // Reader opens gzipped workspace snapshot.
   const iv = crypto.getRandomValues(new Uint8Array(12));

@@ -705,34 +705,55 @@ final class UiStyle {
         return new float[]{loc[0], loc[1]};
     }
 
-    /** Call before show(): the page grows out of the card noted last, if one was. */
+    /** Call before show(): the page grows out of the card noted last, or rises into place if none was. */
     static void growFromCard(Dialog d) {
         android.graphics.Rect card = pendingCard;
         String taskId = pendingTaskId;
         java.lang.ref.WeakReference<View> cardViewRef = pendingCardView;
+        java.util.Map<String, float[]> parts = pendingParts;
         float[][] swapFrom = pendingSwapFrom;
         pendingCard = null;
         pendingTaskId = null;
         pendingCardView = null;
+        pendingParts = new java.util.HashMap<>();
         pendingSwapFrom = null;
         Window w = d.getWindow();
-        if (w != null && swapFrom != null) {
-            w.setWindowAnimations(0);
-            if (card == null) {
-                if (taskId != null) pageTaskIds.put(d, taskId);
-                slideInPlace(d, w.getDecorView(), swapFrom);
-                return;
-            }
-        }
-        if (w == null || card == null) return;
-        pageCards.put(d, card);
-        if (taskId != null) pageTaskIds.put(d, taskId);
-        if (cardViewRef != null) pageCardViews.put(d, cardViewRef);
-        cardParts.put(d, pendingParts);
-        pendingParts = new java.util.HashMap<>();
+        if (w == null) return;
+        // Disable default dialog window animations and use a translucent surface before show() even when opening
+        // without a card (e.g. from search results), so rise-in and sink-away composite cleanly over the board.
         w.setWindowAnimations(0);
         w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
         View decor = w.getDecorView();
+        if (card == null) {
+            if (taskId != null) pageTaskIds.put(d, taskId);
+            if (swapFrom != null) {
+                slideInPlace(d, decor, swapFrom);
+                return;
+            }
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                decor.setAlpha(0f);
+                decor.setTranslationY(dp(d.getContext(), 32));
+                decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override
+                    public boolean onPreDraw() {
+                        decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (Boolean.TRUE.equals(closingDialogs.get(d))) return true;
+                        decor.animate()
+                                .alpha(1f)
+                                .translationY(0f)
+                                .setDuration(340)
+                                .setInterpolator(CARD_PAGE_EASE)
+                                .start();
+                        return true;
+                    }
+                });
+            }
+            return;
+        }
+        pageCards.put(d, card);
+        if (taskId != null) pageTaskIds.put(d, taskId);
+        if (cardViewRef != null) pageCardViews.put(d, cardViewRef);
+        cardParts.put(d, parts);
         if (swapFrom != null) {
             hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
             slideInPlace(d, decor, swapFrom);
@@ -802,9 +823,15 @@ final class UiStyle {
             dismiss.run();
             return;
         }
+        w.setWindowAnimations(0);
         prepareDialogClose(d, w);
         revealHiddenCard();
         View decor = w.getDecorView();
+        decor.animate().cancel();
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            dismiss.run();
+            return;
+        }
         float shift = dp(d.getContext(), 32);
         decor.animate()
                 .alpha(0f)

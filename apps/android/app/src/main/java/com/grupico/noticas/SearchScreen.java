@@ -251,6 +251,10 @@ final class SearchScreen {
             return t;
         });
         java.util.function.Consumer<JSONObject> open = r -> {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
+            queryInput.clearFocus();
             dlg.dismiss();
             host.jumpToItem(r.optString("categoryId"), r.optString("listId"), r.optString("taskId"), r.optBoolean("isNote"));
         };

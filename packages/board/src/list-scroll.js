@@ -444,11 +444,16 @@ function showTouchScrollbar(body) {
     body.classList.remove('is-scrolling');
     return;
   }
-  const padV = 4;
-  const trackH = Math.max(0, clientHeight - 2 * padV);
+  const paddingBottom = parseFloat(getComputedStyle(body).paddingBottom) || 0;
+  const trackTop = thumb.parentElement ? (parseFloat(getComputedStyle(thumb.parentElement).top) || 0) : 0;
+  const trackH = Math.max(0, clientHeight - paddingBottom - trackTop);
+  if (trackH <= 0) {
+    body.classList.remove('is-scrolling');
+    return;
+  }
   const thumbH = Math.min(trackH, Math.max(24, trackH * (clientHeight / scrollHeight)));
   const fraction = Math.max(0, Math.min(1, scrollTop / limit));
-  const thumbTop = padV + (trackH - thumbH) * fraction;
+  const thumbTop = (trackH - thumbH) * fraction;
   thumb.style.setProperty('--touch-thumb-height', `${thumbH}px`);
   thumb.style.setProperty('--touch-thumb-top', `${thumbTop}px`);
   body.classList.add('is-scrolling');
@@ -635,12 +640,14 @@ export function observeListPadding(board, { narrow }) {
       // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
       const overflowing = Boolean(mobile && needsStyle && limit > endGap);
       const scrollTop = (control || overflowing) ? body.scrollTop : 0;
+      const track = control?.parentElement;
+      const trackTop = track ? (parseFloat(getComputedStyle(track).top) || 0) : 0;
       const menuGutter = `${body.offsetWidth - content.offsetWidth}px`;
       const hasOverflow = limit > 0;
-      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow };
+      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow, trackTop };
     });
     // Phase 2 (Writes): apply overflow flags, menu gutters, custom scrollbar geometry, and remaining scroll together.
-    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow } of listMeasurements) {
+    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow, trackTop } of listMeasurements) {
       cachedOverflow.set(body, hasOverflow);
       const list = /** @type {HTMLElement} */ (body.parentElement);
       list.toggleAttribute('data-overflowing', overflowing);
@@ -655,9 +662,9 @@ export function observeListPadding(board, { narrow }) {
         } else {
           control.max = String(limit);
           control.value = String(Math.round(scrollTop));
-          // Keep the scrollbar inside the content's scrollable extent: it ends where the last card does once the list is
-          // scrolled to its end, not in the space below it.
-          const trackHeight = Math.min(clientHeight - (scrollHeight - contentHeight), contentHeight);
+          // Keep the scrollbar within the cards' vertical bounds: it starts at the first card's top (trackTop) and
+          // ends where the last card does once the list is scrolled to its end, not in the space below it.
+          const trackHeight = Math.max(0, Math.min(clientHeight - (scrollHeight - contentHeight), contentHeight) - trackTop);
           const thumbHeight = `${trackHeight * clientHeight / scrollHeight}px`;
           control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
           if (body.classList.contains('completed-collapsing') && control.style.getPropertyValue('--list-thumb-height')) {

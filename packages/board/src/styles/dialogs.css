@@ -1228,13 +1228,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .new-list-setup,.list-empty-hint { margin-block-start:var(--space-2) }
   /* The list starts behind the header's rounded corners, so cards scrolled under it show around them uncropped. The gap
      between the header and the first card is the cards' own, and scrolls with them. */
-  .list-body { margin-block-start:calc(-1 * var(--radius-card)); scroll-padding-top:calc(var(--radius-card) + var(--space-2)) }
+  .list-body {
+    --list-body-start:calc(var(--radius-card) + var(--space-2));
+    margin-block-start:calc(-1 * var(--radius-card)); scroll-padding-top:var(--list-body-start)
+  }
   .list-content { padding-block-start:var(--radius-card) }
   .list:has(>.list-body .list-card>:not([hidden]),>.list-body .completed-section[data-undrawn],>.list-body .completed-drag-source,>.list-body .completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))>.list-body>.list-content {
-    padding-block-start:calc(var(--radius-card) + var(--space-2))
+    padding-block-start:var(--list-body-start)
   }
-  .list-scrollbar-track { inset-block-start:var(--radius-card) }
-  .list-body::-webkit-scrollbar-track { margin-block-start:var(--radius-card) }
   /* The header casts a soft shadow on the cards under it, as strong as the list is scrolled (list-scroll.js). It follows
      the header's corners and is cut off at its sides. With square corners it starts past them, so it is even from edge
      to edge. */
@@ -1290,8 +1291,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
      the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
-  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-body { margin-block-start:0 }
-  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-content { padding-block-start:var(--space-4) }
+  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-body { --list-body-start:var(--space-4); margin-block-start:0 }
+  :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-content { padding-block-start:var(--list-body-start) }
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list-head { display:none }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .sidebar { display:none }
@@ -1382,8 +1383,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --list-card-end:calc(var(--fab-clearance) + var(--list-end-gap) - var(--space-3))
   }
   :is(main:has(.add-task-fab),.board-outgoing[data-has-fab]) .list[data-overflowing] .list-body {
-    padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
-    scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))
+    --list-body-end:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+    padding-bottom:var(--list-body-end);
+    scroll-padding-bottom:var(--list-body-end)
   }
   /* Messages show above the button (and above any banner sitting over it). */
   body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }

@@ -1082,3 +1082,135 @@ test('#app is pinned to the viewport edges instead of height:100dvh so the mobil
   assert.match(landingAuthCss, /^#app\s*\{\s*position:fixed;\s*inset:0;\s*overflow:auto\s*\}$/m);
   assert.doesNotMatch(landingAuthCss, /^#app\s*\{[^}]*height:\s*100dvh/m);
 });
+
+test('list scrollbars stay within the vertical bounds of the first and last cards', async () => {
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+
+  assert.match(dialogsCss, /\.list-body\s*\{\s*--list-body-start:calc\(var\(--radius-card\) \+ var\(--space-2\)\);/);
+  assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list-body\s*\{\s*--list-body-start:var\(--space-4\);\s*margin-block-start:0\s*\}/);
+  assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list\[data-overflowing\]\s+\.list-body\s*\{\s*--list-body-end:calc\(max\(var\(--fab-clearance\),var\(--list-bottom-clearance,0px\)\) \+ var\(--list-end-gap,0px\)\);\s*padding-bottom:var\(--list-body-end\);/);
+  assert.match(chromeCss, /\.list-scrollbar-track\s*\{[^}]*inset-block-start:var\(--list-body-start,0px\)/);
+  assert.match(chromeCss, /\.list-body::-webkit-scrollbar-track\s*\{\s*margin-block:var\(--list-body-start,0px\) var\(--list-body-end\)\s*\}/);
+  assert.match(chromeCss, /\.list-body::-webkit-scrollbar-thumb\s*\{\s*border-block-width:0\s*\}/);
+
+  const prevCSS = globalThis.CSS;
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevComputed = globalThis.getComputedStyle;
+  const prevResizeObserver = globalThis.ResizeObserver;
+  const prevDocument = globalThis.document;
+  try {
+    const makeStyle = () => {
+      const map = new Map();
+      return {
+        map,
+        getPropertyValue: prop => map.get(prop) ?? '',
+        setProperty: (prop, value) => map.set(prop, String(value)),
+        removeProperty: prop => map.delete(prop),
+      };
+    };
+
+    // 1. Firefox custom scrollbar: trackTop + --list-scrollbar-height must not exceed clientHeight - paddingBottom.
+    globalThis.CSS = { supports: q => q.includes('-moz-range-thumb') };
+    globalThis.matchMedia = () => ({ matches: false });
+    globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+
+    const track = { parentElement: null };
+    const control = {
+      parentElement: track,
+      hidden: true,
+      max: '',
+      value: '',
+      valueAsNumber: 0,
+      style: makeStyle(),
+      addEventListener() {},
+    };
+    const content = { offsetHeight: 1060, offsetWidth: 306 };
+    const body = {
+      parentElement: null,
+      clientHeight: 770,
+      scrollHeight: 1124,
+      scrollTop: 0,
+      offsetWidth: 316,
+      classList: { contains: () => false },
+      style: makeStyle(),
+      getBoundingClientRect: () => ({ top: 88, bottom: 858, height: 770 }),
+      querySelector: sel => (sel === '.list-scrollbar' ? control : null),
+    };
+    content.parentElement = body;
+    const list = {
+      dataset: { list: 'l1' },
+      style: makeStyle(),
+      toggleAttribute() {},
+      querySelector: sel => (sel === '.list-content' ? content : null),
+    };
+    body.parentElement = list;
+    const notices = { getBoundingClientRect: () => ({ top: 800, bottom: 800, height: 0 }) };
+    const board = {
+      getBoundingClientRect: () => ({ top: 0, bottom: 858, height: 858 }),
+      querySelectorAll: () => [list],
+    };
+    globalThis.document = {
+      body: { style: makeStyle() },
+      querySelector: sel => (sel === '#board-notices' ? notices : null),
+    };
+    globalThis.getComputedStyle = el => {
+      if (el === board) return { paddingBottom: '0px', getPropertyValue: () => '' };
+      if (el === body) return { paddingBottom: '64px', getPropertyValue: () => '' };
+      if (el === track) return { top: '14px', getPropertyValue: () => '' };
+      return { paddingBottom: '0px', top: '0px', getPropertyValue: () => '' };
+    };
+
+    const ffMod = await import(`../src/list-scroll.js?bounds-ff=${Date.now()}`);
+    const handle = ffMod.observeListPadding(board, { narrow: { matches: false } });
+    // trackTop = 14, clientHeight = 770, paddingBottom = 64 -> trackHeight = 770 - 64 - 14 = 692.
+    assert.equal(control.hidden, false);
+    assert.equal(control.style.map.get('--list-scrollbar-height'), '692px');
+    handle?.dispose();
+
+    // 2. Touch scrollbar: thumb stays between first card top (paddingTop) and last card bottom (clientHeight - paddingBottom).
+    globalThis.CSS = { supports: () => false };
+    globalThis.matchMedia = q => ({ matches: q.includes('any-hover: none') });
+    const touchTrack = {};
+    const touchThumb = { parentElement: touchTrack, style: makeStyle() };
+    const touchContent = {};
+    const touchList = {
+      style: makeStyle(),
+      hasAttribute: () => false,
+    };
+    const touchBody = {
+      parentElement: touchList,
+      clientHeight: 700,
+      scrollHeight: 1200,
+      scrollTop: 0,
+      classList: { add() {}, remove() {}, contains: () => false },
+      querySelector: sel => (sel === '.list-touch-scrollbar' ? touchThumb : sel === '.list-content' ? touchContent : null),
+    };
+    globalThis.getComputedStyle = el => {
+      if (el === touchBody) return { paddingBottom: '96px', getPropertyValue: () => '' };
+      if (el === touchTrack) return { top: '16px', getPropertyValue: () => '' };
+      if (el === touchContent) return { paddingTop: '16px', getPropertyValue: () => '' };
+      return { paddingBottom: '0px', paddingTop: '0px', top: '0px', getPropertyValue: () => '' };
+    };
+
+    const touchMod = await import(`../src/list-scroll.js?bounds-touch=${Date.now()}`);
+    touchMod.updateListScroll(touchBody);
+    const thumbTopAtStart = parseFloat(touchThumb.style.map.get('--touch-thumb-top'));
+    const thumbHeight = parseFloat(touchThumb.style.map.get('--touch-thumb-height'));
+    // Relative to touchTrack (at y = 16): thumb starts flush at 0 (screen y === 16 = first card top).
+    assert.equal(thumbTopAtStart, 0, `expected thumb top === 0 inside track, got ${thumbTopAtStart}`);
+
+    touchBody.scrollTop = 500;
+    touchMod.updateListScroll(touchBody);
+    const thumbTopAtEnd = parseFloat(touchThumb.style.map.get('--touch-thumb-top'));
+    // Screen y of thumb bottom: 16 + thumbTopAtEnd + thumbHeight === 700 - 96 = 604 (last card bottom).
+    assert.ok(Math.abs(16 + thumbTopAtEnd + thumbHeight - (700 - 96)) < 0.001,
+      `thumb bottom (${16 + thumbTopAtEnd + thumbHeight}) must align with last card (${700 - 96})`);
+  } finally {
+    globalThis.CSS = prevCSS;
+    globalThis.matchMedia = prevMatchMedia;
+    globalThis.getComputedStyle = prevComputed;
+    globalThis.ResizeObserver = prevResizeObserver;
+    globalThis.document = prevDocument;
+  }
+});

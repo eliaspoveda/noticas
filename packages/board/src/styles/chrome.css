@@ -420,7 +420,7 @@
     .list-body:has(.list-scrollbar:not([hidden])) { padding-inline-end:var(--list-scrollbar-width) }
     /* Keep the control in the scroller so wheel input over it scrolls the list. */
     .list-scrollbar-track {
-      display:block; position:sticky; inset-block-start:0; z-index:2; height:0;
+      display:block; position:sticky; inset-block-start:var(--list-body-start,0px); z-index:2; height:0;
       margin-inline-end:calc(-1 * var(--list-scrollbar-width)); pointer-events:none
     }
     input.list-scrollbar:not([hidden]) {
@@ -488,8 +488,8 @@
   .list-body::-webkit-scrollbar,
   .task-move-menu>.menu-scroll::-webkit-scrollbar,
   .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width) }
-  /* The track ends where the last card does once the list is scrolled to its end, not in the space below it. */
-  .list-body::-webkit-scrollbar-track { margin-block-end:var(--list-body-end) }
+  /* The track starts at the first card and ends at the last card once scrolled to the end, not in the gaps around them. */
+  .list-body::-webkit-scrollbar-track { margin-block:var(--list-body-start,0px) var(--list-body-end) }
   .list-body::-webkit-scrollbar-thumb,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb,
   .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar-thumb,
@@ -498,6 +498,7 @@
     border:solid transparent; border-radius:calc(var(--radius-chip) * 999);
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
+  .list-body::-webkit-scrollbar-thumb { border-block-width:0 }
   .list-body::-webkit-scrollbar-thumb:active,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active,
   .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar-thumb:active,
@@ -522,7 +523,7 @@
   .list-body { scrollbar-width:none }
   .list-body::-webkit-scrollbar { display:none }
   .list-scrollbar-track {
-    display:block; position:sticky; inset-block-start:0; z-index:2; height:0; pointer-events:none
+    display:block; position:sticky; inset-block-start:var(--list-body-start,0px); z-index:2; height:0; pointer-events:none
   }
   .list-touch-scrollbar {
     display:block; position:absolute; inset-block-start:0; inset-inline-end:3px;

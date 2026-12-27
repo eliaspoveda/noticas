@@ -3455,7 +3455,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         private final float thumbW;
         private final float insetEnd;
-        private final float padV;
         private final float minThumbH;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RectF rect = new android.graphics.RectF();
@@ -3486,7 +3485,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         FadingScrollbarDecoration(Context ctx) {
             thumbW = UiStyle.dp(ctx, 3);
             insetEnd = UiStyle.dp(ctx, 3);
-            padV = UiStyle.dp(ctx, 4);
             minThumbH = UiStyle.dp(ctx, 24);
             paint.setStyle(Paint.Style.FILL);
         }
@@ -3546,8 +3544,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             int extent = rv.computeVerticalScrollExtent();
             if (extent <= 0 || range <= extent) return;
             int offset = rv.computeVerticalScrollOffset();
-            float trackTop = underHeader(rv.getContext()) + padV;
-            float trackH = Math.max(0f, rv.getHeight() - trackTop - padV);
+            float trackTop = rv.getPaddingTop();
+            float trackH = Math.max(0f, rv.getHeight() - rv.getPaddingBottom() - trackTop);
             if (trackH <= 0f) return;
             float thumbH = Math.min(trackH, Math.max(minThumbH, trackH * (extent / (float) range)));
             float fraction = Math.max(0f, Math.min(1f, offset / (float) (range - extent)));

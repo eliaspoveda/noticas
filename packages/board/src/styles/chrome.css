@@ -88,8 +88,7 @@
 #task-search-screen .search-results:has(+ .search-history-footer:not([hidden])) { flex:0 1 auto; padding-block-end:0 }
 .search-status { margin:0; padding:var(--space-5) var(--search-results-gutter); color:var(--muted); line-height:1.45 }
 .search-results {
-  list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0 0 var(--space-2);
-  scrollbar-width:thin
+  list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0 0 var(--space-2)
 }
 .search-results>li+li:not(.search-history-row) { border-block-start:1px solid var(--panel-line) }
 .search-result {
@@ -297,6 +296,7 @@
   mask-image:linear-gradient(to right,rgb(0 0 0 / var(--tab-fade-left)),#000 var(--tab-fade-width),
     #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
 }
+.list-tabs::-webkit-scrollbar { display:none }
 .list-tabs>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
 .list-tabs>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
@@ -478,14 +478,18 @@
       --list-scrollbar-opacity:0
     }
   }
+  :where(*),
   :is(.list-body,.task-move-menu>.menu-scroll,.category-tabs) {
     scrollbar-width:auto; scrollbar-color:auto
   }
+  :where(*)::-webkit-scrollbar,
   .list-body::-webkit-scrollbar,
   .task-move-menu>.menu-scroll::-webkit-scrollbar,
-  .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width); height:var(--list-scrollbar-width) }
+  :where(*)::-webkit-scrollbar-corner { background:transparent }
   /* The track starts at the first card and ends at the last card once scrolled to the end, not in the gaps around them. */
   .list-body::-webkit-scrollbar-track { margin-block:var(--list-body-start,0px) var(--list-body-end) }
+  :where(*)::-webkit-scrollbar-thumb,
   .list-body::-webkit-scrollbar-thumb,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb,
   .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar-thumb,
@@ -495,6 +499,7 @@
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
   .list-body::-webkit-scrollbar-thumb { border-block-width:0 }
+  :where(*)::-webkit-scrollbar-thumb:active,
   .list-body::-webkit-scrollbar-thumb:active,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active,
   .compact-dialog-body:has(>.settings-page)::-webkit-scrollbar-thumb:active,

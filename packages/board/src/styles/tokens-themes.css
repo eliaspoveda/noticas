@@ -116,9 +116,10 @@
   font-size:var(--text-md);
   color:var(--ink);
   background:var(--paper-fill);
-  /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
+  /* Every scrollbar takes the lists' thin thumb and faint theme colour. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
+:where(*) { scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent }
 /* Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Violet Light and Violet Dark are Noticas's own.
    The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
    colours come only from those roles, so adding a theme is copying its file. Where Omarchy's backgrounds are too close

@@ -39,7 +39,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap))
 }
 .task-screen-panel {
-  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:var(--space-14); scrollbar-width:thin;
+  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:var(--space-14);
   padding:0 var(--space-5) var(--space-5); border-radius:0; background:var(--surface)
 }
 /* Content cut off at the bottom fades out, and the fade goes as the end scrolls into view. */
@@ -369,8 +369,7 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 }
 .compact-dialog-fullscreen>.compact-dialog-body {
   flex:1 1 auto; align-content:start; gap:var(--space-5);
-  padding:var(--space-6) var(--fullscreen-gutter) var(--space-8);
-  scrollbar-width:thin
+  padding:var(--space-6) var(--fullscreen-gutter) var(--space-8)
 }
 .compact-dialog-fullscreen>.dialog-actions {
   padding:var(--space-4) var(--fullscreen-gutter);
@@ -710,7 +709,7 @@ button.note-screen-list>span {
 }
 .managed-categories {
   position:relative; margin:0; padding:0; list-style:none; max-height:min(420px,55dvh);
-  overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:thin
+  overflow-y:auto; overscroll-behavior-y:contain
 }
 .managed-categories li,.category-drag-ghost {
   display:flex; align-items:center; gap:var(--space-2);
@@ -1342,8 +1341,7 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
 .category-icon-search .category-icon-search-input:focus-visible { outline-offset:-1px }
 .category-icon-grid {
   display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); align-content:start; gap:var(--space-0-5);
-  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
-  scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain
 }
 .category-icon-popover .category-icon-option {
   position:relative; display:grid; width:100%; height:var(--control-md); min-height:var(--control-md);

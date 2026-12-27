@@ -10,7 +10,7 @@ import {
 } from './view.js';
 import { icon } from './icons.js';
 import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon } from './category-icons.js';
-import { animateDialogClose, createPanelMotionController, dismissOnBackdrop, snapshotAccountPanel } from './dialogs.js';
+import { animateDialogClose, createPanelMotionController, dismissOnBackdrop, mountPopoverMenu, snapshotAccountPanel } from './dialogs.js';
 import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachCategoryDrag, attachListReorderDrag } from './drag.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
@@ -388,54 +388,192 @@ export function createCategoryManagerController(deps) {
 
   // ---- Category name & icon picker dialog and new/rename list dialog ----
 
-  function categoryIconPickerHTML(selected) {
-    const options = CATEGORY_ICONS.map(name => `<button type="button" class="category-icon-option" role="radio" data-icon="${name}"
-      aria-checked="${name === selected}" tabindex="${name === selected ? 0 : -1}" aria-label="${t.categoryIcons[name]}"
-      data-tooltip="${t.categoryIcons[name]}">${icon(name)}</button>`).join('');
-    return `<div class="category-icon-picker">
-      <span id="category-icon-label" class="category-icon-label">${t.categoryIcon}</span>
-      <div class="category-icon-grid" role="radiogroup" aria-labelledby="category-icon-label">${options}</div>
-    </div>`;
+  function matchesCategoryIcon(name, query) {
+    if (!query) return true;
+    if (name.includes(query)) return true;
+    if (t.categoryIcons[name].toLocaleLowerCase().includes(query)) return true;
+    return (t.categoryIconWords[name] ?? []).some(word => word.includes(query));
   }
 
-  function attachCategoryIconPicker(grid, { follows }) {
-    const options = [...grid.children];
-    let current = options.find(option => option.getAttribute('aria-checked') === 'true');
-    function choose(option, focus = false) {
-      if (!option) return;
-      current?.setAttribute('aria-checked', 'false');
-      current?.setAttribute('tabindex', '-1');
-      option.setAttribute('aria-checked', 'true');
-      option.setAttribute('tabindex', '0');
-      current = option;
-      if (focus) option.focus();
+  function categoryIconTriggerHTML(selected) {
+    const label = t.categoryIcons[selected] ?? selected;
+    return `<button type="button" class="category-icon-trigger" data-icon="${e(selected)}"
+      aria-haspopup="dialog" aria-expanded="false" aria-label="${e(`${t.categoryIcon}: ${label}`)}"
+      data-tooltip="${e(t.categoryIcon)}">${icon(selected)}</button>`;
+  }
+
+  function createCategoryIconPicker(trigger, { initial, follows }) {
+    let selected = initial;
+    let panel = null;
+    let backdrop = null;
+    let popoverEvents = null;
+
+    function updateTrigger(name) {
+      selected = name;
+      trigger.dataset.icon = name;
+      trigger.innerHTML = icon(name);
+      trigger.setAttribute('aria-label', `${t.categoryIcon}: ${t.categoryIcons[name] ?? name}`);
     }
-    grid.addEventListener('click', event => {
-      const option = event.target.closest('.category-icon-option');
-      if (!option) return;
-      follows = false;
-      choose(option);
-    });
-    grid.addEventListener('keydown', event => {
-      const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-      const steps = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns };
-      const rtl = getComputedStyle(grid).direction === 'rtl';
-      let step = steps[event.key];
-      if (event.key === 'Home' || event.key === 'End') step = 0;
-      if (step === undefined) return;
-      event.preventDefault();
-      if (rtl && Math.abs(step) === 1) step = -step;
-      const index = options.indexOf(current);
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
-        : Math.max(0, Math.min(options.length - 1, index + step));
-      follows = false;
-      choose(options[next], true);
-    });
+
+    function close({ restoreFocus = false } = {}) {
+      if (!panel) return;
+      hideTooltip(panel);
+      popoverEvents?.abort();
+      popoverEvents = null;
+      backdrop?.remove();
+      panel.remove();
+      backdrop = null;
+      panel = null;
+      trigger.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+    }
+
+    function open() {
+      if (panel) { close({ restoreFocus: true }); return; }
+      const menu = doc.createElement('div');
+      menu.className = 'popover-menu category-icon-popover';
+      menu.setAttribute('role', 'dialog');
+      menu.setAttribute('aria-label', t.categoryIcon);
+      const optionMarkup = CATEGORY_ICONS.map(name => `<button type="button" class="category-icon-option" role="radio" data-icon="${name}"
+        aria-checked="${name === selected}" tabindex="${name === selected ? 0 : -1}" aria-label="${e(t.categoryIcons[name])}"
+        data-tooltip="${e(t.categoryIcons[name])}">${icon(name)}</button>`).join('');
+      menu.innerHTML = `<div class="category-icon-sheet-header">
+        <button type="button" class="icon-button category-icon-sheet-back" aria-label="${e(t.back)}">${icon('back')}</button>
+        <h3 class="category-icon-sheet-title">${e(t.categoryIconTitle)}</h3>
+        <span aria-hidden="true"></span>
+      </div>
+      <div class="category-icon-search">
+        ${icon('search')}
+        <input type="search" class="category-icon-search-input" placeholder="${e(t.searchIcons)}"
+          aria-label="${e(t.searchIcons)}" autocomplete="off" spellcheck="false" data-1p-ignore data-bwignore="true">
+      </div>
+      <div class="category-icon-grid" role="radiogroup" aria-label="${e(t.categoryIcon)}">${optionMarkup}</div>
+      <p class="category-icon-empty" hidden>${e(t.noMatchingIcons)}</p>`;
+
+      const backButton = menu.querySelector('.category-icon-sheet-back');
+      const searchInput = menu.querySelector('.category-icon-search-input');
+      const grid = menu.querySelector('.category-icon-grid');
+      const empty = menu.querySelector('.category-icon-empty');
+      const options = [...grid.children];
+
+      backButton?.addEventListener('click', () => close({ restoreFocus: true }));
+
+      function filter(raw) {
+        const query = String(raw).trim().toLocaleLowerCase();
+        let firstVisible = null;
+        let selectedVisible = null;
+        for (const option of options) {
+          const visible = matchesCategoryIcon(option.dataset.icon, query);
+          option.hidden = !visible;
+          option.tabIndex = -1;
+          if (!visible) continue;
+          if (!firstVisible) firstVisible = option;
+          if (option.dataset.icon === selected) selectedVisible = option;
+        }
+        const focusTarget = selectedVisible || firstVisible;
+        if (focusTarget) focusTarget.tabIndex = 0;
+        empty.hidden = Boolean(firstVisible);
+        grid.hidden = !firstVisible;
+      }
+
+      function pick(name) {
+        follows = false;
+        updateTrigger(name);
+        close({ restoreFocus: true });
+      }
+
+      searchInput.addEventListener('input', () => filter(searchInput.value));
+      searchInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const first = options.find(option => !option.hidden);
+          if (first) pick(first.dataset.icon);
+        } else if (event.key === 'ArrowDown') {
+          const target = options.find(option => !option.hidden && option.dataset.icon === selected)
+            || options.find(option => !option.hidden);
+          if (target) {
+            event.preventDefault();
+            target.focus();
+          }
+        }
+      });
+
+      grid.addEventListener('click', event => {
+        const option = event.target.closest('.category-icon-option');
+        if (option) pick(option.dataset.icon);
+      });
+
+      grid.addEventListener('keydown', event => {
+        const visible = options.filter(option => !option.hidden);
+        if (!visible.length) return;
+        const current = visible.indexOf(doc.activeElement);
+        const columns = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+        const steps = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns };
+        const rtl = getComputedStyle(grid).direction === 'rtl';
+        let step = steps[event.key];
+        if (event.key === 'Home' || event.key === 'End') step = 0;
+        if (step === undefined) return;
+        event.preventDefault();
+        if (rtl && Math.abs(step) === 1) step = -step;
+        if (event.key === 'ArrowUp' && current >= 0 && current < columns) {
+          searchInput.focus();
+          return;
+        }
+        const index = current >= 0 ? current : 0;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1
+          : Math.max(0, Math.min(visible.length - 1, index + step));
+        for (const option of visible) option.tabIndex = -1;
+        visible[next].tabIndex = 0;
+        visible[next].focus();
+      });
+
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close({ restoreFocus: true });
+        }
+      });
+
+      const mobileSheet = compactCategories();
+      panel = menu;
+      popoverEvents = new AbortController();
+      const { signal } = popoverEvents;
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close({ restoreFocus: true });
+      }, { capture: true, signal });
+      if (!mobileSheet) window.addEventListener('resize', () => close(), { signal });
+
+      ({ backdrop } = mountPopoverMenu({
+        anchor: trigger,
+        menu,
+        align: 'left',
+        heightCap: 340,
+        animate: !mobileSheet && !reduce.matches,
+        onClose: () => close({ restoreFocus: true }),
+      }));
+      backdrop.classList.add('category-icon-backdrop');
+      if (mobileSheet) {
+        menu.style.cssText = '';
+        backButton?.focus({ preventScroll: true });
+      } else {
+        menu.style.height = `${menu.offsetHeight}px`;
+        searchInput.focus({ preventScroll: true });
+      }
+      options.find(option => option.dataset.icon === selected)?.scrollIntoView({ block: 'nearest' });
+    }
+
+    trigger.addEventListener('click', open);
+    dialog.addEventListener('close', () => close(), { once: true });
+
     return {
-      value: () => current?.dataset.icon,
+      value: () => selected,
       suggest(name) {
-        if (follows) choose(grid.querySelector(`[data-icon="${CSS.escape(suggestCategoryIcon(name))}"]`));
+        if (follows) updateTrigger(suggestCategoryIcon(name));
       },
+      close,
     };
   }
 
@@ -444,13 +582,16 @@ export function createCategoryManagerController(deps) {
     const trigger = store.menu?.trigger || returnTo;
     const entity = store.state.categories.find(c => c.id === id);
     const original = entity?.name || '';
+    const initialIcon = entity ? categoryIcon(entity) : suggestCategoryIcon('');
     const heading = entity ? t.renameCategory : t.newCategory;
     const positioning = categoryDialogPosition.prepareEditor();
-    const field = `<input id="category-title" class="dialog-field" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
-      ${positioning ? 'data-category-name-editor' : ''}
-      autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
-      ${categoryIconPickerHTML(entity ? categoryIcon(entity) : suggestCategoryIcon(''))}
-      ${workspaceLimitHTML}`;
+    const field = `<div class="category-name-row">
+      ${categoryIconTriggerHTML(initialIcon)}
+      <input id="category-title" class="dialog-field" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
+        ${positioning ? 'data-category-name-editor' : ''}
+        autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
+    </div>
+    ${workspaceLimitHTML}`;
     const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
       <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
     settings.openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
@@ -458,7 +599,8 @@ export function createCategoryManagerController(deps) {
       dialog.dataset.categoryTrigger = 'picker';
     }
     const input = dialog.querySelector('#category-title');
-    const iconPicker = attachCategoryIconPicker(dialog.querySelector('.category-icon-grid'), {
+    const iconPicker = createCategoryIconPicker(dialog.querySelector('.category-icon-trigger'), {
+      initial: initialIcon,
       follows: !entity || !hasOwnCategoryIcon(entity),
     });
     positioning?.track(input);

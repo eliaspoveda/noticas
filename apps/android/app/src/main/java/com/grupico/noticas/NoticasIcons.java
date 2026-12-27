@@ -293,6 +293,22 @@ public final class NoticasIcons {
                 || (key.length() > 3 && word.startsWith(key));
     }
 
+    public static boolean matchesCategoryIcon(String iconName, String rawQuery) {
+        if (rawQuery == null) return true;
+        String q = rawQuery.trim().toLowerCase(Locale.getDefault());
+        if (q.isEmpty()) return true;
+        if (iconName != null && iconName.toLowerCase(Locale.getDefault()).contains(q)) return true;
+        for (String[] row : CATEGORY_ICON_WORDS) {
+            if (row[0].equals(iconName)) {
+                for (int i = 1; i < row.length; i++) {
+                    if (row[i].toLowerCase(Locale.getDefault()).contains(q)) return true;
+                }
+                break;
+            }
+        }
+        return false;
+    }
+
     public static String suggestCategoryIcon(String name) {
         if (name == null || name.trim().isEmpty()) return DEFAULT_CATEGORY_ICON;
         String lower = name.toLowerCase(Locale.getDefault());

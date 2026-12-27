@@ -861,7 +861,7 @@ final class CategoryAndListManagerScreens {
         return wrap;
     }
 
-    /** 350dp centered modal for creating or editing a category with live-auto-suggesting 50-icon grid. */
+    /** 350dp centered modal for creating or editing a category with an icon trigger + searchable icon popover. */
     static void showCategoryEditorDialog(
             Context ctx, Host host, JSONObject existing, Runnable closeParent, Runnable onSaved) {
         ThemePalette p = host.palette();
@@ -872,6 +872,7 @@ final class CategoryAndListManagerScreens {
                 isEdit ? NoticasIcons.resolveCategoryIcon(existing) : NoticasIcons.DEFAULT_CATEGORY_ICON
         };
         final boolean[] userPickedIcon = {isEdit && !existing.optString("icon", "").isEmpty()};
+        final Dialog[] openIconSheet = {null};
 
         final String originalName = isEdit ? existing.optString("name", "") : "";
         final Runnable[] closeRef = new Runnable[1];
@@ -908,6 +909,33 @@ final class CategoryAndListManagerScreens {
         body.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 3), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
         bodyScroll.addView(body);
 
+        int dialogW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 350));
+
+        LinearLayout nameRow = new LinearLayout(ctx);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout iconTrigger = new FrameLayout(ctx);
+        NoticasIcons.IconView triggerIcon = new NoticasIcons.IconView(ctx, selectedIcon[0], 20f, p.foreground);
+        iconTrigger.addView(triggerIcon, new FrameLayout.LayoutParams(
+                UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), Gravity.CENTER));
+        iconTrigger.setContentDescription("Icon: " + selectedIcon[0]);
+        final Runnable styleIconTrigger = () -> {
+            boolean expanded = openIconSheet[0] != null && openIconSheet[0].isShowing();
+            iconTrigger.setBackground(UiStyle.pressedBox(ctx, p,
+                    expanded ? p.chosenIconFill : p.background,
+                    expanded ? p.chosenLine : p.fieldLine,
+                    1f,
+                    expanded ? p.chosenIconFill : p.hoverHighlight,
+                    p.surfaceStyle.radiusControlDp));
+            triggerIcon.setIcon(selectedIcon[0]);
+            iconTrigger.setContentDescription("Icon: " + selectedIcon[0]);
+        };
+        styleIconTrigger.run();
+        LinearLayout.LayoutParams triggerLp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 42), UiStyle.dp(ctx, 42));
+        triggerLp.rightMargin = UiStyle.dp(ctx, 8);
+        nameRow.addView(iconTrigger, triggerLp);
+
         EditText nameInput = new EditText(ctx);
         nameInput.setHint("Category name");
         nameInput.setHintTextColor(p.subtle);
@@ -922,58 +950,29 @@ final class CategoryAndListManagerScreens {
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
         nameInput.setBackground(UiStyle.controlBox(ctx, p, p.background, p.fieldLine, 1f));
         nameInput.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
-        body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 42)));
+        nameRow.addView(nameInput, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 42), 1f));
+        body.addView(nameRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView iconLabel = new TextView(ctx);
-        iconLabel.setText("Icon");
-        iconLabel.setTypeface(fonts.regular);
-        iconLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        iconLabel.setTextColor(p.muted);
-        iconLabel.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6));
-        body.addView(iconLabel);
-
-        // .category-icon-grid: as many 40px-or-wider columns as fit, 4px apart, 40px tall, 20px icons.
-        GridLayout iconGrid = new GridLayout(ctx);
-        int dialogW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 350));
-        int gridW = dialogW - UiStyle.dp(ctx, 32);
-        int gap = UiStyle.dp(ctx, 4);
-        int cols = Math.max(1, (gridW + gap) / (UiStyle.dp(ctx, 40) + gap));
-        int cellW = (gridW - gap * (cols - 1)) / cols;
-        iconGrid.setColumnCount(cols);
-
-        final List<FrameLayout> iconCells = new ArrayList<>();
-        final Runnable refreshIconGrid = () -> {
-            for (int i = 0; i < NoticasIcons.CATEGORY_ICONS.length; i++) {
-                String icName = NoticasIcons.CATEGORY_ICONS[i];
-                boolean sel = icName.equals(selectedIcon[0]);
-                FrameLayout cell = iconCells.get(i);
-                cell.setBackground(UiStyle.pressedBox(ctx, p, sel ? p.chosenIconFill : 0x00000000,
-                        sel ? p.chosenLine : 0x00000000, 1f, sel ? p.chosenIconFill : p.hoverHighlight, p.surfaceStyle.radiusControlDp));
-                ((NoticasIcons.IconView) cell.getChildAt(0)).setTint(sel ? p.foreground : p.muted);
+        iconTrigger.setOnClickListener(v -> {
+            if (openIconSheet[0] != null && openIconSheet[0].isShowing()) {
+                openIconSheet[0].dismiss();
+                return;
             }
-        };
-
-        for (int i = 0; i < NoticasIcons.CATEGORY_ICONS.length; i++) {
-            String icName = NoticasIcons.CATEGORY_ICONS[i];
-            FrameLayout cell = new FrameLayout(ctx);
-            NoticasIcons.IconView iv = new NoticasIcons.IconView(ctx, icName, 20f, p.muted);
-            cell.addView(iv, new FrameLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), Gravity.CENTER));
-            cell.setContentDescription(icName);
-            cell.setOnClickListener(v -> {
-                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                selectedIcon[0] = icName;
+            if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(nameInput.getWindowToken(), 0);
+            Dialog sheet = showCategoryIconSheet(ctx, host, selectedIcon[0], chosen -> {
+                selectedIcon[0] = chosen;
                 userPickedIcon[0] = true;
-                refreshIconGrid.run();
+                styleIconTrigger.run();
+            }, () -> {
+                openIconSheet[0] = null;
+                styleIconTrigger.run();
             });
-            GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-            glp.width = cellW;
-            glp.height = UiStyle.dp(ctx, 40);
-            glp.setMargins(0, i < cols ? 0 : gap, (i % cols) == cols - 1 ? 0 : gap, 0);
-            iconGrid.addView(cell, glp);
-            iconCells.add(cell);
-        }
-        refreshIconGrid.run();
-        body.addView(iconGrid);
+            openIconSheet[0] = sheet;
+            styleIconTrigger.run();
+        });
 
         if (isEdit && BuildConfig.AUTHENTICATED && host.isSignedIn()) {
             boolean isSharedCat = !existing.optString("sharedCategoryId").isEmpty();
@@ -1013,7 +1012,7 @@ final class CategoryAndListManagerScreens {
             public void afterTextChanged(Editable s) {
                 if (!userPickedIcon[0]) {
                     selectedIcon[0] = NoticasIcons.suggestCategoryIcon(s.toString());
-                    refreshIconGrid.run();
+                    styleIconTrigger.run();
                 }
             }
         });
@@ -1134,9 +1133,204 @@ final class CategoryAndListManagerScreens {
             w.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
             w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         }
+        d.setOnDismissListener(dd -> {
+            if (openIconSheet[0] != null && openIconSheet[0].isShowing()) {
+                openIconSheet[0].dismiss();
+            }
+        });
         UiStyle.dialogIn(d, root);
         UiStyle.show(d);
         nameInput.requestFocus();
+    }
+
+    /** Full-height rounded-top bottom sheet for picking a category icon (header + pill search + circular icon grid). */
+    private static Dialog showCategoryIconSheet(
+            Context ctx, Host host, String selectedIcon,
+            Consumer<String> onPick, Runnable onDismiss) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        int sidePad = UiStyle.dp(ctx, 16);
+
+        Dialog sheetDialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout sheet = new LinearLayout(ctx);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        UiStyle.applyTopSheetBackground(ctx, sheet, p);
+
+        // Header: back arrow on left, centered bold title, balanced right spacer.
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12));
+
+        FrameLayout backBtn = new FrameLayout(ctx);
+        NoticasIcons.IconView backIcon = new NoticasIcons.IconView(ctx, "back", 20f, p.foreground);
+        backBtn.addView(backIcon, new FrameLayout.LayoutParams(
+                UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), Gravity.CENTER));
+        backBtn.setContentDescription("Back");
+        backBtn.setBackground(UiStyle.pressedBox(ctx, p, 0x00000000, 0, 0f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
+        backBtn.setOnClickListener(v -> sheetDialog.dismiss());
+        header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+
+        TextView title = new TextView(ctx);
+        title.setText("Category icon");
+        title.setTypeface(fonts.bold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextColor(p.foreground);
+        title.setGravity(Gravity.CENTER);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View spacer = new View(ctx);
+        header.addView(spacer, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        sheet.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Search bar following the selected corner style.
+        FrameLayout searchRow = new FrameLayout(ctx);
+        EditText searchInput = new EditText(ctx);
+        searchInput.setHint("Search for an icon");
+        searchInput.setHintTextColor(p.muted);
+        searchInput.setTextColor(p.foreground);
+        searchInput.setTypeface(fonts.regular);
+        searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        searchInput.setSingleLine(true);
+        searchInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setBackground(UiStyle.controlBox(ctx, p, p.surface, 0, 0f));
+        searchInput.setPadding(UiStyle.dp(ctx, 44), 0, UiStyle.dp(ctx, 16), 0);
+        searchRow.addView(searchInput, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
+
+        NoticasIcons.IconView searchIcon = new NoticasIcons.IconView(ctx, "search", 18f, p.muted);
+        FrameLayout.LayoutParams silp = new FrameLayout.LayoutParams(
+                UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18), Gravity.START | Gravity.CENTER_VERTICAL);
+        silp.setMarginStart(UiStyle.dp(ctx, 14));
+        searchRow.addView(searchIcon, silp);
+
+        LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srlp.setMargins(sidePad, UiStyle.dp(ctx, 4), sidePad, UiStyle.dp(ctx, 14));
+        sheet.addView(searchRow, srlp);
+
+        // Circular bordered icon grid (up to 8 columns, matching phone layout).
+        int gridW = screenW - 2 * sidePad;
+        int cellGap = UiStyle.dp(ctx, 6);
+        int cols = Math.min(8, Math.max(5, (gridW + cellGap) / (UiStyle.dp(ctx, 40) + cellGap)));
+        int cellSize = (gridW - cellGap * (cols - 1)) / cols;
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setClipToPadding(false);
+        scroll.setPadding(sidePad, UiStyle.dp(ctx, 2), sidePad, UiStyle.dp(ctx, 24));
+        GridLayout grid = new GridLayout(ctx);
+        grid.setColumnCount(cols);
+        scroll.addView(grid, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView empty = new TextView(ctx);
+        empty.setText("No matching icons.");
+        empty.setTypeface(fonts.regular);
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        empty.setTextColor(p.muted);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(sidePad, UiStyle.dp(ctx, 32), sidePad, UiStyle.dp(ctx, 32));
+        empty.setVisibility(View.GONE);
+        sheet.addView(empty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final List<FrameLayout> cells = new ArrayList<>(NoticasIcons.CATEGORY_ICONS.length);
+        final String[] firstVisibleIcon = {null};
+        for (String icName : NoticasIcons.CATEGORY_ICONS) {
+            boolean sel = icName.equals(selectedIcon);
+            FrameLayout cell = new FrameLayout(ctx);
+            NoticasIcons.IconView iv = new NoticasIcons.IconView(ctx, icName, 20f, sel ? p.foreground : p.muted);
+            cell.addView(iv, new FrameLayout.LayoutParams(
+                    UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), Gravity.CENTER));
+
+            cell.setBackground(UiStyle.pressedBox(ctx, p,
+                    sel ? p.chosenIconFill : 0x00000000,
+                    sel ? p.chosenLine : p.selection,
+                    1f,
+                    sel ? p.chosenIconFill : p.hoverHighlight,
+                    p.surfaceStyle.radiusControlDp));
+            cell.setContentDescription(icName);
+            cell.setTag(icName);
+            cell.setOnClickListener(v -> {
+                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                onPick.accept(icName);
+                sheetDialog.dismiss();
+            });
+            cells.add(cell);
+        }
+
+        final Consumer<String> populate = query -> {
+            grid.removeAllViews();
+            firstVisibleIcon[0] = null;
+            int idx = 0;
+            for (FrameLayout cell : cells) {
+                String icName = (String) cell.getTag();
+                if (!NoticasIcons.matchesCategoryIcon(icName, query)) continue;
+                if (firstVisibleIcon[0] == null) firstVisibleIcon[0] = icName;
+                GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
+                glp.width = cellSize;
+                glp.height = cellSize;
+                glp.setMargins(0, idx < cols ? 0 : cellGap, (idx % cols) == cols - 1 ? 0 : cellGap, 0);
+                grid.addView(cell, glp);
+                idx++;
+            }
+            boolean hasMatches = idx > 0;
+            scroll.setVisibility(hasMatches ? View.VISIBLE : View.GONE);
+            empty.setVisibility(hasMatches ? View.GONE : View.VISIBLE);
+            scroll.scrollTo(0, 0);
+        };
+        populate.accept("");
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { populate.accept(s.toString()); }
+        });
+        searchInput.setOnEditorActionListener((v, actionId, ev) -> {
+            if (firstVisibleIcon[0] != null) {
+                onPick.accept(firstVisibleIcon[0]);
+                sheetDialog.dismiss();
+            }
+            return true;
+        });
+
+        sheet.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            int bottomPad = Math.max(bars.bottom, ime.bottom) + UiStyle.dp(ctx, 20);
+            scroll.setPadding(sidePad, UiStyle.dp(ctx, 2), sidePad, bottomPad);
+            return android.view.WindowInsets.CONSUMED;
+        });
+
+        sheetDialog.setContentView(sheet);
+        sheetDialog.setCanceledOnTouchOutside(true);
+        sheetDialog.setOnDismissListener(dd -> onDismiss.run());
+
+        Window w = sheetDialog.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (int) (screenH * 0.90f));
+            w.setDecorFitsSystemWindows(false);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.55f);
+            w.setWindowAnimations(0);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        }
+
+        sheet.setTranslationY(screenH);
+        UiStyle.show(sheetDialog);
+        sheet.post(() -> {
+            sheet.setTranslationY(sheet.getHeight());
+            sheet.animate().translationY(0).setDuration(220)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        });
+        return sheetDialog;
     }
 
 }

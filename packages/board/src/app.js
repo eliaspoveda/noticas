@@ -12,7 +12,7 @@ import { createTaskSearch } from './task-search.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import {
   captureListScroll, observeHoverScrollbars, observeListPadding, prepareCompletedToggle, restoreListScroll,
-  syncCompletedToggle, updateListScroll,
+  syncCompletedToggle, updateBoardScroll, updateListScroll,
 } from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { attachListDrag, attachTabDrag } from './drag.js';
@@ -603,6 +603,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
+  updateBoardScroll(board);
   if (categoryFadeOut) categoryFade.play(categoryFadeOut, { board, listTabs });
   remindersBridge.markOverdueReminders();
   banners.refreshStatus();
@@ -837,6 +838,7 @@ reduce.addEventListener?.('change', settingsController.cancelDialogMotion);
 
 document.addEventListener('scroll', event => {
   if (event.target.matches?.('.list > .list-body')) updateListScroll(event.target);
+  else if (event.target.matches?.('#board:not(.board-outgoing)')) updateBoardScroll(event.target);
   const { menu } = store;
   if (menu && !menu.element.contains(event.target)) boardMenus.closeMenu(false, { animate: false });
 }, true);

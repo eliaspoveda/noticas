@@ -245,6 +245,7 @@
   --card-shadow:var(--theme-card-shadow,none);
   --panel-shadow:var(--theme-panel-shadow,0 0 0 2px var(--accent));
   --popover-shadow:var(--theme-popover-shadow,var(--panel-shadow));
+  --scroll-shadow-color:light-dark(rgb(0 0 0 / 14%),rgb(0 0 0 / 50%));
   --panel-backdrop-filter:var(--theme-panel-backdrop-filter,none);
   --chrome-backdrop-filter:var(--theme-chrome-backdrop-filter,none);
   /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal

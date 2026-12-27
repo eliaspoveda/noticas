@@ -15,6 +15,8 @@ const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (poin
 const touchScrollTimers = new WeakMap();
 // The space between a list's header and its first card (--space-2).
 const HEADER_GAP = 8;
+// The space between the sidebar and the first list (--board-gutter on desktop).
+const SIDEBAR_GAP = 18;
 const TOUCH_SCROLLBAR_HIDE_MS = 600;
 const SCROLLBAR_FADE_IN_MS = 150;
 const SCROLLBAR_FADE_OUT_MS = 200;
@@ -468,6 +470,17 @@ function showTouchScrollbar(body) {
 export function updateListScroll(body) {
   applyListScroll(measureListScroll(body));
   showTouchScrollbar(body);
+}
+
+/** @param {Element | null} board */
+export function updateBoardScroll(board) {
+  const sidebar = /** @type {HTMLElement | null} */ (document.querySelector('.sidebar'));
+  if (!sidebar) return;
+  // The sidebar's shadow comes in as the board scrolls sideways, and is whole once the first list reaches the sidebar.
+  const shadow = String(board ? Math.min(1, Math.max(0, board.scrollLeft) / SIDEBAR_GAP) : 0);
+  if ((sidebar.style.getPropertyValue('--sidebar-shadow') || '0') !== shadow) {
+    sidebar.style.setProperty('--sidebar-shadow', shadow);
+  }
 }
 
 function updateListScrolls(bodies) {

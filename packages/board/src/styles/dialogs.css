@@ -1244,7 +1244,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --shadow-overhang:max(0px,calc(var(--space-3) - 12 * var(--radius-card)));
     content:''; position:absolute; inset:0 calc(-1 * var(--shadow-overhang)); border-radius:inherit; pointer-events:none;
     clip-path:inset(0 var(--shadow-overhang) calc(-1 * var(--space-3)));
-    box-shadow:0 2px 5px light-dark(rgb(0 0 0 / 14%),rgb(0 0 0 / 50%)); opacity:var(--list-head-shadow,0)
+    box-shadow:0 2px 5px var(--scroll-shadow-color); opacity:var(--list-head-shadow,0)
   }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */

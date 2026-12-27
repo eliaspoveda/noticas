@@ -209,6 +209,13 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.match(allCss, /\.sidebar\s*\{[^}]*overflow:clip;/s);
   assert.doesNotMatch(allCss, /\.sidebar\s*\{[^}]*container-type:/s);
   assert.match(allCss, /\.sidebar-resize\s*\{[^}]*inset-inline-end:0;/s);
+  // Sidebar keeps its hairline divider and casts the same drop shadow as list headers while the board scrolls sideways.
+  assert.match(allCss, /--scroll-shadow-color:light-dark\(rgb\(0 0 0 \/ 14%\),rgb\(0 0 0 \/ 50%\)\);/);
+  assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 2px 5px var\(--scroll-shadow-color\);/s);
+  assert.match(
+    allCss,
+    /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),2px 0 5px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,
+  );
   // Desktop sidebar notice offset must appear after base #board-notices in the cascade.
   const baseNoticeIdx = allCss.indexOf('#board-notices {\n  position:fixed;');
   const desktopNoticeIdx = allCss.indexOf('#board-notices { --notice-left:var(--sidebar-width) }');
@@ -1211,6 +1218,44 @@ test('list scrollbars stay within the vertical bounds of the first and last card
     globalThis.matchMedia = prevMatchMedia;
     globalThis.getComputedStyle = prevComputed;
     globalThis.ResizeObserver = prevResizeObserver;
+    globalThis.document = prevDocument;
+  }
+});
+
+test('updateBoardScroll scales --sidebar-shadow with horizontal board scroll and resets when empty', async () => {
+  const prevDocument = globalThis.document;
+  try {
+    const props = new Map();
+    const sidebar = {
+      style: {
+        getPropertyValue: name => props.get(name) ?? '',
+        setProperty: (name, value) => props.set(name, String(value)),
+      },
+    };
+    globalThis.document = {
+      querySelector: selector => (selector === '.sidebar' ? sidebar : null),
+    };
+    const { updateBoardScroll } = await import(`../src/list-scroll.js?sidebar-shadow=${Date.now()}`);
+
+    const board = { scrollLeft: 0 };
+    updateBoardScroll(board);
+    assert.equal(props.get('--sidebar-shadow') ?? '0', '0');
+
+    board.scrollLeft = 9;
+    updateBoardScroll(board);
+    assert.equal(props.get('--sidebar-shadow'), '0.5');
+
+    board.scrollLeft = 18;
+    updateBoardScroll(board);
+    assert.equal(props.get('--sidebar-shadow'), '1');
+
+    board.scrollLeft = 120;
+    updateBoardScroll(board);
+    assert.equal(props.get('--sidebar-shadow'), '1');
+
+    updateBoardScroll(null);
+    assert.equal(props.get('--sidebar-shadow'), '0');
+  } finally {
     globalThis.document = prevDocument;
   }
 });

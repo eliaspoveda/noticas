@@ -81,7 +81,7 @@ pub(super) fn resolve_ref<'a>(s: &'a str, names: &'a HashMap<String, String>) ->
     }
 }
 
-pub(super) fn visible_categories<'a>(ws: &'a Workspace, scope: &Option<Vec<String>>) -> Vec<&'a Category> {
+pub(crate) fn visible_categories<'a>(ws: &'a Workspace, scope: &Option<Vec<String>>) -> Vec<&'a Category> {
     match scope {
         None => ws.categories.iter().collect(),
         Some(allowed) => ws

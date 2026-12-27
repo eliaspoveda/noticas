@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, initialState, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
 import { withoutLessons } from '../../../packages/board/tests/fixtures.mjs';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device as jsDevice } from '../../../packages/board/tests/shared-lists-devices.mjs';
-import { attachSharedListsHttp, execCli, startSimpleServer } from './http-supabase-mock.mjs';
+import { attachSharedListsHttp, execCli, NOTICAS_BIN, startSimpleServer, TEST_PUBLISHABLE_KEY } from './http-supabase-mock.mjs';
 
 const email = 'someone@noticas.test';
 const password = 'a long enough password';
@@ -427,8 +429,10 @@ test('an AI app sees the images of a task or note it shows on its own', async t 
   cloud.offline = true;
   const [offline] = await mcp(computer, [call(1, 'show', { id: task })]);
   assert.equal(offline.result.isError, false);
-  assert.equal(offline.result.content.length, 1);
-  assert.match(offline.result.content[0].text, /"note": "Noticas could not be reached\. The images are kept on the server\."/);
+  assert.equal(offline.result.content.length, 2);
+  assert.equal(told(offline).note, 'Noticas could not be reached. The images are kept on the server.');
+  assert.equal(offline.result.content[1].type, 'text');
+  assert.match(offline.result.content[1].text, /noticas: Noticas could not be reached\. This is the copy saved on this computer\./);
 });
 
 test('an AI app is told plainly about what it cannot do', async t => {
@@ -645,7 +649,7 @@ test('workspace byte limit error is not misclassified as unreachable and does no
   assert.equal(savedRec.pending, null);
 });
 
-test('write_private_bytes supports bare relative filenames and status/sync/scope/backup/image print discarded-edit notices', async t => {
+test('write_output_bytes supports bare relative filenames and status/sync/scope/backup/image print discarded-edit notices', async t => {
   const cloud = await startSimpleServer(t, email, password);
   const first = device(t, cloud), second = device(t, cloud);
   await first.login();
@@ -690,4 +694,402 @@ test('write_private_bytes supports bare relative filenames and status/sync/scope
     assert.match(res.err, /earlier command left waiting/, `${argv[0]} must print opened.notices`);
     assert.ok(list);
   }
+});
+
+test('cloud generation rollback saves before-cloud-rollback backup, adopts cloud snapshot with notice, and keeps subsequent commands working', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
+  const kvPath = join(computer.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
+
+  // Generation 2: add Monday
+  assert.equal((await computer.run(['task', 'add', list, 'Monday'])).code, 0);
+  const rowGen2 = structuredClone(cloud.row);
+
+  // Generation 3: add Tuesday
+  assert.equal((await computer.run(['task', 'add', list, 'Tuesday'])).code, 0);
+
+  // a) cloud_gen < rec.generation on `show` saves *-before-cloud-rollback.json containing Tuesday,
+  // emits the rollback notice on stderr (and MCP notice), adopts the cloud snapshot without merging/deleting silently,
+  // and allows subsequent commands (`task add`) to work cleanly without permanent lock-out.
+  cloud.row = structuredClone(rowGen2);
+  const backupsBefore = readdirSync(join(computer.folder, 'backups'));
+  const shown = await computer.run(['show', list]);
+  assert.equal(shown.code, 0, shown.err);
+  assert.match(shown.err, /older snapshot of the workspace \(generation 2, local was 3\)/);
+  assert.deepEqual(taskTitles(shown.json), ['Monday']);
+
+  const rollbackBackups = readdirSync(join(computer.folder, 'backups')).filter(
+    name => !backupsBefore.includes(name) && name.includes('-before-cloud-rollback'),
+  );
+  assert.equal(rollbackBackups.length, 1, 'saved before-cloud-rollback backup');
+  assert.ok(shown.err.includes(join(computer.folder, 'backups', rollbackBackups[0])));
+  const savedBackup = parseBackup(readFileSync(join(computer.folder, 'backups', rollbackBackups[0]), 'utf8'));
+  const backupTitles = withoutLessons(savedBackup.categories[0].lists[1].tasks).map(x => x.title);
+  assert.ok(backupTitles.includes('Tuesday'), 'rollback backup preserves newer generation-3 task Tuesday');
+  assert.equal(JSON.parse(readFileSync(kvPath, 'utf8')).generation, 2, 'lowered generation to cloud_gen');
+
+  // Subsequent command (`task add`) works cleanly and increments generation to 3
+  assert.equal((await computer.run(['task', 'add', list, 'Wednesday'])).code, 0);
+  const afterAdd = await computer.run(['show', list]);
+  assert.equal(afterAdd.err, '');
+  assert.deepEqual(taskTitles(afterAdd.json).sort(), ['Monday', 'Wednesday']);
+  assert.equal(JSON.parse(readFileSync(kvPath, 'utf8')).generation, 3);
+
+  // Also verify MCP `show` emits the rollback notice and leaves MCP `change` working
+  cloud.row = structuredClone(rowGen2);
+  const [mcpShown] = await mcp(computer, [call(1, 'show', { id: list })]);
+  assert.equal(mcpShown.result.isError, false);
+  assert.deepEqual(taskTitles(told(mcpShown)), ['Monday']);
+  assert.equal(mcpShown.result.content.length, 2);
+  assert.match(mcpShown.result.content[1].text, /noticas: .*older snapshot of the workspace \(generation 2, local was 3\)/);
+
+  const [mcpAdded] = await mcp(computer, [call(2, 'change', { commands: [['task', 'add', list, 'After MCP rollback']] })]);
+  assert.equal(mcpAdded.result.isError, false);
+  assert.deepEqual(taskTitles((await computer.run(['show', list])).json).sort(), ['After MCP rollback', 'Monday']);
+
+  // b) Mid-commit `409` rollback refuses the in-flight mutation, saves *-before-cloud-rollback.json, and leaves subsequent commands working.
+  const backupsBefore409 = readdirSync(join(computer.folder, 'backups'));
+  cloud.beforeUpdate = async () => {
+    cloud.beforeUpdate = null;
+    cloud.row = structuredClone(rowGen2);
+  };
+  const midCommitRollback = await computer.run(['task', 'add', list, 'In-flight Gen4']);
+  assert.equal(midCommitRollback.code, 1);
+  assert.match(midCommitRollback.err, /older snapshot of the workspace \(generation 2, local was 3\), so this change was not applied/);
+
+  const midCommitBackups = readdirSync(join(computer.folder, 'backups')).filter(
+    name => !backupsBefore409.includes(name) && name.includes('-before-cloud-rollback'),
+  );
+  assert.equal(midCommitBackups.length, 1, 'mid-commit 409 rollback saved before-cloud-rollback backup');
+  const midBackupParsed = parseBackup(readFileSync(join(computer.folder, 'backups', midCommitBackups[0]), 'utf8'));
+  const midBackupTitles = withoutLessons(midBackupParsed.categories[0].lists[1].tasks).map(x => x.title);
+  assert.ok(midBackupTitles.includes('After MCP rollback'));
+  assert.equal(midBackupTitles.includes('In-flight Gen4'), false);
+  assert.equal(JSON.parse(readFileSync(kvPath, 'utf8')).generation, 2, 'adopted rolled-back cloud snapshot on disk');
+
+  assert.equal((await computer.run(['task', 'add', list, 'Recovered after 409'])).code, 0);
+  assert.deepEqual(taskTitles((await computer.run(['show', list])).json).sort(), ['Monday', 'Recovered after 409']);
+
+  // c) Ok(None) when rec.revision.is_some() saves backup and errors clearly,
+  // whereas Ok(None) when rec.revision.is_none() (even with generation > 0) uploads cleanly.
+  const backupsBeforeWipe = readdirSync(join(computer.folder, 'backups'));
+  cloud.row = null;
+  const wipedCloud = await computer.run(['show']);
+  assert.equal(wipedCloud.code, 1);
+  assert.match(wipedCloud.err, /synced workspace is missing from the server/);
+  const wipedBackups = readdirSync(join(computer.folder, 'backups')).filter(
+    name => !backupsBeforeWipe.includes(name) && name.includes('-before-cloud-rollback'),
+  );
+  assert.equal(wipedBackups.length, 1);
+  assert.ok(wipedCloud.err.includes(join(computer.folder, 'backups', wipedBackups[0])));
+  const wipedParsed = parseBackup(readFileSync(join(computer.folder, 'backups', wipedBackups[0]), 'utf8'));
+  assert.ok(withoutLessons(wipedParsed.categories[0].lists[1].tasks).some(x => x.title === 'Recovered after 409'));
+
+  // Now simulate an un-uploaded initial local workspace (`rec.revision === null`, `rec.generation === 2`) with `cloud.row === null`
+  const unUploadedRec = JSON.parse(readFileSync(kvPath, 'utf8'));
+  unUploadedRec.revision = null;
+  unUploadedRec.generation = 2;
+  writeFileSync(kvPath, JSON.stringify(unUploadedRec));
+
+  const uploadedCleanly = await computer.run(['show', list]);
+  assert.equal(uploadedCleanly.code, 0, uploadedCleanly.err);
+  assert.deepEqual(taskTitles(uploadedCleanly.json).sort(), ['Monday', 'Recovered after 409']);
+  assert.ok(cloud.row && cloud.row.revision, 'un-uploaded local workspace uploaded cleanly to cloud');
+  const postUploadRec = JSON.parse(readFileSync(kvPath, 'utf8'));
+  assert.equal(postUploadRec.revision, cloud.row.revision);
+  assert.equal(postUploadRec.generation, 3);
+});
+
+test('backup and image --out never alter permissions on pre-existing user directories outside NOTICAS_HOME', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
+  const task = (await computer.run(['task', 'add', list, 'Photo task'])).json.id;
+  await addPictures(t, computer, task, [new Uint8Array([0xff, 0xd8, 0xff, 9, 8, 7])]);
+
+  const userDir = mkdtempSync(join(tmpdir(), 'noticas-user-dir-'));
+  t.after(() => rmSync(userDir, { recursive: true, force: true }));
+  chmodSync(userDir, 0o755);
+  assert.equal(statSync(userDir).mode & 0o777, 0o755);
+
+  // 1. Default `noticas backup` writing into $PWD (`userDir`)
+  const defaultBkp = await execCli(['backup'], { folder: computer.folder, url: cloud.url, cwd: userDir });
+  assert.equal(defaultBkp.code, 0, defaultBkp.err);
+  assert.equal(statSync(userDir).mode & 0o777, 0o755, '$PWD permissions must stay 0755 after default backup');
+  assert.equal(statSync(defaultBkp.json.saved).mode & 0o077, 0, 'backup file itself is 0600');
+
+  // 2. Explicit `noticas backup <userDir>/explicit.zip`
+  const explicitFile = join(userDir, 'explicit.zip');
+  const explicitBkp = await computer.run(['backup', explicitFile]);
+  assert.equal(explicitBkp.code, 0, explicitBkp.err);
+  assert.equal(statSync(userDir).mode & 0o777, 0o755, 'parent dir permissions must stay 0755 after explicit backup');
+  assert.equal(statSync(explicitFile).mode & 0o077, 0, 'explicit backup file itself is 0600');
+
+  // 3. `noticas image <task> --out <userDir>` (pre-existing 0755 directory)
+  const imgExisting = await computer.run(['image', task, '--out', userDir]);
+  assert.equal(imgExisting.code, 0, imgExisting.err);
+  assert.equal(statSync(userDir).mode & 0o777, 0o755, '--out pre-existing directory permissions must stay 0755');
+  assert.equal(statSync(imgExisting.json.saved[0].file).mode & 0o077, 0, 'saved image file itself is 0600');
+
+  // 4. `noticas image <task> --out <userDir>/new-sub` (parent stays 0755, saved image is 0600, while NOTICAS_HOME internal dirs stay 0700)
+  const newSub = join(userDir, 'new-sub');
+  const imgNewSub = await computer.run(['image', task, '--out', newSub]);
+  assert.equal(imgNewSub.code, 0, imgNewSub.err);
+  assert.equal(statSync(userDir).mode & 0o777, 0o755, 'parent of newly created --out subdir must stay 0755');
+  assert.equal(statSync(imgNewSub.json.saved[0].file).mode & 0o077, 0, 'saved image file in new subdir is 0600');
+  assert.equal(statSync(join(computer.folder, 'workspace')).mode & 0o777, 0o700, 'internal NOTICAS_HOME subdirs stay private 0700');
+});
+
+test('category scope blocks out-of-scope image downloads, prevents MCP show prefix collisions, and hides moved list names in trash', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+
+  // Seed Personal and Work tasks sharing prefix "deadbeef" and both holding images,
+  // plus a trash entry deleted while its list lived in Work before another device moved & renamed that list into Personal
+  const plainZip = join(computer.folder, 'seed-scope.zip');
+  assert.equal((await computer.run(['backup', plainZip])).code, 0);
+  const { workspace } = await readBackupFile(new Uint8Array(readFileSync(plainZip)));
+  const personalCat = workspace.categories[0];
+  const workCat = workspace.categories[1];
+  const picPersonal = newImage(100, 100);
+  const picWork = newImage(200, 200);
+  const bytesPersonal = new Uint8Array([0xff, 0xd8, 0xff, 0x11]);
+  const bytesWork = new Uint8Array([0xff, 0xd8, 0xff, 0x22]);
+  const personalTaskId = 'deadbeef-1111-4000-8000-000000000001';
+  const workTaskId = 'deadbeef-2222-4000-8000-000000000002';
+  personalCat.lists[1].tasks.unshift({ id: personalTaskId, title: 'Secret Personal Photo', details: '', done: false, images: [picPersonal] });
+  workCat.lists[0].tasks.unshift({ id: workTaskId, title: 'Scoped Work Photo', details: '', done: false, images: [picWork] });
+  const movedListId = '00000000-0000-4000-8000-000000000777';
+  personalCat.lists.push({ id: movedListId, name: 'Secret Personal Salary', tasks: [] });
+  workspace.trash.push({
+    kind: 'task',
+    entity: { id: '00000000-0000-4000-8000-000000000778', title: 'Deleted In Work', details: '', done: false },
+    index: 0,
+    categoryId: workCat.id,
+    listId: movedListId,
+    deleted: Date.now(),
+  });
+  const imgMap = new Map([[picPersonal.id, bytesPersonal], [picWork.id, bytesWork]]);
+  const seededZip = join(computer.folder, 'seeded-scope.zip');
+  writeFileSync(seededZip, (await createBackupFile(workspace, async img => imgMap.get(img.id))).bytes);
+  assert.equal((await computer.run(['backup', 'restore', seededZip])).code, 0);
+
+  // Restrict category scope to Work
+  assert.equal((await computer.run(['scope', 'set', workCat.id])).code, 0);
+
+  // 1. `noticas image` refuses out-of-scope Personal task ID and resolves colliding prefix `deadbeef` uniquely to Work task
+  const blockedImg = await computer.run(['image', personalTaskId]);
+  assert.equal(blockedImg.code, 1);
+  assert.match(blockedImg.err, /No task or note has the ID/);
+
+  const outDir = mkdtempSync(join(tmpdir(), 'noticas-scoped-img-'));
+  t.after(() => rmSync(outDir, { recursive: true, force: true }));
+  const allowedImg = await computer.run(['image', 'deadbeef', '--out', outDir]);
+  assert.equal(allowedImg.code, 0, allowedImg.err);
+  assert.equal(allowedImg.json.saved.length, 1);
+  assert.deepEqual(new Uint8Array(readFileSync(allowedImg.json.saved[0].file)), bytesWork);
+
+  // 2. MCP `show` with colliding prefix `deadbeef` attaches Work image cleanly and rejects Personal task ID
+  const [mcpWork, mcpPersonal, mcpTrash] = await mcp(computer, [
+    call(1, 'show', { id: 'deadbeef' }),
+    call(2, 'show', { id: personalTaskId }),
+    call(3, 'trash'),
+  ]);
+  assert.equal(mcpWork.result.isError, false);
+  assert.equal(told(mcpWork).title, 'Scoped Work Photo');
+  assert.equal(mcpWork.result.content.length, 2, 'MCP show must attach image despite out-of-scope prefix collision');
+  assert.deepEqual(
+    mcpWork.result.content[1],
+    { type: 'image', data: Buffer.from(bytesWork).toString('base64'), mimeType: 'image/jpeg' },
+  );
+  assert.equal(mcpPersonal.result.isError, true);
+
+  // 3. `trash` does not leak out-of-scope moved list's new name
+  const trashEntries = told(mcpTrash);
+  const deletedEntry = trashEntries.find(e => e.name === 'Deleted In Work');
+  assert.ok(deletedEntry);
+  assert.equal(deletedEntry.from, workCat.name);
+  assert.equal(JSON.stringify(trashEntries).includes('Secret Personal Salary'), false);
+});
+
+test('running MCP server adopts cross-process refreshed sessions, picks up fresh logins, invalidates on 401, and returns JSON-RPC -32600 for invalid requests', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  // Ensure workspace exists on server
+  assert.equal((await computer.run(['show'])).code, 0);
+
+  const secretsPath = join(computer.folder, 'secrets.json');
+  const writeSession = (accessToken, refreshToken, expiresAt) => {
+    const cur = JSON.parse(readFileSync(secretsPath, 'utf8'));
+    cur.session = JSON.stringify({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      expires_at: expiresAt,
+      user: cloud.user,
+    });
+    writeFileSync(secretsPath, JSON.stringify(cur), { mode: 0o600 });
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  // Token 1 is within the 90s refresh window, and refresh-1 has ALREADY been consumed by another CLI process!
+  cloud.validTokens = new Set(['tok-2', 'tok-3']);
+  cloud.onRefresh = async rt => {
+    if (rt === 'refresh-consumed') {
+      return { status: 400, body: { error: 'invalid_grant', error_description: 'Already Used' } };
+    }
+    return {
+      status: 200,
+      body: { access_token: 'tok-from-server', refresh_token: 'refresh-next', expires_at: nowSec + 3600, user: cloud.user },
+    };
+  };
+
+  // Start persistent MCP process
+  writeSession('tok-2', 'refresh-2', nowSec + 3600);
+  const proc = spawn(NOTICAS_BIN, ['mcp'], {
+    env: {
+      ...process.env,
+      NOTICAS_HOME: computer.folder,
+      NOTICAS_SECRETS: 'file',
+      NOTICAS_SUPABASE_URL: cloud.url,
+      NOTICAS_PUBLISHABLE_KEY: TEST_PUBLISHABLE_KEY,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  t.after(() => { try { proc.kill(); } catch { /* ignore */ } });
+  const lines = createInterface({ input: proc.stdout });
+  const queue = [];
+  let waiter = null;
+  lines.on('line', line => {
+    if (!line.trim()) return;
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      w(JSON.parse(line));
+    } else {
+      queue.push(JSON.parse(line));
+    }
+  });
+  const sendRpc = obj => {
+    proc.stdin.write(`${JSON.stringify(obj)}\n`);
+    if (queue.length > 0) return Promise.resolve(queue.shift());
+    return new Promise(resolve => { waiter = resolve; });
+  };
+
+  // 1. Warm UnlockedSecretsCache with tok-2
+  const firstShow = await sendRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'show', arguments: { brief: true } } });
+  assert.equal(firstShow.result.isError, false);
+
+  // 2. JSON-RPC -32600 Invalid Request framing checks (must respond immediately and never hang!)
+  const missingMethod = await sendRpc({ jsonrpc: '2.0', id: 2 });
+  assert.deepEqual(missingMethod, { jsonrpc: '2.0', id: 2, error: { code: -32600, message: 'Invalid Request' } });
+
+  const numericMethod = await sendRpc({ jsonrpc: '2.0', id: 3, method: 123 });
+  assert.deepEqual(numericMethod, { jsonrpc: '2.0', id: 3, error: { code: -32600, message: 'Invalid Request' } });
+
+  const nullId = await sendRpc({ jsonrpc: '2.0', id: null, method: 'ping' });
+  assert.deepEqual(nullId, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+
+  const batchReq = await sendRpc([{ jsonrpc: '2.0', id: 4, method: 'ping' }]);
+  assert.deepEqual(batchReq, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+
+  // 3. Server revokes tok-2 -> MCP gets 401 and invalidates cache; writing tok-3 to secrets.json recovers immediately!
+  cloud.validTokens.delete('tok-2');
+  const expiredRes = await sendRpc({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'show', arguments: { brief: true } } });
+  assert.equal(expiredRes.result.isError, true);
+  assert.match(expiredRes.result.content[0].text, /sign-in has expired/);
+
+  writeSession('tok-3', 'refresh-3', nowSec + 3600);
+  const recoveredRes = await sendRpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'show', arguments: { brief: true } } });
+  assert.equal(recoveredRes.result.isError, false);
+
+  // 4. Cross-process refresh: put expiring session in cache, then another process writes tok-4 before next call
+  writeSession('tok-3', 'refresh-consumed', nowSec + 30);
+  // Warm cache while tok-3 is still valid if refreshed? No: write tok-3 with expires_at = nowSec + 200 first to cache it,
+  // or write tok-4 directly to secrets.json and verify mtime/stamp check adopts tok-4 without touching refresh-consumed!
+  cloud.validTokens.add('tok-4');
+  writeSession('tok-4', 'refresh-4', nowSec + 3600);
+  cloud.validTokens.delete('tok-3');
+  const adoptedRes = await sendRpc({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'show', arguments: { brief: true } } });
+  assert.equal(adoptedRes.result.isError, false);
+  assert.equal(cloud.refreshCalls.includes('refresh-consumed'), false);
+
+  proc.stdin.end();
+});
+
+test('open batch stdin and interactive TTY prompts do not hold FolderLock or block concurrent commands', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
+
+  // 1. Spawn `noticas batch` with stdin kept open (no bytes written yet)
+  const batchProc = spawn(NOTICAS_BIN, ['batch'], {
+    env: {
+      ...process.env,
+      NOTICAS_HOME: computer.folder,
+      NOTICAS_SECRETS: 'file',
+      NOTICAS_SUPABASE_URL: cloud.url,
+      NOTICAS_PUBLISHABLE_KEY: TEST_PUBLISHABLE_KEY,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  // Give `batchProc` 100ms to reach its blocking stdin read
+  await new Promise(resolve => setTimeout(resolve, 100));
+
+  // Concurrent `noticas show` must complete rapidly without waiting on `batchProc`
+  const t0 = Date.now();
+  const concurrentShow = await computer.run(['show']);
+  assert.equal(concurrentShow.code, 0, concurrentShow.err);
+  assert.ok(Date.now() - t0 < 5000, 'concurrent show finished without being blocked by open batch stdin');
+
+  // Finish `batchProc` cleanly
+  let batchOut = '';
+  batchProc.stdout.setEncoding('utf8');
+  batchProc.stdout.on('data', c => { batchOut += c; });
+  const batchDone = new Promise(resolve => batchProc.on('close', resolve));
+  batchProc.stdin.end(JSON.stringify([['task', 'add', list, 'From delayed batch']]));
+  assert.equal(await batchDone, 0);
+  assert.equal(JSON.parse(batchOut).results.length, 1);
+
+  // 2. Spawn `noticas scope shared on` attached to a PTY via `script`, leaving the prompt unanswered
+  const escapeArg = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+  const cmdStr = [NOTICAS_BIN, 'scope', 'shared', 'on'].map(escapeArg).join(' ');
+  const ptyProc = spawn('/usr/bin/script', ['-q', '-e', '-c', cmdStr, '/dev/null'], {
+    env: {
+      ...process.env,
+      NOTICAS_HOME: computer.folder,
+      NOTICAS_SECRETS: 'file',
+      NOTICAS_SUPABASE_URL: cloud.url,
+      NOTICAS_PUBLISHABLE_KEY: TEST_PUBLISHABLE_KEY,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let ptyOut = '';
+  ptyProc.stdout.setEncoding('utf8');
+  await new Promise(resolve => {
+    const timer = setTimeout(resolve, 1500);
+    ptyProc.stdout.on('data', chunk => {
+      ptyOut += chunk;
+      if (ptyOut.includes('Type yes to turn this on')) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+  assert.match(ptyOut, /Type yes to turn this on/);
+
+  // While the terminal prompt is sitting open, concurrent `noticas show` succeeds immediately!
+  const whilePromptOpen = await computer.run(['show', list]);
+  assert.equal(whilePromptOpen.code, 0, whilePromptOpen.err);
+  assert.deepEqual(taskTitles(whilePromptOpen.json), ['From delayed batch']);
+
+  const ptyDone = new Promise(resolve => ptyProc.on('close', resolve));
+  ptyProc.stdin.end('no\n');
+  await ptyDone;
 });

@@ -212,3 +212,45 @@ test('CLI writes to an un-migrated list inside a rotated shared category use the
   }
   assert.ok(his.list('Groceries').tasks.some(t => t.title === 'After rotation'), 'collaborator decrypts item written under rotated category key');
 });
+
+test('synthesized shared-category list pointers use epoch floor 1 so un-migrated epoch-1 lists decrypt after category rotation', async t => {
+  const { server, http, sam, hers, categoryId } = await sharedHome(t);
+  const bob = await server.account('bob@example.com');
+  const devBob = await device(t, server, bob);
+  await hers.shared.inviteToCategory(categoryId, 'bob@example.com');
+  await hers.round();
+  const [bobOffer] = await devBob.shared.categoryOffers();
+  assert.equal(await devBob.shared.acceptCategory(bobOffer), 'added');
+  for (let i = 0; i < 2; i++) await devBob.round();
+
+  // Rotate category to epoch 2 while blocking list migration so Groceries row remains at epoch 1.
+  server.failure = call => call.rpc === 'noticas_save_shared_list' ? { message: 'Failed to fetch' } : undefined;
+  await hers.shared.removeFromCategory(categoryId, bob.id);
+  await hers.round();
+  server.failure = null;
+
+  // Strip list pointers inside Sam's cloud workspace shared category so CLI must synthesize them from scratch at cat_epoch >= 2!
+  const samWsRow = server.tables.noticas_workspaces.find(r => r.user_id === sam.id);
+  const samSnap = await decryptWorkspaceSnapshot(sam.workspaceKey, sam.id, samWsRow);
+  const samSharedCat = samSnap.workspace.categories.find(c => c.sharedCategoryId === categoryId);
+  samSharedCat.lists = [];
+  const { encryptWorkspace } = await import('../../../packages/core/src/core.js');
+  const nextRev = crypto.randomUUID();
+  samWsRow.revision = nextRev;
+  samWsRow.ciphertext = await encryptWorkspace(sam.workspaceKey, sam.id, nextRev, samSnap.workspace, samSnap.generation + 1);
+
+  const samCli = await http.computer(sam);
+  assert.equal((await samCli.answering('yes', 'scope', 'shared', 'on')).code, 0);
+  const shown = (await samCli.run('show')).json;
+  const groceries = shown.categories.find(c => c.shared).lists.find(l => l.name === 'Groceries');
+  assert.ok(groceries, 'Groceries synthesized from category content');
+  assert.equal(groceries.unavailable, undefined, 'un-migrated epoch-1 list decrypted cleanly despite category epoch >= 2');
+  assert.deepEqual(groceries.tasks.map(x => x.title), ['Milk']);
+
+  // Trigger a personal workspace save on Sam's CLI and verify persisted pointer pin.epoch is 1 (not cat_epoch)
+  const ownList = shown.categories.find(c => !c.shared).lists[0];
+  assert.equal((await samCli.run('task', 'add', ownList.id, 'Save pointers')).code, 0);
+  const afterSnap = await decryptWorkspaceSnapshot(sam.workspaceKey, sam.id, server.tables.noticas_workspaces.find(r => r.user_id === sam.id));
+  const persistedPtr = afterSnap.workspace.categories.find(c => c.sharedCategoryId === categoryId).lists.find(l => l.sharedId);
+  assert.equal(persistedPtr.shared.epoch, 1, 'synthesized shared-category list pointer must have epoch floor 1');
+});

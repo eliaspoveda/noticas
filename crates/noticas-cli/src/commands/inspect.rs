@@ -163,7 +163,7 @@ pub(super) fn run(env: CmdEnv<'_>) -> Result<ExecResult, String> {
                             .is_some_and(|cid| allowed.iter().any(|a| a == cid))
                     }
                 })
-                .map(|e| describe_trash_entry(e, state, ids))
+                .map(|e| describe_trash_entry(e, vis_cats, ids))
                 .collect();
             Ok(ExecResult {
                 state: state.clone(),

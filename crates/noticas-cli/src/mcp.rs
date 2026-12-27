@@ -84,20 +84,75 @@ fn tools_list() -> Value {
     })
 }
 
+struct McpCommandOutput {
+    text: String,
+    notices: Vec<String>,
+    is_error: bool,
+    pictures: Vec<(String, String)>,
+}
+
+impl McpCommandOutput {
+    fn error(msg: String) -> Self {
+        Self {
+            text: msg,
+            notices: Vec::new(),
+            is_error: true,
+            pictures: Vec::new(),
+        }
+    }
+}
+
+fn is_auth_error_message(msg: &str) -> bool {
+    msg.contains("sign-in has expired")
+        || msg.contains("(401)")
+        || msg.contains("(403)")
+        || msg.contains("answered 401:")
+        || msg.contains("answered 403:")
+}
+
+fn append_note(obj: &mut serde_json::Map<String, Value>, extra: String) {
+    match obj.get_mut("note") {
+        Some(Value::String(existing)) if !existing.is_empty() => {
+            existing.push(' ');
+            existing.push_str(&extra);
+        }
+        _ => {
+            obj.insert("note".to_string(), Value::String(extra));
+        }
+    }
+}
+
+fn build_tool_result(out: McpCommandOutput) -> Value {
+    let mut content = vec![json!({ "type": "text", "text": out.text })];
+    if !out.notices.is_empty() {
+        let notice_text = out
+            .notices
+            .into_iter()
+            .map(|n| format!("noticas: {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        content.push(json!({ "type": "text", "text": notice_text }));
+    }
+    for (data, mime) in out.pictures {
+        content.push(json!({ "type": "image", "data": data, "mimeType": mime }));
+    }
+    json!({ "content": content, "isError": out.is_error })
+}
+
 fn run_mcp_commands(
     folder: &Path,
     lines: Vec<Vec<String>>,
     batch: bool,
     images_id: Option<&str>,
     secrets_cache: &mut UnlockedSecretsCache,
-) -> (String, bool, Vec<(String, String)>) {
+) -> McpCommandOutput {
     let config = match ServerConfig::from_env() {
         Ok(c) => c,
-        Err(e) => return (e, true, Vec::new()),
+        Err(e) => return McpCommandOutput::error(e),
     };
     let _lock = match FolderLock::acquire(folder, 60_000) {
         Ok(l) => l,
-        Err(e) => return (e, true, Vec::new()),
+        Err(e) => return McpCommandOutput::error(e),
     };
     let mut scope_cfg = read_scope_config(folder);
     let mut opened = match open_workspace_with_options(
@@ -109,14 +164,21 @@ fn run_mcp_commands(
         },
     ) {
         Ok(w) => w,
-        Err(e) => return (e, true, Vec::new()),
+        Err(e) => {
+            if is_auth_error_message(&e) {
+                secrets_cache.invalidate();
+            }
+            return McpCommandOutput::error(e);
+        }
     };
-    let mut prefix = String::new();
+    let mut notices = Vec::new();
     if !opened.synced {
-        prefix.push_str("noticas: Noticas could not be reached. This is the copy saved on this computer.\n");
+        notices.push(
+            "Noticas could not be reached. This is the copy saved on this computer.".to_string(),
+        );
     }
     for n in &opened.notices {
-        prefix.push_str(&format!("noticas: {n}\n"));
+        notices.push(n.clone());
     }
 
     let mut ctx = ExecContext {
@@ -145,7 +207,7 @@ fn run_mcp_commands(
                 } else {
                     err
                 };
-                return (msg, true, Vec::new());
+                return McpCommandOutput::error(msg);
             }
         }
     }
@@ -166,7 +228,12 @@ fn run_mcp_commands(
                     }
                     Value::Object(obj)
                 }
-                Err(e) => return (e, true, Vec::new()),
+                Err(e) => {
+                    if is_auth_error_message(&e) {
+                        secrets_cache.invalidate();
+                    }
+                    return McpCommandOutput::error(e);
+                }
             }
         } else {
             Value::Array(results)
@@ -175,11 +242,11 @@ fn run_mcp_commands(
         let mut out = results.into_iter().next().unwrap_or(Value::Null);
         if let Some(id_ref) = images_id {
             if out.get("list").is_some() {
-                // Single task or note: fetch & attach its images
+                // Single task or note: fetch & attach its images within visible category scope
                 type ItemImages = (String, (Option<String>, Vec<noticas_core::seeded::ImageRef>));
-                let all_items: Vec<ItemImages> = state
-                    .categories
-                    .iter()
+                let vis_cats = crate::commands::visible_categories(&state, &ctx.scope);
+                let all_items: Vec<ItemImages> = vis_cats
+                    .into_iter()
                     .flat_map(|c| {
                         c.lists.iter().flat_map(|l| {
                             l.tasks.iter().map(move |t| {
@@ -202,6 +269,9 @@ fn run_mcp_commands(
                                 }
                                 Ok(None) => missing += 1,
                                 Err(msg) => {
+                                    if is_auth_error_message(&msg) {
+                                        secrets_cache.invalidate();
+                                    }
                                     offline_note = Some(msg);
                                     pictures.clear();
                                     break;
@@ -210,7 +280,7 @@ fn run_mcp_commands(
                         }
                         if let Some(obj) = out.as_object_mut() {
                             if let Some(note) = offline_note {
-                                obj.insert("note".to_string(), Value::String(note));
+                                append_note(obj, note);
                             } else if missing > 0 {
                                 obj.insert("missing".to_string(), Value::from(missing));
                                 let note = if missing == 1 {
@@ -218,7 +288,7 @@ fn run_mcp_commands(
                                 } else {
                                     format!("{missing} images are not on the server yet. They upload when Noticas is next opened on the device they were added on.")
                                 };
-                                obj.insert("note".to_string(), Value::String(note));
+                                append_note(obj, note);
                             }
                         }
                     }
@@ -238,14 +308,23 @@ fn run_mcp_commands(
                         }
                     }
                 }
-                Err(e) => return (e, true, Vec::new()),
+                Err(e) => {
+                    if is_auth_error_message(&e) {
+                        secrets_cache.invalidate();
+                    }
+                    return McpCommandOutput::error(e);
+                }
             }
         }
         out
     };
 
-    let text = format!("{prefix}{}", format_json(&output, ""));
-    (text, false, pictures)
+    McpCommandOutput {
+        text: format_json(&output, ""),
+        notices,
+        is_error: false,
+        pictures,
+    }
 }
 
 pub fn serve(folder: &Path) -> Result<(), String> {
@@ -254,8 +333,10 @@ pub fn serve(folder: &Path) -> Result<(), String> {
     let mut stdout = io::stdout();
     let mut secrets_cache = UnlockedSecretsCache::default();
     let mut send = |msg: Value| {
-        let _ = writeln!(stdout, "{}", serde_json::to_string(&msg).unwrap());
-        let _ = stdout.flush();
+        if let Ok(encoded) = serde_json::to_string(&msg) {
+            let _ = writeln!(stdout, "{encoded}");
+            let _ = stdout.flush();
+        }
     };
 
     for line in stdin.lock().lines() {
@@ -270,13 +351,36 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                 continue;
             }
         };
-        let Some(id) = msg.get("id").filter(|v| !v.is_null()) else {
+        let Some(obj) = msg.as_object() else {
+            send(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32600, "message": "Invalid Request" } }));
             continue;
         };
-        let Some(method) = msg.get("method").and_then(|v| v.as_str()) else {
+        let valid_jsonrpc = obj.get("jsonrpc").and_then(|v| v.as_str()) == Some("2.0");
+        let method_opt = obj.get("method").and_then(|v| v.as_str());
+        let valid_params = match obj.get("params") {
+            None => true,
+            Some(p) => p.is_object() || p.is_array(),
+        };
+        let id = match obj.get("id") {
+            None => {
+                if valid_jsonrpc && method_opt.is_some() && valid_params {
+                    // Valid JSON-RPC 2.0 notification: no response
+                    continue;
+                }
+                send(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32600, "message": "Invalid Request" } }));
+                continue;
+            }
+            Some(raw_id) if raw_id.is_string() || raw_id.is_number() => raw_id.clone(),
+            Some(_) => {
+                send(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32600, "message": "Invalid Request" } }));
+                continue;
+            }
+        };
+        let (true, Some(method), true) = (valid_jsonrpc, method_opt, valid_params) else {
+            send(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32600, "message": "Invalid Request" } }));
             continue;
         };
-        let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+        let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
         let result: Result<Value, (i64, String)> = match method {
             "initialize" => {
@@ -312,13 +416,9 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                             cmd.push("--".to_string());
                             cmd.push(id_s.to_string());
                         }
-                        let (text, failed, pics) =
+                        let out =
                             run_mcp_commands(folder, vec![cmd], false, id_arg, &mut secrets_cache);
-                        let mut content = vec![json!({ "type": "text", "text": text })];
-                        for (data, mime) in pics {
-                            content.push(json!({ "type": "image", "data": data, "mimeType": mime }));
-                        }
-                        Ok(json!({ "content": content, "isError": failed }))
+                        Ok(build_tool_result(out))
                     }
                     "search" => {
                         let q = args
@@ -328,24 +428,24 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                                 other => other.to_string(),
                             })
                             .unwrap_or_default();
-                        let (text, failed, _) = run_mcp_commands(
+                        let out = run_mcp_commands(
                             folder,
                             vec![vec!["search".to_string(), "--".to_string(), q]],
                             false,
                             None,
                             &mut secrets_cache,
                         );
-                        Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+                        Ok(build_tool_result(out))
                     }
                     "trash" => {
-                        let (text, failed, _) = run_mcp_commands(
+                        let out = run_mcp_commands(
                             folder,
                             vec![vec!["trash".to_string()]],
                             false,
                             None,
                             &mut secrets_cache,
                         );
-                        Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+                        Ok(build_tool_result(out))
                     }
                     "change" => {
                         let changes = change_usages();
@@ -390,15 +490,13 @@ pub fn serve(folder: &Path) -> Result<(), String> {
                             }
                             Ok(out)
                         })();
-                        let (text, failed) = match valid_cmds {
+                        let out = match valid_cmds {
                             Ok(lines) => {
-                                let (t, f, _) =
-                                    run_mcp_commands(folder, lines, true, None, &mut secrets_cache);
-                                (t, f)
+                                run_mcp_commands(folder, lines, true, None, &mut secrets_cache)
                             }
-                            Err(e) => (e, true),
+                            Err(e) => McpCommandOutput::error(e),
                         };
-                        Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+                        Ok(build_tool_result(out))
                     }
                     _ => Err((-32602, format!("Unknown tool: {tool_name}"))),
                 }

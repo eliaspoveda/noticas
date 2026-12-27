@@ -64,6 +64,16 @@ impl SecretStore {
         self.folder.join("secrets.json")
     }
 
+    pub fn file_stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        match self.backend {
+            SecretBackend::File => {
+                let meta = fs::metadata(self.file_path()).ok()?;
+                Some((meta.modified().ok()?, meta.len()))
+            }
+            SecretBackend::Keyring => None,
+        }
+    }
+
     fn read_file_map(&self) -> Map<String, Value> {
         let Ok(text) = fs::read_to_string(self.file_path()) else {
             return Map::new();

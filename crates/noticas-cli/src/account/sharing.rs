@@ -16,8 +16,8 @@ use noticas_core::shared_list::{merge_shared_list, read_shared_list};
 use noticas_remote::{
     cas_save_shared_list, decrypt_and_read_category_row, decrypt_and_read_list_row,
     is_not_allowed_error, open_category_grant_from_row, open_list_grant_from_row, CasSaveParams,
-    CasSaveResult, CategoryGrantOpen, CategoryMemberRow, ListGrantOpen, ListMemberRow,
-    MemberIdentity, SharedCategoryRow, SharedListRow, SharedPin,
+    CasSaveResult, CategoryGrantOpen, ListGrantOpen, MemberIdentity, SharedCategoryRow,
+    SharedListRow, SharedPin,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -102,6 +102,7 @@ pub(super) enum SharedSaveOutcome {
 
 fn backup_list_as_not_uploaded(
     folder: &Path,
+    short_lid: &str,
     name: &str,
     mut items: Vec<Item>,
     now: i64,
@@ -150,21 +151,31 @@ fn backup_list_as_not_uploaded(
     };
     noticas_core::model::stamp_version(&mut ws);
     let raw = serialize_backup(&ws).unwrap_or_default();
-    save_rolling_backup(folder, Some("not-uploaded"), &raw, now)
+    let clean_id: String = short_lid
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(16)
+        .collect();
+    let suffix = if clean_id.is_empty() {
+        "not-uploaded".to_string()
+    } else {
+        format!("list-{clean_id}-not-uploaded")
+    };
+    save_rolling_backup(folder, Some(&suffix), &raw, now)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
 fn backup_shared_value_as_not_uploaded(
     folder: &Path,
-    fallback_name: &str,
+    short_lid: &str,
     content: &Value,
     now: i64,
 ) -> String {
     let name = content
         .get("name")
         .and_then(|v| v.as_str())
-        .unwrap_or(fallback_name);
+        .unwrap_or(short_lid);
     let mut tasks: Vec<Item> = content
         .get("tasks")
         .cloned()
@@ -176,7 +187,7 @@ fn backup_shared_value_as_not_uploaded(
             noticas_core::model::mark_note(item);
         }
     }
-    backup_list_as_not_uploaded(folder, name, tasks, now)
+    backup_list_as_not_uploaded(folder, short_lid, name, tasks, now)
 }
 
 pub(super) fn rescue_shared_overflow(
@@ -307,6 +318,7 @@ pub(super) fn rescue_shared_overflow(
     } else {
         let path = backup_list_as_not_uploaded(
             folder,
+            rescue.short_lid,
             &list_name,
             clean_items,
             rescue.now,
@@ -606,14 +618,11 @@ fn resolve_category_key(
             return Some(k);
         }
     }
-    let mrow_q = format!(
-        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature",
-        ctx.account.id
-    );
-    if let Ok(raw_mrows) = ctx.client.rest_get(ctx.token, &mrow_q) {
-        if let Some(mrow) =
-            CategoryMemberRow::vec_from_value(raw_mrows).and_then(|v| v.into_iter().next())
-        {
+    if let Ok(mrows) =
+        ctx.client
+            .get_category_members(ctx.token, Some(sc_id), Some(&ctx.account.id))
+    {
+        if let Some(mrow) = mrows.into_iter().next() {
             if let Some(identity) = identity {
                 if let Some((k, _, _)) = open_category_grant_from_row(
                     identity,
@@ -642,11 +651,12 @@ fn fetch_shared_category_content(
     pin: &SharedPin,
     cached: Option<&Value>,
 ) -> Option<(i64, Value)> {
-    let crow_q = format!(
-        "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext"
-    );
-    let raw_crows = ctx.client.rest_get(ctx.token, &crow_q).ok()?;
-    let crow = SharedCategoryRow::vec_from_value(raw_crows).and_then(|v| v.into_iter().next())?;
+    let crow = ctx
+        .client
+        .get_shared_categories(ctx.token, Some(std::slice::from_ref(&sc_id.to_string())))
+        .ok()?
+        .into_iter()
+        .next()?;
     let epoch = crow.epoch.unwrap_or(1);
     let ckey = resolve_category_key(ctx, identity, sc_id, pin, epoch, cached)?;
     let dec = decrypt_and_read_category_row(&ckey, sc_id, &crow, epoch, pin.epoch)?;
@@ -671,7 +681,6 @@ fn reconcile_shared_category_lists(
     cat: &mut Category,
     sc_id: &str,
     pin: &SharedPin,
-    cat_epoch: i64,
     cc: &Value,
     meta: &mut SharedCategoryMeta,
 ) {
@@ -711,7 +720,7 @@ fn reconcile_shared_category_lists(
                 SharedPin {
                     owner: pin.owner.clone(),
                     signing_key: pin.signing_key.clone(),
-                    epoch: cat_epoch,
+                    epoch: 1,
                     members: None,
                     viewer: None,
                     category: Some(sc_id.to_string()),
@@ -809,7 +818,7 @@ fn hydrate_single_shared_category(
     if let Some(ic) = cc.get("icon").and_then(|v| v.as_str()) {
         cat.icon = Some(ic.to_string());
     }
-    reconcile_shared_category_lists(cat, &sc_id, &pin, cat_epoch, cc, meta);
+    reconcile_shared_category_lists(cat, &sc_id, &pin, cc, meta);
 }
 
 fn hydrate_shared_categories(
@@ -928,6 +937,19 @@ fn load_cached_shared_list(
     }
 }
 
+fn shared_list_floor(env: &ListHydrationEnv<'_>, list_ref: &SharedListRef) -> i64 {
+    if list_ref.in_cat {
+        let sc_id = list_ref.pin.category.as_deref().unwrap_or("");
+        env.cat_list_keys
+            .get(&list_ref.sid)
+            .and_then(|km| km.keys().filter_map(|k| k.parse::<i64>().ok()).min())
+            .or_else(|| env.cat_epochs.get(sc_id).copied())
+            .unwrap_or(list_ref.pin.epoch.max(1))
+    } else {
+        list_ref.pin.epoch
+    }
+}
+
 fn resolve_cloud_list_key(
     env: &ListHydrationEnv<'_>,
     list_ref: &SharedListRef,
@@ -938,39 +960,36 @@ fn resolve_cloud_list_key(
 ) -> Option<Zeroizing<[u8; 32]>> {
     let mut list_key = cached_key;
     if list_ref.in_cat {
-        if let Some(k) = env
-            .cat_list_keys
-            .get(&list_ref.sid)
-            .and_then(|kmap| kmap.get(&epoch.to_string()))
-            .and_then(|ks| import_list_key(ks))
-        {
-            list_key = Some(k);
-        }
+        let resolved = if let Some(kmap) = env.cat_list_keys.get(&list_ref.sid) {
+            kmap.get(&epoch.to_string())
+                .and_then(|ks| import_list_key(ks))
+        } else if epoch == cached_epoch {
+            list_key
+        } else {
+            None
+        };
         if cached_role.is_none() {
             *cached_role = Some("editor".to_string());
         }
-        return list_key;
+        return resolved;
     }
 
     if epoch == cached_epoch && list_key.is_some() && cached_role.is_some() {
         return list_key;
     }
 
-    let grant_q = format!(
-        "/rest/v1/noticas_list_members?list_id=eq.{}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature",
-        list_ref.sid, env.ctx.account.id
-    );
-    let Ok(raw_grows) = env.ctx.client.rest_get(env.ctx.token, &grant_q) else {
+    let Ok(grows) = env.ctx.client.get_list_members(
+        env.ctx.token,
+        Some(&list_ref.sid),
+        Some(&env.ctx.account.id),
+    ) else {
         return list_key;
     };
-    let Some(grow) = ListMemberRow::vec_from_value(raw_grows).and_then(|v| v.into_iter().next())
-    else {
+    let Some(grow) = grows.into_iter().next() else {
         return list_key;
     };
-    let role = grow.role.as_deref().unwrap_or("editor");
-    *cached_role = Some(role.to_string());
     if let Some(identity) = env.identity {
-        if let Some((k, _, _)) = open_list_grant_from_row(
+        if let Some((k, _, verified_role)) = open_list_grant_from_row(
             identity,
             &ListGrantOpen {
                 list_id: &list_ref.sid,
@@ -979,6 +998,7 @@ fn resolve_cloud_list_key(
             },
             &grow,
         ) {
+            *cached_role = Some(verified_role);
             list_key = Some(k);
         }
     }
@@ -1061,12 +1081,13 @@ fn prepare_pending_upload(
         };
     }
 
+    let floor = shared_list_floor(env, flush.list_ref);
     let Some(dec) = decrypt_and_read_list_row(
         flush.row_key,
         sid,
         flush.lrow,
         flush.row_epoch,
-        flush.list_ref.pin.epoch,
+        floor,
         env.now,
     ) else {
         state.stuck_sids.insert(sid.clone());
@@ -1151,6 +1172,7 @@ fn flush_pending_shared_list(
     let sid = &flush.list_ref.sid;
     let rev = flush.lrow.revision.as_deref().unwrap_or("");
     let gen = flush.lrow.generation.unwrap_or(1);
+    let floor = shared_list_floor(env, flush.list_ref);
     let save_req = SharedListSaveRequest {
         sid,
         short_lid: flush.short_lid,
@@ -1159,7 +1181,7 @@ fn flush_pending_shared_list(
         save_key: &flush.save_key,
         save_epoch: flush.save_epoch,
         cat_list_keys: env.cat_list_keys.get(sid),
-        floor: flush.list_ref.pin.epoch,
+        floor,
         expected_rev: rev,
         expected_gen: gen,
         base_for_merge: flush.cached.and_then(|r| r.get("base")),
@@ -1353,8 +1375,9 @@ fn hydrate_cloud_shared_list(
     // The server's copy decides: one that can't be opened or read leaves the list unavailable,
     // never shown or saved from what this computer kept.
     cached.content = None;
+    let floor = shared_list_floor(env, list_ref);
     if let Some(dec) =
-        decrypt_and_read_list_row(k, sid, &lrow, epoch, list_ref.pin.epoch, env.now)
+        decrypt_and_read_list_row(k, sid, &lrow, epoch, floor, env.now)
     {
         state.out.keys.insert(sid.clone(), (k.clone(), dec.epoch));
         cached.content = Some(dec.content.clone());
@@ -1520,50 +1543,10 @@ fn apply_hydrated_content_to_list(
     content: &Value,
     shared_trash: &mut Vec<TrashEntry>,
 ) {
-    if let Some(name) = content.get("name").and_then(|v| v.as_str()) {
-        list.name = name.to_string();
-    }
-    // TEMPORARY, with convert_workspace_notes_lists: a pointer saved before lists held both kept the list's kind.
-    list.extra.remove("kind");
-    if let Some(tasks_val) = content.get("tasks") {
-        if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tasks_val.clone()) {
-            if let Some(ref rems) = list.reminders {
-                for task in &mut tasks {
-                    if let Some(rval) = rems.get(&task.id) {
-                        if let Ok(r) = serde_json::from_value(rval.clone()) {
-                            task.reminder = Some(r);
-                        }
-                    }
-                }
-            }
-            list.tasks = tasks;
-        }
-    }
-    if let Some(del_arr) = content.get("trash").and_then(|v| v.as_array()) {
-        for d in del_arr {
-            let Some(ent) = d.get("entity") else {
-                continue;
-            };
-            let children = d
-                .get("children")
-                .and_then(|c| serde_json::from_value(c.clone()).ok());
-            let deleted = d.get("deleted").and_then(|v| v.as_i64());
-            let index = d.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            shared_trash.push(TrashEntry {
-                kind: "task".to_string(),
-                entity: ent.clone(),
-                index,
-                category_id: Some(cat_id.to_string()),
-                list_id: Some(list.id.clone()),
-                children,
-                deleted,
-                shared: Some(sid.to_string()),
-                replaced: d.get("replaced").cloned(),
-                ..Default::default()
-            });
-        }
-    }
-    list.unavailable = None;
+    noticas_remote::shared_board::apply_shared_list_to_pointer(list, content);
+    shared_trash.extend(noticas_remote::shared_board::shared_trash_entries(
+        content, cat_id, &list.id, sid,
+    ));
 }
 
 fn apply_hydrated_shared_lists_to_workspace(

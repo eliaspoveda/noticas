@@ -118,7 +118,7 @@ pub fn format_json(value: &Value, indent: &str) -> String {
             let items: Vec<String> = obj
                 .iter()
                 .map(|(k, v)| {
-                    let ks = serde_json::to_string(k).unwrap();
+                    let ks = serde_json::to_string(k).unwrap_or_else(|_| "\"\"".to_string());
                     format!("{next_indent}{ks}: {}", format_json(v, &next_indent))
                 })
                 .collect();
@@ -246,7 +246,10 @@ fn describe_reminder(rem: &noticas_core::reminders::Reminder) -> Value {
         robj.insert("every".to_string(), Value::from(rep.every));
         robj.insert("unit".to_string(), Value::String(rep.unit.clone()));
         if let Some(ref wds) = rep.weekdays {
-            robj.insert("weekdays".to_string(), serde_json::to_value(wds).unwrap());
+            robj.insert(
+                "weekdays".to_string(),
+                Value::Array(wds.iter().copied().map(Value::from).collect()),
+            );
         }
         if let Some(ref until) = rep.until {
             robj.insert("until".to_string(), Value::String(until.clone()));
@@ -587,7 +590,7 @@ pub fn describe_workspace(
 
 pub fn describe_trash_entry(
     entry: &noticas_core::model::TrashEntry,
-    workspace: &Workspace,
+    categories: &[&Category],
     ids: &HashMap<String, String>,
 ) -> Value {
     let mut obj = Map::new();
@@ -623,12 +626,11 @@ pub fn describe_trash_entry(
         let cat_name = entry
             .category_id
             .as_deref()
-            .and_then(|cid| workspace.categories.iter().find(|c| c.id == cid))
+            .and_then(|cid| categories.iter().find(|c| c.id == cid))
             .map(|c| c.name.as_str());
         let list_name = if entry.kind == "task" {
             entry.list_id.as_deref().and_then(|lid| {
-                workspace
-                    .categories
+                categories
                     .iter()
                     .flat_map(|c| c.lists.iter())
                     .find(|l| l.id == lid)

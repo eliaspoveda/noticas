@@ -5,7 +5,7 @@ use super::sharing::{
     HydratedSharedState, OverflowRescue, SharedListSaveRequest, SharedRecordMeta,
     SharedSaveOutcome, SyncContext,
 };
-use noticas_remote::{SharedCategoryRow, SharedListRow};
+use noticas_remote::{seal_planned_reminders, SyncHeads};
 use super::{OpenWorkspace, SyncBase, SyncRecord};
 use crate::files::{
     read_scope_config, read_workspace_kv, remove_workspace_kv_prefix, save_rolling_backup,
@@ -19,13 +19,12 @@ use noticas_core::backup::{
     shared_lists_for_backup,
 };
 use noticas_core::crypto::{
-    decrypt_image, decrypt_workspace_snapshot, encrypt_image, encrypt_workspace,
-    seal_reminder, trusted_stamp,
+    decrypt_image, decrypt_workspace_snapshot, encrypt_image, encrypt_workspace, trusted_stamp,
 };
 use noticas_core::error::CoreError;
 use noticas_core::model::{
-    assert_workspace_limits, initial_state, is_shared_list, split_board, stamp_version,
-    validate_state, Workspace,
+    assert_workspace_limits, in_shared_category, initial_state, is_shared_list, split_board,
+    stamp_version, validate_state, Workspace,
 };
 use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::{is_starter_image, random_uuid, ImageRef, STARTER_IMAGE_BYTES};
@@ -91,75 +90,6 @@ impl Default for OpenOptions<'_> {
     }
 }
 
-struct SyncHeads {
-    workspace_revision: Option<String>,
-    shared_categories: HashMap<String, SharedCategoryRow>,
-    shared_lists: HashMap<String, SharedListRow>,
-}
-
-fn fetch_sync_heads(
-    client: &SupabaseClient,
-    token: &str,
-    cache: &mut Option<&mut UnlockedSecretsCache>,
-) -> Result<Option<SyncHeads>, HttpError> {
-    if cache
-        .as_deref()
-        .is_some_and(|c| c.is_sync_heads_unsupported(&client.base_url))
-    {
-        return Ok(None);
-    }
-    match client.rpc_read(token, "noticas_sync_heads", &json!({})) {
-        Ok(Value::Object(obj)) if obj.contains_key("workspace_revision") => {
-            let workspace_revision = obj
-                .get("workspace_revision")
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-            let shared_categories = obj
-                .get("shared_categories")
-                .cloned()
-                .and_then(SharedCategoryRow::vec_from_value)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|r| Some((r.id.clone()?, r)))
-                .collect();
-            let shared_lists = obj
-                .get("shared_lists")
-                .cloned()
-                .and_then(SharedListRow::vec_from_value)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|r| Some((r.id.clone()?, r)))
-                .collect();
-            Ok(Some(SyncHeads {
-                workspace_revision,
-                shared_categories,
-                shared_lists,
-            }))
-        }
-        Ok(_) => {
-            if let Some(c) = cache.as_deref_mut() {
-                c.mark_sync_heads_unsupported(&client.base_url);
-            }
-            Ok(None)
-        }
-        Err(HttpError::Status { status: 404, .. }) => {
-            if let Some(c) = cache.as_deref_mut() {
-                c.mark_sync_heads_unsupported(&client.base_url);
-            }
-            Ok(None)
-        }
-        Err(HttpError::Status { ref body, .. })
-            if body.contains("42883") || body.contains("PGRST202") =>
-        {
-            if let Some(c) = cache.as_deref_mut() {
-                c.mark_sync_heads_unsupported(&client.base_url);
-            }
-            Ok(None)
-        }
-        Err(e) => Err(e),
-    }
-}
-
 pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorkspace, String> {
     open_workspace_with_options(folder, config, OpenOptions::default())
 }
@@ -193,7 +123,7 @@ pub fn open_workspace_with_options(
     let mut heads_failed_offline = false;
 
     if reachable {
-        match fetch_sync_heads(&client, &access_token, &mut opts.secrets_cache) {
+        match client.fetch_sync_heads(&access_token) {
             Ok(heads) => sync_heads = heads,
             Err(HttpError::Unreachable(_)) | Err(HttpError::Status { status: 500..=599, .. }) => {
                 heads_failed_offline = true;
@@ -201,6 +131,9 @@ pub fn open_workspace_with_options(
             Err(HttpError::Status {
                 status: 401 | 403, ..
             }) => {
+                if let Some(c) = opts.secrets_cache.as_deref_mut() {
+                    c.invalidate();
+                }
                 return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
             }
             Err(HttpError::Status { status, body }) => {
@@ -209,18 +142,22 @@ pub fn open_workspace_with_options(
         }
     }
 
-    let ws_fast_hit = sync_heads.as_ref().is_some_and(|h| {
+    let ws_fast_rec = if sync_heads.as_ref().is_some_and(|h| {
         h.workspace_revision.is_some()
             && local_rec.as_ref().is_some_and(|rec| {
                 rec.pending.is_none()
                     && rec.revision.as_deref() == h.workspace_revision.as_deref()
             })
-    });
+    }) {
+        local_rec.take()
+    } else {
+        None
+    };
 
     let mut sync_record = if reachable && !heads_failed_offline {
-        if ws_fast_hit {
+        if let Some(rec) = ws_fast_rec {
             synced = true;
-            local_rec.unwrap()
+            rec
         } else {
             match client.get_workspace_row(&access_token, &account.id) {
             Ok(Some(row)) => {
@@ -248,7 +185,15 @@ pub fn open_workspace_with_options(
                         rec
                     }
                     Some(mut rec) => {
-                        if rec.revision.as_deref() == Some(cloud_rev.as_str()) {
+                        if cloud_gen < rec.generation {
+                            adopt_cloud_rollback_with_notice(
+                                folder,
+                                &account.id,
+                                &rec,
+                                (cloud_ws, cloud_rev, cloud_gen),
+                                &mut notices,
+                            )?
+                        } else if rec.revision.as_deref() == Some(cloud_rev.as_str()) {
                             rec.generation = rec.generation.max(cloud_gen);
                             if rec.pending.is_some() {
                                 if rec.base.is_none() {
@@ -347,6 +292,15 @@ pub fn open_workspace_with_options(
                 }
             }
             Ok(None) => {
+                if let Some(ref rec) = local_rec {
+                    if rec.revision.is_some() {
+                        return Err(missing_cloud_workspace_error(
+                            folder,
+                            &rec.workspace,
+                            rec.generation,
+                        ));
+                    }
+                }
                 synced = true;
                 let mut rec = local_rec.unwrap_or_else(|| SyncRecord {
                     workspace: initial_state(Some(&account.id)),
@@ -369,6 +323,9 @@ pub fn open_workspace_with_options(
                             status: 401 | 403,
                             ..
                         })) => {
+                            if let Some(c) = opts.secrets_cache.as_deref_mut() {
+                                c.invalidate();
+                            }
                             return Err(
                                 "Your sign-in has expired. Run `noticas login` to sign in."
                                     .to_string(),
@@ -404,6 +361,9 @@ pub fn open_workspace_with_options(
             Err(HttpError::Status {
                 status: 401 | 403, ..
             }) => {
+                if let Some(c) = opts.secrets_cache.as_deref_mut() {
+                    c.invalidate();
+                }
                 return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
             }
             Err(HttpError::Status { status, body }) => {
@@ -519,6 +479,75 @@ enum WorkspaceUploadError {
     Local(String),
 }
 
+fn save_rollback_backup(folder: &Path, local_ws: &Workspace, reuse_identical: bool) -> String {
+    let backup_json = serialize_backup(&own_workspace(local_ws)).unwrap_or_default();
+    if reuse_identical {
+        let dir = folder.join("backups");
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let mut names: Vec<String> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let s = e.file_name().to_string_lossy().into_owned();
+                    if s.contains("-before-cloud-rollback") && s.ends_with(".json") {
+                        Some(s)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            names.sort();
+            if let Some(latest) = names.last() {
+                let candidate = dir.join(latest);
+                if std::fs::read_to_string(&candidate).ok().as_deref() == Some(backup_json.as_str())
+                {
+                    return candidate.to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
+    save_rolling_backup(
+        folder,
+        Some("before-cloud-rollback"),
+        &backup_json,
+        trusted_stamp(now_unix_ms()),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .unwrap_or_default()
+}
+
+fn adopt_cloud_rollback_with_notice(
+    folder: &Path,
+    owner: &str,
+    rec: &SyncRecord,
+    cloud: (Workspace, String, u64),
+    notices: &mut Vec<String>,
+) -> Result<SyncRecord, String> {
+    let (cloud_ws, cloud_rev, cloud_gen) = cloud;
+    let local_gen = rec.generation;
+    let backup_path = save_rollback_backup(folder, &rec.workspace, false);
+    remove_workspace_kv_prefix(folder, &format!("{}.recovery.", sync_kv_key(owner)));
+    notices.push(format!(
+        "The cloud had an older snapshot of the workspace (generation {cloud_gen}, local was {local_gen}). This computer's newer copy was saved in {backup_path} before adopting the cloud copy."
+    ));
+    let next_rec = SyncRecord {
+        workspace: cloud_ws,
+        revision: Some(cloud_rev),
+        generation: cloud_gen,
+        pending: None,
+        sent: None,
+        base: None,
+    };
+    save_sync_record(folder, owner, &next_rec)?;
+    Ok(next_rec)
+}
+
+fn missing_cloud_workspace_error(folder: &Path, local_ws: &Workspace, local_gen: u64) -> String {
+    let backup_path = save_rollback_backup(folder, local_ws, true);
+    format!(
+        "The synced workspace is missing from the server (this computer holds generation {local_gen}). Syncing was stopped so newer tasks and notes are not lost. This computer's copy is saved in {backup_path}."
+    )
+}
+
 fn adopt_cloud_after_conflict(
     folder: &Path,
     owner: &str,
@@ -618,6 +647,16 @@ fn upload_workspace_with_retry(
                     let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
                     let (cws, cgen) = decrypt_workspace_snapshot(key, owner, &crev, cct)
                         .map_err(|e| e.to_string())?;
+                    if cgen < rec.generation {
+                        *rec = adopt_cloud_rollback_with_notice(
+                            folder,
+                            owner,
+                            rec,
+                            (cws, crev, cgen),
+                            notices,
+                        )?;
+                        return Ok(true);
+                    }
                     if rec.revision.is_some() && rec.base.is_none() {
                         *rec = adopt_cloud_after_conflict(
                             folder,
@@ -697,6 +736,14 @@ fn upload_workspace_with_retry(
                             Ok(true)
                         }
                     }
+                }
+                Ok(None) if rec.revision.is_some() => {
+                    save_sync_record(folder, owner, rec)?;
+                    Err(missing_cloud_workspace_error(
+                        folder,
+                        &rec.workspace,
+                        rec.generation,
+                    ))
                 }
                 Ok(None)
                 | Err(HttpError::Unreachable(_))
@@ -1144,6 +1191,31 @@ impl OpenWorkspace {
                                 self.sync_record = saved_rec.clone();
                                 e.to_string()
                             })?;
+                            if cgen < saved_rec.generation {
+                                let local_gen = saved_rec.generation;
+                                let backup_path =
+                                    save_rollback_backup(target.folder, &saved_rec.workspace, false);
+                                remove_workspace_kv_prefix(
+                                    target.folder,
+                                    &format!("{}.recovery.", sync_kv_key(&self.account.id)),
+                                );
+                                self.sync_record = SyncRecord {
+                                    workspace: cws,
+                                    revision: Some(crev),
+                                    generation: cgen,
+                                    pending: None,
+                                    sent: None,
+                                    base: None,
+                                };
+                                save_sync_record(
+                                    target.folder,
+                                    &self.account.id,
+                                    &self.sync_record,
+                                )?;
+                                return Err(format!(
+                                    "The cloud had an older snapshot of the workspace (generation {cgen}, local was {local_gen}), so this change was not applied. This computer's newer copy was saved in {backup_path} before adopting the cloud copy. Run the command again."
+                                ));
+                            }
                             if self.sync_record.revision.is_some()
                                 && self.sync_record.base.is_none()
                             {
@@ -1206,6 +1278,13 @@ impl OpenWorkspace {
                         }
                         Ok(None) => {
                             self.sync_record = saved_rec;
+                            if self.sync_record.revision.is_some() {
+                                return Err(missing_cloud_workspace_error(
+                                    target.folder,
+                                    &self.sync_record.workspace,
+                                    self.sync_record.generation,
+                                ));
+                            }
                             return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
                         }
                         Err(HttpError::Unreachable(_))
@@ -1369,12 +1448,18 @@ impl OpenWorkspace {
                         .and_then(|r| r.get("generation"))
                         .and_then(|v| v.as_u64())
                         .unwrap_or(1);
-                    let floor = list
-                        .shared
-                        .as_ref()
-                        .and_then(|s| s.get("epoch"))
-                        .and_then(|v| v.as_i64())
-                        .unwrap_or(epoch);
+                    let floor = if in_shared_category(list) {
+                        self.category_list_keys
+                            .get(sid)
+                            .and_then(|km| km.keys().filter_map(|k| k.parse::<i64>().ok()).min())
+                            .unwrap_or(1)
+                    } else {
+                        list.shared
+                            .as_ref()
+                            .and_then(|s| s.get("epoch"))
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(epoch)
+                    };
                     let short_lid = short_of(&ids_map, &list.id);
                     to_save.push(PendingSharedSave {
                         sid: sid.clone(),
@@ -1624,23 +1709,13 @@ impl OpenWorkspace {
     }
 
     fn publish_reminders_for(&self, board: &Workspace) {
-        let now = now_unix_ms();
         let Some(ref rev) = self.sync_record.revision else {
             return;
         };
-        let planned = noticas_core::reminders::planned_reminders(board, now, reminder_due_ms);
-        let entries: Vec<Value> = planned
-            .iter()
-            .filter_map(|p| {
-                seal_reminder(&self.workspace_key, &self.account.id, &p.id, p.due, &p.payload)
-                    .ok()
-                    .map(|sealed| json!({ "id": p.id, "due": p.due, "payload": sealed }))
-            })
-            .collect();
-        let _ = self.client.rpc(
-            &self.access_token,
-            "noticas_replace_reminder_schedule",
-            &json!({ "p_revision": rev, "p_reminders": entries }),
-        );
+        let schedule =
+            seal_planned_reminders(&self.workspace_key, &self.account.id, board, now_unix_ms());
+        let _ = self
+            .client
+            .replace_reminder_schedule(&self.access_token, rev, &schedule.entries);
     }
 }

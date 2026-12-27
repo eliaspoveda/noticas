@@ -1,9 +1,10 @@
 use noticas_core::seeded::random_uuid;
+use noticas_remote::{write_atomic_opts, write_atomic_private_bytes, AtomicWriteOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -27,49 +28,25 @@ pub fn home_folder() -> PathBuf {
 }
 
 pub fn ensure_private_dir(path: &Path) -> Result<(), String> {
-    fs::create_dir_all(path).map_err(|e| format!("Could not create folder {}: {e}", path.display()))?;
-    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
-    Ok(())
+    noticas_remote::ensure_private_dir(path)
 }
 
-static NEXT_PRIVATE_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 pub fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            ensure_private_dir(parent)?;
-        }
-    }
-    let pid = std::process::id();
-    let seq = NEXT_PRIVATE_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = PathBuf::from(format!("{}.{pid}.{seq}.tmp", path.display()));
-    let mut f = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)
-        .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("Could not write {}: {e}", path.display()));
-    }
-    drop(f);
-    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Could not save {}: {e}", path.display())
-    })?;
-    if let Some(parent) = path.parent() {
-        let dir_path = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        if let Ok(dir) = fs::File::open(dir_path) {
-            let _ = dir.sync_all();
-        }
-    }
-    Ok(())
+    write_atomic_private_bytes(path, bytes)
+        .map_err(|e| format!("Could not save {}: {e}", path.display()))
+}
+
+pub fn write_output_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_opts(
+        path,
+        bytes,
+        AtomicWriteOptions {
+            fsync: true,
+            mode: Some(0o600),
+            private_parent_dir: false,
+        },
+    )
+    .map_err(|e| format!("Could not save {}: {e}", path.display()))
 }
 
 pub fn write_private_file(path: &Path, text: &str) -> Result<(), String> {
@@ -234,11 +211,16 @@ pub fn save_rolling_backup(folder: &Path, suffix: Option<&str>, content: &str, n
     let (y, m, d, h, min, s) = noticas_core::reminders::epoch_ms_to_ymd_hm(now_ms);
     let ms = now_ms.rem_euclid(1000);
     let stamp = format!("{y:04}-{m:02}-{d:02}T{h:02}-{min:02}-{s:02}-{ms:03}Z");
-    let name = match suffix {
-        Some(suf) => format!("{stamp}-{suf}.json"),
-        None => format!("{stamp}.json"),
+    let stem = match suffix {
+        Some(suf) => format!("{stamp}-{suf}"),
+        None => stamp,
     };
-    let path = dir.join(name);
+    let mut path = dir.join(format!("{stem}.json"));
+    let mut n = 2usize;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}.json"));
+        n += 1;
+    }
     write_private_file(&path, content)?;
 
     if let Ok(entries) = fs::read_dir(&dir) {
@@ -257,4 +239,25 @@ pub fn save_rolling_backup(folder: &Path, suffix: Option<&str>, content: &str, n
         }
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_rolling_backup_disambiguates_same_timestamp_collisions() {
+        let tmp = std::env::temp_dir().join(format!("noticas-backup-collide-{}", random_uuid()));
+        let p1 = save_rolling_backup(&tmp, Some("not-uploaded"), "{\"a\":1}", 1_700_000_000_123).unwrap();
+        let p2 = save_rolling_backup(&tmp, Some("not-uploaded"), "{\"a\":2}", 1_700_000_000_123).unwrap();
+        let p3 = save_rolling_backup(&tmp, Some("not-uploaded"), "{\"a\":3}", 1_700_000_000_123).unwrap();
+        assert_ne!(p1, p2);
+        assert_ne!(p2, p3);
+        assert_eq!(fs::read_to_string(&p1).unwrap(), "{\"a\":1}");
+        assert_eq!(fs::read_to_string(&p2).unwrap(), "{\"a\":2}");
+        assert_eq!(fs::read_to_string(&p3).unwrap(), "{\"a\":3}");
+        assert!(p2.file_name().unwrap().to_string_lossy().ends_with("-not-uploaded-2.json"));
+        assert!(p3.file_name().unwrap().to_string_lossy().ends_with("-not-uploaded-3.json"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

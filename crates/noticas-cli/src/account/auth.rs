@@ -1,13 +1,13 @@
 use super::AccountMeta;
 use crate::files::{ensure_private_dir, write_private_file};
 use crate::secrets::{SecretBackend, SecretStore};
-use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
-use noticas_remote::revoke_session;
-use noticas_core::crypto::{
-    base64url, derive_account_keys, from_base64url, is_uuid_lower, normalize_account_email,
-    open_workspace_key, trust_saved_session,
-};
+use crate::supabase::{ServerConfig, SupabaseClient};
+use noticas_core::crypto::{base64url, from_base64url, trust_saved_session};
 use noticas_core::reminders::now_unix_ms;
+use noticas_remote::{
+    authenticate_with_password, refresh_session_if_needed, revoke_session, session_needs_refresh,
+    PasswordAuthError, RemoteError, SessionRefreshOutcome,
+};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -17,36 +17,68 @@ use zeroize::Zeroizing;
 pub struct UnlockedSecretsCache {
     account_id: Option<String>,
     supabase_url: Option<String>,
+    secrets_backend: Option<SecretBackend>,
+    secrets_stamp: Option<(std::time::SystemTime, u64)>,
     workspace_key: Option<Zeroizing<[u8; 32]>>,
     session_raw: Option<Zeroizing<String>>,
-    sync_heads_unsupported_url: Option<String>,
 }
 
 impl UnlockedSecretsCache {
-    pub fn is_sync_heads_unsupported(&self, url: &str) -> bool {
-        self.sync_heads_unsupported_url.as_deref() == Some(url)
+    pub fn invalidate(&mut self) {
+        self.account_id = None;
+        self.supabase_url = None;
+        self.secrets_backend = None;
+        self.secrets_stamp = None;
+        self.workspace_key = None;
+        self.session_raw = None;
     }
 
-    pub fn mark_sync_heads_unsupported(&mut self, url: &str) {
-        self.sync_heads_unsupported_url = Some(url.to_string());
+    fn get_cached(
+        &self,
+        account_id: &str,
+        supabase_url: &str,
+        backend: SecretBackend,
+        current_stamp: Option<(std::time::SystemTime, u64)>,
+    ) -> Option<(Zeroizing<[u8; 32]>, String)> {
+        if self.account_id.as_deref() != Some(account_id)
+            || self.supabase_url.as_deref() != Some(supabase_url)
+            || self.secrets_backend != Some(backend)
+        {
+            return None;
+        }
+        if backend == SecretBackend::File && self.secrets_stamp != current_stamp {
+            return None;
+        }
+        match (&self.workspace_key, &self.session_raw) {
+            (Some(wk), Some(sr)) => Some((wk.clone(), sr.to_string())),
+            _ => None,
+        }
     }
 
-    fn matches(&self, account_id: &str, supabase_url: &str) -> bool {
-        self.account_id.as_deref() == Some(account_id)
-            && self.supabase_url.as_deref() == Some(supabase_url)
-            && self.workspace_key.is_some()
-            && self.session_raw.is_some()
-    }
-
-    fn store(&mut self, account_id: &str, supabase_url: &str, key: [u8; 32], session_raw: String) {
+    fn store(
+        &mut self,
+        account_id: &str,
+        supabase_url: &str,
+        backend: SecretBackend,
+        stamp: Option<(std::time::SystemTime, u64)>,
+        key: [u8; 32],
+        session_raw: String,
+    ) {
         self.account_id = Some(account_id.to_string());
         self.supabase_url = Some(supabase_url.to_string());
+        self.secrets_backend = Some(backend);
+        self.secrets_stamp = stamp;
         self.workspace_key = Some(Zeroizing::new(key));
         self.session_raw = Some(Zeroizing::new(session_raw));
     }
 
-    fn update_session(&mut self, session_raw: String) {
+    fn update_session(
+        &mut self,
+        session_raw: String,
+        stamp: Option<(std::time::SystemTime, u64)>,
+    ) {
         self.session_raw = Some(Zeroizing::new(session_raw));
+        self.secrets_stamp = stamp;
     }
 }
 
@@ -85,82 +117,46 @@ pub fn sign_in(
     email: &str,
     password: &str,
 ) -> Result<(AccountMeta, String), String> {
-    let address = normalize_account_email(email);
-    if address.is_empty() || password.is_empty() {
-        return Err("Enter the email and password of your Noticas account.".to_string());
-    }
-    let derived = derive_account_keys(&address, password);
     let client = config.client();
-    let session = match client.sign_in_with_password(&address, &derived.credential) {
-        Ok(s) => s,
-        Err(e) => {
-            if e.is_unreachable() {
-                return Err(
-                    "Noticas could not be reached. Check your connection and try again.".to_string(),
-                );
-            }
-            if matches!(&e, HttpError::Status { status: 401, body } if body.to_ascii_lowercase().contains("api key")) {
-                return Err("Noticas sign-in isn’t available right now. Try again later.".to_string());
-            }
-            if matches!(&e, HttpError::Status { status: 429, .. }) {
-                return Err("Too many requests. Wait a moment and try again.".to_string());
-            }
-            if let Some(j) = e.json_body() {
-                if j.get("error_code").and_then(|v| v.as_str()) == Some("email_not_confirmed")
-                    || j.get("code").and_then(|v| v.as_str()) == Some("email_not_confirmed")
-                {
-                    return Err("This account’s email is not confirmed yet. Finish creating the account in Noticas, then sign in here.".to_string());
-                }
-            }
-            return Err("That email or password is not right.".to_string());
+    let authed = authenticate_with_password(&client, email, password).map_err(|err| match err {
+        PasswordAuthError::MissingCredentials => {
+            "Enter the email and password of your Noticas account.".to_string()
         }
-    };
-
-    let finish = || -> Result<(AccountMeta, String), String> {
-        let user = session.get("user").ok_or("That email or password is not right.")?;
-        let user_id = user
-            .get("id")
-            .and_then(|v| v.as_str())
-            .filter(|s| is_uuid_lower(s))
-            .ok_or("That email or password is not right.")?;
-        if user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true) {
-            return Err("That email or password is not right.".to_string());
+        PasswordAuthError::Unreachable => {
+            "Noticas could not be reached. Check your connection and try again.".to_string()
         }
-        let meta = user.get("user_metadata").and_then(|v| v.as_object());
-        let envelope = meta
-            .and_then(|m| m.get("noticas_password_key"))
-            .and_then(|v| v.as_str())
-            .ok_or("The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.")?;
-        let pw_email = meta
-            .and_then(|m| m.get("noticas_password_email"))
-            .and_then(|v| v.as_str())
-            .map(normalize_account_email)
-            .unwrap_or_else(|| address.clone());
-        let ctx = format!("noticas.password.v1:{pw_email}");
-        let ws_key = open_workspace_key(envelope, &derived.wrapping_key, &ctx)
-            .map_err(|_| "The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.".to_string())?;
+        PasswordAuthError::ApiKeyUnavailable => {
+            "Noticas sign-in isn’t available right now. Try again later.".to_string()
+        }
+        PasswordAuthError::RateLimited => {
+            "Too many requests. Wait a moment and try again.".to_string()
+        }
+        PasswordAuthError::EmailNotConfirmed { .. } => {
+            "This account’s email is not confirmed yet. Finish creating the account in Noticas, then sign in here.".to_string()
+        }
+        PasswordAuthError::InvalidCredentials => "That email or password is not right.".to_string(),
+        PasswordAuthError::MissingPasswordEnvelope | PasswordAuthError::UnlockFailed => {
+            "The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.".to_string()
+        }
+    })?;
 
+    let persist = || -> Result<(AccountMeta, String), String> {
         if let Some(prev) = read_account(folder) {
-            if prev.id != user_id || prev.supabase_url != config.supabase_url {
+            if prev.id != authed.user_id || prev.supabase_url != config.supabase_url {
                 forget_folder(folder);
             }
         }
         ensure_private_dir(folder)?;
         let store = SecretStore::choose(folder);
-        store.set("workspace-key", &base64url(&*ws_key))?;
+        store.set("workspace-key", &base64url(&*authed.workspace_key))?;
         store.set(
             "session",
-            &serde_json::to_string(&session).map_err(|e| e.to_string())?,
+            &serde_json::to_string(&authed.session).map_err(|e| e.to_string())?,
         )?;
 
         let account = AccountMeta {
-            id: user_id.to_string(),
-            email: user
-                .get("email")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&address)
-                .trim()
-                .to_string(),
+            id: authed.user_id,
+            email: authed.email,
             secrets: store.backend().as_str().to_string(),
             supabase_url: config.supabase_url.clone(),
         };
@@ -175,10 +171,10 @@ pub fn sign_in(
         Ok((account, key_kept_in))
     };
 
-    match finish() {
+    match persist() {
         Ok(result) => Ok(result),
         Err(err) => {
-            revoke_session(&client, &session);
+            revoke_session(&client, &authed.session);
             Err(err)
         }
     }
@@ -214,29 +210,15 @@ pub(super) fn unlock_and_refresh_session_cached(
                 .to_string(),
         );
     }
-    let store = SecretStore::new(folder, SecretBackend::from_str(&account.secrets));
-    let (workspace_key, sess_raw) = if let Some(ref c) = cache {
-        if c.matches(&account.id, &config.supabase_url) {
-            (
-                c.workspace_key.as_ref().unwrap().clone(),
-                c.session_raw.as_ref().unwrap().to_string(),
-            )
-        } else {
-            let key_b64 = store.get("workspace-key")?.ok_or_else(|| {
-                "The workspace key is missing from this computer. Run `noticas login` to sign in."
-                    .to_string()
-            })?;
-            let key_vec = from_base64url(&key_b64).map_err(|_| {
-                "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
-            })?;
-            let key_arr: [u8; 32] = key_vec.try_into().map_err(|_| {
-                "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
-            })?;
-            let s = store.get("session")?.ok_or_else(|| {
-                "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
-            })?;
-            (Zeroizing::new(key_arr), s)
-        }
+    let backend = SecretBackend::from_str(&account.secrets);
+    let store = SecretStore::new(folder, backend);
+    let current_stamp = store.file_stamp();
+    let cached_pair = cache
+        .as_deref()
+        .and_then(|c| c.get_cached(&account.id, &config.supabase_url, backend, current_stamp));
+    let used_cached_session = cached_pair.is_some();
+    let (workspace_key, mut sess_raw) = if let Some(pair) = cached_pair {
+        pair
     } else {
         let key_b64 = store.get("workspace-key")?.ok_or_else(|| {
             "The workspace key is missing from this computer. Run `noticas login` to sign in."
@@ -252,63 +234,96 @@ pub(super) fn unlock_and_refresh_session_cached(
             .ok_or_else(|| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
         (Zeroizing::new(key_arr), s)
     };
-    if let Some(c) = cache.as_deref_mut() {
-        if !c.matches(&account.id, &config.supabase_url) {
-            c.store(&account.id, &config.supabase_url, *workspace_key, sess_raw.clone());
+    if !used_cached_session {
+        if let Some(c) = cache.as_deref_mut() {
+            c.store(
+                &account.id,
+                &config.supabase_url,
+                backend,
+                store.file_stamp(),
+                *workspace_key,
+                sess_raw.clone(),
+            );
         }
     }
     trust_saved_session(Some(&sess_raw));
-    let mut session: Value = serde_json::from_str(&sess_raw)
-        .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+    let mut session: Value = serde_json::from_str(&sess_raw).map_err(|_| {
+        if let Some(c) = cache.as_deref_mut() {
+            c.invalidate();
+        }
+        "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
+    })?;
     if session
         .get("user")
         .and_then(|u| u.get("id"))
         .and_then(|v| v.as_str())
         != Some(account.id.as_str())
     {
+        if let Some(c) = cache.as_deref_mut() {
+            c.invalidate();
+        }
         return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
     }
 
     let client = config.client();
-    let now_sec = now_unix_ms() / 1000;
-    let exp_sec = session
-        .get("expires_at")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    let mut reachable = true;
-    if exp_sec > 0 && exp_sec <= now_sec + 90 {
-        if let Some(rt) = session
-            .get("refresh_token")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-        {
-            match client.refresh_token(&rt) {
-                Ok(refreshed) => {
-                    session = refreshed;
-                    let s_str = serde_json::to_string(&session).map_err(|e| e.to_string())?;
-                    trust_saved_session(Some(&s_str));
-                    let _ = store.set("session", &s_str);
-                    if let Some(c) = cache {
-                        c.update_session(s_str);
+    let now_ms = now_unix_ms();
+    let now_sec = now_ms / 1000;
+    if used_cached_session && session_needs_refresh(&session, now_sec) {
+        if let Some(disk_raw) = store.get("session")? {
+            if disk_raw != sess_raw {
+                if let Ok(disk_sess) = serde_json::from_str::<Value>(&disk_raw) {
+                    if disk_sess
+                        .get("user")
+                        .and_then(|u| u.get("id"))
+                        .and_then(|v| v.as_str())
+                        == Some(account.id.as_str())
+                    {
+                        sess_raw = disk_raw;
+                        session = disk_sess;
+                        trust_saved_session(Some(&sess_raw));
+                        let fresh_stamp = store.file_stamp();
+                        if let Some(c) = cache.as_deref_mut() {
+                            c.update_session(sess_raw, fresh_stamp);
+                        }
                     }
-                }
-                Err(e) if e.is_unreachable() => {
-                    reachable = false;
-                }
-                Err(_) => {
-                    return Err(
-                        "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
-                    );
                 }
             }
         }
     }
-
-    let access_token = session
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let mut reachable = true;
+    let access_token = match refresh_session_if_needed(&client, &session, now_ms, false) {
+        Ok(SessionRefreshOutcome::Valid(tok)) => tok,
+        Ok(SessionRefreshOutcome::Refreshed {
+            session: refreshed,
+            access_token: tok,
+        }) => {
+            session = refreshed;
+            let s_str = serde_json::to_string(&session).map_err(|e| e.to_string())?;
+            if let Some(c) = cache.as_deref_mut() {
+                c.update_session(s_str.clone(), None);
+            }
+            store.set("session", &s_str)?;
+            let new_stamp = store.file_stamp();
+            if let Some(c) = cache {
+                c.update_session(s_str, new_stamp);
+            }
+            tok
+        }
+        Err(RemoteError::Offline(_)) | Err(RemoteError::ServerUnavailable { .. }) => {
+            reachable = false;
+            session
+                .get("access_token")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
+        }
+        Err(_) => {
+            if let Some(c) = cache {
+                c.invalidate();
+            }
+            return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
+        }
+    };
     let session_user = session.get("user").cloned().unwrap_or(Value::Null);
 
     Ok(UnlockedSession {
@@ -398,5 +413,62 @@ mod tests {
         let err = sign_in(&tmp, &cfg, "a@example.com", "a very long test password").unwrap_err();
         let _ = fs::remove_dir_all(&tmp);
         assert!(err.contains("Too many requests"));
+    }
+
+    #[test]
+    fn cached_unlock_reloads_expiring_session_from_store_instead_of_replaying_refresh_token() {
+        let (cfg, seen) = mock_server(|_method, path| {
+            if path.contains("refresh_token") {
+                return (400, json!({ "error": "invalid_grant" }).to_string());
+            }
+            (200, "{}".to_string())
+        });
+        let tmp = std::env::temp_dir().join(format!("noticas-cli-cache-race-{}", now_unix_ms()));
+        ensure_private_dir(&tmp).unwrap();
+        let uid = "11111111-1111-4111-8111-111111111111";
+        let acc = AccountMeta {
+            id: uid.to_string(),
+            email: "a@example.com".to_string(),
+            secrets: "file".to_string(),
+            supabase_url: cfg.supabase_url.clone(),
+        };
+        write_private_file(&tmp.join("account.json"), &serde_json::to_string(&acc).unwrap()).unwrap();
+        let store = SecretStore::new(&tmp, SecretBackend::File);
+        store.set("workspace-key", &base64url(&[7u8; 32])).unwrap();
+        let now_sec = now_unix_ms() / 1000;
+        let expiring = json!({
+            "access_token": "tok-old",
+            "refresh_token": "rt-consumed",
+            "expires_at": now_sec + 30,
+            "user": { "id": uid }
+        })
+        .to_string();
+        let refreshed_by_peer = json!({
+            "access_token": "tok-peer",
+            "refresh_token": "rt-fresh",
+            "expires_at": now_sec + 3600,
+            "user": { "id": uid }
+        })
+        .to_string();
+        store.set("session", &refreshed_by_peer).unwrap();
+
+        // Simulate cache holding `expiring` even with matching file_stamp (e.g. keyring or same-tick write)
+        let mut cache = UnlockedSecretsCache::default();
+        cache.store(
+            uid,
+            &cfg.supabase_url,
+            SecretBackend::File,
+            store.file_stamp(),
+            [7u8; 32],
+            expiring,
+        );
+
+        let unlocked = unlock_and_refresh_session_cached(&tmp, &cfg, Some(&mut cache)).unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+        assert_eq!(unlocked.access_token, "tok-peer");
+        assert!(
+            !seen.lock().unwrap().iter().any(|r| r.contains("refresh_token")),
+            "must adopt peer-refreshed session without replaying consumed refresh_token"
+        );
     }
 }

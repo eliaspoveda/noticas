@@ -9,7 +9,7 @@ mod supabase;
 use crate::account::{open_workspace, open_workspace_with_options, read_account, sign_in, sign_out, OpenOptions};
 use crate::commands::{execute, ExecContext};
 use crate::files::{
-    ensure_private_dir, home_folder, read_scope_config, write_private_bytes, write_scope_config,
+    ensure_private_dir, home_folder, read_scope_config, write_output_bytes, write_scope_config,
     FolderLock,
 };
 use crate::format::{format_json, help_text, pick, short_ids, short_of};
@@ -164,7 +164,6 @@ fn run(argv: &[String]) -> Result<(), String> {
 
     ensure_private_dir(&folder)?;
     let config = ServerConfig::from_env()?;
-    let _lock = FolderLock::acquire(&folder, 60_000)?;
 
     match argv[0].as_str() {
         "login" => {
@@ -196,6 +195,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                 let pw = input.split('\n').next().unwrap_or("").trim_end_matches('\r').to_string();
                 (em, pw)
             };
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let (acc, key_kept_in) = sign_in(&folder, &config, &email, &password)?;
             print_json(&json!({
                 "signedIn": acc.email,
@@ -205,11 +205,13 @@ fn run(argv: &[String]) -> Result<(), String> {
             Ok(())
         }
         "logout" => {
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let out = sign_out(&folder, &config);
             print_json(&json!({ "signedOut": out }));
             Ok(())
         }
         "status" => {
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let Some(acc) = read_account(&folder) else {
                 print_json(&json!({ "signedIn": false, "folder": folder.to_string_lossy() }));
                 return Ok(());
@@ -276,6 +278,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             Ok(())
         }
         "sync" if argv.len() == 1 => {
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let opened = open_workspace(&folder, &config)?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
@@ -295,12 +298,13 @@ fn run(argv: &[String]) -> Result<(), String> {
                     _ => return Err("Usage: noticas scope [set <category>... | all | shared on | shared off]".to_string()),
                 }
             }
-            let opened = open_for_scope(&folder, &config)?;
+            let mut lock = Some(FolderLock::acquire(&folder, 60_000)?);
+            let mut opened = open_for_scope(&folder, &config)?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
             let mut scope = read_scope_config(&folder);
-            let scount = opened.shared_lists_count();
+            let mut scount = opened.shared_lists_count();
 
             if let Some(first) = rest.first().map(|s| s.as_str()) {
                 match first {
@@ -347,17 +351,24 @@ fn run(argv: &[String]) -> Result<(), String> {
                                  stay in the Noticas app.\n\
                                  Type yes to turn this on: "
                             );
+                            drop(lock.take());
                             let answer = prompt_tty(&prompt, false)?;
                             if answer.trim().to_lowercase() != "yes" {
                                 return Err("Shared lists stay off.".to_string());
                             }
+                            let _reacquired = FolderLock::acquire(&folder, 60_000)?;
+                            scope = read_scope_config(&folder);
                             scope.shared_lists = true;
                             write_scope_config(&folder, &scope)?;
+                            opened = open_for_scope(&folder, &config)?;
+                            scount = opened.shared_lists_count();
+                            lock = Some(_reacquired);
                         }
                     }
                     _ => {}
                 }
             }
+            let _keep_lock = lock;
 
             let vis_ws = opened.visible_workspace(&folder);
             let ids = short_ids(&vis_ws);
@@ -404,6 +415,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             if (restoring && rest.len() != 2) || (!restoring && rest.len() > 1) {
                 return Err("Usage: noticas backup [<file>] | noticas backup restore <file>".to_string());
             }
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let mut opened = open_workspace(&folder, &config)?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
@@ -500,7 +512,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                         .unwrap_or_else(|_| PathBuf::from("."))
                         .join(format!("noticas-backup-{y:04}-{m:02}-{d:02}.{ext}"))
                 };
-                write_private_bytes(&out_path, &backup.bytes)?;
+                write_output_bytes(&out_path, &backup.bytes)?;
                 let mut obj = Map::new();
                 obj.insert("saved".to_string(), Value::String(out_path.to_string_lossy().into_owned()));
                 if backup.zip {
@@ -543,16 +555,18 @@ fn run(argv: &[String]) -> Result<(), String> {
             if pos.is_empty() || pos.len() > 2 {
                 return Err("Usage: noticas image <task or note> [<image>] [--out <folder>]".to_string());
             }
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let opened = open_for_scope(&folder, &config)?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
+            let scope = read_scope_config(&folder);
             let vis = opened.visible_workspace(&folder);
             let ids = short_ids(&vis);
+            let vis_cats = crate::commands::visible_categories(&vis, &scope.categories);
             type ItemImages = (String, (Option<String>, Vec<noticas_core::seeded::ImageRef>));
-            let items: Vec<ItemImages> = vis
-                .categories
-                .iter()
+            let items: Vec<ItemImages> = vis_cats
+                .into_iter()
                 .flat_map(|c| {
                     c.lists.iter().flat_map(|l| {
                         l.tasks.iter().map(move |t| {
@@ -577,10 +591,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                 imgs.iter().collect()
             };
             let dest = match out_dir {
-                Some(d) => {
-                    ensure_private_dir(&d)?;
-                    d
-                }
+                Some(d) => d,
                 None => {
                     let d = std::env::temp_dir().join(format!("noticas-images-{}", &random_uuid()[..8]));
                     ensure_private_dir(&d)?;
@@ -595,7 +606,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                     Some(bytes) => {
                         let short_img = &img.id[..img.id.len().min(8)];
                         let file_path = dest.join(format!("{short_tid}-{short_img}.jpg"));
-                        write_private_bytes(&file_path, &bytes)?;
+                        write_output_bytes(&file_path, &bytes)?;
                         saved.push(json!({
                             "id": short_img,
                             "file": file_path.to_string_lossy(),
@@ -629,6 +640,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                 .ok()
                 .filter(|v: &Vec<Vec<String>>| !v.is_empty() && v.iter().all(|l| !l.is_empty()))
                 .ok_or("Standard input must be a JSON array of commands, each an array of words, such as [[\"task\",\"done\",\"1a2b3c4d\"]].")?;
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let mut opened = open_workspace(&folder, &config)?;
             if !opened.synced {
                 eprintln!("noticas: Noticas could not be reached. This is the copy saved on this computer.");
@@ -679,6 +691,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => {
+            let _lock = FolderLock::acquire(&folder, 60_000)?;
             let mut opened = if is_read_only_command(argv) {
                 open_for_scope(&folder, &config)?
             } else {

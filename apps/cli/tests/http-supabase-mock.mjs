@@ -111,6 +111,7 @@ export async function startSimpleServer(t, email = 'someone@noticas.test', passw
   const cloud = {
     email, password, credentials, user,
     row: null, offline: false, schedules: [], beforeUpdate: null, files: new Map(), url: '',
+    validTokens: null, onRefresh: null, refreshCalls: [],
   };
 
   const srv = createServer(async (req, res) => {
@@ -127,6 +128,14 @@ export async function startSimpleServer(t, email = 'someone@noticas.test', passw
       // Auth
       if (req.method === 'POST' && path === '/auth/v1/token') {
         const payload = JSON.parse(bodyStr || '{}');
+        if (parsed.searchParams.get('grant_type') === 'refresh_token') {
+          cloud.refreshCalls.push(payload.refresh_token);
+          if (cloud.onRefresh) {
+            const custom = await cloud.onRefresh(payload.refresh_token);
+            return sendJson(res, custom.status, custom.body);
+          }
+          return sendJson(res, 200, { access_token: 'token-refreshed', refresh_token: 'refresh-2', expires_at: Math.floor(Date.now() / 1000) + 3600, user });
+        }
         if (payload.email !== email || payload.password !== credentials.password) {
           return sendJson(res, 400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
         }
@@ -134,6 +143,14 @@ export async function startSimpleServer(t, email = 'someone@noticas.test', passw
       }
       if (req.method === 'POST' && path === '/auth/v1/logout') {
         return sendJson(res, 200, {});
+      }
+
+      if (cloud.validTokens) {
+        const auth = req.headers.authorization || '';
+        const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+        if (!cloud.validTokens.has(tok)) {
+          return sendJson(res, 401, { code: 'PGRST301', message: 'JWT expired' });
+        }
       }
 
       // Workspace REST table

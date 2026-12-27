@@ -11,7 +11,7 @@ import { captureListTabs, listFadeDuration, listSlideTiming, reduce, slideListTa
 import { stripElementIds } from './category-fade.js';
 import { captureListScroll, restoreListScroll } from './list-scroll.js';
 import { playSound } from './sounds.js';
-import { ease } from './motion.js';
+import { ease, easeMove } from './motion.js';
 
 const LIST_GAP_DURATION = 160;
 const LIST_ACTIONS = new Set([
@@ -298,15 +298,15 @@ export function createBoardDispatcher(deps) {
           if (el === restored) continue;
           const old = before.get(layoutId(el)), rect = el.getBoundingClientRect();
           if (sortingTasks && (!old?.height || !rect.height)) continue;
-          if (!old) animations.push(el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 }));
+          if (!old) animations.push(el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200, easing: ease }));
           else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
             { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
             { transform: 'translate(0,0)' },
           ], animateListSlide
             ? listSlideTiming
             : sortingTasks
-              ? { duration: Math.min(720, 520 + Math.abs(old.top - rect.top) * .35),
-                delay: Math.min(72, index * 9), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' }
+              ? { duration: Math.min(420, 320 + Math.abs(old.top - rect.top) * .2),
+                delay: Math.min(48, index * 6), easing: easeMove, fill: 'backwards' }
               : action.type === 'task.delete' ? taskDeleteSlide
               : { duration: 200, easing: ease }));
         }

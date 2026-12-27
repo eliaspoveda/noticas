@@ -103,15 +103,16 @@ function animateAccountPanelNavigation(dialog, direction, outgoing) {
   const width = `${content.getBoundingClientRect().width}px`;
   const slide = direction === 'back' ? -30 : 30;
   const timing = { duration: 260, easing: 'cubic-bezier(.2,.75,.25,1)' };
-  // The old page slides away and is gone before the new one slides in, so the two pages never show through each other:
-  // this is the share of the motion the old page takes to leave, and the new page waits.
-  const handoff = .35;
+  // The old page slides away while the new page enters right as it clears, with a slight overlap so the blade never
+  // flashes blank mid-transition.
+  const exitEnd = .38;
+  const enterStart = .26;
   const enter = `${slide}px 0`;
   const motion = [content.animate(outgoing ? [
     { width, opacity: 0, translate: enter },
-    { width, opacity: 0, translate: enter, offset: handoff, easing: 'cubic-bezier(.2,.75,.25,1)' },
+    { width, opacity: 0, translate: enter, offset: enterStart, easing: 'cubic-bezier(.2,.75,.25,1)' },
     { width, opacity: 1, translate: 'none' },
-  ] : { width: [width, width], opacity: [.55, 1], translate: [enter, 'none'] }, outgoing ? { ...timing, easing: 'linear' } : timing)];
+  ] : { width: [width, width], opacity: [0, 1], translate: [enter, 'none'] }, outgoing ? { ...timing, easing: 'linear' } : timing)];
   if (outgoing) {
     const { layer, opacity, scrollTop, scrollLeft } = outgoing;
     dialog.append(layer);
@@ -119,7 +120,7 @@ function animateAccountPanelNavigation(dialog, direction, outgoing) {
     const exit = `${-slide}px 0`;
     const fade = layer.animate([
       { opacity, translate: 'none', easing: easeExit },
-      { opacity: 0, translate: exit, offset: handoff },
+      { opacity: 0, translate: exit, offset: exitEnd },
       { opacity: 0, translate: exit },
     ], { ...timing, easing: 'linear', fill: 'forwards' });
     fade.onfinish = () => layer.remove();

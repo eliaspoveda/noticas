@@ -428,11 +428,14 @@ final class ShareListDialog {
         row.setBackground(bg);
         if (highlighted && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             android.animation.ValueAnimator blink = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            blink.setDuration(480);
+            blink.setDuration(420);
+            int baseAlpha = android.graphics.Color.alpha(p.hoverHighlight);
+            int rgb = p.hoverHighlight & 0x00ffffff;
             blink.addUpdateListener(a -> {
                 float f = (float) a.getAnimatedValue();
-                boolean litNow = (f >= .25f && f < .50f) || f >= .75f;
-                fillLayer.setColor(litNow ? p.hoverHighlight : 0);
+                // Smooth double pulse (1 -> 0 -> 1 -> 0 -> 1) matching opened-blink in base.css.
+                float strength = (float) (0.5 + 0.5 * Math.cos(f * 4.0 * Math.PI));
+                fillLayer.setColor((Math.round(baseAlpha * strength) << 24) | rgb);
             });
             row.post(blink::start);
         }

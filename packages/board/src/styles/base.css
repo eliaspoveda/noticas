@@ -3,7 +3,7 @@
    highlight twice to say it opened. */
 @keyframes fade-in { from { opacity:0 } }
 @keyframes rise-in { from { opacity:0; translate:0 6px } }
-@keyframes opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
+@keyframes opened-blink { 0%,50%,100% { background-color:var(--hover-highlight) } 22%,72% { background-color:transparent } }
 html,body { overscroll-behavior-y:none }
 body { margin:0 }
 button,input,textarea { font:inherit }

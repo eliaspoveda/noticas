@@ -156,8 +156,10 @@ final class TaskCheckboxView extends View {
     private static final float[] COMPLETE_STOPS = {0f, .09f, .34f, .64f, 1f};
     private static final float[] COMPLETE_SCALE = {1f, .86f, 1.13f, .98f, 1f};
     private static final float[] COMPLETE_RING = {1f, 1f, .4f, .15f, 0f};
-    private static final float[] UNCOMPLETE_STOPS = {0f, .58f, 1f};
-    private static final float[] UNCOMPLETE_SCALE = {1.04f, .94f, 1f};
+    private static final float[] UNCOMPLETE_STOPS = {0f, .45f, 1f};
+    private static final float[] UNCOMPLETE_SCALE = {1f, .92f, 1f};
+    private static final float[] SPARK_STOPS = {0f, .28f, 1f};
+    private static final float[] SPARK_SCALE = {.82f, 1.08f, 1.2f};
     private static final float[][] SPECKS = {{4.4f, 8.3f, 2f}, {21.5f, 3.3f, 2.4f}, {27.4f, 21f, 1.6f}};
     private final PathMeasure pathMeasure = new PathMeasure();
 
@@ -186,7 +188,7 @@ final class TaskCheckboxView extends View {
         } else if (moving) {
             float f = clamp01(elapsed / 340f);
             scale = track(f, UNCOMPLETE_STOPS, UNCOMPLETE_SCALE);
-            ringAlpha = f < .58f ? EASE.getInterpolation(f / .58f) : 1f;
+            ringAlpha = f < .45f ? EASE.getInterpolation(f / .45f) : 1f;
             tickProgress = 1f - EASE_OUT.getInterpolation(clamp01(elapsed / 200f));
         }
 
@@ -238,8 +240,7 @@ final class TaskCheckboxView extends View {
             // check-sparks: three square specks in a 32dp box, from 34ms over 360ms.
             float k = (elapsed - RELEASE) / 360f;
             if (k >= 0f && k <= 1f) {
-                float e = EASE.getInterpolation(k);
-                float ks = .72f + (1.38f - .72f) * e;
+                float ks = track(k, SPARK_STOPS, SPARK_SCALE);
                 float a = k < .28f ? .85f * (k / .28f) : .85f * (1f - (k - .28f) / .72f);
                 sparkPaint.setAlpha(Math.round(255 * Math.max(0f, a)));
                 float box = 32f * density;

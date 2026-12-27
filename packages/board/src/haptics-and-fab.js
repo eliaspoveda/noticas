@@ -1,7 +1,7 @@
 // Live-region announcements, haptics pulses, mobile FAB spring press animation, and paste-truncation notices.
 import { phrases as p } from './text.js';
 import {
-  ease, prefersReducedMotion, pressDownDuration, pressElement, pressOvershoot, pressReleaseDuration, pressScale, pulseOut,
+  ease, easeMove, prefersReducedMotion, pressDownDuration, pressElement, pressOvershoot, pressReleaseDuration, pressScale, pulseOut,
 } from './motion.js';
 
 const TAPPABLE_SELECTOR = 'button:not(:disabled),[role="button"],[role="tab"],[role="menuitem"],[role="option"],summary,a[href],label:has(input:not(:disabled))';
@@ -103,7 +103,7 @@ export function createHapticsAndFab({
     if (!el || typeof el.animate !== 'function' || prefersReducedMotion()) return;
     const anim = el.animate([
       { transform: from && from !== 'none' ? from : `scale(${pressScale})`, easing: ease },
-      { transform: `scale(${pressOvershoot})`, offset: 0.55, easing: ease },
+      { transform: `scale(${pressOvershoot})`, offset: 0.55, easing: easeMove },
       { transform: 'scale(1)' },
     ], { duration: pressReleaseDuration });
     fabPress = anim;

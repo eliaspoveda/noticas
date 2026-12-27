@@ -758,6 +758,7 @@ export function createInlineEditing({
         card.classList.toggle('is-note', noteMode);
         titleInput.required = !startedAsNote && !noteMode;
         if (noteMode) clearError();
+        resizeTaskInput(titleInput);
         showCheckboxTool(checkboxTool, !noteMode);
         if (!narrow.matches) {
           if (!noteMode && !subtaskEditor) {

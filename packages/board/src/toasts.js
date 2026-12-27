@@ -2,7 +2,7 @@ import { uid } from './core.js';
 import { keyboardFocus } from './focus.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton } from './view.js';
-import { ease } from './motion.js';
+import { ease, easeExit } from './motion.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
@@ -151,7 +151,10 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     // Continue from the on-screen opacity and free the grid slot immediately.
     element.getAnimations().forEach(animation => animation.cancel());
     placeOutgoingSurface(element, bounds, 'toast-outgoing', anchor);
-    const fade = element.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-out', fill: 'forwards' });
+    const fade = element.animate(
+      { opacity: [opacity, 0], transform: ['none', 'translateY(4px) scale(.97)'] },
+      { duration: 160, easing: easeExit, fill: 'forwards' },
+    );
     const remove = () => element.remove();
     fade.finished.then(remove, remove);
   }

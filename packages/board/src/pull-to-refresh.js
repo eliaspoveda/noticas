@@ -64,17 +64,31 @@ export function attachPullToRefresh(root, {
   let pull = null;
   let refreshing = false;
   let disposed = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let progressResetTimer;
 
-  const resetIndicator = () => {
-    indicator.classList.remove('is-pulling', 'is-ready');
-    indicator.style.removeProperty('--pull-y');
+  const clearProgress = () => {
+    clearTimeout(progressResetTimer);
+    progressResetTimer = undefined;
     indicator.style.removeProperty('--pull-progress');
+  };
+
+  const retractIndicator = () => {
+    indicator.classList.remove('is-pulling', 'is-ready', 'is-refreshing');
+    indicator.style.removeProperty('--pull-y');
+    clearTimeout(progressResetTimer);
+    if (reducedMotion()) {
+      indicator.style.removeProperty('--pull-progress');
+    } else {
+      // Keep the arc drawn while the badge slides back up and fades out over 200ms, instead of emptying on frame 1.
+      progressResetTimer = setTimeout(clearProgress, 220);
+    }
   };
 
   const cancelPull = () => {
     const wasActive = Boolean(pull?.active);
     pull = null;
-    if (wasActive && !refreshing) resetIndicator();
+    if (wasActive && !refreshing) retractIndicator();
   };
 
   root.addEventListener('touchstart', event => {
@@ -102,6 +116,8 @@ export function attachPullToRefresh(root, {
       }
       pull.active = true;
       pull.startY = touch.clientY;
+      clearTimeout(progressResetTimer);
+      progressResetTimer = undefined;
       if (originTop) indicator.style.setProperty('--pull-origin', `${Math.max(0, Math.round(originTop()))}px`);
       indicator.classList.add('is-pulling');
     } else if (!canStart(event.target)) {
@@ -128,8 +144,7 @@ export function attachPullToRefresh(root, {
     if (!ended.active) return;
     indicator.classList.remove('is-pulling', 'is-ready');
     if (event.type !== 'touchend' || !ended.ready) {
-      indicator.style.removeProperty('--pull-y');
-      indicator.style.removeProperty('--pull-progress');
+      retractIndicator();
       return;
     }
     refreshing = true;
@@ -142,9 +157,7 @@ export function attachPullToRefresh(root, {
     Promise.allSettled([refreshTask, minWait]).finally(() => {
       refreshing = false;
       if (disposed) return;
-      indicator.classList.remove('is-refreshing');
-      indicator.style.removeProperty('--pull-y');
-      indicator.style.removeProperty('--pull-progress');
+      retractIndicator();
     });
   };
 
@@ -153,6 +166,7 @@ export function attachPullToRefresh(root, {
 
   return () => {
     disposed = true;
+    clearTimeout(progressResetTimer);
     controller.abort();
     indicator.remove();
   };

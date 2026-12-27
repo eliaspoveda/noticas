@@ -21,7 +21,7 @@ import { blinkCategory } from './category-carry.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, playSound } from './sounds.js';
 import {
   animateTaskStatusTransition, celebrateClearedListOnBoard, createActivePulseTracker, reduce,
-  slideTaskRows, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap,
+  slideTaskRows, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide,
 } from './board-motion.js';
 import {
   animateTurnedPage, captureConvertingCard, conversionTiming, morphConvertedCard, turnedPagePlaces,
@@ -969,16 +969,19 @@ export function createTaskAndNoteOps(deps) {
     const notes = items.filter(({ task }) => isNote(task)).length;
     const message = p.itemsDeleted(items.length, notes, items.length - notes);
     const banner = { message, undoAction: 'undo', deletedIds: items.map(({ task }) => task.id) };
+    const listIds = [...new Set(items.map(({ list }) => list.id))];
     const remove = () => {
       let removed = 0;
-      undoHistory.batch('Delete items', () => {
-        for (const { list, task } of items) {
-          if (dispatch({ type: 'task.delete', listId: list.id, taskId: task.id }, { render: false })) removed++;
-        }
-      });
-      if (removed) banner.historyToken = undoHistory.lastToken();
-      selection.clearSelection();
-      renderApp();
+      slideTaskRows(app, listIds, () => {
+        undoHistory.batch('Delete items', () => {
+          for (const { list, task } of items) {
+            if (dispatch({ type: 'task.delete', listId: list.id, taskId: task.id }, { render: false })) removed++;
+          }
+        });
+        if (removed) banner.historyToken = undoHistory.lastToken();
+        selection.clearSelection();
+        renderApp();
+      }, taskDeleteSlide);
       if (!removed) return;
       toasts.stage(banner);
       toasts.reveal(banner);

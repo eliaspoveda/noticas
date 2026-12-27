@@ -442,17 +442,18 @@ final class SettingsAndScreens {
 
         if (direction != 0) {
             float slide = UiStyle.dp(ctx, 30) * direction;
-            long handoff = Math.round(260 * 0.35);
+            long exitMs = Math.round(260 * 0.38);
+            long enterDelay = Math.round(260 * 0.26);
             if (outgoing != null) {
                 outgoing.setEnabled(false);
                 outgoing.animate().cancel();
-                outgoing.animate().alpha(0f).translationX(-slide).setDuration(handoff).setInterpolator(EASE_EXIT)
+                outgoing.animate().alpha(0f).translationX(-slide).setDuration(exitMs).setInterpolator(EASE_EXIT)
                         .withEndAction(() -> container.removeView(outgoing)).start();
             }
             view.setAlpha(0f);
             view.setTranslationX(slide);
-            view.animate().alpha(1f).translationX(0f).setStartDelay(outgoing != null ? handoff : 0)
-                    .setDuration(outgoing != null ? 260 - handoff : 260).setInterpolator(PAGE_EASE).start();
+            view.animate().alpha(1f).translationX(0f).setStartDelay(outgoing != null ? enterDelay : 0)
+                    .setDuration(outgoing != null ? 260 - enterDelay : 260).setInterpolator(PAGE_EASE).start();
         }
     }
 

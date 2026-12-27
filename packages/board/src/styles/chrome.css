@@ -438,10 +438,6 @@
     .list-body:is(.completed-expanding,.completed-collapsing) input.list-scrollbar:not([hidden]) { pointer-events:none }
   }
 }
-@media(any-pointer:coarse) {
-  /* Let a downward pull at the top of a list reach the browser's refresh gesture. */
-  .list-body { overscroll-behavior-y:auto }
-}
 @media(pointer:coarse) {
   :root { --list-header-touch:auto }
 }

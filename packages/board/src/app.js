@@ -10,6 +10,7 @@ import { handlePopoverMenuKey, positionFullScreenDialog } from './dialogs.js';
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
+import { attachPullToRefresh } from './pull-to-refresh.js';
 import {
   captureListScroll, observeHoverScrollbars, observeListPadding, prepareCompletedToggle, restoreListScroll,
   syncCompletedToggle, updateBoardScroll, updateListScroll,
@@ -848,8 +849,8 @@ renderApp();
 if (loaded?.fresh) persistence.persist();
 overlayHistory.attach();
 
-async function refreshAndroidWorkspace() {
-  pulse('threshold');
+async function refreshWorkspace({ haptic = false } = {}) {
+  if (haptic) pulse('threshold');
   if (!sync || !store.canApplySync()) return;
   announce(t.refreshingLists);
   await sync.refresh();
@@ -897,12 +898,15 @@ if (sync) {
     isHidden: () => document.hidden,
     onConnectedChange: connected => { if (connected) disconnectedPollStep = 0; schedulePoll(); },
   });
+  let disposePullToRefresh = null;
   account.closeWorkspace = () => {
     workspaceClosed = true;
     saveOpenEdits();
     clearTimeout(pollTimer);
     pollTimer = null;
     store.clearTimers();
+    disposePullToRefresh?.();
+    disposePullToRefresh = null;
     banners.dispose();
     overlayHistory.dispose();
     haptics.dispose();
@@ -925,12 +929,21 @@ if (sync) {
   store.appStarted = true;
   if (shared.behind || store.state !== shared.board()) shareInvites.sharedListsChanged();
   shareInvites.startSharing();
-  android?.readyForRefresh((x, y) => {
+  const canRefreshTarget = target => {
     if (!store.canApplySync() || searchScreen.open || (window.visualViewport?.scale ?? 1) !== 1) return false;
-    const target = document.elementFromPoint(x, y);
-    if (!target?.closest('#app') || target.closest('textarea,input:not([type="checkbox"]),[contenteditable]')) return false;
+    if (!(target instanceof Element) || !target.closest('#app')
+        || target.closest('textarea,input:not([type="checkbox"]),[contenteditable],.category-bar,.add-task-fab,.list-tabs')) return false;
     return (target.closest('.list-body')?.scrollTop ?? 0) < 1;
-  }, refreshAndroidWorkspace);
+  };
+  android?.readyForRefresh((x, y) => canRefreshTarget(document.elementFromPoint(x, y)), () => refreshWorkspace({ haptic: true }));
+  if (!isAndroid) {
+    disposePullToRefresh = attachPullToRefresh(app, {
+      canStart: canRefreshTarget,
+      onThreshold: () => pulse('threshold'),
+      onRefresh: () => refreshWorkspace(),
+      reducedMotion: () => reduce.matches,
+    });
+  }
   for (const event of ['online', 'offline']) window.addEventListener(event, () => {
     banners.refreshSyncStatus();
     syncAuthRefresh();

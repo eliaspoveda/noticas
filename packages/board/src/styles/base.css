@@ -4,6 +4,7 @@
 @keyframes fade-in { from { opacity:0 } }
 @keyframes rise-in { from { opacity:0; translate:0 6px } }
 @keyframes opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
+html,body { overscroll-behavior-y:none }
 body { margin:0 }
 button,input,textarea { font:inherit }
 /* Android's WebView flashes its own tint over whatever is tapped: a button, a Settings switch's label, or a note's card,

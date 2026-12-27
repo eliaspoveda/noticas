@@ -590,6 +590,39 @@ button.note-screen-list>span {
 @media (prefers-reduced-motion:reduce) {
   #sync-progress::before,#sync-progress.active::before { width:100%; transform:none; animation:none; opacity:.5 }
 }
+.pull-refresh {
+  position:fixed; z-index:var(--layer-toast); top:env(safe-area-inset-top,0px); left:50%;
+  display:grid; place-items:center; width:38px; height:38px; border-radius:50%;
+  background:var(--panel-fill); color:var(--accent-text);
+  box-shadow:0 2px 10px rgb(0 0 0 / 22%),0 0 0 1px var(--panel-line);
+  pointer-events:none; opacity:0;
+  transform:translate(-50%,calc(-100% - 12px)) scale(.82);
+  transition:transform var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
+}
+.pull-refresh>svg {
+  width:20px; height:20px;
+  transform:rotate(calc(-90deg + 270deg * var(--pull-progress,0)))
+}
+.pull-refresh circle {
+  stroke-dasharray:44;
+  stroke-dashoffset:calc(44 - 33 * var(--pull-progress,0))
+}
+.pull-refresh.is-pulling {
+  transition:none;
+  opacity:min(1,calc(var(--pull-progress,0) * 1.4));
+  transform:translate(-50%,calc(var(--pull-y,0px) - 24px)) scale(calc(.82 + .18 * var(--pull-progress,0)))
+}
+.pull-refresh.is-refreshing {
+  opacity:1;
+  transform:translate(-50%,calc(var(--pull-y,52px) - 24px)) scale(1)
+}
+.pull-refresh.is-refreshing>svg { animation:pull-refresh-spin .8s linear infinite }
+.pull-refresh.is-refreshing circle { stroke-dashoffset:11 }
+@keyframes pull-refresh-spin { from { transform:rotate(180deg) } to { transform:rotate(540deg) } }
+@media (prefers-reduced-motion:reduce) {
+  .pull-refresh { transition:opacity var(--duration-fast) ease }
+  .pull-refresh.is-refreshing>svg { animation:none }
+}
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
 #category-manager:not(.account-panel-dialog)[open] { animation-name:fade-in }

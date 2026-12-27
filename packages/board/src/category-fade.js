@@ -4,7 +4,7 @@
 // frames of the fade are lost to DOM replacement or paint.
 import { categoryFadeInTiming, categoryFadeOutTiming } from './board-motion.js';
 
-function stripElementIds(element) {
+export function stripElementIds(element) {
   element.removeAttribute('id');
   element.querySelectorAll?.('[id]').forEach(child => child.removeAttribute('id'));
 }
@@ -89,6 +89,7 @@ export function createCategoryFade({
     const prevNav = previousListTabs?.closest('.list-navigation') ?? null;
     const prevNavBounds = prevNav?.getBoundingClientRect();
     const prevHasLists = Boolean(prevNav && prevNavBounds && prevNavBounds.width > 0 && prevNavBounds.height > 0);
+    /** @type {any} */
     let tabs = null;
     if (prevHasLists) {
       const isFullNav = !nextHasLists;
@@ -97,36 +98,38 @@ export function createCategoryFade({
       if (box) tabs = { element: source, bounds: box.bounds, opacity: box.opacity, scrollLeft: listTabsScroll, isFullNav };
     }
 
+    /** @type {any} */
     let title = null;
     const nav = doc.querySelector('.category-navigation');
     const navBounds = nav?.getBoundingClientRect();
-    const trigger = nav?.querySelector('.category-title-trigger');
-    const headingBox = visibleBox(doc.querySelector('#category-heading'), 1);
+    const trigger = /** @type {HTMLElement | null} */ (nav?.querySelector('.category-title-trigger') ?? null);
+    const headingBox = visibleBox(/** @type {HTMLElement | null} */ (doc.querySelector('#category-heading')), 1);
     if (nav && navBounds && navBounds.width > 0 && navBounds.height > 0 && trigger && headingBox) {
       const wrapper = doc.createElement('div');
       wrapper.className = 'category-navigation';
-      const triggerClone = trigger.cloneNode(true);
+      const triggerClone = /** @type {HTMLElement} */ (trigger.cloneNode(true));
       stripElementIds(triggerClone);
       triggerClone.style.width = `${trigger.getBoundingClientRect().width}px`;
-      const menuBtn = doc.querySelector('#category-menu');
+      const menuBtn = /** @type {HTMLElement | null} */ (doc.querySelector('#category-menu'));
       const menuVisible = Boolean(visibleBox(menuBtn, 1) && isCategoryMenuShown(menuBtn, doc));
       if (!menuVisible) triggerClone.querySelector('.category-menu-button')?.remove();
       wrapper.append(triggerClone);
-      const shareBtn = doc.querySelector('#category-share');
-      if (visibleBox(shareBtn)) {
-        const shareClone = shareBtn.cloneNode(true);
+      const shareBtn = /** @type {HTMLElement | null} */ (doc.querySelector('#category-share'));
+      if (shareBtn && visibleBox(shareBtn)) {
+        const shareClone = /** @type {HTMLElement} */ (shareBtn.cloneNode(true));
         stripElementIds(shareClone);
         wrapper.append(shareClone);
       }
       title = { element: wrapper, bounds: navBounds, opacity: headingBox.opacity };
     }
 
+    /** @type {any} */
     let fab = null;
     if (prevHasLists && !nextHasLists) {
-      const prevFab = panel?.querySelector(':scope > .add-task-fab');
+      const prevFab = /** @type {HTMLElement | null} */ (panel?.querySelector(':scope > .add-task-fab') ?? null);
       const fabBox = visibleBox(prevFab);
-      if (fabBox) {
-        const fabClone = prevFab.cloneNode(true);
+      if (prevFab && fabBox) {
+        const fabClone = /** @type {HTMLElement} */ (prevFab.cloneNode(true));
         stripElementIds(fabClone);
         fab = { element: fabClone, bounds: fabBox.bounds, opacity: fabBox.opacity };
       }
@@ -184,7 +187,7 @@ export function createCategoryFade({
       const fab = app.querySelector('.add-task-fab');
       if (fab && fab.getBoundingClientRect().width > 0) incoming.push(fab);
     }
-    for (const part of doc.querySelectorAll('#category-share,#category-heading,#category-menu')) {
+    for (const part of /** @type {NodeListOf<HTMLElement>} */ (doc.querySelectorAll('#category-share,#category-heading,#category-menu'))) {
       if (part.hidden) continue;
       const rect = part.getBoundingClientRect();
       if (part.id === 'category-heading' && (rect.width <= 1 || rect.height <= 1)) continue;

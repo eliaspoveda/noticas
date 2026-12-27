@@ -90,7 +90,7 @@ const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
  * the person's own lists hold, and `purgeable`: how much in Recently deleted they can delete for good. The page offers
  * to delete each.
  */
-export function storageSectionsHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
+function storageSectionsHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
   const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
   const imageShare = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
   return `<section class="storage-section">

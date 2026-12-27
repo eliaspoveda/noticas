@@ -378,6 +378,5 @@ export function createInlineDraft({
   return {
     addTask,
     getTaskDraftImages: () => taskDraftImages,
-    clearTaskDraftImages: () => { taskDraftImages = null; },
   };
 }

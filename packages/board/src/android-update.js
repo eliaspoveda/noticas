@@ -3,7 +3,7 @@ import { releaseUrl, versionCode } from './version.js';
 // The Android app learns of a newer release from the hosted site's record of the latest one on GitHub. It says so
 // quietly, since releases come often: a dot on About in Settings, and About links to the new APK. Only when sync
 // has paused for a newer Noticas does the warning offer the download too.
-export const androidReleaseOrigin = 'https://noticas.org';
+const androidReleaseOrigin = 'https://noticas.org';
 // It looks again after this long, or sooner when sync has paused for a newer Noticas.
 const routineGap = 6 * 60 * 60 * 1000;
 const urgentGap = 60 * 1000;

@@ -28,7 +28,7 @@ function randomSignUpPassword() {
 // email. Only the address and the kind of code are kept, never the password, and only while the code is valid.
 const pendingCodeKey = 'noticas.pending-email-code';
 export const emailCodeLifetime = 10 * 60 * 1000;
-export const resendCooldownSeconds = 30;
+const resendCooldownSeconds = 30;
 
 export function freshPendingCode(record, now = Date.now()) {
   if (!record || typeof record.email !== 'string' || !record.email || !['signup', 'recovery'].includes(record.type)) return null;

@@ -25,6 +25,7 @@ function bannerKey(banner) {
  * drawn for it, hidden. It isn't called when the banner went with the board itself.
  */
 export function createBannerMotion({ places, schedule = queueMicrotask, enter = () => {}, leave = () => {} }) {
+  /** @type {Array<{ key: string | null, banner: any }>} */
   const shown = places.map(() => ({ key: null, banner: null }));
   let pending = false;
 
@@ -40,9 +41,10 @@ export function createBannerMotion({ places, schedule = queueMicrotask, enter = 
         return;
       }
       // A banner that changed what it says slides in again in place; one that went slides out.
-      if (last.banner && last.banner.id !== banner?.id) {
-        const live = banners.find(element => element.id === last.banner.id);
-        if (live?.hidden) leave(last.banner, live);
+      const prevBanner = last.banner;
+      if (prevBanner && prevBanner.id !== banner?.id) {
+        const live = banners.find(element => element.id === prevBanner.id);
+        if (live?.hidden) leave(prevBanner, live);
       }
       shown[index] = { key, banner };
       if (!banner) return;

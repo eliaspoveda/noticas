@@ -40,7 +40,7 @@ function shownTheme({ mode, light, dark }) {
   return isDark(mode) ? dark : light;
 }
 
-export function themeAppearance() {
+function themeAppearance() {
   const background = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
   return { dark: isDark(choice.mode), background, palette: shownTheme(choice) };
 }

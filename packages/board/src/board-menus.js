@@ -1,0 +1,343 @@
+// Popover and context menus for categories, lists, tasks, notes, completed sections, and share-invite destinations.
+import {
+  archivedCategories, archivedLists, inSharedCategory, isArchivedCategory, isArchivedList,
+  isNote, isSharedCategory, isSharedList, shownCategories, sortOrderOf, taskChildren,
+} from './core.js';
+import { LISTS_PER_CATEGORY } from './category-delete.js';
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
+import { button } from './view.js';
+import { categoryIcon } from './category-icons.js';
+import { listMoveMenuHTML } from './list-picker.js';
+import { listWidthChoice, listWidthChoices } from './list-width.js';
+import { mountPopoverMenu } from './dialogs.js';
+import { reduce } from './board-motion.js';
+import { isOverdue } from './reminder-format.js';
+
+/**
+ * @param {{
+ *   doc?: Document,
+ *   narrow: MediaQueryList,
+ *   account: any,
+ *   store: any,
+ *   selection: any,
+ *   overlayHistory: any,
+ *   getShared: () => any,
+ *   getCategoryBar: () => any,
+ *   markOverdueMenuRows: (element: Element) => void,
+ *   compactCategories: () => boolean,
+ * }} deps
+ */
+export function createBoardMenus(deps) {
+  const {
+    doc = document,
+    narrow,
+    account,
+    store,
+    selection,
+    overlayHistory,
+    getShared,
+    getCategoryBar,
+    markOverdueMenuRows,
+    compactCategories,
+  } = deps;
+
+  /** @param {any} list */
+  const canTurnItems = list => Boolean(list) && !list.unavailable && !(isSharedList(list) && getShared()?.role(list.sharedId) === 'viewer');
+
+  /** @param {Element} trigger */
+  function taskMenuCard(trigger) {
+    return /** @type {HTMLElement | null} */ (trigger.matches('.task-title>[data-action="task.menu"]') ? trigger.closest('.task') : null);
+  }
+
+  function closeMenu(restoreFocus = true, { animate = true } = {}) {
+    if (!animate) store.menuExit?.cancel();
+    const { menu } = store;
+    if (!menu) return;
+    const { element, backdrop, trigger, collapsedTransform } = menu;
+    store.menu = null;
+    backdrop.remove();
+    if (!trigger.matches('summary')) trigger.setAttribute('aria-expanded', 'false');
+    taskMenuCard(trigger)?.classList.remove('task-menu-open');
+    element.inert = true;
+    if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (animate && !reduce.matches && element.isConnected) {
+      const style = getComputedStyle(element);
+      const start = { opacity: style.opacity, transform: style.transform };
+      element.getAnimations().forEach((/** @type {Animation} */ animation) => animation.cancel());
+      const exit = element.animate([start, { opacity: 0, transform: collapsedTransform }], {
+        duration: 105, easing: 'ease-in', fill: 'both',
+      });
+      store.menuExit = exit;
+      const remove = () => {
+        element.remove();
+        if (store.menuExit === exit) store.menuExit = null;
+      };
+      exit.finished.then(remove, remove);
+    } else element.remove();
+    overlayHistory.releaseOverlayHistory();
+  }
+
+  /** @param {any} list */
+  function canDeleteCompleted(list) {
+    return !list.unavailable && (!isSharedList(list) || list.shared.owner === account.id);
+  }
+
+  /**
+   * @param {any} list
+   * @param {string} attrs
+   */
+  function deleteCompletedButton(list, attrs) {
+    return button('list.delete-completed', t.deleteCompleted, 'trash', 'danger-text',
+      `${attrs} aria-haspopup="dialog"${list.tasks.some((/** @type {any} */ task) => task.done) ? '' : ' disabled'}`);
+  }
+
+  /**
+   * @param {string} kind
+   * @param {string | null} id
+   * @param {HTMLElement} trigger
+   * @param {{ x: number, y: number }} [point]
+   */
+  function showMenu(kind, id, trigger, point) {
+    const { state, menu: currentMenu } = store;
+    const shared = getShared();
+    const fromTab = trigger.matches('.category-tab');
+    const fromBar = trigger.id === 'category-bar-more';
+    const choosingCategory = kind === 'category-picker';
+    const acceptingShare = kind === 'share-accept';
+    if (!fromTab && currentMenu?.trigger === trigger && currentMenu.kind === kind) return closeMenu();
+    const batch = kind === 'task' ? selection.taskMenuBatch(taskMenuCard(trigger))
+      : kind === 'task-move' ? currentMenu?.batch ?? null : null;
+    if (kind === 'task' && !batch && taskMenuCard(trigger)) selection.clearSelection();
+    closeMenu(false, { animate: false });
+
+    const el = doc.createElement('div');
+    el.className = 'popover-menu';
+    el.setAttribute('role', 'menu');
+    const label = acceptingShare ? t.inviteAcceptTo
+      : choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
+      : fromTab ? p.menu(trigger.querySelector('.category-name')?.textContent ?? '')
+      : kind === 'task' ? (trigger.getAttribute('aria-label') ?? '') : kind === 'task-move' ? t.moveToList : 'List options';
+    el.setAttribute('aria-label', label);
+
+    const divider = '<div class="menu-divider" role="separator"></div>';
+    if (acceptingShare) {
+      el.classList.add('category-picker-menu');
+      const rows = store.destinationCategories(null).map((/** @type {any} */ cat) => button(
+        'shareInvite.accept-to', cat.name, categoryIcon(cat), '',
+        `role="menuitemradio" aria-checked="${cat.id === state.selectedId}" data-id="${e(cat.id)}"${cat.lists.length >= LISTS_PER_CATEGORY ? ' disabled' : ''}`,
+      )).join('');
+      el.innerHTML = `<div class="menu-section-label" role="presentation">${e(t.inviteAcceptTo)}</div>${rows}`;
+    } else if (choosingCategory) {
+      el.classList.add('category-picker-menu');
+      const showSelection = !id && compactCategories() && !fromBar;
+      const hidden = fromBar ? getCategoryBar()?.hiddenIds : null;
+      const destinations = (id ? store.destinationCategories(null) : shownCategories(state))
+        .filter((/** @type {any} */ cat) => showSelection || (cat.id !== state.selectedId && (id || hidden?.has(cat.id))));
+      const archivedCount = archivedCategories(state).length + archivedLists(state).length;
+      const rows = destinations.map((/** @type {any} */ cat) => {
+        const selected = showSelection && cat.id === state.selectedId;
+        const role = showSelection ? `role="menuitemradio" aria-checked="${selected}"` : 'role="menuitem"';
+        return button(id ? 'list.move-to-category' : 'category.select', cat.name, categoryIcon(cat), '',
+          `${role} data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`);
+      }).join('');
+      if (id) el.innerHTML = rows;
+      else {
+        const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
+        el.classList.add('menu-with-pinned');
+        el.innerHTML = '<div class="menu-pinned" role="none">'
+          + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs)
+          + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+          + (archivedCount ? button('category.archived', t.archivedCategories, 'archive', '', dialogAttrs) : '')
+          + (rows ? divider : '') + '</div>'
+          + (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '');
+        markOverdueMenuRows(el);
+      }
+    } else if (kind === 'task' && batch) {
+      const items = batch.map((/** @type {string} */ taskId) => store.locateTask(taskId)).filter(Boolean);
+      const notes = items.filter((/** @type {any} */ { task }) => isNote(task)).length;
+      const tasks = items.length - notes;
+      const sources = new Set(items.map((/** @type {any} */ { list }) => list.id));
+      const movable = items.every((/** @type {any} */ { task }) => !task.parentId)
+        && store.taskMoveGroups(sources.size === 1 ? [...sources][0] : null).length;
+      const allSelected = selection.selectedTaskIdsInOrder();
+      const allItems = allSelected.map((/** @type {string} */ taskId) => store.locateTask(taskId)).filter(Boolean);
+      const allNotes = allItems.filter((/** @type {any} */ { task }) => isNote(task)).length;
+      const allTasks = allItems.length - allNotes;
+      const turnable = allItems.length && allItems.every((/** @type {any} */ { list }) => canTurnItems(list));
+      const allSelectedSet = new Set(allSelected);
+      const hasDetachedSubtasks = allItems.some((/** @type {any} */ { list, task }) =>
+        !isNote(task) && taskChildren(list.tasks, task.id).some((/** @type {any} */ child) => !allSelectedSet.has(child.id)));
+      const checkboxActions = !turnable ? ''
+        : (allNotes ? button('task.menu-kind', t.addCheckboxes, 'checkbox', '', 'role="menuitem" data-kind="task"') : '')
+          + (allTasks ? button('task.menu-kind', t.removeCheckboxes, 'checkbox', '', `role="menuitem" data-kind="note"${hasDetachedSubtasks ? ' aria-haspopup="dialog"' : ''}`) : '');
+      el.setAttribute('aria-label', p.selectedItems(items.length, notes, tasks));
+      el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length, notes, tasks), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
+        + checkboxActions
+        + (movable || checkboxActions ? divider : '')
+        + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
+    } else if (kind === 'task') {
+      const card = taskMenuCard(trigger);
+      const note = trigger.closest('.note, #note-screen');
+      const item = card && card.dataset.listId && card.dataset.task
+        ? store.findTask(card.dataset.listId, card.dataset.task) : null;
+      const movable = item && !item.parentId && !trigger.closest('dialog') && card?.dataset.listId
+        && store.taskMoveGroups(card.dataset.listId).length;
+      const moveTo = movable ? button('task.menu-move', t.moveTo, 'move', '', 'role="menuitem" aria-haspopup="menu"') : '';
+      const list = item && card ? store.current()?.lists.find((/** @type {any} */ each) => each.id === card.dataset.listId) : null;
+      const turn = item && list && !trigger.closest('dialog') && canTurnItems(list)
+        ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '',
+          `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
+      const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
+      const itemActions = !item ? '' : reminderDone + moveTo + turn;
+      el.innerHTML = (itemActions ? itemActions + divider : '')
+        + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
+    } else if (kind === 'task-move') {
+      const card = taskMenuCard(trigger);
+      const sources = new Set(batch?.map((/** @type {string} */ taskId) => store.locateTask(taskId)?.list.id));
+      const groups = !card ? [] : batch ? store.taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
+        : store.taskMoveGroups(card.dataset.listId ?? null);
+      const batchItems = batch ? batch.map((/** @type {string} */ taskId) => store.locateTask(taskId)).filter(Boolean) : [];
+      const batchNotes = batchItems.filter((/** @type {any} */ { task }) => isNote(task)).length;
+      const title = batch ? p.moveTasksTo(batch.length, batchNotes, batchItems.length - batchNotes) : t.moveTo;
+      el.classList.add('task-move-menu');
+      el.innerHTML = listMoveMenuHTML(title, groups);
+    } else if (kind === 'completed') {
+      const list = store.current()?.lists.find((/** @type {any} */ entry) => entry.id === id);
+      el.setAttribute('aria-label', trigger.textContent?.trim() ?? '');
+      el.innerHTML = list ? deleteCompletedButton(list, `role="menuitem" data-id="${id}"`) : '';
+    } else if (id) {
+      const attrs = `role="menuitem" data-id="${id}"`;
+      const list = kind === 'list' ? store.current()?.lists.find((/** @type {any} */ entry) => entry.id === id) : null;
+      const isCategory = kind === 'category';
+      if (list) el.classList.add('list-sort-menu');
+      if (isCategory) el.classList.add('category-options-menu');
+      const sortOptions = list ? `<div class="menu-divider" role="separator"></div>
+        <div class="menu-section-label" role="presentation">Sort by</div>
+        <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name'], ['reminder', 'By reminder']].map(([order, orderLabel]) => {
+          const selected = sortOrderOf(list) === order;
+          return button('list.set-sort', orderLabel, 'check', '',
+            `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
+        }).join('')}</div>` : '';
+      const menuCategory = isCategory ? state.categories.find((/** @type {any} */ each) => each.id === id) : null;
+      const shareCategory = menuCategory && shared && account.id
+        ? button('category.share', isSharedCategory(menuCategory) ? t.sharing : t.shareCategory, 'people', '', `${attrs} aria-haspopup="dialog"`)
+          + (isSharedCategory(menuCategory) ? button('category.deleted-lists', t.categoryDeletedLists, 'trash', '', `${attrs} aria-haspopup="dialog"`) : '')
+        : '';
+      const listWidthOptions = menuCategory && !narrow.matches ? `<div class="list-width-setting"><div class="menu-divider" role="separator"></div>
+        <div class="menu-section-label" role="presentation">${t.listWidth}</div>
+        <div role="group" aria-label="${t.listWidth}">${listWidthChoices.map(choice => {
+          const selected = listWidthChoice(id) === choice;
+          return button('category.set-list-width', t.listWidths[choice], 'check', '',
+            `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-list-width="${choice}"`);
+        }).join('')}</div></div>` : '';
+      const sharedList = isSharedList(list) && !inSharedCategory(list);
+      const listOwner = !sharedList || list?.shared?.owner === account.id;
+      const sharedCat = menuCategory && isSharedCategory(menuCategory);
+      const catOwner = !sharedCat || menuCategory?.sharedCategory?.owner === account.id;
+      const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
+      const deleteLabel = sharedCat && !catOwner ? t.categoryLeaveMenu : `Delete ${kind}`;
+      const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, deleteLabel, 'trash', 'danger-text', attrs)
+        : shared ? button('list.leave', listOwner ? t.listLeave : t.listLeaveMenu, 'trash', 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
+      const archive = menuCategory
+        ? (isArchivedCategory(menuCategory) ? button('category.unarchive', t.unarchive, 'unarchive', '', attrs)
+          : shownCategories(state).filter((/** @type {any} */ cat) => !isArchivedCategory(cat)).length > 1 ? button('category.archive', t.archiveCategory, 'archive', '', attrs) : '')
+        : list && !isArchivedCategory(store.current())
+          ? (isArchivedList(list) ? button('list.unarchive', t.unarchive, 'unarchive', '', attrs)
+            : button('list.archive', t.archiveList, 'archive', '', attrs))
+          : '';
+      const listShareItem = list && shared && !list.unavailable
+        ? (inSharedCategory(list)
+          ? button('category.share', p.sharedWithCategory(store.current()?.name ?? t.sharedCategory), 'people', '', `role="menuitem" data-id="${store.current()?.id ?? ''}" aria-haspopup="dialog"`)
+          : button('list.share', sharedList ? t.sharing : t.shareList, 'people', '', `${attrs} aria-haspopup="dialog"`))
+        : '';
+      const manageCategoriesItem = menuCategory
+        ? button('category.manage', t.manageCategories, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
+        : '';
+      const manageListsItem = kind === 'list' && narrow.matches
+        ? button('list.manage', t.manageLists, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
+        : '';
+      el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? t.renameList : t.renameCategory, 'edit', '', attrs))
+        + archive + shareCategory + manageCategoriesItem
+        + listShareItem
+        + (kind === 'list' && store.destinationCategories(null).filter((/** @type {any} */ cat) => cat.id !== state.selectedId).length && compactCategories()
+          ? button('list.move-picker', t.moveToCategory, 'move', '', attrs) : '')
+        + manageListsItem
+        + sortOptions
+        + listWidthOptions
+        + (deletes ? divider + deletes : '');
+    }
+
+    const anchor = /** @type {HTMLElement} */ ((trigger.id === 'category-menu' && narrow.matches ? trigger.closest('.category-title-trigger') : null) || trigger);
+    const bottomInset = parseFloat(doc.documentElement.style.getPropertyValue('--android-bottom-inset')) || 0;
+    const heightCap = kind === 'task-move' ? Math.min(520, Math.round((innerHeight - bottomInset) * 0.65)) : Infinity;
+    const align = kind === 'list' ? 'center'
+      : fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? 'left'
+      : 'right';
+    const { backdrop, collapsedTransform } = mountPopoverMenu({
+      anchor, trigger, menu: el, point, align, heightCap, animate: !reduce.matches, onClose: () => closeMenu(),
+    });
+    store.menu = { element: el, backdrop, trigger, kind, point, collapsedTransform, batch };
+    taskMenuCard(trigger)?.classList.add('task-menu-open');
+    /** @type {HTMLElement | null} */ (el.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+    overlayHistory.trackOverlayHistory();
+  }
+
+  /** @param {Element} target */
+  function contextMenuTarget(target) {
+    const tab = /** @type {HTMLElement | null} */ (target.closest('.category-tab'));
+    if (tab) return { kind: 'category', id: tab.dataset.id ?? null, trigger: tab };
+    if (target.closest('a, input, textarea, [contenteditable="true"], .popover-menu, dialog')) return null;
+    const categoryTitle = target.closest('.category-title-trigger');
+    const categoryMenu = /** @type {HTMLElement | null} */ (categoryTitle?.querySelector('#category-menu:not([hidden])') ?? null);
+    const categoryId = categoryMenu?.dataset.id || store.state.selectedId;
+    if (categoryMenu && categoryId && !categoryMenu.hasAttribute('inert') && !categoryMenu.closest('[inert]')) {
+      return { kind: 'category', id: categoryId, trigger: categoryMenu };
+    }
+    const tabEl = /** @type {HTMLElement | null} */ (target.closest('.list-tab'));
+    if (tabEl) return { kind: 'list', id: tabEl.dataset.id ?? null, trigger: tabEl };
+    const completed = /** @type {HTMLElement | null} */ (target.closest('.completed-toggle'));
+    const completedListId = /** @type {HTMLElement | null} */ (completed?.closest('[data-list]') ?? null)?.dataset.list;
+    const completedList = completed ? store.current()?.lists.find((/** @type {any} */ list) => list.id === completedListId) : null;
+    if (completed) {
+      return completedList && canDeleteCompleted(completedList) ? { kind: 'completed', id: completedList.id, trigger: completed } : null;
+    }
+    const head = target.closest('.list-head');
+    const headButton = /** @type {HTMLElement | null} */ (head?.querySelector('[data-action="list.menu"]') ?? null);
+    if (headButton) return { kind: 'list', id: headButton.dataset.id ?? null, trigger: headButton };
+    const card = target.closest('[data-task]');
+    if (!card || card.matches('.task-editing, .note-editing, .task-deleting') || card.closest('.task-draft')) return null;
+    const taskButton = /** @type {HTMLElement | null} */ (card.querySelector('.task-title>[data-action="task.menu"]'));
+    return taskButton ? { kind: 'task', id: null, trigger: taskButton } : null;
+  }
+
+  /**
+   * @param {string | undefined} action
+   * @param {string | undefined} id
+   * @param {HTMLElement} target
+   */
+  function handleAction(action, id, target) {
+    const activeMenu = store.menu;
+    switch (action) {
+      case 'category.menu': showMenu('category', id || store.state.selectedId, target); return true;
+      case 'category.picker': showMenu('category-picker', null, target); return true;
+      case 'list.menu': if (target.dataset.id) showMenu('list', target.dataset.id, target); return true;
+      case 'list.move-picker': if (activeMenu && id) showMenu('category-picker', id, activeMenu.trigger); return true;
+      case 'task.menu':
+      case 'task.screen-menu':
+      case 'note.screen-menu': showMenu('task', null, target); return true;
+      case 'task.menu-move': if (activeMenu) showMenu('task-move', null, activeMenu.trigger, activeMenu.point); return true;
+      default: return false;
+    }
+  }
+
+  return {
+    handleAction,
+    canTurnItems,
+    taskMenuCard,
+    closeMenu,
+    canDeleteCompleted,
+    deleteCompletedButton,
+    showMenu,
+    contextMenuTarget,
+  };
+}

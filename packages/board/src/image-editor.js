@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { pushHistoryOverlay } from './dialogs.js';
 
 // The colours a pen draws in: red, yellow, green, blue, black and white, each easy to tell apart on a photo.
-export const PEN_COLORS = ['#e5322d', '#ffd60a', '#2fb84f', '#2f7cf6', '#111111', '#ffffff'];
+const PEN_COLORS = ['#e5322d', '#ffd60a', '#2fb84f', '#2f7cf6', '#111111', '#ffffff'];
 const penNames = () => [t.penRed, t.penYellow, t.penGreen, t.penBlue, t.penBlack, t.penWhite];
 // Steps the editor can go back. Each keeps a full copy of the picture, at most IMAGE_EDGE pixels a side.
 const UNDO_STEPS = 12;

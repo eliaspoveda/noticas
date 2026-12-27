@@ -98,7 +98,7 @@ export function snapshotAccountPanel(dialog, from) {
 }
 
 // Returns the animations, so a new navigation can cancel them.
-export function animateAccountPanelNavigation(dialog, direction, outgoing) {
+function animateAccountPanelNavigation(dialog, direction, outgoing) {
   const content = dialog.firstElementChild;
   const width = `${content.getBoundingClientRect().width}px`;
   const slide = direction === 'back' ? -30 : 30;

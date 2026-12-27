@@ -45,19 +45,20 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
       if (width !== layoutWidth || areaHeight === undefined) prepareViewport();
     } else if (!manager.open || width !== layoutWidth) prepare();
     const viewport = window.visualViewport;
-    const initialHeight = viewport?.height;
-    const initialScale = viewport?.scale;
-    const initialTop = viewport?.offsetTop;
+    const initialHeight = viewport?.height ?? window.innerHeight;
+    const initialScale = viewport?.scale ?? 1;
+    const initialTop = viewport?.offsetTop ?? 0;
 
     function track(input) {
       if (!viewport) return;
+      const vp = viewport;
       const events = new AbortController();
       const { signal } = events;
       let shortestHeight = initialHeight;
 
       function update() {
         if (!editor.open || !input.isConnected) return;
-        const { height, offsetTop, scale } = viewport;
+        const { height, offsetTop, scale } = vp;
         if (initialHeight - height > 64 && height < shortestHeight
             && scale === initialScale && width === document.documentElement.clientWidth) {
           shortestHeight = height;
@@ -66,12 +67,12 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
         // Keep the starting position unless the keyboard or viewport pan would cover the dialog.
         const bounds = editor.getBoundingClientRect();
         if (bounds.top < offsetTop + 12 || bounds.bottom > offsetTop + height - 12) {
-          position(Math.min(areaHeight, height), offsetTop);
+          position(Math.min(areaHeight ?? height, height), offsetTop);
         }
       }
 
-      viewport.addEventListener('resize', update, { signal });
-      viewport.addEventListener('scroll', update, { signal });
+      vp.addEventListener('resize', update, { signal });
+      vp.addEventListener('scroll', update, { signal });
       editor.addEventListener('close', () => events.abort(), { signal, once: true });
       update();
     }

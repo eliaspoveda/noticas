@@ -1,6 +1,8 @@
 // Animation helpers for the board. They only measure and animate the elements they are given,
 // so they hold no board state.
 import { ease, easeMove } from './motion.js';
+import { phrases as p } from './text.js';
+import { insertBeforeItem, syncListCards } from './view.js';
 
 export const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 // Switching categories fades the old content out, then the new content in (120ms each half, ease-in-out) —
@@ -23,7 +25,9 @@ export const taskDeleteSlide = { duration: 320, easing: ease };
 // Deleted from its open page on a phone, a task or note waits for the page to close and the list to be seen for a
 // moment before its row goes, so the two don't happen at once.
 export const taskDeleteAfterPage = 120;
-export const taskMoveTiming = { duration: 260, easing: easeMove, fill: 'both' };
+const TASK_MOVE_DURATION = 260;
+/** @type {KeyframeAnimationOptions} */
+export const taskMoveTiming = { duration: TASK_MOVE_DURATION, easing: easeMove, fill: 'both' };
 
 // A new subtask line grows in from nothing, so its editor gets taller smoothly instead of jumping. Its min-height is
 // lifted while it grows, so a line with one, such as Add subtask on a task's page, grows too instead of popping in.
@@ -188,4 +192,265 @@ export function animateTaskRows(cards, entering, delay = 0, timing = taskMoveTim
     const frames = entering ? [collapsed, expanded] : [expanded, collapsed];
     return card.animate(frames, { ...timing, delay });
   });
+}
+
+/**
+ * Tracks active landing/creation pulses by item ID so a board re-render or sync redraw can resume an in-flight
+ * CSS pulse animation at its elapsed offset instead of cutting it short.
+ * @template {{ startedAt: number, duration: number }} TPulse
+ * @param {{
+ *   findCard: (id: string) => Element | null,
+ *   isApplied: (card: Element) => boolean,
+ *   apply: (card: Element, id: string, pulse: TPulse, elapsed: number, clear: () => void) => void,
+ * }} options
+ */
+export function createActivePulseTracker({ findCard, isApplied, apply }) {
+  /** @type {Map<string, TPulse>} */
+  const pulses = new Map();
+
+  /**
+   * @param {Iterable<string>} ids
+   * @param {Omit<TPulse, 'startedAt'>} spec
+   */
+  function mark(ids, spec) {
+    if (reduce.matches) return;
+    const now = performance.now();
+    for (const id of ids) {
+      const pulse = /** @type {TPulse} */ ({ ...spec, startedAt: now });
+      pulses.set(id, pulse);
+      const card = findCard(id);
+      if (card) apply(card, id, pulse, 0, () => { if (pulses.get(id) === pulse) pulses.delete(id); });
+    }
+  }
+
+  function restore() {
+    if (reduce.matches || !pulses.size) return;
+    const now = performance.now();
+    for (const [id, pulse] of [...pulses]) {
+      const elapsed = now - pulse.startedAt;
+      if (elapsed >= pulse.duration) {
+        pulses.delete(id);
+        continue;
+      }
+      const card = findCard(id);
+      if (card && !isApplied(card)) {
+        apply(card, id, pulse, elapsed, () => { if (pulses.get(id) === pulse) pulses.delete(id); });
+      }
+    }
+  }
+
+  return { mark, restore, clear: () => pulses.clear() };
+}
+
+const RUN_HOLD = 1000;
+
+/**
+ * @param {ParentNode} app
+ * @param {string[]} listIds
+ * @param {() => void} change
+ * @param {KeyframeAnimationOptions} [timing]
+ */
+export function slideTaskRows(app, listIds, change, timing = { duration: 200, easing: ease }) {
+  const selector = listIds.map(id => `[data-list="${CSS.escape(id)}"] :is([data-task],.completed-section)`).join(',');
+  const key = (/** @type {HTMLElement} */ el) =>
+    el.dataset.task ?? `completed-${/** @type {HTMLElement} */ (el.closest('[data-list]')).dataset.list}`;
+  const before = selector && !reduce.matches ? new Map(
+    /** @type {HTMLElement[]} */ ([...app.querySelectorAll(selector)]).filter(el => el.getClientRects().length).map(el => [key(el), el.getBoundingClientRect()]),
+  ) : null;
+  const listElement = (/** @type {string} */ id) => /** @type {HTMLElement | null} */ (app.querySelector(`#board [data-list="${CSS.escape(id)}"]`));
+  const heights = before ? new Map(listIds.map(id => [id, listElement(id)?.offsetHeight])) : null;
+  change();
+  if (!before || !heights) return;
+  for (const [id, height] of heights) {
+    const list = listElement(id);
+    if (!list || !height || list.offsetHeight === height) continue;
+    const body = /** @type {HTMLElement | null} */ (list.querySelector('.list-body'));
+    const content = /** @type {HTMLElement | null} */ (body?.querySelector('.list-content') ?? null);
+    const fits = Boolean(body && content && content.offsetHeight + parseFloat(getComputedStyle(body).paddingBottom) <= body.clientHeight + 0.5);
+    if (body) {
+      const viewport = { minHeight: `${body.offsetHeight}px`, ...(fits && { overflow: 'visible' }) };
+      body.animate([viewport, viewport], timing);
+    }
+    list.animate({ height: [`${height}px`, `${list.offsetHeight}px`] }, timing);
+  }
+  for (const el of /** @type {HTMLElement[]} */ ([...app.querySelectorAll(selector)])) {
+    if (!el.getClientRects().length) continue;
+    const old = before.get(key(el)), rect = el.getBoundingClientRect();
+    if (!old) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], timing);
+    else if (old.top !== rect.top || old.left !== rect.left) {
+      el.animate([{ transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` }, { transform: 'none' }], timing);
+    }
+  }
+}
+
+/**
+ * @param {ParentNode} app
+ * @param {string} listId
+ * @param {WeakMap<Element, AbortController>} clearedListEnds
+ */
+export function celebrateClearedListOnBoard(app, listId, clearedListEnds) {
+  const list = /** @type {HTMLElement | null} */ (app.querySelector(`[data-list="${CSS.escape(listId)}"]`));
+  if (!list) return;
+  const cards = /** @type {HTMLElement[]} */ ([...list.querySelectorAll('.task-list > .list-card')]);
+  list.classList.remove('list-cleared');
+  for (const card of cards) card.classList.remove('cleared-card');
+  void list.offsetWidth;
+  const showing = cards.filter(card => card.offsetHeight > 0);
+  if (!showing.length) return;
+  for (const card of showing) card.classList.add('cleared-card');
+  list.classList.add('list-cleared');
+  clearedListEnds.get(list)?.abort();
+  const ending = new AbortController();
+  clearedListEnds.set(list, ending);
+  list.addEventListener('animationend', (/** @type {AnimationEvent} */ event) => {
+    if (event.animationName !== 'list-cleared-surface' || !(event.target instanceof Element) || !event.target.classList.contains('cleared-card')) return;
+    ending.abort();
+    list.classList.remove('list-cleared');
+    for (const card of showing) card.classList.remove('cleared-card');
+  }, { signal: ending.signal });
+}
+
+/** @param {Record<string, any>} options */
+export function animateTaskStatusTransition({
+  doc = document, app, rows, listId, taskId, completed, scrollTop,
+  delays = new Map(), run = false, relocating = [], hold = 0, extendTaskMotion, onClearSettle,
+}) {
+  const list = /** @type {HTMLElement | null} */ (app.querySelector(`[data-list="${CSS.escape(listId)}"]`));
+  if (!list) return null;
+  const section = /** @type {HTMLDetailsElement} */ (list.querySelector('.completed-section'));
+  const container = /** @type {HTMLElement} */ (section.parentElement);
+  const activeList = /** @type {HTMLElement} */ (list.querySelector('.task-list'));
+  const completedList = /** @type {HTMLElement} */ (section.querySelector('.completed-task-list'));
+  const source = completed ? activeList : completedList;
+  const target = completed ? completedList : activeList;
+  const anchors = new Map(
+    /** @type {HTMLElement[]} */ ([...source.querySelectorAll('[data-task]')]).map(card => [card.dataset.task, card]),
+  );
+  const destinations = rows
+    .map(({ id }) => /** @type {HTMLElement | null} */ (target.querySelector(`[data-task="${CSS.escape(id)}"]`)))
+    .filter((/** @type {HTMLElement | null} */ el) => Boolean(el));
+  const typedDestinations = /** @type {HTMLElement[]} */ (destinations);
+  const completedCount = completedList.childElementCount + Number(section.dataset.undrawn ?? 0);
+  const previousCount = completedCount + (completed ? -rows.length : rows.length);
+  const firstCompletion = completed && previousCount === 0;
+  const lastReopening = !completed && completedCount === 0;
+  const label = /** @type {HTMLElement} */ (section.querySelector('.completed-label'));
+
+  for (const destination of typedDestinations) destination.hidden = !firstCompletion;
+  if (!completed) section.open = true;
+  if (!firstCompletion) label.textContent = p.completed(previousCount);
+  const now = performance.now();
+  for (const { card, id, nextId } of rows.toReversed()) {
+    card.removeAttribute('data-task');
+    card.dataset.heldTask = id;
+    card.inert = true;
+    card.classList.remove('task-completing', 'task-reopening');
+    card.classList.add(completed ? 'task-completing' : 'task-reopening');
+    card.dataset.tickAt ??= String(now + (delays.get(id) ?? 0));
+    card.style.setProperty('--cascade', `${Number(card.dataset.tickAt) - now}ms`);
+    const checkbox = /** @type {HTMLInputElement | null} */ (card.querySelector('[data-action="task.toggle"]'));
+    if (checkbox) checkbox.checked = completed;
+    insertBeforeItem(source, card, (nextId ? anchors.get(nextId) : null) ?? null);
+    anchors.set(id, card);
+  }
+  const relocated = relocating
+    .map(({ id }) => /** @type {HTMLElement | null} */ (completedList.querySelector(`[data-task="${CSS.escape(id)}"]`)))
+    .filter((/** @type {HTMLElement | null} */ el) => Boolean(el));
+  for (const card of /** @type {HTMLElement[]} */ (relocated)) {
+    card.hidden = true;
+    typedDestinations.push(card);
+  }
+  const completedAnchors = new Map(
+    /** @type {HTMLElement[]} */ ([...completedList.children]).map(card => [card.dataset.task, card]),
+  );
+  for (const { card, id, nextId } of relocating.toReversed()) {
+    card.removeAttribute('data-task');
+    card.dataset.heldTask = id;
+    card.inert = true;
+    completedList.insertBefore(card, (nextId ? completedAnchors.get(nextId) : null) ?? null);
+    completedAnchors.set(id, card);
+  }
+
+  const tickDelay = 600 + Math.max(0, ...delays.values());
+  const delay = Math.max(run ? Math.max(tickDelay, RUN_HOLD) : tickDelay, hold);
+  const moveAt = now + delay;
+  extendTaskMotion?.(moveAt + 2 * TASK_MOVE_DURATION);
+  const outgoing = [...rows, ...relocating].map(({ card }) => card);
+  const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
+  const showsOpen = () => Boolean(activeList.querySelector('[data-task]:not([hidden]),.task-draft'));
+  const emptying = completed && !showsOpen();
+  const filling = !completed && !showsOpen();
+  const emptyingCards = /** @type {HTMLElement[]} */ ([...activeList.querySelectorAll(':scope > .list-card-tasks')])
+    .filter(card => !card.querySelector('[data-task]:not([hidden]),.task-draft'));
+  for (const card of completed ? emptyingCards : []) {
+    animations.push(card.animate([{ paddingBlock: getComputedStyle(card).paddingBlock }, { paddingBlock: '0px' }],
+      { ...taskMoveTiming, delay }));
+  }
+  if (emptying && !firstCompletion) {
+    animations.push(container.animate([{ marginTop: getComputedStyle(container).marginTop }, { marginTop: '0px' }],
+      { ...taskMoveTiming, delay }));
+  }
+  if (firstCompletion || lastReopening) {
+    container.classList.add('is-moving');
+    const expanded = { gridTemplateRows: 'minmax(0,1fr)', marginTop: emptying ? '0px' : getComputedStyle(container).marginTop };
+    const collapsed = { gridTemplateRows: 'minmax(0,0fr)', marginTop: '0px' };
+    animations.push(container.animate(firstCompletion ? [collapsed, expanded] : [expanded, collapsed], { ...taskMoveTiming, delay }));
+  }
+  const listBody = /** @type {HTMLElement} */ (list.querySelector('.list-body'));
+  listBody.scrollTop = scrollTop;
+
+  let active = true;
+  function placeDestinations() {
+    for (const card of outgoing) card.remove();
+    syncListCards(activeList);
+    for (const card of typedDestinations) card.hidden = false;
+    label.textContent = p.completed(completedCount);
+    if (lastReopening) section.open = false;
+    container.classList.remove('is-moving');
+  }
+  const settle = () => {
+    if (!active) return;
+    active = false;
+    onClearSettle?.(settle);
+    placeDestinations();
+    for (const animation of animations) animation.cancel();
+  };
+  settle.holds = (/** @type {string} */ id, /** @type {Element | null} */ parent) =>
+    completed && id === listId && parent === source && source.isConnected && performance.now() < moveAt;
+  settle.keep = () => {
+    if (!active) return;
+    active = false;
+    onClearSettle?.(settle);
+    for (const animation of animations) animation.cancel();
+  };
+  settle.destinations = typedDestinations;
+
+  void Promise.allSettled(animations.map(animation => animation.finished)).then(async () => {
+    if (!active) return;
+    placeDestinations();
+    if ((!completed || section.open) && !firstCompletion && !reduce.matches) {
+      const arriving = animateTaskRows(typedDestinations, true);
+      if (filling) {
+        const fillingCards = new Set(typedDestinations.map(card => card.closest('.list-card-tasks')).filter(Boolean));
+        for (const card of /** @type {Set<HTMLElement>} */ (fillingCards)) {
+          arriving.push(card.animate([{ paddingBlock: '0px' }, { paddingBlock: getComputedStyle(card).paddingBlock }], taskMoveTiming));
+        }
+        if (!lastReopening) {
+          arriving.push(container.animate([{ marginTop: '0px' }, { marginTop: getComputedStyle(container).marginTop }], taskMoveTiming));
+        }
+      }
+      animations.push(...arriving);
+      await Promise.allSettled(arriving.map(animation => animation.finished));
+    }
+    if (!active) return;
+    settle();
+    if (!completed && doc.activeElement === doc.body) {
+      const checkbox = /** @type {HTMLElement | null} */ (target.querySelector(`[data-task="${CSS.escape(taskId)}"] input`));
+      if (checkbox) {
+        checkbox.focus({ preventScroll: true });
+        checkbox.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce.matches ? 'instant' : 'smooth' });
+      }
+    }
+  });
+  return settle;
 }

@@ -29,7 +29,7 @@ export const landingIntroHTML = () => {
 const wordHold = 2600;
 
 /** Waits without polling while the tab is hidden or a modal dialog is open. */
-export function waitWhilePaused(node) {
+function waitWhilePaused(node) {
   if (!node?.isConnected || (!document.hidden && !document.querySelector('dialog[open]'))) {
     return Promise.resolve();
   }

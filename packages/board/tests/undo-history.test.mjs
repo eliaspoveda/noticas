@@ -1,8 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
-import { transition } from '../src/core.js';
+import { isArchivedList, isNote, transition } from '../src/core.js';
 import { createUndoHistory } from '../src/undo-history.js';
+
+function applyActions(state, actions) {
+  let next = state;
+  for (const action of Array.isArray(actions) ? actions : [actions]) {
+    next = transition(next, action);
+  }
+  return next;
+}
+
+function runRecorded(history, getState, setState, action) {
+  const before = getState();
+  const after = transition(before, action);
+  history.record(before, action, after);
+  setState(after);
+  return after;
+}
 
 test('undoHistory records reversible task and list actions and ignores preferences', () => {
   const history = createUndoHistory();
@@ -66,36 +82,39 @@ test('undoHistory records reversible task and list actions and ignores preferenc
   assert.equal(history.canRedo(), false);
 });
 
-test('undoHistory handles task kind conversion, reminder changes, and list clear-completed', () => {
+test('undoHistory handles task kind conversion (including tasks with subtasks and done state) and reminders', () => {
   const history = createUndoHistory();
   let state = exampleWorkspace();
   const cat = state.categories[0];
   const list = cat.lists[0];
-  const task = list.tasks.find(t => !t.done);
+  const task = list.tasks.find(t => !t.done && !t.parentId);
 
   // Set reminder -> undo clears -> redo restores.
   const remAction = { type: 'task.reminder', categoryId: cat.id, listId: list.id, taskId: task.id, reminder: { date: '2027-01-15', time: '10:00' } };
-  const afterRem = transition(state, remAction);
-  assert.equal(history.record(state, remAction, afterRem), true);
-  state = afterRem;
+  runRecorded(history, () => state, s => { state = s; }, remAction);
 
-  // Convert to note -> undo converts back to task.
-  const kindAction = { type: 'task.kind', categoryId: cat.id, listId: list.id, taskId: task.id, kind: 'note' };
-  const afterKind = transition(state, kindAction);
-  assert.equal(history.record(state, kindAction, afterKind), true);
-  state = afterKind;
-  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === task.id).kind, 'note');
+  // Add a subtask and mark parent task done, then convert to note -> undo restores subtasks and done state via task.restore.
+  state = transition(state, { type: 'task.subtask.add', categoryId: cat.id, listId: list.id, taskId: task.id, id: 'child-sub-1', title: 'Child step' });
+  assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === 'child-sub-1'), true);
+  state = transition(state, { type: 'task.toggle', categoryId: cat.id, listId: list.id, taskId: task.id });
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === task.id).done, true);
+
+  runRecorded(history, () => state, s => { state = s; }, { type: 'task.kind', categoryId: cat.id, listId: list.id, taskId: task.id, kind: 'note' });
+  assert.equal(isNote(state.categories[0].lists[0].tasks.find(t => t.id === task.id)), true);
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === 'child-sub-1')?.parentId, undefined);
 
   const uKind = history.popUndo();
-  state = transition(state, uKind.undo);
-  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === task.id).kind, undefined);
+  state = applyActions(state, uKind.undo);
+  const restoredParent = state.categories[0].lists[0].tasks.find(t => t.id === task.id);
+  assert.equal(isNote(restoredParent), false);
+  assert.equal(restoredParent.done, true);
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === 'child-sub-1')?.parentId, task.id);
 
   const uRem = history.popUndo();
-  state = transition(state, uRem.undo);
+  state = applyActions(state, uRem.undo);
   assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === task.id).reminder, undefined);
 
-  // Redo reminder.
-  state = transition(state, history.popRedo().redo);
+  state = applyActions(state, history.popRedo().redo);
   assert.deepEqual(state.categories[0].lists[0].tasks.find(t => t.id === task.id).reminder, { date: '2027-01-15', time: '10:00' });
 });
 
@@ -132,4 +151,153 @@ test('undoHistory restores original list position and category selection when un
   state = transition(state, redoEntry.redo);
   assert.equal(state.selectedId, toCat.id);
   assert.equal(state.categories[1].lists.at(-1).id, firstListId);
+});
+
+test('undoHistory.batch and extendLastBatch group multi-item delete, archive, move, and convert loops into one atomic Ctrl+Z / Ctrl+Shift+Z step', () => {
+  const history = createUndoHistory();
+  let state = exampleWorkspace();
+  const get = () => state;
+  const set = next => { state = next; };
+
+  const cat = state.categories[0];
+  const listA = cat.lists[0];
+  const listB = cat.lists[1];
+  state = transition(state, { type: 'task.add', categoryId: cat.id, listId: listA.id, id: 'batch-extra-1', title: 'Second open task', details: '' });
+  const openTasks = state.categories[0].lists[0].tasks.filter(t => !t.done && !t.parentId).slice(0, 2);
+  assert.equal(openTasks.length, 2);
+
+  // 1. Atomic batch task delete (2 tasks -> 1 Ctrl+Z restores both in reverse order, 1 Ctrl+Shift+Z deletes both).
+  let tokenInsideBatch = null;
+  history.batch('Delete tasks', () => {
+    for (const item of openTasks) {
+      runRecorded(history, get, set, { type: 'task.delete', categoryId: cat.id, listId: listA.id, taskId: item.id });
+    }
+    tokenInsideBatch = history.lastToken();
+  });
+  const deleteToken = history.lastToken();
+  assert.equal(typeof deleteToken, 'symbol');
+  assert.equal(tokenInsideBatch, deleteToken);
+  for (const item of openTasks) {
+    assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === item.id), false);
+  }
+
+  const undoDelete = history.popUndo();
+  assert.equal(history.canUndo(), false, 'entire batch pushed a single history entry');
+  assert.equal(Array.isArray(undoDelete.undo), true);
+  assert.equal(undoDelete.undo.length, 2);
+  state = applyActions(state, undoDelete.undo);
+  for (const item of openTasks) {
+    assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === item.id), true);
+  }
+
+  const redoDelete = history.popRedo();
+  state = applyActions(state, redoDelete.redo);
+  for (const item of openTasks) {
+    assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === item.id), false);
+  }
+  // Undo again so tasks remain for next batch checks.
+  state = applyActions(state, history.popUndo().undo);
+
+  // 2. Atomic batch convert tasks -> notes -> single Ctrl+Z converts both back to tasks.
+  history.batch('Convert to note', () => {
+    for (const item of openTasks) {
+      runRecorded(history, get, set, { type: 'task.kind', categoryId: cat.id, listId: listA.id, taskId: item.id, kind: 'note' });
+    }
+  });
+  for (const item of openTasks) {
+    assert.equal(isNote(state.categories[0].lists[0].tasks.find(t => t.id === item.id)), true);
+  }
+  state = applyActions(state, history.popUndo().undo);
+  for (const item of openTasks) {
+    assert.equal(isNote(state.categories[0].lists[0].tasks.find(t => t.id === item.id)), false);
+  }
+
+  // 3. Split drag-drop batch move (primary move + extendLastBatch peer move) merges into 1 Ctrl+Z entry.
+  const beforeMoveIds = state.categories[0].lists[0].tasks.map(t => t.id);
+  history.batch('Move tasks', () => {
+    runRecorded(history, get, set, {
+      type: 'task.move', categoryId: cat.id, listId: listA.id, taskId: openTasks[0].id, toListId: listB.id, index: 0, withSubtasks: true,
+    });
+  });
+  const primaryMoveToken = history.lastToken();
+  history.extendLastBatch(primaryMoveToken, 'Move tasks', () => {
+    runRecorded(history, get, set, {
+      type: 'task.move', categoryId: cat.id, listId: listA.id, taskId: openTasks[1].id, toListId: listB.id, index: 1, withSubtasks: true,
+    });
+  });
+  const mergedToken = history.lastToken();
+  assert.equal(mergedToken, primaryMoveToken);
+  assert.ok(state.categories[0].lists[1].tasks.some(t => t.id === openTasks[0].id));
+  assert.ok(state.categories[0].lists[1].tasks.some(t => t.id === openTasks[1].id));
+
+  const undoMove = history.popUndo();
+  assert.equal(undoMove.token, mergedToken);
+  assert.equal(undoMove.undo.length, 2);
+  state = applyActions(state, undoMove.undo);
+  assert.deepEqual(state.categories[0].lists[0].tasks.map(t => t.id), beforeMoveIds);
+
+  // 4. Atomic batch archive lists -> single Ctrl+Z unarchives all archived lists.
+  const listIds = [listA.id, listB.id];
+  history.batch('Archive lists', () => {
+    for (const listId of listIds) {
+      runRecorded(history, get, set, { type: 'list.archive', categoryId: cat.id, listId });
+    }
+  });
+  for (const listId of listIds) {
+    assert.equal(isArchivedList(state.categories[0].lists.find(l => l.id === listId)), true);
+  }
+  state = applyActions(state, history.popUndo().undo);
+  for (const listId of listIds) {
+    assert.equal(isArchivedList(state.categories[0].lists.find(l => l.id === listId)), false);
+  }
+});
+
+test('undoHistory reconciles toast Undo with Ctrl+Z both on top of stack and deeper in stack', () => {
+  const history = createUndoHistory();
+  let state = exampleWorkspace();
+  const get = () => state;
+  const set = next => { state = next; };
+  const cat = state.categories[0];
+  const list = cat.lists[0];
+  state = transition(state, { type: 'task.add', categoryId: cat.id, listId: list.id, id: 'reconcile-extra-1', title: 'Another open task', details: '' });
+  const [task1, task2] = state.categories[0].lists[0].tasks.filter(t => !t.done && !t.parentId);
+
+  // Case A: Batch delete followed immediately by toast Undo -> moves batch to redoStack, leaving undoStack clean.
+  history.batch('Delete tasks', () => {
+    runRecorded(history, get, set, { type: 'task.delete', categoryId: cat.id, listId: list.id, taskId: task1.id });
+    runRecorded(history, get, set, { type: 'task.delete', categoryId: cat.id, listId: list.id, taskId: task2.id });
+  });
+  const tokenA = history.lastToken();
+  assert.equal(history.canUndo(), true);
+
+  // Simulate toast Undo running inside withoutRecording + reconcileToastUndo.
+  history.withoutRecording(() => {
+    runRecorded(history, get, set, { type: 'undo', deletedId: task2.id });
+    runRecorded(history, get, set, { type: 'undo', deletedId: task1.id });
+  });
+  assert.equal(history.reconcileToastUndo(tokenA), true);
+  assert.equal(history.canUndo(), false, 'no stale Ctrl+Z entry remains after toast Undo');
+  assert.equal(history.canRedo(), true, 'Ctrl+Shift+Z can redo the toast-undone batch');
+
+  // Case B: Batch archive followed by an unrelated edit, then toast Undo on the earlier batch ->
+  // splices the batch out from deeper in undoStack so Ctrl+Z undoes only the unrelated edit.
+  history.batch('Archive lists', () => {
+    runRecorded(history, get, set, { type: 'list.archive', categoryId: cat.id, listId: cat.lists[1].id });
+  });
+  const tokenB = history.lastToken();
+  runRecorded(history, get, set, { type: 'task.edit', categoryId: cat.id, listId: list.id, taskId: task1.id, title: 'Renamed after archive', details: '' });
+
+  history.withoutRecording(() => {
+    runRecorded(history, get, set, { type: 'list.unarchive', categoryId: cat.id, listId: cat.lists[1].id });
+  });
+  assert.equal(history.reconcileToastUndo(tokenB), true);
+
+  const nextUndo = history.popUndo();
+  assert.equal(nextUndo.label, 'Edit task');
+  assert.equal(history.canUndo(), false, 'earlier toast-undone archive entry was spliced out');
+
+  // revertPop puts a refused entry back onto undoStack.
+  history.revertPop(nextUndo, false);
+  assert.equal(history.canUndo(), true);
+  assert.equal(history.popUndo().label, 'Edit task');
 });

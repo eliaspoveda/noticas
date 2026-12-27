@@ -15,7 +15,7 @@ export function listPickerHTML(id, title) {
 const categoryHeadingInnerHTML = group => `${group.category ? categoryIconHTML(group.category) : ''}<span>${e(group.name)}</span>`;
 
 // Every list, grouped under its category when there are several, with the current one ticked.
-export function listChoicesHTML(groups, currentId) {
+function listChoicesHTML(groups, currentId) {
   const choice = item => button('task.choose-list', item.name, 'check', '',
     `data-id="${e(item.id)}"${item.id === currentId ? ' aria-current="true" autofocus' : ''}`);
   return groups.length > 1

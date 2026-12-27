@@ -34,7 +34,9 @@ export function watchReleases({
   online = () => globalThis.navigator?.onLine ?? true, serviceWorker = globalThis.navigator?.serviceWorker ?? null,
   controlled = () => Boolean(serviceWorker?.controller),
 }) {
-  let ready = false, lastCheck = now(), lastUrgent = -Infinity, comparing = null;
+  let ready = false, lastCheck = now(), lastUrgent = -Infinity;
+  /** @type {Promise<void> | null} */
+  let comparing = null;
 
   function ask(worker) {
     return new Promise(resolve => {
@@ -102,7 +104,9 @@ export function watchReleases({
 }
 
 // The board reads the watch the sign-in page starts. It stays empty on Android and without a service worker.
+/** @type {ReturnType<typeof watchReleases> | null} */
 let watch = null;
+/** @type {Set<() => void>} */
 const listeners = new Set();
 export function startReleaseWatch(registration) {
   const release = runningRelease();

@@ -34,7 +34,7 @@ export const sidebarWidths = Object.freeze({ min: 140, max: 320, standard: 170, 
 /** @type {string | null} */
 let sessionWidth = null;
 
-export const clampSidebarWidth = width => Math.round(Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, width)));
+const clampSidebarWidth = width => Math.round(Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, width)));
 
 /** The widest the sidebar shows in a window `windowWidth` wide. */
 export const widestSidebar = windowWidth => Math.max(sidebarWidths.min, Math.min(sidebarWidths.max, Math.floor(windowWidth / 3)));

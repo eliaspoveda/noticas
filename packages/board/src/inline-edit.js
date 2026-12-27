@@ -101,7 +101,7 @@ export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {})
   return { signal, addInput, addControl, abort: () => events.abort() };
 }
 
-export function watchSubtaskInputs(group, events) {
+function watchSubtaskInputs(group, events) {
   const inputs = [];
   function addInput(animate = false) {
     group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
@@ -254,7 +254,7 @@ export function foldSavedReminderRow(card, task, height, checked = true) {
 }
 
 // A set reminder shows a remove button right after it.
-export function renderReminderButton(button, reminder, clear) {
+function renderReminderButton(button, reminder, clear) {
   const label = reminder ? formatReminder(reminder) : t.addReminder;
   button.querySelector('span').textContent = label;
   button.classList.toggle('has-value', Boolean(reminder));

@@ -1,7 +1,7 @@
 // A task dropped among notes, or a note among tasks, is drawn again in its new form. Measure the old card so the
 // new one can change into it in place: the text glides to its new indent while the checkbox fades away or in.
 // Callers skip this when motion is reduced.
-import { ease } from './motion.js';
+import { ease, prefersReducedMotion } from './motion.js';
 
 export const conversionTiming = { duration: 280, easing: ease };
 export function captureConvertingCard(card) {
@@ -51,4 +51,29 @@ export function morphConvertedCard(card, before, timing = conversionTiming) {
     const remove = () => ghost.remove();
     void fade.finished.then(remove, remove);
   }
+}
+
+const TURNED_PAGE_PARTS = ['textarea[name="title"]', 'textarea[name="details"]', '.task-sheet-tools'];
+
+export function turnedPagePlaces(page, doc = document) {
+  const focused = page.contains(doc.activeElement) && doc.activeElement instanceof HTMLTextAreaElement
+    ? doc.activeElement.name : '';
+  return { focused, rects: TURNED_PAGE_PARTS.map(selector => page.querySelector(selector)?.getBoundingClientRect() ?? null) };
+}
+
+export function animateTurnedPage(page, { focused, rects }) {
+  const field = focused && page.querySelector(`textarea[name="${CSS.escape(focused)}"]`);
+  /** @type {HTMLElement | null} */ (field || page.querySelector('.checkbox-tool'))?.focus({ preventScroll: true });
+  if (prefersReducedMotion()) return page;
+  TURNED_PAGE_PARTS.forEach((selector, index) => {
+    const part = page.querySelector(selector);
+    const from = rects[index];
+    if (!part || !from) return;
+    const to = part.getBoundingClientRect();
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    if (dx || dy) part.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 200, easing: ease });
+  });
+  page.querySelector('.task-screen-title .task-check')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease' });
+  return page;
 }

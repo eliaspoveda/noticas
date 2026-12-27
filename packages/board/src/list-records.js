@@ -17,7 +17,7 @@ export function clearRecords(owner) {
  */
 export function createRecordStore(owner) {
   const key = id => `${owner}/${id}`;
-  const range = () => IDBKeyRange.bound(`${owner}/`, `${owner}/￿`);
+  const range = () => IDBKeyRange.bound(`${owner}/`, `${owner}/\uffff`);
   /** @type {BroadcastChannel | null} */
   let channel = null;
   try { channel = new BroadcastChannel(`noticas-records.${owner}`); } catch { /* Other tabs find out at their next check. */ }

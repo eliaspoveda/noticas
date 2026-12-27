@@ -30,7 +30,7 @@ const STREAK_NOTES = [1568, 1760, 2093, 2349, 2637, 3136];
 const STREAK_MS = 1200;
 // A new theme is revealed by a circle growing from the option picked, over THEME_REVEAL_MS on the --ease curve.
 // Keep in step with .theme-revealing in styles.css.
-export const THEME_REVEAL_MS = 550;
+const THEME_REVEAL_MS = 550;
 // An invite to a shared list or category slides in over SHARE_INVITE_DELAY_MS (--duration-slow in styles.css), then
 // rings two warm notes SHARE_INVITE_STEP apart while the banner pulses twice over SHARE_INVITE_PULSE_MS.
 // Keep in step with #share-invite.banner-pulsing::after in styles.css; a test checks it.

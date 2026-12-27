@@ -634,8 +634,8 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
 
 // The parts of an editor's images: the tiles with any error under them, and the icon button that adds one, which
 // sits in the editor's top corner as most notes and tasks have none.
-export const imageTilesHTML = '<div class="image-field-images"></div>';
-export const imageErrorHTML = '<p class="danger-text image-field-error" role="alert" hidden></p>';
+const imageTilesHTML = '<div class="image-field-images"></div>';
+const imageErrorHTML = '<p class="danger-text image-field-error" role="alert" hidden></p>';
 export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${imageErrorHTML}</div>`;
 // On Android it opens a menu that also offers Take photo.
 export const imageAddHTML = `<button type="button" class="icon-button image-field-add" aria-label="${t.addImage}"

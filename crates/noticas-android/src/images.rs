@@ -3,13 +3,16 @@
 //! until the server has it in that folder. Each sync works through the queue, so a picture added offline, or refused
 //! for a moment, goes up later instead of staying on this device alone.
 
-use noticas_remote::{HttpError, SupabaseClient};
 use crate::AccountState;
-use noticas_core::model::{Item, Workspace};
+#[cfg(test)]
+use noticas_core::model::Item;
+use noticas_core::model::Workspace;
 use noticas_core::seeded::{is_starter_image, ImageRef};
+pub(crate) use noticas_remote::shared_board::board_image_placements as placed;
+use noticas_remote::{HttpError, SupabaseClient};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -36,50 +39,6 @@ pub(crate) struct Owed {
     pub(crate) folder: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) from: Option<String>,
-}
-
-/// Every picture on the board with the folders its file belongs in: a shared list's own, and this account's for
-/// its own lists and Recently deleted.
-pub(crate) fn placed(ws: &Workspace) -> HashMap<String, (ImageRef, BTreeSet<String>)> {
-    let mut map: HashMap<String, (ImageRef, BTreeSet<String>)> = HashMap::new();
-    let mut add = |items: &[Item], folder: &str| {
-        for item in items {
-            for img in item.images.iter().flatten() {
-                if is_starter_image(img) {
-                    continue;
-                }
-                map.entry(img.id.clone())
-                    .or_insert_with(|| (img.clone(), BTreeSet::new()))
-                    .1
-                    .insert(folder.to_string());
-            }
-        }
-    };
-    for cat in &ws.categories {
-        for list in &cat.lists {
-            add(&list.tasks, list.shared_id.as_deref().unwrap_or(""));
-        }
-    }
-    for entry in &ws.trash {
-        if entry.kind == "task" {
-            let folder = entry.shared.as_deref().unwrap_or("");
-            if let Ok(item) = serde_json::from_value::<Item>(entry.entity.clone()) {
-                add(&[item], folder);
-            }
-            if let Some(ref children) = entry.children {
-                add(children, folder);
-            }
-        } else if let Ok(list) = serde_json::from_value::<noticas_core::model::List>(entry.entity.clone()) {
-            add(&list.tasks, "");
-        } else if let Some(lists) = entry.entity.get("lists").and_then(|v| v.as_array()) {
-            for l in lists {
-                if let Ok(list) = serde_json::from_value::<noticas_core::model::List>(l.clone()) {
-                    add(&list.tasks, "");
-                }
-            }
-        }
-    }
-    map
 }
 
 // Edits add to the queue while a sync works through it, so each change to it reads it afresh under this lock.

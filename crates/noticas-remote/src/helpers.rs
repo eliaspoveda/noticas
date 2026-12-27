@@ -1,4 +1,5 @@
 use crate::client::{HttpError, SupabaseClient};
+use crate::error::RemoteError;
 use crate::wire::{CasSaveResult, CategoryMemberRow, ListMemberRow, SharedPin};
 use noticas_core::crypto::{open_account_private_key, open_signing_private_key};
 use noticas_core::shared_crypto::{open_list_grant, GrantKind, GrantSubject};
@@ -137,40 +138,7 @@ pub fn is_not_allowed_error(err: &HttpError) -> bool {
 }
 
 pub fn format_share_http_error(err: &HttpError) -> String {
-    if err.is_unreachable() {
-        return "Noticas could not be reached. Check your connection and try again.".to_string();
-    }
-    if let Some(j) = err.json_body() {
-        let code = j.get("code").and_then(|v| v.as_str()).unwrap_or("");
-        let mapped = match code {
-            "NL001" => Some("You have reached the limit on shared lists you can own."),
-            "NL002" => Some("This shared list or category already has the maximum number of people."),
-            "NL003" => Some("Too many open invites. Wait or cancel an existing invite first."),
-            "NL004" => Some("You have reached the limit on shared lists you can join."),
-            "NL005" => Some("Not enough room for that shared list."),
-            "NL006" => Some("You have reached the limit on shared categories you can own."),
-            "NL007" => Some("This shared category already has 30 lists."),
-            "NL008" => Some("This shared category's deleted lists are full."),
-            "NL009" => Some("This person isn’t accepting invites from you."),
-            "NL010" => Some("You have reached the limit on blocked people."),
-            "NS001" => Some("The shared list changed while updating. Please try again."),
-            "NS002" => Some("Could not remove shared images yet. Please try again."),
-            "NS003" => Some("That person can no longer take over this list."),
-            "NS005" | "22023" => Some("That invite or request is no longer open."),
-            "23505" => Some("That person is already invited or on this list."),
-            "42501" => Some("Only the owner can perform this action."),
-            _ => None,
-        };
-        if let Some(m) = mapped {
-            return m.to_string();
-        }
-        if let Some(msg) = j.get("message").and_then(|v| v.as_str()) {
-            if !msg.is_empty() {
-                return msg.to_string();
-            }
-        }
-    }
-    "Sharing action failed. Please try again.".to_string()
+    RemoteError::from_http(err).user_share_message()
 }
 
 pub struct MemberIdentity<'a> {
@@ -245,25 +213,29 @@ pub fn open_category_grant_from_row(
     .ok()
 }
 
-pub fn open_member_list_grant(
+pub type OpenedMemberGrant = (Zeroizing<[u8; 32]>, i64, String);
+
+pub fn try_open_member_list_grant(
     client: &SupabaseClient,
     token: &str,
     member: &MemberIdentity<'_>,
     grant: &ListGrantOpen<'_>,
     auto_accept: bool,
-) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
+) -> Result<Option<OpenedMemberGrant>, RemoteError> {
     if !noticas_core::crypto::is_uuid_lower(grant.list_id)
         || !noticas_core::crypto::is_uuid_lower(member.user_id)
     {
-        return None;
+        return Ok(None);
     }
-    let grant_q = format!(
-        "/rest/v1/noticas_list_members?list_id=eq.{}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
-        grant.list_id, member.user_id
-    );
-    let grows = ListMemberRow::vec_from_value(client.rest_get(token, &grant_q).ok()?)?;
-    let grow = grows.first()?;
-    let opened = open_list_grant_from_row(member, grant, grow)?;
+    let grows = client
+        .get_list_members(token, Some(grant.list_id), Some(member.user_id))
+        .map_err(|e| RemoteError::from_http(&e))?;
+    let Some(grow) = grows.first() else {
+        return Ok(None);
+    };
+    let Some(opened) = open_list_grant_from_row(member, grant, grow) else {
+        return Ok(None);
+    };
     if auto_accept && !grow.is_accepted() {
         let _ = client.rpc(
             token,
@@ -271,7 +243,50 @@ pub fn open_member_list_grant(
             &json!({ "p_list_id": grant.list_id, "p_accept": true }),
         );
     }
-    Some(opened)
+    Ok(Some(opened))
+}
+
+pub fn open_member_list_grant(
+    client: &SupabaseClient,
+    token: &str,
+    member: &MemberIdentity<'_>,
+    grant: &ListGrantOpen<'_>,
+    auto_accept: bool,
+) -> Option<OpenedMemberGrant> {
+    try_open_member_list_grant(client, token, member, grant, auto_accept)
+        .ok()
+        .flatten()
+}
+
+pub fn try_open_member_category_grant(
+    client: &SupabaseClient,
+    token: &str,
+    member: &MemberIdentity<'_>,
+    grant: &CategoryGrantOpen<'_>,
+    auto_accept: bool,
+) -> Result<Option<OpenedMemberGrant>, RemoteError> {
+    if !noticas_core::crypto::is_uuid_lower(grant.category_id)
+        || !noticas_core::crypto::is_uuid_lower(member.user_id)
+    {
+        return Ok(None);
+    }
+    let mrows = client
+        .get_category_members(token, Some(grant.category_id), Some(member.user_id))
+        .map_err(|e| RemoteError::from_http(&e))?;
+    let Some(mrow) = mrows.first() else {
+        return Ok(None);
+    };
+    let Some(opened) = open_category_grant_from_row(member, grant, mrow) else {
+        return Ok(None);
+    };
+    if auto_accept && !mrow.is_accepted() {
+        let _ = client.rpc(
+            token,
+            "noticas_respond_to_category_invite",
+            &json!({ "p_category_id": grant.category_id, "p_accept": true }),
+        );
+    }
+    Ok(Some(opened))
 }
 
 pub fn open_member_category_grant(
@@ -280,27 +295,10 @@ pub fn open_member_category_grant(
     member: &MemberIdentity<'_>,
     grant: &CategoryGrantOpen<'_>,
     auto_accept: bool,
-) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
-    if !noticas_core::crypto::is_uuid_lower(grant.category_id)
-        || !noticas_core::crypto::is_uuid_lower(member.user_id)
-    {
-        return None;
-    }
-    let mrow_q = format!(
-        "/rest/v1/noticas_category_members?category_id=eq.{}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
-        grant.category_id, member.user_id
-    );
-    let mrows = CategoryMemberRow::vec_from_value(client.rest_get(token, &mrow_q).ok()?)?;
-    let mrow = mrows.first()?;
-    let opened = open_category_grant_from_row(member, grant, mrow)?;
-    if auto_accept && !mrow.is_accepted() {
-        let _ = client.rpc(
-            token,
-            "noticas_respond_to_category_invite",
-            &json!({ "p_category_id": grant.category_id, "p_accept": true }),
-        );
-    }
-    Some(opened)
+) -> Option<OpenedMemberGrant> {
+    try_open_member_category_grant(client, token, member, grant, auto_accept)
+        .ok()
+        .flatten()
 }
 
 /// Best-effort revocation of a Supabase session's access token.

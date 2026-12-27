@@ -1,18 +1,43 @@
+pub mod api;
+pub mod atomic_fs;
+pub mod auth;
 pub mod client;
+pub mod conflict_diff;
+pub mod error;
 pub mod helpers;
 pub mod local_time;
+pub mod shared_board;
 pub mod sync;
 pub mod wire;
 
+pub use api::{
+    clear_sync_heads_unsupported_cache, is_sync_heads_url_unsupported,
+    mark_sync_heads_url_unsupported, seal_planned_reminders, SealedReminderSchedule, SyncHeads,
+};
+pub use atomic_fs::{
+    ensure_private_dir, write_atomic_bytes, write_atomic_opts, write_atomic_private_bytes,
+    AtomicWriteOptions,
+};
+pub use auth::{
+    authenticate_with_password, ensure_account_key_pairs, is_api_key_401, new_account_metadata,
+    password_email_from_session, refresh_session_if_needed, session_expires_at_sec,
+    session_needs_refresh, AuthenticatedAccount, PasswordAuthError, SessionRefreshOutcome,
+    MIN_PASSWORD_LEN, TOKEN_REFRESH_LEAD_SECONDS,
+};
 pub use client::{
     reset_connection_pool, HttpError, SupabaseClient, DEFAULT_PUBLISHABLE_KEY, DEFAULT_SUPABASE_URL,
+};
+pub use error::{
+    map_share_domain_code, RemoteError, RATE_LIMITED_MSG, SESSION_EXPIRED_MSG,
+    SHARE_ACTION_FAILED_MSG, UNREACHABLE_SHARE_MSG,
 };
 pub use helpers::{
     check_cas_rpc, format_share_http_error, is_category_limit_error, is_not_allowed_error,
     is_retryable_rotation_error, open_account_key_bundle_from_session,
     open_category_grant_from_row, open_list_grant_from_row, open_member_category_grant,
-    open_member_list_grant, revoke_session, timestamp_ms, AccountKeyBundle, CategoryGrantOpen,
-    ListGrantOpen, MemberIdentity,
+    open_member_list_grant, revoke_session, timestamp_ms, try_open_member_category_grant,
+    try_open_member_list_grant, AccountKeyBundle, CategoryGrantOpen, ListGrantOpen,
+    MemberIdentity,
 };
 pub use sync::{
     cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,
@@ -108,6 +133,20 @@ mod tests {
                 body: "plain text".into()
             }),
             "Sharing action failed. Please try again."
+        );
+        assert_eq!(
+            format_share_http_error(&HttpError::Status {
+                status: 401,
+                body: "plain text".into()
+            }),
+            "Session expired. Sign in again."
+        );
+        assert_eq!(
+            format_share_http_error(&HttpError::Status {
+                status: 401,
+                body: r#"{"message":"Unauthorized"}"#.into()
+            }),
+            "Session expired. Sign in again."
         );
     }
 

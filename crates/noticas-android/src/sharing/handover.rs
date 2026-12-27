@@ -1,21 +1,21 @@
 use super::hydrate::hydrate_and_sync_shared;
-use super::rotation::{may_run, removing_ids, rotate_shared_list_key};
-use super::{
-    capture_local_shared_snapshot, find_list_by_shared_id, find_list_by_shared_id_mut,
-    format_share_http_error, list_pin, open_account_key_bundle, open_my_list_grant, push_notice,
-    timestamp_ms, RemoteCtx, ShareCtx, ShareSession,
-};
-use crate::{err_json, LocalStore};
+use super::rotation::{removing_ids, rotate_shared_list_key};
+use super::{may_run, push_notice, try_open_my_list_grant, RemoteCtx, ShareCtx, ShareSession};
+use crate::LocalStore;
 use noticas_core::crypto::is_account_public_key;
 use noticas_core::model::in_shared_category;
 use noticas_core::shared_crypto::{
     accept_list_handover, make_list_handover, open_list_handover, HandoverMember, HandoverPayload,
 };
-use noticas_remote::{HandedOverPin, HttpError, SharedPin, SupabaseClient};
+use noticas_remote::shared_board::{
+    capture_local_shared_snapshot, find_list_by_shared_id, find_list_by_shared_id_mut, list_pin,
+};
+use noticas_remote::{
+    timestamp_ms, HandedOverPin, HttpError, RemoteError, SharedPin, SupabaseClient,
+};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-// How often open requests to take over a list are looked at again (shared-lists.js RENEW_AGAIN).
 const RENEW_AGAIN_MS: i64 = 60_000;
 
 pub(super) fn follow_handovers(
@@ -109,33 +109,32 @@ fn record_members(pin: &SharedPin) -> Vec<HandoverMember> {
         .collect()
 }
 
-/// Signs a handover of a list this account owns to `to_uid`, at the epoch of the grant this device holds and with
-/// the people in the owner's record, and gives it to the server as the list's request. With `renew` it only
-/// replaces the handover of a request that is still open (shared-lists.js sendRequest).
 fn send_request(
     ctx: &RemoteCtx<'_>,
     sid: &str,
     pin: &SharedPin,
     to_uid: &str,
     renew: bool,
-) -> Result<(), String> {
+) -> Result<(), RemoteError> {
     let client = ctx.client;
     let token = ctx.token;
     let heir_rows = match client.rpc(token, "noticas_list_heir", &json!({ "p_list_id": sid })) {
         Ok(Value::Array(a)) => a,
         Ok(_) => Vec::new(),
-        Err(e) => return Err(format_share_http_error(&e)),
+        Err(e) => return Err(RemoteError::from_http(&e)),
     };
     let to_skey = heir_rows
         .iter()
         .find(|r| r.get("user_id").and_then(|v| v.as_str()) == Some(to_uid))
-        .ok_or_else(|| "That person cannot take over this list right now.".to_string())?
+        .ok_or_else(|| {
+            RemoteError::protocol_msg("That person cannot take over this list right now.")
+        })?
         .get("signing_key")
         .and_then(|v| v.as_str())
         .filter(|s| is_account_public_key(s))
-        .ok_or_else(|| "That person's signing key is unavailable.".to_string())?;
-    let (_, epoch, _) = open_my_list_grant(ctx, sid, pin, pin.epoch)
-        .ok_or_else(|| "Could not verify owner grant.".to_string())?;
+        .ok_or_else(|| RemoteError::protocol_msg("That person's signing key is unavailable."))?;
+    let (_, epoch, _) = try_open_my_list_grant(ctx, sid, pin, pin.epoch)?
+        .ok_or_else(|| RemoteError::protocol_msg("Could not verify owner grant."))?;
     let offer = make_list_handover(
         &ctx.keys.signing_key,
         sid,
@@ -146,7 +145,7 @@ fn send_request(
         &record_members(pin),
         ctx.now,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(RemoteError::from)?;
     let mut body = json!({
         "p_list_id": sid,
         "p_to": to_uid,
@@ -161,18 +160,14 @@ fn send_request(
     client
         .rpc(token, "noticas_ask_to_take_list", &body)
         .map(|_| ())
-        .map_err(|e| format_share_http_error(&e))
+        .map_err(|e| RemoteError::from_http(&e))
 }
 
 pub(super) enum YesError {
-    /// The handover isn't one the pinned owner signed for this account.
     Unverified,
     Refused(HttpError),
 }
 
-/// Says yes to a request to take over a list, after checking that the owner pinned for the list signed its handover
-/// to this account as it stands. Returns the server's answer, 'taken' or 'waiting' (the owner's device has to sign
-/// again), with the handover (shared-lists.js sayYes).
 pub(super) fn say_yes(
     ctx: &RemoteCtx<'_>,
     sid: &str,
@@ -214,13 +209,13 @@ pub(super) fn say_yes(
         .client
         .rpc(ctx.token, "noticas_answer_list_handover", &body)
         .map_err(YesError::Refused)?;
-    // Only a yes the server took counts as given: one that didn't reach it, or didn't fit, is given again.
     crate::runtime::runtime().note_handover_answered(sid, signature);
-    Ok((answer.as_str().unwrap_or("taken").to_string(), accepted.handover))
+    Ok((
+        answer.as_str().unwrap_or("taken").to_string(),
+        accepted.handover,
+    ))
 }
 
-/// Makes a list this account just took over its own on the board, with the people the handover names, and gives it
-/// a key of the new owner's own.
 pub(super) fn take_list(
     ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
@@ -257,7 +252,6 @@ pub(super) fn take_list(
     let _ = rotate_shared_list_key(ctx, store, sid, &[]);
 }
 
-/// Whether a handover names the people in the owner's record now.
 fn names_record(payload: &str, pin: &SharedPin) -> bool {
     let key = |members: &[HandoverMember]| {
         let mut named: Vec<String> = members
@@ -274,19 +268,13 @@ fn names_record(payload: &str, pin: &SharedPin) -> bool {
         .is_ok_and(|h| key(&h.members) == key(&record_members(pin)))
 }
 
-/// Carries on the open requests to take over a list, at most once a minute (shared-lists.js considerHandover). On
-/// the owner's device, one whose list has moved on, by its key or its people, is signed again for the same person,
-/// which keeps the request's deadline and their yes. On the device of someone whose yes is waiting for that, the
-/// yes is sent again for the newer handover. One their limits stop is told about once, and is tried again while the
-/// request lasts. It runs with every sync rather than with the owner's upkeep, which waits for the workspace to
-/// change: here only the request does. Returns whether the workspace changed.
 pub(crate) fn follow_up_handovers(
     session: &ShareSession<'_>,
     store: &mut LocalStore,
     confirmed: &mut HashSet<String>,
     now: i64,
 ) -> bool {
-    let me = session.acc.id.as_str();
+    let me = &session.acc.id;
     let shares = store
         .workspace
         .categories
@@ -305,7 +293,7 @@ pub(crate) fn follow_up_handovers(
     if rows.is_empty() {
         return false;
     }
-    let Ok(keys) = open_account_key_bundle(session.acc, session.ws_key) else {
+    let Ok(keys) = session.open_key_bundle() else {
         return false;
     };
     let ctx = RemoteCtx {
@@ -322,26 +310,34 @@ pub(crate) fn follow_up_handovers(
         let Some(list) = find_list_by_shared_id(&store.workspace, sid) else {
             continue;
         };
-        let Some(pin) = list_pin(list).filter(|p| p.owner == from && !in_shared_category(list)) else {
+        let Some(pin) = list_pin(list).filter(|p| p.owner == from && !in_shared_category(list))
+        else {
             continue;
         };
         let name = list.name.clone();
         if from == me {
-            // A list changes hands at rest: read as the server has it, with nothing of this device's left to send
-            // and no change of key due.
             let taking_over = pin.handed_over.as_ref().is_some_and(|h| pin.epoch <= h.epoch);
             if !confirmed.contains(sid) || taking_over || !removing_ids(&pin).is_empty() {
                 continue;
             }
-            let read = store.shared_lists.get(sid).and_then(|v| v.get("epoch")).and_then(|v| v.as_i64());
-            if read == row.get("epoch").and_then(|v| v.as_i64()) && names_record(text("payload"), &pin) {
+            let read = store
+                .shared_lists
+                .get(sid)
+                .and_then(|v| v.get("epoch"))
+                .and_then(Value::as_i64);
+            if read == row.get("epoch").and_then(|v| v.as_i64())
+                && names_record(text("payload"), &pin)
+            {
                 continue;
             }
             let _ = send_request(&ctx, sid, &pin, to, true);
         } else if to == me {
             let accepted = row.get("accepted_at").is_some_and(|v| !v.is_null());
             let open = timestamp_ms(text("expires_at")).is_some_and(|at| at > now);
-            if !accepted || !open || crate::runtime::runtime().handover_answered(sid, text("signature")) {
+            if !accepted
+                || !open
+                || crate::runtime::runtime().handover_answered(sid, text("signature"))
+            {
                 continue;
             }
             match say_yes(&ctx, sid, &pin, row) {
@@ -352,16 +348,21 @@ pub(crate) fn follow_up_handovers(
                 }
                 Err(YesError::Refused(e)) => {
                     let body = e.json_body();
-                    let code = body.as_ref().and_then(|b| b.get("code")).and_then(|v| v.as_str());
+                    let code = body
+                        .as_ref()
+                        .and_then(|b| b.get("code"))
+                        .and_then(|v| v.as_str());
                     let why = match code {
                         Some("NL005") => "you don’t have room for the pictures in it",
                         Some("NL001") => "you have reached the limit of 20 shared lists",
                         _ => continue,
                     };
                     if may_run(&format!("blocked:{me}:{sid}:{why}"), i64::MAX, now) {
-                        push_notice(json!({ "message": format!(
-                            "You said yes to taking over “{name}”, but {why}. Make room, and it becomes yours while the request lasts."
-                        ) }));
+                        push_notice(json!({
+                            "message": format!(
+                                "You said yes to taking over “{name}”, but {why}. Make room, and it becomes yours while the request lasts."
+                            )
+                        }));
                     }
                 }
                 _ => {}
@@ -376,69 +377,69 @@ pub(super) fn handle_request_handover(
     store: &mut LocalStore,
     sid: &str,
     to_uid: &str,
-) -> String {
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
     let client = ctx.client;
     let token = ctx.token;
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
-        return err_json("Shared list not found.");
+        return Err(RemoteError::protocol_msg("Shared list not found."));
     };
     let Some(pin) = list_pin(&list) else {
-        return err_json("Missing shared metadata.");
+        return Err(RemoteError::protocol_msg("Missing shared metadata."));
     };
-    if pin.owner != acc.id {
-        return err_json("Only the owner can transfer ownership.");
+    if pin.owner != ctx.acc.id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can transfer ownership.",
+        ));
     }
-    // Flush edits & rotate if just taken over
     let snap = capture_local_shared_snapshot(&store.workspace);
     let _ = hydrate_and_sync_shared(&ctx.session(), store, &snap, ctx.now);
     if pin.handed_over.as_ref().is_some_and(|h| pin.epoch <= h.epoch) {
-        if let Err(e) = rotate_shared_list_key(&ctx.remote(), store, sid, &[]) {
-            return err_json(&e);
-        }
+        rotate_shared_list_key(&ctx.remote(), store, sid, &[])?;
     }
 
     let cur_pin = find_list_by_shared_id(&store.workspace, sid)
         .and_then(list_pin)
         .unwrap_or(pin);
-    if let Err(e) = send_request(&ctx.remote(), sid, &cur_pin, to_uid, false) {
-        return err_json(&e);
-    }
+    send_request(&ctx.remote(), sid, &cur_pin, to_uid, false)?;
     let _ = client.invoke_function(
         token,
         "invite-email",
         &json!({ "listId": sid, "notice": "asked", "userId": to_uid }),
     );
-    json!({ "ok": true, "requested": true }).to_string()
+    Ok(json!({ "ok": true, "requested": true }))
 }
 
-pub(super) fn handle_withdraw_handover(client: &SupabaseClient, token: &str, sid: &str) -> String {
-    if let Err(e) = client.rpc(
-        token,
-        "noticas_withdraw_list_handover",
-        &json!({ "p_list_id": sid }),
-    ) {
-        return err_json(&format_share_http_error(&e));
-    }
-    json!({ "ok": true, "withdrawn": true }).to_string()
+pub(super) fn handle_withdraw_handover(
+    client: &SupabaseClient,
+    token: &str,
+    sid: &str,
+) -> Result<Value, RemoteError> {
+    client
+        .rpc(
+            token,
+            "noticas_withdraw_list_handover",
+            &json!({ "p_list_id": sid }),
+        )
+        .map_err(|e| RemoteError::from_http(&e))?;
+    Ok(json!({ "ok": true, "withdrawn": true }))
 }
 
 pub(super) fn handle_decline_handover_offer(
     client: &SupabaseClient,
     token: &str,
     sid: &str,
-) -> String {
-    if let Err(e) = client.rpc(
-        token,
-        "noticas_answer_list_handover",
-        &json!({
-            "p_list_id": sid,
-            "p_accept": false,
-            "p_signature": Value::Null,
-            "p_payload": Value::Null,
-        }),
-    ) {
-        return err_json(&format_share_http_error(&e));
-    }
-    json!({ "ok": true }).to_string()
+) -> Result<Value, RemoteError> {
+    client
+        .rpc(
+            token,
+            "noticas_answer_list_handover",
+            &json!({
+                "p_list_id": sid,
+                "p_accept": false,
+                "p_signature": Value::Null,
+                "p_payload": Value::Null,
+            }),
+        )
+        .map_err(|e| RemoteError::from_http(&e))?;
+    Ok(json!({ "ok": true }))
 }

@@ -21,11 +21,10 @@ type CachedWorkspaceKey = (String, String, Zeroizing<[u8; 32]>);
 /// outer `Mutex`, preserving the exact lock-ordering and concurrency behavior of the original
 /// statics.
 pub struct RuntimeState {
-    // From lib.rs (account / atomic file writes)
+    // From lib.rs (account / recovery locks)
     pub(crate) account_lock: Mutex<()>,
     pub(crate) refresh_lock: Mutex<()>,
     pub(crate) recovery_lock: Mutex<()>,
-    pub(crate) next_atomic_tmp: AtomicU64,
 
     // From lib.rs (local readability & sync status notices)
     local_unreadable: Mutex<Option<&'static str>>,
@@ -50,7 +49,6 @@ pub struct RuntimeState {
     // From sharing/ (board notices & background job throttling)
     gone_notices: Mutex<Vec<Value>>,
     last_rotation: Mutex<Option<HashMap<String, i64>>>,
-    sync_heads_unsupported: Mutex<Option<HashSet<String>>>,
     last_confirmed_lists: Mutex<Option<HashSet<String>>>,
     answered_handovers: Mutex<Option<HashMap<String, String>>>,
 
@@ -66,7 +64,6 @@ impl RuntimeState {
             account_lock: Mutex::new(()),
             refresh_lock: Mutex::new(()),
             recovery_lock: Mutex::new(()),
-            next_atomic_tmp: AtomicU64::new(0),
             local_unreadable: Mutex::new(None),
             sync_trouble: Mutex::new(None),
             newer_cloud: Mutex::new(None),
@@ -85,7 +82,6 @@ impl RuntimeState {
             last_maintenance_rev: Mutex::new(None),
             gone_notices: Mutex::new(Vec::new()),
             last_rotation: Mutex::new(None),
-            sync_heads_unsupported: Mutex::new(None),
             last_confirmed_lists: Mutex::new(None),
             answered_handovers: Mutex::new(None),
             told_full: AtomicBool::new(false),
@@ -96,10 +92,6 @@ impl RuntimeState {
 
     pub(crate) fn hold_account_lock(&self) -> MutexGuard<'_, ()> {
         hold(&self.account_lock)
-    }
-
-    pub(crate) fn next_atomic_tmp_seq(&self) -> u64 {
-        self.next_atomic_tmp.fetch_add(1, Ordering::Relaxed)
     }
 
     pub(crate) fn set_local_unreadable(&self, why: Option<&'static str>) {
@@ -179,18 +171,6 @@ impl RuntimeState {
             .is_some_and(|s| s == signature)
     }
 
-    pub(crate) fn is_sync_heads_unsupported(&self, base_url: &str) -> bool {
-        hold(&self.sync_heads_unsupported)
-            .as_ref()
-            .is_some_and(|s| s.contains(base_url))
-    }
-
-    pub(crate) fn mark_sync_heads_unsupported(&self, base_url: &str) {
-        hold(&self.sync_heads_unsupported)
-            .get_or_insert_with(HashSet::new)
-            .insert(base_url.to_string());
-    }
-
     pub(crate) fn set_last_confirmed_lists(&self, lists: HashSet<String>) {
         *hold(&self.last_confirmed_lists) = Some(lists);
     }
@@ -215,8 +195,8 @@ impl RuntimeState {
             map.remove(dir);
         }
         *hold(&self.workspace_key_cache) = None;
-        *hold(&self.sync_heads_unsupported) = None;
         *hold(&self.last_confirmed_lists) = None;
+        noticas_remote::clear_sync_heads_unsupported_cache();
         noticas_core::crypto::reset_trusted_time();
     }
 

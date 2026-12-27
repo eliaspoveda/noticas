@@ -4,6 +4,7 @@
 #![allow(clippy::missing_safety_doc)]
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicPtr, Ordering};
 use zeroize::Zeroize;
 
@@ -62,6 +63,10 @@ static UNWRAP_METHOD: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 #[no_mangle]
 pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVm, _reserved: *mut c_void) -> JInt {
+    catch_unwind(AssertUnwindSafe(|| jni_on_load_inner(vm))).unwrap_or(JNI_VERSION_1_6)
+}
+
+unsafe fn jni_on_load_inner(vm: JavaVm) -> JInt {
     if vm.is_null() {
         return JNI_VERSION_1_6;
     }

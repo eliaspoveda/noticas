@@ -1,19 +1,24 @@
-use super::rotation::{removing_ids, rotation_may_run};
+use super::rotation::removing_ids;
 use super::{
-    cat_pin, copy_task_images, open_category_grant_for_acc, own_reminders_map, push_notice,
-    LocalCategorySnapshot, LocalSharedSnapshot, ShareCtx, MAX_CAS_RETRIES, MAX_LISTS_PER_CATEGORY,
+    copy_task_images_typed, may_run, open_category_grant_for_acc, push_notice, ShareCtx,
+    ROTATE_AGAIN_MS,
 };
-use crate::{AccountState, LocalStore};
-use noticas_core::model::{is_shared_category, put_in_their_places, List, TrashEntry};
+use crate::LocalStore;
+use noticas_core::model::{put_in_their_places, List};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
-    category_list_id, encrypt_shared_list, export_list_key, import_list_key, new_list_key,
+    encrypt_shared_list, export_list_key, import_list_key, new_list_key,
 };
 use noticas_core::shared_list::{shared_list_fits, stamp_shared_list};
+use noticas_remote::shared_board::{
+    cat_pin, own_reminders_map, pick_promoted_category_list_id, place_aside_category_lists,
+    LocalCategorySnapshot, LocalSharedSnapshot, MAX_LISTS_PER_CATEGORY,
+};
 use noticas_remote::{
     cas_save_shared_category, decrypt_and_read_category_row, is_category_limit_error,
     open_category_grant_from_row, CasSaveParams, CasSaveResult, CategoryGrantOpen,
     CategoryMemberRow, SharedCategoryRow, SharedListRow, SharedPin, SupabaseClient,
+    MAX_CAS_RETRIES,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -26,13 +31,7 @@ fn fetch_category_rows(
     token: &str,
     sc_id: &str,
 ) -> Option<HashMap<String, bool>> {
-    let q = format!(
-        "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
-    );
-    let rows = client
-        .rest_get(token, &q)
-        .ok()
-        .and_then(SharedListRow::vec_from_value)?;
+    let rows = client.get_category_list_rows(token, sc_id).ok()?;
     Some(
         rows.into_iter()
             .filter_map(|r| {
@@ -43,120 +42,11 @@ fn fetch_category_rows(
     )
 }
 
-fn category_list_aside_message(
-    category_name: &str,
-    list_name: &str,
-    home_name: Option<&str>,
-) -> String {
-    let where_to = match home_name {
-        Some(name) => format!("It is in “{name}” now."),
-        None => {
-            "It is in Recently deleted, where you can restore it once the category has room."
-                .to_string()
-        }
-    };
-    format!(
-        "“{category_name}” already holds {MAX_LISTS_PER_CATEGORY} lists, so “{list_name}” wasn’t shared. {where_to}"
-    )
-}
-
-pub(super) fn set_aside_category_lists(
-    store: &mut LocalStore,
-    cat_idx: usize,
-    lists: Vec<List>,
-    now: i64,
-) -> bool {
-    if lists.is_empty() {
-        return false;
-    }
-    let Some(shared_cat) = store.workspace.categories.get(cat_idx) else {
-        return false;
-    };
-    let sc_cat_id = shared_cat.id.clone();
-    let cat_display_name = shared_cat.name.clone();
-    let shared_len = shared_cat.lists.len();
-    for list in lists {
-        let list_name = list.name.clone();
-        let home_idx = store
-            .workspace
-            .categories
-            .iter()
-            .position(|c| !is_shared_category(c) && c.lists.len() < MAX_LISTS_PER_CATEGORY);
-        let home_name = if let Some(hi) = home_idx {
-            let name = store.workspace.categories[hi].name.clone();
-            store.workspace.categories[hi].lists.push(list);
-            Some(name)
-        } else {
-            let entity = serde_json::to_value(&list).unwrap_or(Value::Null);
-            store.workspace.trash.push(TrashEntry {
-                kind: "list".to_string(),
-                entity,
-                index: shared_len,
-                category_id: Some(sc_cat_id.clone()),
-                list_id: None,
-                deleted: Some(now),
-                children: None,
-                shared: None,
-                replaced: None,
-                ..Default::default()
-            });
-            None
-        };
-        push_notice(json!({
-            "message": category_list_aside_message(&cat_display_name, &list_name, home_name.as_deref()),
-        }));
-    }
-    true
-}
-
-/// Picks the shared list ID for promoting a personal list into a shared category.
-/// Normally deterministic (`category_list_id(sc_id, own_list_id)`), but when that ID collides with a
-/// soft-deleted list in `clean["deleted"]` or a soft-deleted server row (`cat_rows[id] == true`),
-/// mints a fresh UUID so re-adding a list within 30 days cannot collide with the soft-deleted row.
-/// Returns `None` when the list is already present in `clean["lists"]` AND has a live server row.
-/// When it is in `clean["lists"]` (`already_in`) but missing from `cat_rows`, returns `Some(candidate)`
-/// so creation can be retried using the key already recorded in `clean["lists"]`.
-pub(super) fn pick_promoted_category_list_id(
-    sc_id: &str,
-    own_list_id: &str,
-    clean: &Value,
-    cat_rows: &HashMap<String, bool>,
-) -> Option<String> {
-    let in_arr = |field: &str, id: &str| {
-        clean
-            .get(field)
-            .and_then(|v| v.as_array())
-            .is_some_and(|arr| {
-                arr.iter()
-                    .any(|e| e.get("id").and_then(|v| v.as_str()) == Some(id))
-            })
-    };
-    let candidate = category_list_id(sc_id, own_list_id);
-    let on_server = cat_rows.get(&candidate).copied();
-    let is_deleted = in_arr("deleted", &candidate) || on_server == Some(true);
-    if !is_deleted {
-        if in_arr("lists", &candidate) && on_server == Some(false) {
-            return None;
-        }
-        return Some(candidate);
-    }
-    loop {
-        let fresh = random_uuid();
-        if !in_arr("lists", &fresh) && !in_arr("deleted", &fresh) && !cat_rows.contains_key(&fresh)
-        {
-            return Some(fresh);
-        }
-    }
-}
-
-/// A shared category gone for this account leaves the board, and the person is told why from the server's note,
-/// which is then cleared (shared-categories.js lost). When it was the open category, the one that takes its place
-/// is open. Returns whether the board changed.
 pub(super) fn category_lost(
     client: &SupabaseClient,
     token: &str,
     store: &mut LocalStore,
-    acc: &AccountState,
+    account_id: &str,
     sc_id: &str,
 ) -> bool {
     let Some(index) = store
@@ -194,16 +84,23 @@ pub(super) fn category_lost(
         }
         cat.lists.retain(|l| l.shared_id.is_some());
     }
-    let owner = cat_pin(&cat).is_some_and(|p| p.owner == acc.id);
+    let owner = cat_pin(&cat).is_some_and(|p| p.owner == account_id);
     let reason = notes
         .first()
         .and_then(|n| n.get("reason"))
         .and_then(|v| v.as_str())
-        .unwrap_or(if owner { "category_deleted" } else { "removed" })
+        .unwrap_or(if owner {
+            "category_deleted"
+        } else {
+            "removed"
+        })
         .to_string();
     if store.workspace.selected_id.as_deref() == Some(cat.id.as_str()) {
-        let cats = &store.workspace.categories;
-        store.workspace.selected_id = cats.get(index).or(cats.last()).map(|c| c.id.clone());
+        let next_sel = {
+            let cats = &store.workspace.categories;
+            cats.get(index).or(cats.last()).map(|c| c.id.clone())
+        };
+        store.workspace.selected_id = next_sel;
     }
     for list in &cat.lists {
         if let Some(sid) = &list.shared_id {
@@ -258,10 +155,7 @@ struct CategoryRowState {
     clean: Value,
 }
 
-fn category_has_local_edits(
-    cached: &Value,
-    local: Option<&LocalCategorySnapshot>,
-) -> bool {
+fn category_has_local_edits(cached: &Value, local: Option<&LocalCategorySnapshot>) -> bool {
     let Some((loc_name, loc_icon, loc_order, new_own_lists)) = local else {
         return false;
     };
@@ -341,7 +235,7 @@ fn hydrate_single_shared_category(
     list_heads: &Option<HashMap<String, SharedListRow>>,
     state: &mut CategoryHydrationState,
 ) {
-    let acc = ctx.acc;
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
@@ -357,8 +251,6 @@ fn hydrate_single_shared_category(
         return;
     };
 
-    // Fast path: when heads-only check says nothing moved on the server and there are no local category edits,
-    // reuse the cached decrypted category content without fetching ciphertext or member grants.
     if let Some(heads) = cat_heads {
         let Some(head) = heads.get(sc_id) else {
             state.gone_categories.push(sc_id.to_string());
@@ -366,10 +258,10 @@ fn hydrate_single_shared_category(
         };
         let head_epoch = head.epoch.unwrap_or(1);
         let head_rev = head.revision.as_deref().unwrap_or("");
-        if pin.owner == acc.id {
+        if pin.owner == *acc_id {
             let removed = removing_ids(&pin);
             let due = head.is_rotation_due() || !removed.is_empty();
-            if due && rotation_may_run(sc_id, now) {
+            if due && may_run(sc_id, ROTATE_AGAIN_MS, now) {
                 state.category_rotations.push((sc_id.to_string(), removed));
             }
         }
@@ -377,7 +269,8 @@ fn hydrate_single_shared_category(
             && head_epoch >= pin.epoch
             && !head_rev.is_empty()
         {
-            if let (Some(cached), Some(lh)) = (store.shared_categories.get(sc_id).cloned(), list_heads)
+            if let (Some(cached), Some(lh)) =
+                (store.shared_categories.get(sc_id).cloned(), list_heads)
             {
                 let cached_rev = cached.get("_rev").and_then(|v| v.as_str()).unwrap_or("");
                 let cached_epoch = cached.get("_epoch").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -418,12 +311,12 @@ fn hydrate_single_shared_category(
             }
         }
     }
+
     let crow_q = format!(
         "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
     );
     let mrow_q = format!(
-        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
-        acc.id
+        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{acc_id}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at"
     );
     let (Some(crows), Some(mrows)) = (
         client
@@ -438,20 +331,16 @@ fn hydrate_single_shared_category(
         return;
     };
     let (Some(crow), Some(mrow)) = (crows.first(), mrows.first()) else {
-        // The server answered with no row or no grant: the category is gone for this account, deleted or
-        // this account taken out of it (shared-categories.js refresh → lost).
         state.gone_categories.push(sc_id.to_string());
         return;
     };
 
     let epoch = crow.epoch.unwrap_or(1);
     let mut floor = pin.epoch;
-    // Someone went from a category of this account's (the server marks it), or the record says someone is to
-    // be removed: it gets a new key, with them left out (shared-categories.js considerRotation).
-    if pin.owner == acc.id {
+    if pin.owner == *acc_id {
         let removed = removing_ids(&pin);
         let due = crow.is_rotation_due() || !removed.is_empty();
-        if due && rotation_may_run(sc_id, now) {
+        if due && may_run(sc_id, ROTATE_AGAIN_MS, now) {
             state.category_rotations.push((sc_id.to_string(), removed));
         }
     }
@@ -479,8 +368,6 @@ fn hydrate_single_shared_category(
         return;
     };
 
-    // Fetch all list rows for this category (live and soft-deleted) before promoting local lists so a
-    // soft-deleted row from the past 30 days is never collided with.
     let (cat_rows, cat_rows_ok) = match fetch_category_rows(client, token, sc_id) {
         Some(m) => (m, true),
         None => (HashMap::new(), false),
@@ -503,7 +390,6 @@ fn hydrate_single_shared_category(
         clean: dec_cat.content,
     };
 
-    // Propagate local shared-category rename/icon/order or newly added lists
     let edit_res = if let Some(local) = snapshot.categories.get(sc_id) {
         sync_and_promote_category_edits(ctx, store, &meta, local, &mut row, state)
     } else {
@@ -531,8 +417,7 @@ fn sync_and_promote_category_edits(
     row: &mut CategoryRowState,
     state: &mut CategoryHydrationState,
 ) -> CategoryEditResult {
-    let dir = ctx.dir;
-    let acc = ctx.acc;
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
@@ -637,9 +522,7 @@ fn sync_and_promote_category_edits(
             }
         }
 
-        // Promote newly added personal lists or retry already-recorded entries missing server list rows.
         let mut promoted_lists: Vec<PromotedCategoryList> = Vec::new();
-        // The board's lists in order, each by the ID it has in the category's content.
         let mut board: Vec<(String, Option<String>)> = store.workspace.categories[cat_idx]
             .lists
             .iter()
@@ -702,7 +585,6 @@ fn sync_and_promote_category_edits(
                     };
                     let nk_str = export_list_key(&nk);
                     if let Some(arr) = trial.get_mut("lists").and_then(|v| v.as_array_mut()) {
-                        // Where the person put it: after the nearest list ahead of it that is there (lists.js placeIn).
                         let at = match board.iter().position(|(id, _)| *id == own_list.id) {
                             Some(index) => board[..index]
                                 .iter()
@@ -793,15 +675,15 @@ fn sync_and_promote_category_edits(
                     *epoch = new_ep;
                     *floor = new_ep;
                     state.cat_epochs.insert(sc_id.to_string(), *epoch);
-                    if let Some(mut cur_pin) = cat_pin(&store.workspace.categories[cat_idx]) {
+                    let cur_pin_opt = cat_pin(&store.workspace.categories[cat_idx]);
+                    if let Some(mut cur_pin) = cur_pin_opt {
                         cur_pin.epoch = *epoch;
                         store.workspace.categories[cat_idx].shared_category =
                             Some(cur_pin.to_value());
                         state.workspace_dirty = true;
                     }
                 }
-                let Some(dec) =
-                    decrypt_and_read_category_row(ckey, sc_id, &saved, *epoch, *floor)
+                let Some(dec) = decrypt_and_read_category_row(ckey, sc_id, &saved, *epoch, *floor)
                 else {
                     cat_save_failed = true;
                     break;
@@ -839,8 +721,15 @@ fn sync_and_promote_category_edits(
             ) {
                 Ok(_) => {
                     cat_rows.insert(sid.clone(), false);
-                    let _ =
-                        copy_task_images(dir, client, token, &own_list.tasks, &acc.id, &sid, false);
+                    let _ = copy_task_images_typed(
+                        ctx.dir,
+                        client,
+                        token,
+                        &own_list.tasks,
+                        acc_id,
+                        &sid,
+                        false,
+                    );
                     store.shared_lists.insert(
                         sid.clone(),
                         json!({
@@ -917,6 +806,7 @@ fn reconcile_category_pointers(
         }
         store.shared_categories.insert(sc_id.to_string(), cached);
     }
+
     let mut aside_lists: Vec<List> = Vec::new();
     {
         let cat = &mut store.workspace.categories[cat_idx];
@@ -956,7 +846,6 @@ fn reconcile_category_pointers(
                         }
                         state.cat_list_keys.insert(lid.to_string(), km);
                     }
-                    // When the rows could be read, a list without a live one is gone, the category's last list too.
                     if row.cat_rows_ok && !live_cat_rows.contains(lid) {
                         continue;
                     }
@@ -990,8 +879,6 @@ fn reconcile_category_pointers(
                     cat.lists.push(ptr);
                 }
             }
-            // Preserve any unpromoted local lists, where they were put, up to the category cap; overflow lists are
-            // set aside cleanly.
             let mut kept: Vec<List> = Vec::new();
             for l in remaining_own {
                 if !nl007_orig_ids.contains(&l.id)
@@ -1005,6 +892,12 @@ fn reconcile_category_pointers(
             put_in_their_places(&before, &mut cat.lists, kept);
         }
     }
-    state.workspace_dirty |= set_aside_category_lists(store, cat_idx, aside_lists, now);
-}
 
+    let placements = place_aside_category_lists(&mut store.workspace, cat_idx, aside_lists, now);
+    if !placements.is_empty() {
+        for p in placements {
+            push_notice(json!({ "message": p.notice_message() }));
+        }
+        state.workspace_dirty = true;
+    }
+}

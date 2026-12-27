@@ -1,19 +1,20 @@
 use super::handover::follow_handovers;
-use super::hydrate::{emit_post_merge_notices, shared_trash_entries, show_shared_content};
+use super::hydrate::emit_post_merge_notices;
 use super::hydrate_categories::CategoryHydrationState;
-use super::rotation::{removing_ids, rotation_may_run};
-use super::{
-    gone_message, list_pin, open_my_list_grant, push_notice, LocalSharedSnapshot, ShareCtx,
-    MAX_CAS_RETRIES,
-};
+use super::rotation::removing_ids;
+use super::{may_run, open_my_list_grant, push_notice, ShareCtx, ROTATE_AGAIN_MS};
 use crate::LocalStore;
-use noticas_core::model::{in_shared_category, Item, List, TrashEntry, Workspace};
+use noticas_core::model::{in_shared_category, Item, List, TrashEntry};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{decrypt_shared_list, export_list_key, import_list_key};
 use noticas_core::shared_list::{merge_shared_list, read_shared_list, stamp_shared_list};
+use noticas_remote::shared_board::{
+    apply_shared_list_to_pointer, gone_message, list_pin, shared_trash_entries,
+    LocalSharedSnapshot,
+};
 use noticas_remote::{
     cas_save_shared_list, decrypt_and_read_list_row, CasSaveParams, CasSaveResult, SharedListRow,
-    SharedPin,
+    SharedPin, MAX_CAS_RETRIES,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -25,7 +26,6 @@ pub(super) struct ListHydrationState {
     pub(super) gone_lists: Vec<String>,
     pub(super) beside_lists: Vec<(String, List)>,
     pub(super) shown_trash: Vec<(String, Vec<TrashEntry>)>,
-    /// Lists shared with this person that were deleted for everyone: the name and the tasks' titles.
     pub(super) deleted_by_owner: Vec<(String, Vec<String>)>,
     pub(super) confirmed_lists: HashSet<String>,
     pub(super) workspace_dirty: bool,
@@ -72,6 +72,10 @@ pub(super) struct PostMergeNoticeCtx<'a> {
     pub(super) shown_name: &'a str,
 }
 
+pub(super) fn cached_list_content(v: &Value) -> Option<&Value> {
+    v.get("content").or_else(|| v.get("tasks").map(|_| v))
+}
+
 pub(super) fn hydrate_shared_lists(
     ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
@@ -90,8 +94,6 @@ pub(super) fn hydrate_shared_lists(
         workspace_dirty: false,
     };
 
-    // Pre-fetch all changed shared lists in a single batched `id=in.(...)` query when more than one needs
-    // its full ciphertext row, avoiding N serial round-trips on mobile networks.
     let mut need_full: Vec<String> = Vec::new();
     if let Some(ref h) = heads {
         for cat in &store.workspace.categories {
@@ -108,14 +110,14 @@ pub(super) fn hydrate_shared_lists(
                     cat_state.cat_epochs.get(sc_id).is_some_and(|t| *t > epoch)
                 };
                 let kept_ok = !resave
-                    && store.shared_lists.get(sid).is_some_and(|v| {
-                        v.get("revision").and_then(|r| r.as_str()) == Some(head_rev)
+                    && store.shared_lists.get(sid).is_some_and(|rec| {
+                        rec.get("revision").and_then(Value::as_str) == Some(head_rev)
                             && !head_rev.is_empty()
-                            && v.get("epoch").and_then(|e| e.as_i64()) == Some(epoch)
-                            && v.get("key").is_some()
-                            && v.get("content").is_some()
+                            && rec.get("epoch").and_then(Value::as_i64) == Some(epoch)
+                            && rec.get("key").is_some()
+                            && rec.get("content").is_some()
                             && !snapshot.lists.get(sid).is_some_and(|(l, t)| {
-                                let content = v.get("content").cloned().unwrap_or(Value::Null);
+                                let content = rec.get("content").cloned().unwrap_or(Value::Null);
                                 stamp_shared_list(Some(&content), l, t, ctx.now) != content
                             })
                     });
@@ -126,14 +128,9 @@ pub(super) fn hydrate_shared_lists(
         }
     }
     let full_rows: HashMap<String, SharedListRow> = if need_full.len() > 1 {
-        let q = format!(
-            "/rest/v1/noticas_shared_lists?id=in.({})&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due",
-            need_full.join(",")
-        );
         ctx.client
-            .rest_get(ctx.token, &q)
+            .get_shared_lists(ctx.token, Some(&need_full))
             .ok()
-            .and_then(SharedListRow::vec_from_value)
             .map(|rows| {
                 rows.into_iter()
                     .filter_map(|r| Some((r.id.clone()?, r)))
@@ -152,7 +149,6 @@ pub(super) fn hydrate_shared_lists(
         full_rows: &full_rows,
     };
 
-    // Hydrate the active category first so the focused view's shared lists settle earliest.
     let selected_id = store.workspace.selected_id.clone();
     let mut cat_indices: Vec<usize> = (0..store.workspace.categories.len()).collect();
     if let Some(ref sel) = selected_id {
@@ -166,8 +162,11 @@ pub(super) fn hydrate_shared_lists(
     }
     for ci in cat_indices {
         let cat_id = store.workspace.categories[ci].id.clone();
-        for list in &mut store.workspace.categories[ci].lists {
-            hydrate_single_shared_list(ctx, &mut store.shared_lists, &env, &cat_id, list, &mut state);
+        let list_count = store.workspace.categories[ci].lists.len();
+        for li in 0..list_count {
+            let mut list = store.workspace.categories[ci].lists[li].clone();
+            hydrate_single_shared_list(ctx, store, &env, &cat_id, &mut list, &mut state);
+            store.workspace.categories[ci].lists[li] = list;
         }
     }
 
@@ -176,13 +175,13 @@ pub(super) fn hydrate_shared_lists(
 
 fn hydrate_single_shared_list(
     ctx: &ShareCtx<'_>,
-    shared_lists: &mut HashMap<String, Value>,
+    store: &mut LocalStore,
     env: &ListHydrationEnv<'_>,
     cat_id: &str,
     list: &mut List,
     state: &mut ListHydrationState,
 ) {
-    let acc = ctx.acc;
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
@@ -208,20 +207,17 @@ fn hydrate_single_shared_list(
         },
     };
     let Some(lrow) = lrows.first() else {
-        handle_gone_shared_list(ctx, shared_lists, snapshot, list, &sid, &pin, state);
+        handle_gone_shared_list(ctx, store, snapshot, list, &sid, &pin, state);
         return;
     };
 
     let epoch = lrow.epoch.unwrap_or(1);
     let row_owner = lrow.owner_id.as_deref().unwrap_or("");
     let in_cat = in_shared_category(list);
-    // Someone went from a list of this account's (the server marks it), or the record says someone is to be
-    // removed: it gets a new key with them left out, so they can't read what is written from now on
-    // (shared-lists.js considerRotation). A list in a shared category changes key with its category.
-    if !in_cat && row_owner == acc.id && pin.owner == acc.id {
+    if !in_cat && row_owner == acc_id && pin.owner == *acc_id {
         let removed = removing_ids(&pin);
         let due = lrow.is_rotation_due() || !removed.is_empty();
-        if due && rotation_may_run(&sid, now) {
+        if due && may_run(&sid, ROTATE_AGAIN_MS, now) {
             state.list_rotations.push((sid.clone(), removed));
         }
     }
@@ -241,19 +237,18 @@ fn hydrate_single_shared_list(
         pin.epoch
     };
 
-    // Nothing moved since this device last read the list, and it has nothing to send: its last copy stands,
-    // with no grant, download or decrypt.
     let head_rev = lrow.revision.as_deref().unwrap_or("");
     let resave = in_cat && {
         let sc_id = pin.category.as_deref().unwrap_or("");
         cat_epochs.get(sc_id).is_some_and(|t| *t > epoch)
     };
-    let kept = shared_lists.get(&sid).filter(|v| {
-        v.get("revision").and_then(|r| r.as_str()) == Some(head_rev)
+    let cached_rec = store.shared_lists.get(&sid);
+    let kept = cached_rec.filter(|rec| {
+        rec.get("revision").and_then(Value::as_str) == Some(head_rev)
             && !head_rev.is_empty()
-            && v.get("epoch").and_then(|e| e.as_i64()) == Some(epoch)
-            && v.get("key").is_some()
-            && v.get("content").is_some()
+            && rec.get("epoch").and_then(Value::as_i64) == Some(epoch)
+            && rec.get("key").is_some()
+            && rec.get("content").is_some()
     });
     if let (Some(kept), false) = (kept, resave) {
         let content = kept.get("content").cloned().unwrap_or(Value::Null);
@@ -262,16 +257,16 @@ fn hydrate_single_shared_list(
             .get(&sid)
             .is_some_and(|(l, t)| stamp_shared_list(Some(&content), l, t, now) != content);
         if !unsent {
-            state
-                .shown_trash
-                .push((sid.clone(), shared_trash_entries(&content, cat_id, &list.id, &sid)));
-            show_shared_content(list, &content);
+            state.shown_trash.push((
+                sid.clone(),
+                shared_trash_entries(&content, cat_id, &list.id, &sid),
+            ));
+            apply_shared_list_to_pointer(list, &content);
             state.confirmed_lists.insert(sid);
             return;
         }
     }
 
-    // The full row, when the look at every list gave only its head.
     let full_row: SharedListRow;
     let lrow: &SharedListRow = if let Some(batched) = env.full_rows.get(&sid) {
         batched
@@ -334,7 +329,6 @@ fn hydrate_single_shared_list(
     };
     let synced_rev = rev.clone();
 
-    // Determine save key/epoch (if list is in a shared category at a higher epoch, save under category epoch)
     let (save_epoch, save_key) = if in_cat {
         let sc_id = pin.category.as_deref().unwrap_or("");
         let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(row_epoch);
@@ -355,11 +349,9 @@ fn hydrate_single_shared_list(
         (row_epoch, k.clone())
     };
 
-    // Merge & upload local edits captured BEFORE workspace sync stripped pointer tasks!
-    let prev_content = shared_lists
-        .get(&sid)
-        .map(|v| v.get("content").unwrap_or(v));
-    let prev_tasks: Vec<String> = prev_content
+    let prev_copy: Option<Value> = cached_rec.and_then(cached_list_content).cloned();
+    let prev_tasks: Vec<String> = prev_copy
+        .as_ref()
         .and_then(|v| v.get("tasks"))
         .and_then(|t| t.as_array())
         .map(|a| {
@@ -368,7 +360,6 @@ fn hydrate_single_shared_list(
                 .collect()
         })
         .unwrap_or_default();
-    let prev_copy: Option<Value> = prev_content.cloned();
     let shown_name = list.name.clone();
     let can_write = my_role != "viewer";
     let mut cursor = ListMergeCursor {
@@ -385,7 +376,8 @@ fn hydrate_single_shared_list(
     };
 
     if can_write {
-        if let (Some(prev), Some((local_list, local_trash))) = (prev_content, snapshot.lists.get(&sid))
+        if let (Some(ref prev), Some((local_list, local_trash))) =
+            (&prev_copy, snapshot.lists.get(&sid))
         {
             let input = ListMergeInput {
                 cat_list_keys,
@@ -399,7 +391,6 @@ fn hydrate_single_shared_list(
             };
             let ok = merge_and_save_shared_list(ctx, &input, list, &mut cursor, state);
             if !ok {
-                // Leave store.shared_lists and list.tasks untouched so local edits retry cleanly next sync.
                 return;
             }
         }
@@ -419,54 +410,38 @@ fn hydrate_single_shared_list(
         &cursor.clean,
     );
 
-    state
-        .shown_trash
-        .push((sid.clone(), shared_trash_entries(&cursor.clean, cat_id, &list.id, &sid)));
-    // A list saved here under a newer epoch than the server's head is read again next time.
-    shared_lists.insert(
+    state.shown_trash.push((
+        sid.clone(),
+        shared_trash_entries(&cursor.clean, cat_id, &list.id, &sid),
+    ));
+    let next_rev = if cursor.save_epoch == cursor.row_epoch {
+        cursor.synced_rev
+    } else {
+        String::new()
+    };
+    store.shared_lists.insert(
         sid.clone(),
         json!({
             "content": cursor.clean,
             "key": export_list_key(&cursor.save_key),
             "epoch": cursor.save_epoch,
-            "revision": if cursor.save_epoch == cursor.row_epoch { cursor.synced_rev } else { String::new() },
+            "revision": next_rev,
         }),
     );
-    show_shared_content(list, &cursor.clean);
+    apply_shared_list_to_pointer(list, &cursor.clean);
     state.confirmed_lists.insert(sid);
-}
-
-/// The shared category on this board that a list deleted for everyone was moved into: the copy there has the list's
-/// name and, where it had any, at least half of its tasks (recovery.js movedInto).
-pub(super) fn moved_into(ws: &Workspace, name: &str, titles: &[String]) -> Option<String> {
-    let same = |l: &List| {
-        l.shared_id.is_some()
-            && l.unavailable.is_none()
-            && l.name == name
-            && if titles.is_empty() {
-                l.tasks.is_empty()
-            } else {
-                titles.iter().filter(|t| l.tasks.iter().any(|i| i.title == **t)).count() * 2
-                    >= titles.len()
-            }
-    };
-    ws.categories
-        .iter()
-        .find(|c| c.shared_category_id.is_some() && c.lists.iter().any(same))
-        .map(|c| c.name.clone())
 }
 
 fn handle_gone_shared_list(
     ctx: &ShareCtx<'_>,
-    shared_lists: &HashMap<String, Value>,
+    store: &LocalStore,
     snapshot: &LocalSharedSnapshot,
     list: &mut List,
     sid: &str,
     pin: &SharedPin,
     state: &mut ListHydrationState,
 ) {
-    let dir = ctx.dir;
-    let acc = ctx.acc;
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
@@ -474,13 +449,11 @@ fn handle_gone_shared_list(
         list.unavailable = Some("gone".to_string());
         return;
     }
-    // As the web's shared-lists gone(): the list goes from the board, and the server's note says why.
     let note = client
         .rest_get(
             token,
             &format!(
-                "/rest/v1/noticas_list_notices?list_id=eq.{sid}&user_id=eq.{}&select=reason,other_user",
-                acc.id
+                "/rest/v1/noticas_list_notices?list_id=eq.{sid}&user_id=eq.{acc_id}&select=reason,other_user"
             ),
         )
         .ok()
@@ -498,7 +471,7 @@ fn handle_gone_shared_list(
         .and_then(|n| n.get("other_user"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let own = pin.owner == acc.id;
+    let own = pin.owner == *acc_id;
     let taker = pin
         .members
         .as_deref()
@@ -509,13 +482,9 @@ fn handle_gone_shared_list(
         .and_then(|x| x.get("email").and_then(|v| v.as_str()))
         .unwrap_or("")
         .to_string();
-    // What this device changed in a list of its own and never sent is kept as a recovery copy
-    // (shared-lists.js gone()); of a list shared with this person nothing is kept.
     let unsent = own
         && match (
-            shared_lists
-                .get(sid)
-                .map(|v| v.get("content").unwrap_or(v)),
+            store.shared_lists.get(sid).and_then(cached_list_content),
             snapshot.lists.get(sid),
         ) {
             (Some(prev), Some((local, trash))) => {
@@ -527,9 +496,8 @@ fn handle_gone_shared_list(
         && snapshot
             .lists
             .get(sid)
-            .is_some_and(|(local, _)| crate::recovery::keep(dir, &acc.id, local, now));
+            .is_some_and(|(local, _)| crate::recovery::keep(ctx.dir, acc_id, local, now));
     if !own && reason == "list_deleted" {
-        // It may have moved into a shared category, which can be told once every list has been read.
         let local = snapshot.lists.get(sid).map_or(&*list, |(local, _)| local);
         let titles = local.tasks.iter().map(|t| t.title.clone()).collect();
         state.deleted_by_owner.push((list.name.clone(), titles));
@@ -548,7 +516,7 @@ fn apply_list_handover(
     list: &mut List,
     state: &mut ListHydrationState,
 ) -> bool {
-    let acc = ctx.acc;
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     if row_owner.is_empty() || row_owner == pin.owner {
@@ -558,10 +526,10 @@ fn apply_list_handover(
         list.unavailable = Some("grant".to_string());
         return false;
     };
-    if row_owner == acc.id {
+    if row_owner == acc_id {
         let filtered: Vec<Value> = members
             .iter()
-            .filter(|m| m.id != acc.id)
+            .filter(|m| m.id != *acc_id)
             .filter_map(|m| serde_json::to_value(m).ok())
             .collect();
         new_pin.members = Some(filtered);
@@ -593,8 +561,6 @@ fn merge_and_save_shared_list(
     cur: &mut ListMergeCursor,
     state: &mut ListHydrationState,
 ) -> bool {
-    let dir = ctx.dir;
-    let acc = ctx.acc;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
@@ -724,7 +690,6 @@ fn merge_and_save_shared_list(
     }
 
     if let Some(merged) = final_merged {
-        // What a merge left out is not dropped without a word (shared-lists.js settle).
         clash_entries.extend(merged.clashes.iter().map(|c| c.entry.clone()));
         if !merged.clashes.is_empty() {
             push_notice(json!({
@@ -774,7 +739,7 @@ fn merge_and_save_shared_list(
             }));
         }
         if merged.content.is_none() {
-            let _ = crate::recovery::keep(dir, &acc.id, local_list, now);
+            let _ = crate::recovery::keep(ctx.dir, &ctx.acc.id, local_list, now);
             push_notice(json!({
                 "message": format!(
                     "Your changes to “{shown_name}” couldn’t be combined with the others’. Your version is in Recovery copies."
@@ -785,4 +750,3 @@ fn merge_and_save_shared_list(
 
     true
 }
-

@@ -1,74 +1,27 @@
 use super::rotation::{rotate_shared_category_key, rotate_shared_list_key, settle_owned_list};
 use super::{
-    cat_pin, copy_task_images, empty_image_folder, find_cat_by_shared_id,
-    find_cat_by_shared_id_mut, find_list_by_shared_id, find_list_by_shared_id_mut,
-    format_share_http_error, list_pin, open_my_list_grant, own_reminders_map,
-    sync_and_return_board, RemoteCtx, ShareCtx,
+    copy_task_images_typed, empty_image_folder, sync_and_return_board, try_open_my_list_grant,
+    RemoteCtx, ShareCtx,
 };
-use noticas_remote::SupabaseClient;
-use crate::{err_json, LocalStore};
+use crate::LocalStore;
 use noticas_core::crypto::{is_account_public_key, is_uuid_lower, normalize_account_email};
-use noticas_core::model::{in_shared_category, is_shared_list, List, Workspace};
+use noticas_core::model::{in_shared_category, is_shared_list, List};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
     category_list_id, encrypt_shared_category, encrypt_shared_list, export_list_key,
     make_list_grant, new_list_key, open_list_grant, GrantKind, GrantSubject,
 };
-use noticas_core::shared_list::{
-    shared_list_fits, stamp_shared_list, SHARED_CATEGORY_VERSION,
+use noticas_core::shared_list::{shared_list_fits, stamp_shared_list, SHARED_CATEGORY_VERSION};
+use noticas_remote::shared_board::{
+    cat_pin, check_tofu_public_key, find_cat_by_shared_id, find_cat_by_shared_id_mut,
+    find_list_by_shared_id, find_list_by_shared_id_mut, list_pin, own_reminders_map,
 };
 use noticas_remote::{
-    cas_save_shared_category, CasSaveParams, CasSaveResult, CategoryMemberRow, SharedPin,
+    cas_save_shared_category, CasSaveParams, CasSaveResult, CategoryMemberRow, RemoteError,
+    SharedPin, SupabaseClient,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
-
-fn check_tofu_public_key(
-    ws: &Workspace,
-    user_id: &str,
-    email: &str,
-    pub_key: &str,
-) -> Result<(), String> {
-    for cat in &ws.categories {
-        if let Some(members) = cat_pin(cat).and_then(|p| p.members) {
-            for m in members {
-                if m.get("pending").is_some_and(|v| !v.is_null()) {
-                    continue;
-                }
-                let same_id = m.get("id").and_then(|v| v.as_str()) == Some(user_id);
-                let same_em = m.get("email").and_then(|v| v.as_str()) == Some(email);
-                if (same_id || same_em)
-                    && m.get("publicKey").and_then(|v| v.as_str()) != Some(pub_key)
-                {
-                    return Err(
-                        "That person's encryption key changed. Verify with them before sharing."
-                            .to_string(),
-                    );
-                }
-            }
-        }
-        for list in &cat.lists {
-            if let Some(members) = list_pin(list).and_then(|p| p.members) {
-                for m in members {
-                    if m.get("pending").is_some_and(|v| !v.is_null()) {
-                        continue;
-                    }
-                    let same_id = m.get("id").and_then(|v| v.as_str()) == Some(user_id);
-                    let same_em = m.get("email").and_then(|v| v.as_str()) == Some(email);
-                    if (same_id || same_em)
-                        && m.get("publicKey").and_then(|v| v.as_str()) != Some(pub_key)
-                    {
-                        return Err(
-                            "That person's encryption key changed. Verify with them before sharing."
-                                .to_string(),
-                        );
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
 
 pub(super) fn invite_to_list_helper(
     ctx: &RemoteCtx<'_>,
@@ -76,24 +29,26 @@ pub(super) fn invite_to_list_helper(
     sid: &str,
     email: &str,
     role: &str,
-) -> Result<&'static str, String> {
-    let acc = ctx.acc;
+) -> Result<&'static str, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
     let address = normalize_account_email(email);
     if address.is_empty() || !address.contains('@') {
-        return Err("Enter a valid email address.".to_string());
+        return Err(RemoteError::protocol_msg("Enter a valid email address."));
     }
     if role != "editor" && role != "viewer" {
-        return Err("Role must be editor or viewer.".to_string());
+        return Err(RemoteError::protocol_msg("Role must be editor or viewer."));
     }
     let pin = find_list_by_shared_id(&store.workspace, sid)
         .and_then(list_pin)
-        .ok_or_else(|| "Shared list not found.".to_string())?;
-    if pin.owner != acc.id {
-        return Err("Only the owner can invite people to this list.".to_string());
+        .ok_or_else(|| RemoteError::protocol_msg("Shared list not found."))?;
+    if pin.owner != *acc_id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can invite people to this list.",
+        ));
     }
     if pin.handed_over.as_ref().is_some_and(|h| pin.epoch <= h.epoch) {
         rotate_shared_list_key(ctx, store, sid, &[])?;
@@ -105,7 +60,7 @@ pub(super) fn invite_to_list_helper(
             "noticas_invite_to_list",
             &json!({ "p_list_id": sid, "p_email": address, "p_role": role }),
         )
-        .map_err(|e| format_share_http_error(&e))?;
+        .map_err(|e| RemoteError::from_http(&e))?;
 
     let found = match res {
         Value::Array(arr) => arr.into_iter().next(),
@@ -124,7 +79,6 @@ pub(super) fn invite_to_list_helper(
         .filter(|s| is_account_public_key(s));
 
     let (Some(uid), Some(pub_key)) = (found_uid, found_pub) else {
-        // Address does not have a Noticas account yet -> pending invite
         let emailed = client
             .invoke_function(
                 token,
@@ -136,18 +90,16 @@ pub(super) fn invite_to_list_helper(
         if let Some(list_mut) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
             if let Some(mut cur_pin) = list_pin(list_mut) {
                 let members = cur_pin.members.get_or_insert_with(Vec::new);
-                members.retain(|m| m.get("email").and_then(|v| v.as_str()) != Some(address.as_str()));
+                members
+                    .retain(|m| m.get("email").and_then(|v| v.as_str()) != Some(address.as_str()));
                 let mut entry = json!({
                     "id": format!("invite:{address}"),
                     "email": address,
                     "role": role,
                     "pending": now,
                 });
-                if let Some(sent) = emailed {
-                    entry
-                        .as_object_mut()
-                        .unwrap()
-                        .insert("emailed".to_string(), Value::Bool(sent));
+                if let (Some(sent), Some(obj)) = (emailed, entry.as_object_mut()) {
+                    obj.insert("emailed".to_string(), Value::Bool(sent));
                 }
                 members.push(entry);
                 list_mut.shared = Some(cur_pin.to_value());
@@ -163,14 +115,14 @@ pub(super) fn invite_to_list_helper(
             "noticas_cancel_list_invite",
             &json!({ "p_list_id": sid, "p_email": address }),
         );
-        return Err(e);
+        return Err(RemoteError::protocol_msg(e));
     }
 
     let pin_now = find_list_by_shared_id(&store.workspace, sid)
         .and_then(list_pin)
-        .ok_or_else(|| "Shared list not found.".to_string())?;
-    let (lkey, g_epoch, _) = open_my_list_grant(ctx, sid, &pin_now, pin_now.epoch)
-        .ok_or_else(|| "Could not open list key.".to_string())?;
+        .ok_or_else(|| RemoteError::protocol_msg("Shared list not found."))?;
+    let (lkey, g_epoch, _) = try_open_my_list_grant(ctx, sid, &pin_now, pin_now.epoch)?
+        .ok_or_else(|| RemoteError::protocol_msg("Could not open list key."))?;
 
     let grant = make_list_grant(
         &lkey,
@@ -178,14 +130,14 @@ pub(super) fn invite_to_list_helper(
         &GrantSubject {
             list_id: sid,
             epoch: g_epoch,
-            owner_id: &acc.id,
+            owner_id: acc_id,
             recipient_id: uid,
             recipient_public_key: pub_key,
             role,
             kind: GrantKind::List,
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(RemoteError::from)?;
 
     if let Err(e) = client.rpc(
         token,
@@ -204,7 +156,7 @@ pub(super) fn invite_to_list_helper(
             "noticas_cancel_list_invite",
             &json!({ "p_list_id": sid, "p_email": address }),
         );
-        return Err(format_share_http_error(&e));
+        return Err(RemoteError::from_http(&e));
     }
 
     if let Some(list_mut) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
@@ -237,21 +189,23 @@ pub(super) fn invite_to_category_helper(
     store: &mut LocalStore,
     sc_id: &str,
     email: &str,
-) -> Result<&'static str, String> {
-    let acc = ctx.acc;
+) -> Result<&'static str, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
     let address = normalize_account_email(email);
     if address.is_empty() || !address.contains('@') {
-        return Err("Enter a valid email address.".to_string());
+        return Err(RemoteError::protocol_msg("Enter a valid email address."));
     }
     let pin = find_cat_by_shared_id(&store.workspace, sc_id)
         .and_then(cat_pin)
-        .ok_or_else(|| "Shared category not found.".to_string())?;
-    if pin.owner != acc.id {
-        return Err("Only the owner can invite people to this category.".to_string());
+        .ok_or_else(|| RemoteError::protocol_msg("Shared category not found."))?;
+    if pin.owner != *acc_id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can invite people to this category.",
+        ));
     }
     let res = client
         .rpc(
@@ -259,7 +213,7 @@ pub(super) fn invite_to_category_helper(
             "noticas_invite_to_category",
             &json!({ "p_category_id": sc_id, "p_email": address }),
         )
-        .map_err(|e| format_share_http_error(&e))?;
+        .map_err(|e| RemoteError::from_http(&e))?;
     let found = match res {
         Value::Array(arr) => arr.into_iter().next(),
         v @ Value::Object(_) => Some(v),
@@ -280,7 +234,8 @@ pub(super) fn invite_to_category_helper(
         if let Some(cat_mut) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
             if let Some(mut cur_pin) = cat_pin(cat_mut) {
                 let members = cur_pin.members.get_or_insert_with(Vec::new);
-                members.retain(|m| m.get("email").and_then(|v| v.as_str()) != Some(address.as_str()));
+                members
+                    .retain(|m| m.get("email").and_then(|v| v.as_str()) != Some(address.as_str()));
                 members.push(json!({
                     "id": format!("invite:{address}"),
                     "email": address,
@@ -299,21 +254,20 @@ pub(super) fn invite_to_category_helper(
             "noticas_cancel_category_invite",
             &json!({ "p_category_id": sc_id, "p_email": address }),
         );
-        return Err(e);
+        return Err(RemoteError::protocol_msg(e));
     }
 
     let mrow_q = format!(
-        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
-        acc.id
+        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{acc_id}&select=epoch,role,wrapped_key,signature"
     );
     let raw_mrows = client
         .rest_get(token, &mrow_q)
-        .map_err(|e| format_share_http_error(&e))?;
+        .map_err(|e| RemoteError::from_http(&e))?;
     let mrows = CategoryMemberRow::vec_from_value(raw_mrows)
-        .ok_or_else(|| "Could not read category grant.".to_string())?;
+        .ok_or_else(|| RemoteError::protocol_msg("Could not read category grant."))?;
     let my_mrow = mrows
         .first()
-        .ok_or_else(|| "Missing owner grant for category.".to_string())?;
+        .ok_or_else(|| RemoteError::protocol_msg("Missing owner grant for category."))?;
     let cur_epoch = my_mrow.epoch.unwrap_or(1);
     let floor = pin.epoch;
     let (ckey, _, _) = open_list_grant(
@@ -325,14 +279,14 @@ pub(super) fn invite_to_category_helper(
         &GrantSubject {
             list_id: sc_id,
             epoch: cur_epoch,
-            owner_id: &acc.id,
-            recipient_id: &acc.id,
+            owner_id: acc_id,
+            recipient_id: acc_id,
             recipient_public_key: &keys.public_key,
             role: "owner",
             kind: GrantKind::Category,
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(RemoteError::from)?;
 
     let grant = make_list_grant(
         &ckey,
@@ -340,14 +294,14 @@ pub(super) fn invite_to_category_helper(
         &GrantSubject {
             list_id: sc_id,
             epoch: cur_epoch,
-            owner_id: &acc.id,
+            owner_id: acc_id,
             recipient_id: uid,
             recipient_public_key: pub_key,
             role: "editor",
             kind: GrantKind::Category,
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(RemoteError::from)?;
 
     if let Err(e) = client.rpc(
         token,
@@ -365,7 +319,7 @@ pub(super) fn invite_to_category_helper(
             "noticas_cancel_category_invite",
             &json!({ "p_category_id": sc_id, "p_email": address }),
         );
-        return Err(format_share_http_error(&e));
+        return Err(RemoteError::from_http(&e));
     }
 
     if let Some(cat_mut) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
@@ -394,23 +348,32 @@ pub(super) fn fetch_names_map(
     rpc_name: &str,
     param_key: &str,
     id: &str,
-) -> HashMap<String, String> {
+) -> Result<HashMap<String, String>, RemoteError> {
     let mut map = HashMap::new();
     let mut params = Map::new();
     params.insert(param_key.to_string(), Value::String(id.to_string()));
-    if let Ok(Value::Array(rows)) = client.rpc(token, rpc_name, &Value::Object(params)) {
-        for r in rows {
-            if let (Some(uid), Some(name)) = (
-                r.get("user_id").and_then(|v| v.as_str()),
-                r.get("name").and_then(|v| v.as_str()),
-            ) {
-                if !name.trim().is_empty() {
-                    map.insert(uid.to_string(), name.trim().to_string());
+    match client.rpc(token, rpc_name, &Value::Object(params)) {
+        Ok(Value::Array(rows)) => {
+            for r in rows {
+                if let (Some(uid), Some(name)) = (
+                    r.get("user_id").and_then(|v| v.as_str()),
+                    r.get("name").and_then(|v| v.as_str()),
+                ) {
+                    if !name.trim().is_empty() {
+                        map.insert(uid.to_string(), name.trim().to_string());
+                    }
                 }
             }
         }
+        Ok(_) => {}
+        Err(e) => {
+            let re = RemoteError::from_http(&e);
+            if re.is_unauthorized() {
+                return Err(re);
+            }
+        }
     }
-    map
+    Ok(map)
 }
 
 pub(super) fn handle_share_list(
@@ -419,9 +382,8 @@ pub(super) fn handle_share_list(
     list_id: &str,
     email: &str,
     role: &str,
-) -> String {
-    let dir = ctx.dir;
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
@@ -441,97 +403,90 @@ pub(super) fn handle_share_list(
                 .map(|li| (ci, li))
         });
     let Some((ci, li)) = found else {
-        return err_json("List not found.");
+        return Err(RemoteError::protocol_msg("List not found."));
     };
     let orig_list = store.workspace.categories[ci].lists[li].clone();
     if in_shared_category(&orig_list) {
-        return err_json("This list is already shared as part of its category.");
+        return Err(RemoteError::protocol_msg(
+            "This list is already shared as part of its category.",
+        ));
     }
     if let Some(existing_sid) = orig_list.shared_id.clone() {
         if !email.is_empty() {
-            match invite_to_list_helper(&remote, store, &existing_sid, email, role) {
-                Ok(status) => {
-                    return sync_and_return_board(
-                        &session,
-                        store,
-                        &[
-                            ("sharedId", Value::String(existing_sid)),
-                            ("inviteStatus", Value::String(status.to_string())),
-                        ],
-                    );
-                }
-                Err(e) => return err_json(&e),
-            }
+            let status = invite_to_list_helper(&remote, store, &existing_sid, email, role)?;
+            return Ok(sync_and_return_board(
+                &session,
+                store,
+                &[
+                    ("sharedId", Value::String(existing_sid)),
+                    ("inviteStatus", Value::String(status.to_string())),
+                ],
+            ));
         }
-        return sync_and_return_board(
+        return Ok(sync_and_return_board(
             &session,
             store,
             &[("sharedId", Value::String(existing_sid))],
-        );
+        ));
     }
 
     let content = stamp_shared_list(None, &orig_list, &[], now);
     if !shared_list_fits(&content) {
-        return err_json("This list is too large to share.");
+        return Err(RemoteError::protocol_msg("This list is too large to share."));
     }
     let shared_id = random_uuid();
-    let (lkey, epoch) = match new_list_key(1) {
-        Ok(v) => v,
-        Err(e) => return err_json(&e.to_string()),
-    };
+    let (lkey, epoch) = new_list_key(1).map_err(RemoteError::from)?;
     let rev = random_uuid();
-    let grant = match make_list_grant(
+    let grant = make_list_grant(
         &lkey,
         &keys.signing_key,
         &GrantSubject {
             list_id: &shared_id,
             epoch,
-            owner_id: &acc.id,
-            recipient_id: &acc.id,
+            owner_id: acc_id,
+            recipient_id: acc_id,
             recipient_public_key: &keys.public_key,
             role: "owner",
             kind: GrantKind::List,
         },
-    ) {
-        Ok(g) => g,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let ct = match encrypt_shared_list(&lkey, &shared_id, &rev, 1, epoch, &content) {
-        Ok(c) => c,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    if let Err(e) = client.rpc(
-        token,
-        "noticas_create_shared_list",
-        &json!({
-            "p_id": shared_id,
-            "p_revision": rev,
-            "p_ciphertext": ct,
-            "p_wrapped_key": grant.wrapped_key,
-            "p_signature": grant.signature,
-        }),
-    ) {
-        return err_json(&format_share_http_error(&e));
-    }
-    let _ = copy_task_images(dir, client, token, &orig_list.tasks, &acc.id, &shared_id, false);
+    )
+    .map_err(RemoteError::from)?;
+    let ct = encrypt_shared_list(&lkey, &shared_id, &rev, 1, epoch, &content)
+        .map_err(RemoteError::from)?;
+    client
+        .rpc(
+            token,
+            "noticas_create_shared_list",
+            &json!({
+                "p_id": shared_id,
+                "p_revision": rev,
+                "p_ciphertext": ct,
+                "p_wrapped_key": grant.wrapped_key,
+                "p_signature": grant.signature,
+            }),
+        )
+        .map_err(|e| RemoteError::from_http(&e))?;
+    let _ = copy_task_images_typed(ctx.dir, client, token, &orig_list.tasks, acc_id, &shared_id, false);
 
     let rems = own_reminders_map(&orig_list.tasks);
-    let slot = &mut store.workspace.categories[ci].lists[li];
-    slot.shared_id = Some(shared_id.clone());
-    slot.shared = Some(
-        SharedPin {
-            owner: acc.id.clone(),
-            signing_key: keys.signing_public_key.clone(),
-            epoch,
-            members: Some(Vec::new()),
-            viewer: None,
-            category: None,
-            handed_over: None,
-            extra: Default::default(),
-        }
-        .to_value(),
-    );
-    slot.reminders = rems;
+    {
+        let slot = &mut store.workspace.categories[ci].lists[li];
+        slot.shared_id = Some(shared_id.clone());
+        slot.shared = Some(
+            SharedPin {
+                owner: acc_id.clone(),
+                signing_key: keys.signing_public_key.clone(),
+                epoch,
+                members: Some(Vec::new()),
+                viewer: None,
+                category: None,
+                handed_over: None,
+                extra: Default::default(),
+            }
+            .to_value(),
+        );
+        slot.reminders = rems;
+    }
     store.shared_lists.insert(
         shared_id.clone(),
         json!({
@@ -547,27 +502,30 @@ pub(super) fn handle_share_list(
         match invite_to_list_helper(&remote, store, &shared_id, email, role) {
             Ok(st) => invite_status = st,
             Err(e) => {
-                // Roll back so list is not left shared with nobody (delete DB row before storage cleanup).
                 if client
-                    .rpc(token, "noticas_delete_shared_list", &json!({ "p_id": shared_id }))
+                    .rpc(
+                        token,
+                        "noticas_delete_shared_list",
+                        &json!({ "p_id": shared_id }),
+                    )
                     .is_ok()
                 {
                     empty_image_folder(client, token, &shared_id);
                 }
                 store.workspace.categories[ci].lists[li] = orig_list;
                 store.shared_lists.remove(&shared_id);
-                return err_json(&e);
+                return Err(e);
             }
         }
     }
-    sync_and_return_board(
+    Ok(sync_and_return_board(
         &session,
         store,
         &[
             ("sharedId", Value::String(shared_id)),
             ("inviteStatus", Value::String(invite_status.to_string())),
         ],
-    )
+    ))
 }
 
 pub(super) fn handle_invite_list(
@@ -576,46 +534,54 @@ pub(super) fn handle_invite_list(
     sid: &str,
     email: &str,
     role: &str,
-) -> String {
-    match invite_to_list_helper(&ctx.remote(), store, sid, email, role) {
-        Ok(st) => sync_and_return_board(
-            &ctx.session(),
-            store,
-            &[("inviteStatus", Value::String(st.to_string()))],
-        ),
-        Err(e) => err_json(&e),
-    }
+) -> Result<Value, RemoteError> {
+    let st = invite_to_list_helper(&ctx.remote(), store, sid, email, role)?;
+    Ok(sync_and_return_board(
+        &ctx.session(),
+        store,
+        &[("inviteStatus", Value::String(st.to_string()))],
+    ))
 }
 
 pub(super) fn handle_list_members(
     ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
-) -> String {
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
-        return err_json("Shared list not found.");
+        return Err(RemoteError::protocol_msg("Shared list not found."));
     };
     let Some(pin) = list_pin(&list) else {
-        return err_json("Missing shared metadata.");
+        return Err(RemoteError::protocol_msg("Missing shared metadata."));
     };
-    let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
-    if pin.owner != acc.id {
-        let owner_email = client
-            .rpc(token, "noticas_list_owner_email", &json!({ "p_list_id": sid }))
-            .ok()
-            .and_then(|v| v.as_str().map(|s| s.to_string()))
-            .or_else(|| {
-                pin.extra
-                    .get("email")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            })
-            .unwrap_or_default();
+    let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid)?;
+    if pin.owner != *acc_id {
+        let owner_email = match client.rpc(
+            token,
+            "noticas_list_owner_email",
+            &json!({ "p_list_id": sid }),
+        ) {
+            Ok(v) => v.as_str().map(|s| s.to_string()),
+            Err(e) => {
+                let re = RemoteError::from_http(&e);
+                if re.is_unauthorized() {
+                    return Err(re);
+                }
+                None
+            }
+        }
+        .or_else(|| {
+            pin.extra
+                .get("email")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .unwrap_or_default();
         let role = if pin.is_viewer() { "viewer" } else { "editor" };
-        return json!({
+        return Ok(json!({
             "ok": true,
             "isOwner": false,
             "ownerEmail": owner_email,
@@ -623,12 +589,10 @@ pub(super) fn handle_list_members(
             "role": role,
             "inCategory": in_shared_category(&list),
             "handedOver": pin.handed_over.is_some(),
-        })
-        .to_string();
+        }));
     }
 
-    // Owner: settle any pending invites whose invitees now have accounts, and verify provenPeople
-    let mrows = settle_owned_list(ctx, store, sid, &pin, true);
+    let mrows = settle_owned_list(ctx, store, sid, &pin, true)?;
 
     let final_record = find_list_by_shared_id(&store.workspace, sid)
         .and_then(list_pin)
@@ -667,31 +631,32 @@ pub(super) fn handle_list_members(
         })
         .collect();
 
-    let heirs_out: Vec<Value> = match client.rpc(token, "noticas_list_heir", &json!({ "p_list_id": sid })) {
-        Ok(Value::Array(rows)) => rows
-            .into_iter()
-            .filter_map(|r| {
-                let uid = r.get("user_id").and_then(|v| v.as_str())?;
-                let sk = r.get("signing_key").and_then(|v| v.as_str())?;
-                if !is_account_public_key(sk) {
-                    return None;
-                }
-                let rec = final_record.iter().find(|m| {
-                    m.get("id").and_then(|v| v.as_str()) == Some(uid)
-                        && m.get("pending").is_none_or(|v| v.is_null())
-                        && m.get("removing").is_none_or(|v| v.is_null())
-                })?;
-                let em = rec.get("email").and_then(|v| v.as_str()).unwrap_or("");
-                Some(json!({
-                    "id": uid,
-                    "email": em,
-                    "name": called.get(uid).cloned().unwrap_or_default(),
-                    "signingKey": sk,
-                }))
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
+    let heirs_out: Vec<Value> =
+        match client.rpc(token, "noticas_list_heir", &json!({ "p_list_id": sid })) {
+            Ok(Value::Array(rows)) => rows
+                .into_iter()
+                .filter_map(|r| {
+                    let uid = r.get("user_id").and_then(|v| v.as_str())?;
+                    let sk = r.get("signing_key").and_then(|v| v.as_str())?;
+                    if !is_account_public_key(sk) {
+                        return None;
+                    }
+                    let rec = final_record.iter().find(|m| {
+                        m.get("id").and_then(|v| v.as_str()) == Some(uid)
+                            && m.get("pending").is_none_or(|v| v.is_null())
+                            && m.get("removing").is_none_or(|v| v.is_null())
+                    })?;
+                    let em = rec.get("email").and_then(|v| v.as_str()).unwrap_or("");
+                    Some(json!({
+                        "id": uid,
+                        "email": em,
+                        "name": called.get(uid).cloned().unwrap_or_default(),
+                        "signingKey": sk,
+                    }))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
 
     let handover_req = client
         .rest_get(
@@ -703,7 +668,7 @@ pub(super) fn handle_list_members(
         .ok()
         .and_then(|v| v.as_array().and_then(|a| a.first().cloned()))
         .filter(|r| {
-            r.get("from_owner").and_then(|v| v.as_str()) == Some(acc.id.as_str())
+            r.get("from_owner").and_then(|v| v.as_str()) == Some(acc_id.as_str())
                 && r.get("declined_at").is_none_or(|v| v.is_null())
         })
         .map(|r| {
@@ -722,38 +687,35 @@ pub(super) fn handle_list_members(
             })
         });
 
-    json!({
+    Ok(json!({
         "ok": true,
         "isOwner": true,
         "members": members_out,
         "heirs": heirs_out,
         "handoverRequest": handover_req,
-    })
-    .to_string()
+    }))
 }
 
-/// Who on a list this account owns would lose it if it moved into the shared category `sc_id`, as the web's
-/// shared-lists/invites.js leftOut: `sure` is whether that is known, since only a category's owner sees everyone
-/// in it. A lookup the server didn't answer is an error, never a list of nobody.
 pub(super) fn handle_list_left_out(
     ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     sc_id: &str,
-) -> String {
+) -> Result<Value, RemoteError> {
     let (client, token) = (ctx.client, ctx.token);
     let owner = |pin: Option<SharedPin>| pin.map(|p| p.owner).unwrap_or_default();
-    let Some(list_owner) =
-        find_list_by_shared_id(&store.workspace, sid).map(|l| owner(list_pin(l)))
+    let Some(list_owner) = find_list_by_shared_id(&store.workspace, sid).map(|l| owner(list_pin(l)))
     else {
-        return err_json("Shared list not found.");
+        return Err(RemoteError::protocol_msg("Shared list not found."));
     };
     if list_owner != ctx.acc.id {
-        return err_json("Only the owner can perform this action.");
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can perform this action.",
+        ));
     }
     let Some(cat_owner) = find_cat_by_shared_id(&store.workspace, sc_id).map(|c| owner(cat_pin(c)))
     else {
-        return err_json("Shared category not found.");
+        return Err(RemoteError::protocol_msg("Shared category not found."));
     };
     let sure = cat_owner == ctx.acc.id;
     let there = if sure {
@@ -787,10 +749,10 @@ pub(super) fn handle_list_left_out(
     };
     let (mut there, on_list) = match (there, on_list) {
         (Ok(a), Ok(b)) => (ids(a), ids(b)),
-        (Err(e), _) | (_, Err(e)) => return err_json(&format_share_http_error(&e)),
+        (Err(e), _) | (_, Err(e)) => return Err(RemoteError::from_http(&e)),
     };
     there.insert(cat_owner);
-    let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
+    let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid)?;
     let set = |m: &Value, field: &str| m.get(field).is_some_and(|v| !v.is_null());
     let people: Vec<Value> = find_list_by_shared_id(&store.workspace, sid)
         .and_then(list_pin)
@@ -809,7 +771,7 @@ pub(super) fn handle_list_left_out(
             })
         })
         .collect();
-    json!({ "ok": true, "sure": sure, "people": people }).to_string()
+    Ok(json!({ "ok": true, "sure": sure, "people": people }))
 }
 
 pub(super) fn handle_remove_list_member(
@@ -817,19 +779,21 @@ pub(super) fn handle_remove_list_member(
     store: &mut LocalStore,
     sid: &str,
     member_id: &str,
-) -> String {
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let session = ctx.session();
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
-        return err_json("Shared list not found.");
+        return Err(RemoteError::protocol_msg("Shared list not found."));
     };
     let Some(pin) = list_pin(&list) else {
-        return err_json("Missing shared metadata.");
+        return Err(RemoteError::protocol_msg("Missing shared metadata."));
     };
-    if pin.owner != acc.id {
-        return err_json("Only the owner can remove members.");
+    if pin.owner != *acc_id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can remove members.",
+        ));
     }
     let member = pin
         .members
@@ -840,17 +804,17 @@ pub(super) fn handle_remove_list_member(
         })
         .cloned();
     let Some(m) = member else {
-        return sync_and_return_board(&session, store, &[]);
+        return Ok(sync_and_return_board(&session, store, &[]));
     };
     if m.get("pending").is_some_and(|v| !v.is_null()) {
         let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
-        if let Err(e) = client.rpc(
-            token,
-            "noticas_cancel_list_invite",
-            &json!({ "p_list_id": sid, "p_email": em }),
-        ) {
-            return err_json(&format_share_http_error(&e));
-        }
+        client
+            .rpc(
+                token,
+                "noticas_cancel_list_invite",
+                &json!({ "p_list_id": sid, "p_email": em }),
+            )
+            .map_err(|e| RemoteError::from_http(&e))?;
         if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
             if let Some(mut cur_pin) = list_pin(lm) {
                 if let Some(ref mut arr) = cur_pin.members {
@@ -861,7 +825,6 @@ pub(super) fn handle_remove_list_member(
         }
         store.pending = true;
     } else {
-        // Persist `removing` on the member record before rotating so upkeep finishes if interrupted.
         if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
             if let Some(mut cur_pin) = list_pin(lm) {
                 if let Some(ref mut arr) = cur_pin.members {
@@ -877,13 +840,9 @@ pub(super) fn handle_remove_list_member(
                 store.pending = true;
             }
         }
-        if let Err(e) =
-            rotate_shared_list_key(&ctx.remote(), store, sid, &[member_id.to_string()])
-        {
-            return err_json(&e);
-        }
+        rotate_shared_list_key(&ctx.remote(), store, sid, &[member_id.to_string()])?;
     }
-    sync_and_return_board(&session, store, &[])
+    Ok(sync_and_return_board(&session, store, &[]))
 }
 
 pub(super) fn handle_share_category(
@@ -891,9 +850,8 @@ pub(super) fn handle_share_category(
     store: &mut LocalStore,
     cat_id: &str,
     email: &str,
-) -> String {
-    let dir = ctx.dir;
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
@@ -901,65 +859,66 @@ pub(super) fn handle_share_category(
     let session = ctx.session();
     let remote = ctx.remote();
     let email = email.trim();
-    let Some(ci) = store.workspace.categories.iter().position(|c| c.id == cat_id) else {
-        return err_json("Category not found.");
+    let Some(ci) = store
+        .workspace
+        .categories
+        .iter()
+        .position(|c| c.id == cat_id)
+    else {
+        return Err(RemoteError::protocol_msg("Category not found."));
     };
     let orig_cat = store.workspace.categories[ci].clone();
     if let Some(existing_sc) = orig_cat.shared_category_id.clone() {
         if !email.is_empty() {
-            match invite_to_category_helper(&remote, store, &existing_sc, email) {
-                Ok(st) => {
-                    return sync_and_return_board(
-                        &session,
-                        store,
-                        &[
-                            ("sharedCategoryId", Value::String(existing_sc)),
-                            ("inviteStatus", Value::String(st.to_string())),
-                        ],
-                    );
-                }
-                Err(e) => return err_json(&e),
-            }
+            let st = invite_to_category_helper(&remote, store, &existing_sc, email)?;
+            return Ok(sync_and_return_board(
+                &session,
+                store,
+                &[
+                    ("sharedCategoryId", Value::String(existing_sc)),
+                    ("inviteStatus", Value::String(st.to_string())),
+                ],
+            ));
         }
-        return sync_and_return_board(
+        return Ok(sync_and_return_board(
             &session,
             store,
             &[("sharedCategoryId", Value::String(existing_sc))],
-        );
+        ));
     }
 
     if orig_cat.lists.iter().any(is_shared_list) {
-        return err_json("A category holding a shared list cannot be shared as a category.");
+        return Err(RemoteError::protocol_msg(
+            "A category holding a shared list cannot be shared as a category.",
+        ));
     }
     for l in &orig_cat.lists {
         let c = stamp_shared_list(None, l, &[], now);
         if !shared_list_fits(&c) {
-            return err_json(&format!("List '{}' is too large to share.", l.name));
+            return Err(RemoteError::protocol_msg(format!(
+                "List '{}' is too large to share.",
+                l.name
+            )));
         }
     }
 
     let sc_id = random_uuid();
-    let (ckey, epoch) = match new_list_key(1) {
-        Ok(v) => v,
-        Err(e) => return err_json(&e.to_string()),
-    };
+    let (ckey, epoch) = new_list_key(1).map_err(RemoteError::from)?;
     let crev = random_uuid();
-    let cgrant = match make_list_grant(
+    let cgrant = make_list_grant(
         &ckey,
         &keys.signing_key,
         &GrantSubject {
             list_id: &sc_id,
             epoch,
-            owner_id: &acc.id,
-            recipient_id: &acc.id,
+            owner_id: acc_id,
+            recipient_id: acc_id,
             recipient_public_key: &keys.public_key,
             role: "owner",
             kind: GrantKind::Category,
         },
-    ) {
-        Ok(g) => g,
-        Err(e) => return err_json(&e.to_string()),
-    };
+    )
+    .map_err(RemoteError::from)?;
     let mut cat_content = json!({
         "version": SHARED_CATEGORY_VERSION,
         "name": orig_cat.name,
@@ -968,40 +927,32 @@ pub(super) fn handle_share_category(
         "lists": [],
         "deleted": [],
     });
-    let init_ct = match encrypt_shared_category(&ckey, &sc_id, &crev, 1, epoch, &cat_content) {
-        Ok(c) => c,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    if let Err(e) = client.rpc(
-        token,
-        "noticas_create_shared_category",
-        &json!({
-            "p_id": sc_id,
-            "p_revision": crev,
-            "p_ciphertext": init_ct,
-            "p_wrapped_key": cgrant.wrapped_key,
-            "p_signature": cgrant.signature,
-        }),
-    ) {
-        return err_json(&format_share_http_error(&e));
-    }
+    let init_ct = encrypt_shared_category(&ckey, &sc_id, &crev, 1, epoch, &cat_content)
+        .map_err(RemoteError::from)?;
+    client
+        .rpc(
+            token,
+            "noticas_create_shared_category",
+            &json!({
+                "p_id": sc_id,
+                "p_revision": crev,
+                "p_ciphertext": init_ct,
+                "p_wrapped_key": cgrant.wrapped_key,
+                "p_signature": cgrant.signature,
+            }),
+        )
+        .map_err(|e| RemoteError::from_http(&e))?;
 
-    // Bring all lists in the category into the shared category
     let mut new_list_ptrs: Vec<List> = Vec::new();
     let mut entries_arr: Vec<Value> = Vec::new();
     let mut created_sids: Vec<String> = Vec::new();
     for l in &orig_cat.lists {
         let sid = category_list_id(&sc_id, &l.id);
-        let (lkey, _) = match new_list_key(epoch) {
-            Ok(v) => v,
-            Err(e) => return err_json(&e.to_string()),
-        };
+        let (lkey, _) = new_list_key(epoch).map_err(RemoteError::from)?;
         let lcontent = stamp_shared_list(None, l, &[], now);
         let lrev = random_uuid();
-        let lct = match encrypt_shared_list(&lkey, &sid, &lrev, 1, epoch, &lcontent) {
-            Ok(c) => c,
-            Err(e) => return err_json(&e.to_string()),
-        };
+        let lct = encrypt_shared_list(&lkey, &sid, &lrev, 1, epoch, &lcontent)
+            .map_err(RemoteError::from)?;
         if let Err(e) = client.rpc(
             token,
             "noticas_create_category_list",
@@ -1025,9 +976,9 @@ pub(super) fn handle_share_category(
                     empty_image_folder(client, token, csid);
                 }
             }
-            return err_json(&format_share_http_error(&e));
+            return Err(RemoteError::from_http(&e));
         }
-        let _ = copy_task_images(dir, client, token, &l.tasks, &acc.id, &sid, false);
+        let _ = copy_task_images_typed(ctx.dir, client, token, &l.tasks, acc_id, &sid, false);
         created_sids.push(sid.clone());
         entries_arr.push(json!({
             "id": sid,
@@ -1050,7 +1001,7 @@ pub(super) fn handle_share_category(
             shared_id: Some(sid),
             shared: Some(
                 SharedPin {
-                    owner: acc.id.clone(),
+                    owner: acc_id.clone(),
                     signing_key: keys.signing_public_key.clone(),
                     epoch: 1,
                     members: None,
@@ -1069,12 +1020,11 @@ pub(super) fn handle_share_category(
     }
 
     if !entries_arr.is_empty() {
-        cat_content
-            .as_object_mut()
-            .unwrap()
-            .insert("lists".to_string(), Value::Array(entries_arr));
+        if let Some(obj) = cat_content.as_object_mut() {
+            obj.insert("lists".to_string(), Value::Array(entries_arr));
+        }
         let crev2 = random_uuid();
-        let cas_res = match cas_save_shared_category(
+        let cas_res = cas_save_shared_category(
             client,
             token,
             &CasSaveParams {
@@ -1086,10 +1036,8 @@ pub(super) fn handle_share_category(
                 save_key: &ckey,
                 content: &cat_content,
             },
-        ) {
-            Ok(r) => r,
-            Err(e) => return err_json(&e),
-        };
+        )
+        .map_err(RemoteError::Core)?;
         match cas_res {
             Ok(CasSaveResult::Saved) => {}
             Ok(CasSaveResult::Conflict(_)) => {
@@ -1105,7 +1053,9 @@ pub(super) fn handle_share_category(
                         empty_image_folder(client, token, csid);
                     }
                 }
-                return err_json("Could not save shared category; another change conflicted.");
+                return Err(RemoteError::Conflict(
+                    "Could not save shared category; another change conflicted.".to_string(),
+                ));
             }
             Err(e) => {
                 if client
@@ -1120,26 +1070,29 @@ pub(super) fn handle_share_category(
                         empty_image_folder(client, token, csid);
                     }
                 }
-                return err_json(&format_share_http_error(&e));
+                return Err(RemoteError::from_http(&e));
             }
         }
     }
 
-    store.workspace.categories[ci].shared_category_id = Some(sc_id.clone());
-    store.workspace.categories[ci].shared_category = Some(
-        SharedPin {
-            owner: acc.id.clone(),
-            signing_key: keys.signing_public_key.clone(),
-            epoch,
-            members: Some(Vec::new()),
-            viewer: None,
-            category: None,
-            handed_over: None,
-            extra: Default::default(),
-        }
-        .to_value(),
-    );
-    store.workspace.categories[ci].lists = new_list_ptrs;
+    {
+        let target_cat = &mut store.workspace.categories[ci];
+        target_cat.shared_category_id = Some(sc_id.clone());
+        target_cat.shared_category = Some(
+            SharedPin {
+                owner: acc_id.clone(),
+                signing_key: keys.signing_public_key.clone(),
+                epoch,
+                members: Some(Vec::new()),
+                viewer: None,
+                category: None,
+                handed_over: None,
+                extra: Default::default(),
+            }
+            .to_value(),
+        );
+        target_cat.lists = new_list_ptrs;
+    }
     store.shared_categories.insert(sc_id.clone(), cat_content);
     store.pending = true;
 
@@ -1163,19 +1116,19 @@ pub(super) fn handle_share_category(
                 }
                 store.workspace.categories[ci] = orig_cat;
                 store.shared_categories.remove(&sc_id);
-                return err_json(&e);
+                return Err(e);
             }
         }
     }
 
-    sync_and_return_board(
+    Ok(sync_and_return_board(
         &session,
         store,
         &[
             ("sharedCategoryId", Value::String(sc_id)),
             ("inviteStatus", Value::String(invite_status.to_string())),
         ],
-    )
+    ))
 }
 
 pub(super) fn handle_invite_category(
@@ -1183,49 +1136,59 @@ pub(super) fn handle_invite_category(
     store: &mut LocalStore,
     sc_id: &str,
     email: &str,
-) -> String {
-    match invite_to_category_helper(&ctx.remote(), store, sc_id, email) {
-        Ok(st) => sync_and_return_board(
-            &ctx.session(),
-            store,
-            &[("inviteStatus", Value::String(st.to_string()))],
-        ),
-        Err(e) => err_json(&e),
-    }
+) -> Result<Value, RemoteError> {
+    let st = invite_to_category_helper(&ctx.remote(), store, sc_id, email)?;
+    Ok(sync_and_return_board(
+        &ctx.session(),
+        store,
+        &[("inviteStatus", Value::String(st.to_string()))],
+    ))
 }
 
 pub(super) fn handle_category_members(
     ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sc_id: &str,
-) -> String {
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id).cloned() else {
-        return err_json("Shared category not found.");
+        return Err(RemoteError::protocol_msg("Shared category not found."));
     };
     let Some(pin) = cat_pin(&cat) else {
-        return err_json("Missing shared category metadata.");
+        return Err(RemoteError::protocol_msg(
+            "Missing shared category metadata.",
+        ));
     };
-    let called = fetch_names_map(client, token, "noticas_category_names", "p_category_id", sc_id);
-    if pin.owner != acc.id {
-        let owner_email = client
-            .rpc(
-                token,
-                "noticas_category_owner_email",
-                &json!({ "p_category_id": sc_id }),
-            )
-            .ok()
-            .and_then(|v| v.as_str().map(|s| s.to_string()))
-            .unwrap_or_default();
-        return json!({
+    let called = fetch_names_map(
+        client,
+        token,
+        "noticas_category_names",
+        "p_category_id",
+        sc_id,
+    )?;
+    if pin.owner != *acc_id {
+        let owner_email = match client.rpc(
+            token,
+            "noticas_category_owner_email",
+            &json!({ "p_category_id": sc_id }),
+        ) {
+            Ok(v) => v.as_str().map(|s| s.to_string()).unwrap_or_default(),
+            Err(e) => {
+                let re = RemoteError::from_http(&e);
+                if re.is_unauthorized() {
+                    return Err(re);
+                }
+                String::new()
+            }
+        };
+        return Ok(json!({
             "ok": true,
             "isOwner": false,
             "ownerEmail": owner_email,
             "ownerName": called.get(&pin.owner).cloned().unwrap_or_default(),
-        })
-        .to_string();
+        }));
     }
 
     let record_snapshot = pin.members.clone().unwrap_or_default();
@@ -1237,16 +1200,16 @@ pub(super) fn handle_category_members(
             }
         }
     }
-    let mrows = client
-        .rest_get(
-            token,
-            &format!(
-                "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id,accepted_at"
-            ),
-        )
-        .ok()
-        .and_then(CategoryMemberRow::vec_from_value)
-        .unwrap_or_default();
+    let mrows = match client.get_category_members(token, Some(sc_id), None) {
+        Ok(rows) => rows,
+        Err(e) => {
+            let re = RemoteError::from_http(&e);
+            if re.is_unauthorized() {
+                return Err(re);
+            }
+            Vec::new()
+        }
+    };
     let final_record = find_cat_by_shared_id(&store.workspace, sc_id)
         .and_then(cat_pin)
         .and_then(|p| p.members)
@@ -1278,12 +1241,11 @@ pub(super) fn handle_category_members(
             })
         })
         .collect();
-    json!({
+    Ok(json!({
         "ok": true,
         "isOwner": true,
         "members": members_out,
-    })
-    .to_string()
+    }))
 }
 
 pub(super) fn handle_remove_category_member(
@@ -1291,19 +1253,23 @@ pub(super) fn handle_remove_category_member(
     store: &mut LocalStore,
     sc_id: &str,
     member_id: &str,
-) -> String {
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let client = ctx.client;
     let token = ctx.token;
     let session = ctx.session();
     let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id).cloned() else {
-        return err_json("Shared category not found.");
+        return Err(RemoteError::protocol_msg("Shared category not found."));
     };
     let Some(pin) = cat_pin(&cat) else {
-        return err_json("Missing shared category metadata.");
+        return Err(RemoteError::protocol_msg(
+            "Missing shared category metadata.",
+        ));
     };
-    if pin.owner != acc.id {
-        return err_json("Only the owner can remove members.");
+    if pin.owner != *acc_id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can remove members.",
+        ));
     }
     let member = pin
         .members
@@ -1314,17 +1280,17 @@ pub(super) fn handle_remove_category_member(
         })
         .cloned();
     let Some(m) = member else {
-        return sync_and_return_board(&session, store, &[]);
+        return Ok(sync_and_return_board(&session, store, &[]));
     };
     if m.get("pending").is_some_and(|v| !v.is_null()) {
         let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
-        if let Err(e) = client.rpc(
-            token,
-            "noticas_cancel_category_invite",
-            &json!({ "p_category_id": sc_id, "p_email": em }),
-        ) {
-            return err_json(&format_share_http_error(&e));
-        }
+        client
+            .rpc(
+                token,
+                "noticas_cancel_category_invite",
+                &json!({ "p_category_id": sc_id, "p_email": em }),
+            )
+            .map_err(|e| RemoteError::from_http(&e))?;
         if let Some(cm) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
             if let Some(mut cur_pin) = cat_pin(cm) {
                 if let Some(ref mut arr) = cur_pin.members {
@@ -1334,10 +1300,8 @@ pub(super) fn handle_remove_category_member(
             }
         }
         store.pending = true;
-    } else if let Err(e) =
-        rotate_shared_category_key(&ctx.remote(), store, sc_id, &[member_id.to_string()])
-    {
-        return err_json(&e);
+    } else {
+        rotate_shared_category_key(&ctx.remote(), store, sc_id, &[member_id.to_string()])?;
     }
-    sync_and_return_board(&session, store, &[])
+    Ok(sync_and_return_board(&session, store, &[]))
 }

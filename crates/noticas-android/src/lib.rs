@@ -17,7 +17,7 @@ mod bench_tests;
 mod carry_tests;
 
 pub(crate) use store::{
-    commit_store, err_json, ok_board_response, write_atomic, AccountState, LocalStore,
+    commit_store, ok_board_response, write_atomic, AccountState, LocalStore,
 };
 pub(crate) use sync::{sync_workspace_row, SyncRowError};
 

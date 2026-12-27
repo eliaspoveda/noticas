@@ -1,4 +1,9 @@
-use noticas_remote::{revoke_session, HttpError, SupabaseClient};
+use noticas_remote::{
+    authenticate_with_password, is_api_key_401, new_account_metadata, password_email_from_session,
+    refresh_session_if_needed, revoke_session, session_needs_refresh, HttpError, PasswordAuthError,
+    RemoteError, SessionRefreshOutcome, SupabaseClient,
+};
+pub(crate) use noticas_remote::MIN_PASSWORD_LEN;
 use crate::runtime::{hold, runtime};
 use crate::store::{
     dir_path, err_json, invalidate_store_cache, local_unreadable, read_account, read_local_store,
@@ -7,19 +12,13 @@ use crate::store::{
 use crate::sync::sync_impl;
 use noticas_core::crypto::{
     base64url, derive_account_keys, import_recovery_code, is_account_public_key, is_uuid_lower,
-    new_account_key_pair, new_recovery_code, new_signing_key_pair, new_workspace_key,
-    normalize_account_email, open_workspace_key, seal_workspace_key, trust_saved_session,
+    new_account_key_pair, new_recovery_code, new_workspace_key, normalize_account_email,
+    open_workspace_key, seal_workspace_key, trust_saved_session, trust_session_token,
 };
-
-pub(crate) const MIN_PASSWORD_LEN: usize = 12;
 use noticas_core::reminders::now_unix_ms;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-fn is_api_key_401(e: &HttpError) -> bool {
-    matches!(e, HttpError::Status { status: 401, body } if body.to_ascii_lowercase().contains("api key"))
-}
 
 pub(crate) fn ensure_account_key_pairs(
     dir: &Path,
@@ -27,125 +26,83 @@ pub(crate) fn ensure_account_key_pairs(
     token: &str,
     acc: &mut AccountState,
     ws_key: &[u8; 32],
-) -> Result<noticas_remote::AccountKeyBundle, String> {
-    if let Ok(bundle) = noticas_remote::open_account_key_bundle_from_session(&acc.session, ws_key) {
-        return Ok(bundle);
+) -> Result<noticas_remote::AccountKeyBundle, RemoteError> {
+    let mut session_copy = acc.session.clone();
+    let (bundle, saved_row) =
+        noticas_remote::ensure_account_key_pairs(client, token, &mut session_copy, ws_key)?;
+    if let Some(row) = saved_row {
+        let _ = update_account(dir, acc, |a| {
+            noticas_remote::auth::apply_saved_key_pair_fields(&mut a.session, &row);
+        });
     }
-    let exchange = new_account_key_pair(ws_key).map_err(|e| e.to_string())?;
-    let signing = new_signing_key_pair(ws_key).map_err(|e| e.to_string())?;
-    let data = client
-        .rpc(
-            token,
-            "noticas_save_account_key_pairs",
-            &json!({
-                "p_public_key": exchange.public_key,
-                "p_private_key": exchange.private_key,
-                "p_signing_public_key": signing.public_key,
-                "p_signing_private_key": signing.private_key,
-            }),
-        )
-        .map_err(|e| crate::sharing::format_share_http_error(&e))?;
-    let row = if data.is_array() {
-        data.get(0).cloned().unwrap_or(Value::Null)
-    } else {
-        data
-    };
-    let fields = [
-        "noticas_public_key",
-        "noticas_private_key",
-        "noticas_signing_public_key",
-        "noticas_signing_private_key",
-    ];
-    let _ = update_account(dir, acc, |a| {
-        if let Some(user_obj) = a.session.get_mut("user").and_then(|v| v.as_object_mut()) {
-            let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
-            if let Some(m) = meta.as_object_mut() {
-                for f in fields {
-                    if let Some(val) = row.get(f).and_then(|v| v.as_str()) {
-                        m.insert(f.to_string(), Value::String(val.to_string()));
-                    }
-                }
-            }
-        }
-    });
-    noticas_remote::open_account_key_bundle_from_session(&acc.session, ws_key)
+    Ok(bundle)
 }
 
 pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
     let dir = dir_path(storage_dir);
-    let address = normalize_account_email(email);
-    if address.is_empty() || password.is_empty() {
-        return err_json("Enter your email and password.");
-    }
-    let derived = derive_account_keys(&address, password);
     let client = SupabaseClient::new(supabase_url, pub_key);
-    let session = match client.sign_in_with_password(&address, &derived.credential) {
-        Ok(s) => s,
-        Err(e) => {
-            if e.is_unreachable() {
-                return json!({ "ok": false, "error": "Couldn’t reach Noticas sign-in. Check your connection and try again.", "keepPassword": true }).to_string();
-            }
-            if is_api_key_401(&e) {
-                return json!({ "ok": false, "error": "Noticas sign-in isn’t available right now. Try again later.", "keepPassword": true }).to_string();
-            }
-            if matches!(&e, HttpError::Status { status: 429, .. }) {
-                return json!({ "ok": false, "error": "Too many requests. Wait a moment and try again.", "keepPassword": true }).to_string();
-            }
-            if let Some(j) = e.json_body() {
-                if j.get("error_code").and_then(|v| v.as_str()) == Some("email_not_confirmed") {
-                    // The board asks for the code sent to the address, as the web's sign-in does.
-                    return json!({ "ok": false, "confirmEmail": true, "email": address }).to_string();
-                }
-            }
+    let authenticated = match authenticate_with_password(&client, email, password) {
+        Ok(a) => a,
+        Err(PasswordAuthError::MissingCredentials) => {
+            return err_json("Enter your email and password.");
+        }
+        Err(PasswordAuthError::Unreachable) => {
+            return json!({
+                "ok": false,
+                "error": "Couldn’t reach Noticas sign-in. Check your connection and try again.",
+                "keepPassword": true,
+            })
+            .to_string();
+        }
+        Err(PasswordAuthError::ApiKeyUnavailable) => {
+            return json!({
+                "ok": false,
+                "error": "Noticas sign-in isn’t available right now. Try again later.",
+                "keepPassword": true,
+            })
+            .to_string();
+        }
+        Err(PasswordAuthError::RateLimited) => {
+            return json!({
+                "ok": false,
+                "error": "Too many requests. Wait a moment and try again.",
+                "keepPassword": true,
+            })
+            .to_string();
+        }
+        Err(PasswordAuthError::EmailNotConfirmed { email: address }) => {
+            return json!({ "ok": false, "confirmEmail": true, "email": address }).to_string();
+        }
+        Err(PasswordAuthError::InvalidCredentials) => {
             return err_json("Sign-in failed. Check your email and password.");
         }
-    };
-    let Some(user) = session.get("user") else {
-        revoke_session(&client, &session);
-        return err_json("Sign-in failed. Check your email and password.");
-    };
-    if user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true) {
-        revoke_session(&client, &session);
-        return err_json("Sign-in failed. Check your email and password.");
-    }
-    let Some(user_id) = user.get("id").and_then(|v| v.as_str()).filter(|s| is_uuid_lower(s)) else {
-        revoke_session(&client, &session);
-        return err_json("Sign-in failed. Check your email and password.");
-    };
-    let meta = user.get("user_metadata").and_then(|v| v.as_object());
-    let Some(envelope) = meta.and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()) else {
-        revoke_session(&client, &session);
-        return err_json("Could not unlock your workspace key.");
-    };
-    let pw_email = meta
-        .and_then(|m| m.get("noticas_password_email"))
-        .and_then(|v| v.as_str())
-        .map(normalize_account_email)
-        .unwrap_or_else(|| address.clone());
-    let ctx = format!("noticas.password.v1:{pw_email}");
-    let ws_key = match open_workspace_key(envelope, &derived.wrapping_key, &ctx) {
-        Ok(k) => k,
-        Err(_) => {
-            revoke_session(&client, &session);
+        Err(PasswordAuthError::MissingPasswordEnvelope) => {
+            return err_json("Could not unlock your workspace key.");
+        }
+        Err(PasswordAuthError::UnlockFailed) => {
             return err_json("Could not unlock your tasks and notes with that password.");
         }
     };
-    let wrapped_key = match crate::keystore::remember_device_key(&dir, user_id, &ws_key) {
+    let wrapped_key = match crate::keystore::remember_device_key(
+        &dir,
+        &authenticated.user_id,
+        &authenticated.workspace_key,
+    ) {
         Ok(w) => w,
         Err(e) => {
-            revoke_session(&client, &session);
+            revoke_session(&client, &authenticated.session);
             return err_json(&e);
         }
     };
     let acc = AccountState {
-        id: user_id.to_string(),
-        email: user.get("email").and_then(|v| v.as_str()).unwrap_or(&address).trim().to_string(),
+        id: authenticated.user_id,
+        email: authenticated.email,
         workspace_key_b64: String::new(),
         workspace_key_wrapped: Some(wrapped_key),
-        session: session.clone(),
+        session: authenticated.session.clone(),
     };
     if let Err(e) = write_account(&dir, &acc) {
-        revoke_session(&client, &session);
+        revoke_session(&client, &authenticated.session);
         return err_json(&e);
     }
     // Changes this account left unsynced when it signed out here come back and sync now.
@@ -179,32 +136,10 @@ pub(crate) fn sign_up_impl(_storage_dir: &str, supabase_url: &str, pub_key: &str
                 "Enter a valid email and a password of at least {MIN_PASSWORD_LEN} characters."
             ));
         }
-        let derived = derive_account_keys(&address, password);
-        let ws_key = new_workspace_key();
-        let ctx = format!("noticas.password.v1:{address}");
-        let sealed_pw = match seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx) {
-            Ok(s) => s,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        let acc_pair = match new_account_key_pair(&ws_key) {
-            Ok(p) => p,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        let sign_pair = match new_signing_key_pair(&ws_key) {
-            Ok(p) => p,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        (
-            derived.credential.clone(),
-            json!({
-                "noticas_password_key": sealed_pw,
-                "noticas_password_email": address,
-                "noticas_public_key": acc_pair.public_key,
-                "noticas_private_key": acc_pair.private_key,
-                "noticas_signing_public_key": sign_pair.public_key,
-                "noticas_signing_private_key": sign_pair.private_key,
-            }),
-        )
+        match new_account_metadata(&address, password) {
+            Ok(pair) => pair,
+            Err(e) => return err_json(&e),
+        }
     };
     let client = SupabaseClient::new(supabase_url, pub_key);
     let resp = match client.sign_up(&address, &credential, &metadata) {
@@ -246,34 +181,7 @@ pub(crate) fn sign_up_impl(_storage_dir: &str, supabase_url: &str, pub_key: &str
 
 /// The address the account's password envelope was made with.
 pub(crate) fn password_email_of(acc: &AccountState) -> String {
-    acc.session
-        .get("user")
-        .and_then(|u| u.get("user_metadata"))
-        .and_then(|m| m.get("noticas_password_email"))
-        .and_then(|v| v.as_str())
-        .map(normalize_account_email)
-        .unwrap_or_else(|| normalize_account_email(&acc.email))
-}
-
-/// Fresh keys for an account: a workspace key sealed under the password, and the account and signing key pairs.
-fn new_account_metadata(address: &str, password: &str) -> Result<(String, Value), String> {
-    let derived = derive_account_keys(address, password);
-    let ws_key = new_workspace_key();
-    let ctx = format!("noticas.password.v1:{address}");
-    let sealed_pw = seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx).map_err(|e| e.to_string())?;
-    let acc_pair = new_account_key_pair(&ws_key).map_err(|e| e.to_string())?;
-    let sign_pair = new_signing_key_pair(&ws_key).map_err(|e| e.to_string())?;
-    Ok((
-        derived.credential.clone(),
-        json!({
-            "noticas_password_key": sealed_pw,
-            "noticas_password_email": address,
-            "noticas_public_key": acc_pair.public_key,
-            "noticas_private_key": acc_pair.private_key,
-            "noticas_signing_public_key": sign_pair.public_key,
-            "noticas_signing_private_key": sign_pair.private_key,
-        }),
-    ))
+    password_email_from_session(&acc.session, &acc.email)
 }
 
 fn auth_error_message(e: &HttpError) -> &'static str {
@@ -726,32 +634,26 @@ pub(crate) fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str
     json!({ "ok": true, "signedIn": false }).to_string()
 }
 
-pub(crate) fn ensure_valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState) -> Result<String, String> {
+pub(crate) fn ensure_valid_token(
+    dir: &Path,
+    client: &SupabaseClient,
+    acc: &mut AccountState,
+) -> Result<String, RemoteError> {
     valid_token(dir, client, acc, false)
 }
 
 /// The session's access token, refreshed first when it is about to run out, or when `force`: the server turned it
 /// down before its time.
-pub(crate) fn valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState, force: bool) -> Result<String, String> {
+pub(crate) fn valid_token(
+    dir: &Path,
+    client: &SupabaseClient,
+    acc: &mut AccountState,
+    force: bool,
+) -> Result<String, RemoteError> {
     let sess_str = serde_json::to_string(&acc.session).unwrap_or_default();
     trust_saved_session(Some(&sess_str));
-    let now_sec = now_unix_ms() / 1000;
-    let jwt_exp = acc
-        .session
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .and_then(|tok| tok.split('.').nth(1))
-        .and_then(|p| noticas_core::crypto::from_base64url(p).ok())
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v.get("exp").and_then(|e| e.as_i64()));
-    let exp_sec = acc
-        .session
-        .get("expires_at")
-        .and_then(|v| v.as_i64())
-        .filter(|&e| e > 0)
-        .or(jwt_exp)
-        .unwrap_or(0);
-    if force || (exp_sec > 0 && exp_sec <= now_sec + 90) {
+    let now_ms = now_unix_ms();
+    if force || session_needs_refresh(&acc.session, now_ms / 1000) {
         let _refresh = hold(&runtime().refresh_lock);
         // Another thread may have already rotated the single-use refresh token while we waited for the lock.
         if let Some(latest) = read_account(dir) {
@@ -761,39 +663,32 @@ pub(crate) fn valid_token(dir: &Path, client: &SupabaseClient, acc: &mut Account
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let cur_tok = acc.session.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
+            let cur_tok = acc
+                .session
+                .get("access_token")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             if !latest_tok.is_empty() && latest_tok != cur_tok {
                 acc.session = latest.session;
-                let fresh_exp = acc
-                    .session
-                    .get("expires_at")
-                    .and_then(|v| v.as_i64())
-                    .filter(|&e| e > 0)
-                    .unwrap_or(0);
-                if fresh_exp == 0 || fresh_exp > now_unix_ms() / 1000 + 90 {
-                    noticas_core::crypto::trust_session_token(&latest_tok);
+                if !session_needs_refresh(&acc.session, now_unix_ms() / 1000) {
+                    trust_session_token(&latest_tok);
                     return Ok(latest_tok);
                 }
             }
         }
-        if let Some(rt) = acc.session.get("refresh_token").and_then(|v| v.as_str()).map(|s| s.to_string()) {
-            match client.refresh_token(&rt) {
-                Ok(refreshed) => {
-                    let _ = update_account(dir, acc, |a| a.session = refreshed.clone());
-                }
-                Err(e) if e.is_unreachable() => return Err("offline".to_string()),
-                Err(_) => return Err("Session expired. Sign in again.".to_string()),
+        match refresh_session_if_needed(client, &acc.session, now_unix_ms(), force)? {
+            SessionRefreshOutcome::Refreshed {
+                session,
+                access_token,
+            } => {
+                let _ = update_account(dir, acc, |a| a.session = session.clone());
+                return Ok(access_token);
             }
+            SessionRefreshOutcome::Valid(tok) => return Ok(tok),
         }
     }
-    let tok = acc
-        .session
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    noticas_core::crypto::trust_session_token(&tok);
-    Ok(tok)
+    let out = refresh_session_if_needed(client, &acc.session, now_ms, false)?;
+    Ok(out.access_token().to_string())
 }
 
 pub(crate) fn generate_recovery_code_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
@@ -819,7 +714,7 @@ pub(crate) fn generate_recovery_code_impl(storage_dir: &str, supabase_url: &str,
         let client = SupabaseClient::new(supabase_url, pub_key);
         let token = match ensure_valid_token(&dir, &client, &mut acc) {
             Ok(t) => t,
-            Err(e) => return err_json(&e),
+            Err(e) => return err_json(&e.user_share_message()),
         };
         let mut res = client.save_recovery_code(&token, &acc.id, &sealed);
         if matches!(&res, Err(HttpError::Status { status: 401, .. })) {

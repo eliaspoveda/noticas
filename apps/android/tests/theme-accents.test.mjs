@@ -30,7 +30,7 @@ test('the default themes and their startup colours match packages/core/src/theme
     for (const part of parts) assert.ok(text.includes(part.toLowerCase()), `${path} has ${part}`);
   };
   has('../../../packages/board/src/theme.js', `light: '${light.id}', dark: '${dark.id}'`);
-  has('../../../crates/noticas-android/src/store/mod.rs', `light: "${light.id}"`, `dark: "${dark.id}"`);
+  has('../../../crates/noticas-android/src/store/theme.rs', `light: "${light.id}"`, `dark: "${dark.id}"`);
   has('../app/src/main/java/com/grupico/noticas/MainActivity.java', `lightTheme = "${light.id}"`, `darkTheme = "${dark.id}"`, `byId("${light.id}")`);
   has('../app/src/main/java/com/grupico/noticas/ThemePalette.java', `ALL.get("${light.id}")`, `useDark ? "${dark.id}" : "${light.id}"`);
   has('../../../packages/board/src/styles/tokens-themes.css', ...['background', 'darkBackground', 'foreground']

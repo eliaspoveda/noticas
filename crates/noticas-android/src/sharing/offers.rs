@@ -1,23 +1,22 @@
 use super::handover::{handle_decline_handover_offer, say_yes, take_list, YesError};
 use super::invites::fetch_names_map;
-use super::{
-    cat_pin, find_cat_by_shared_id, find_list_by_shared_id,
-    format_share_http_error, list_pin, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
-    MAX_LISTS_PER_CATEGORY,
-};
-use noticas_remote::SupabaseClient;
-use crate::{err_json, LocalStore};
+use super::{sync_and_return_board, ShareCtx};
+use crate::LocalStore;
 use noticas_core::crypto::is_account_public_key;
 use noticas_core::model::{is_shared_category, Category, List};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
-    decrypt_shared_category, decrypt_shared_list, open_list_grant,
-    open_list_handover_request, GrantKind, GrantSubject,
+    decrypt_shared_category, decrypt_shared_list, open_list_grant, open_list_handover_request,
+    GrantKind, GrantSubject,
 };
 use noticas_core::shared_list::{read_shared_category, read_shared_list};
+use noticas_remote::shared_board::{
+    find_cat_by_shared_id, find_list_by_shared_id, known_owner_signing_key, list_pin,
+    MAX_CATEGORIES, MAX_LISTS_PER_CATEGORY,
+};
 use noticas_remote::{
-    decrypt_and_read_category_row, decrypt_and_read_list_row, CategoryMemberRow,
-    ListMemberRow, SharedCategoryRow, SharedListRow, SharedPin,
+    decrypt_and_read_category_row, decrypt_and_read_list_row, timestamp_ms, CategoryMemberRow,
+    ListMemberRow, RemoteError, SharedCategoryRow, SharedListRow, SharedPin, SupabaseClient,
 };
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -30,26 +29,8 @@ pub(super) struct AcceptOfferReq<'a> {
     pub unnamed: bool,
 }
 
-fn known_owner_signing_key(ws: &noticas_core::model::Workspace, owner_id: &str) -> Option<String> {
-    for cat in &ws.categories {
-        if let Some(pin) = cat_pin(cat) {
-            if pin.owner == owner_id && !pin.signing_key.is_empty() {
-                return Some(pin.signing_key);
-            }
-        }
-        for list in &cat.lists {
-            if let Some(pin) = list_pin(list) {
-                if pin.owner == owner_id && !pin.signing_key.is_empty() {
-                    return Some(pin.signing_key);
-                }
-            }
-        }
-    }
-    None
-}
-
-pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> String {
-    let acc = ctx.acc;
+pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
@@ -71,17 +52,18 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
     let mut list_offers: Vec<Value> = Vec::new();
     let mut granted_lists: HashSet<String> = HashSet::new();
 
-    if let Some(grants) = client
-        .rest_get(
-            token,
-            &format!(
-                "/rest/v1/noticas_list_members?user_id=eq.{}&select=list_id,epoch,role,wrapped_key,signature,accepted_at",
-                acc.id
-            ),
-        )
-        .ok()
-        .and_then(ListMemberRow::vec_from_value)
-    {
+    let list_grants_opt = match client.get_list_members(token, None, Some(acc_id)) {
+        Ok(g) => Some(g),
+        Err(e) => {
+            let re = RemoteError::from_http(&e);
+            if re.is_unauthorized() {
+                return Err(re);
+            }
+            None
+        }
+    };
+
+    if let Some(grants) = list_grants_opt {
         for grant in grants {
             let sid = grant.list_id.as_deref().unwrap_or("");
             if !noticas_core::crypto::is_uuid_lower(sid) {
@@ -92,16 +74,9 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             if role == "owner" || known_lists.contains(sid) {
                 continue;
             }
-            let accepted = grant.is_accepted();
             let Some(lrows) = client
-                .rest_get(
-                    token,
-                    &format!(
-                        "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,ciphertext"
-                    ),
-                )
+                .get_shared_lists(token, Some(&[sid.to_string()]))
                 .ok()
-                .and_then(SharedListRow::vec_from_value)
             else {
                 continue;
             };
@@ -133,7 +108,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 list_id: sid,
                 epoch: g_epoch,
                 owner_id,
-                recipient_id: &acc.id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role,
                 kind: GrantKind::List,
@@ -149,11 +124,17 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             };
             let content = dec.content;
             let from_email = client
-                .rpc(token, "noticas_list_owner_email", &json!({ "p_list_id": sid }))
+                .rpc(
+                    token,
+                    "noticas_list_owner_email",
+                    &json!({ "p_list_id": sid }),
+                )
                 .ok()
                 .and_then(|v| v.as_str().map(|s| s.to_string()))
                 .unwrap_or_default();
-            let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
+            let called =
+                fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid)
+                    .unwrap_or_default();
             let name = content
                 .get("name")
                 .and_then(|v| v.as_str())
@@ -179,7 +160,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 extra,
             }
             .to_value();
-            let _ = accepted;
             list_offers.push(json!({
                 "sharedId": sid,
                 "name": name,
@@ -194,7 +174,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
         }
     }
 
-    // Pre-grant list email invites
     if let Ok(Value::Array(invites)) = client.rest_get(
         token,
         "/rest/v1/noticas_list_invites?select=list_id,role,invited_by,accepted_by",
@@ -203,7 +182,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             let sid = inv.get("list_id").and_then(|v| v.as_str()).unwrap_or("");
             let inv_by = inv.get("invited_by").and_then(|v| v.as_str()).unwrap_or("");
             if sid.is_empty()
-                || inv_by == acc.id
+                || inv_by == acc_id
                 || known_lists.contains(sid)
                 || granted_lists.contains(sid)
             {
@@ -218,8 +197,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 .ok()
                 .and_then(|v| v.as_str().map(|s| s.to_string()))
                 .unwrap_or_default();
-            let waiting =
-                inv.get("accepted_by").and_then(|v| v.as_str()) == Some(acc.id.as_str());
+            let waiting = inv.get("accepted_by").and_then(|v| v.as_str()) == Some(acc_id.as_str());
             list_offers.push(json!({
                 "sharedId": sid,
                 "unnamed": true,
@@ -231,20 +209,19 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
         }
     }
 
-    // Handover offers
     let mut handover_offers: Vec<Value> = Vec::new();
     if let Ok(Value::Array(reqs)) = client.rest_get(
         token,
         "/rest/v1/noticas_list_handover_requests?select=list_id,from_owner,to_user,epoch,payload,signature,expires_at,accepted_at,declined_at",
     ) {
         for row in reqs {
-            if row.get("to_user").and_then(|v| v.as_str()) != Some(acc.id.as_str())
+            if row.get("to_user").and_then(|v| v.as_str()) != Some(acc_id.as_str())
                 || row.get("accepted_at").is_some_and(|v| !v.is_null())
                 || row.get("declined_at").is_some_and(|v| !v.is_null())
                 || row
                     .get("expires_at")
                     .and_then(|v| v.as_str())
-                    .and_then(super::timestamp_ms)
+                    .and_then(timestamp_ms)
                     .is_some_and(|exp| exp <= now)
             {
                 continue;
@@ -262,17 +239,20 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             let payload = row.get("payload").and_then(|v| v.as_str()).unwrap_or("");
             let sig = row.get("signature").and_then(|v| v.as_str()).unwrap_or("");
             let req_ep = row.get("epoch").and_then(|v| v.as_i64()).unwrap_or(0);
-            let Ok(h) = open_list_handover_request(payload, sig, sid, &pin.owner, &pin.signing_key) else {
+            let Ok(h) = open_list_handover_request(payload, sig, sid, &pin.owner, &pin.signing_key)
+            else {
                 continue;
             };
-            if h.to != acc.id
+            if h.to != *acc_id
                 || h.epoch != req_ep
                 || h.signing_key != keys.signing_public_key
                 || (h.v == 2 && h.expires_at.unwrap_or(0) <= now)
             {
                 continue;
             }
-            let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
+            let called =
+                fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid)
+                    .unwrap_or_default();
             handover_offers.push(json!({
                 "sharedId": sid,
                 "name": list.name,
@@ -286,20 +266,9 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
         }
     }
 
-    // Category offers
     let mut category_offers: Vec<Value> = Vec::new();
     let mut granted_cats: HashSet<String> = HashSet::new();
-    if let Some(cgrants) = client
-        .rest_get(
-            token,
-            &format!(
-                "/rest/v1/noticas_category_members?user_id=eq.{}&select=category_id,epoch,role,wrapped_key,signature,accepted_at",
-                acc.id
-            ),
-        )
-        .ok()
-        .and_then(CategoryMemberRow::vec_from_value)
-    {
+    if let Ok(cgrants) = client.get_category_members(token, None, Some(acc_id)) {
         for grant in cgrants {
             let cid = grant.category_id.as_deref().unwrap_or("");
             if !noticas_core::crypto::is_uuid_lower(cid) {
@@ -311,14 +280,8 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 continue;
             }
             let Some(crows) = client
-                .rest_get(
-                    token,
-                    &format!(
-                        "/rest/v1/noticas_shared_categories?id=eq.{cid}&select=id,owner_id,epoch,revision,ciphertext"
-                    ),
-                )
+                .get_shared_categories(token, Some(&[cid.to_string()]))
                 .ok()
-                .and_then(SharedCategoryRow::vec_from_value)
             else {
                 continue;
             };
@@ -350,7 +313,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 list_id: cid,
                 epoch: g_epoch,
                 owner_id,
-                recipient_id: &acc.id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role,
                 kind: GrantKind::Category,
@@ -398,7 +361,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 .unwrap_or("");
             let inv_by = inv.get("invited_by").and_then(|v| v.as_str()).unwrap_or("");
             if cid.is_empty()
-                || inv_by == acc.id
+                || inv_by == acc_id
                 || known_cats.contains(cid)
                 || granted_cats.contains(cid)
             {
@@ -418,26 +381,25 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 "fromId": inv_by,
                 "from": from,
                 "granted": false,
-                "waiting": inv.get("accepted_by").and_then(|v| v.as_str()) == Some(acc.id.as_str()),
+                "waiting": inv.get("accepted_by").and_then(|v| v.as_str()) == Some(acc_id.as_str()),
             }));
         }
     }
 
-    json!({
+    Ok(json!({
         "ok": true,
         "listOffers": list_offers,
         "categoryOffers": category_offers,
         "handoverOffers": handover_offers,
-    })
-    .to_string()
+    }))
 }
 
 pub(super) fn handle_accept_offer(
     ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     req: &AcceptOfferReq<'_>,
-) -> String {
-    let acc = ctx.acc;
+) -> Result<Value, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
@@ -451,41 +413,45 @@ pub(super) fn handle_accept_offer(
         "handover" => {
             let sid = shared_id;
             if !noticas_core::crypto::is_uuid_lower(sid) {
-                return err_json("Invalid shared list ID.");
+                return Err(RemoteError::protocol_msg("Invalid shared list ID."));
             }
             let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
-                return err_json("Shared list not found.");
+                return Err(RemoteError::protocol_msg("Shared list not found."));
             };
             let Some(pin) = list_pin(&list) else {
-                return err_json("Missing shared metadata.");
+                return Err(RemoteError::protocol_msg("Missing shared metadata."));
             };
             let req_q = format!(
                 "/rest/v1/noticas_list_handover_requests?list_id=eq.{sid}&select=list_id,from_owner,to_user,epoch,payload,signature,wrapped_challenge"
             );
-            let Value::Array(reqs) = (match client.rest_get(token, &req_q) {
-                Ok(v) => v,
-                Err(e) => return err_json(&format_share_http_error(&e)),
-            }) else {
-                return err_json("Handover request not found.");
+            let Value::Array(reqs) = client
+                .rest_get(token, &req_q)
+                .map_err(|e| RemoteError::from_http(&e))?
+            else {
+                return Err(RemoteError::protocol_msg("Handover request not found."));
             };
             let Some(row) = reqs.first() else {
-                return err_json("Handover request is no longer open.");
+                return Err(RemoteError::protocol_msg(
+                    "Handover request is no longer open.",
+                ));
             };
             let (status, handover) = match say_yes(&ctx.remote(), sid, &pin, row) {
                 Ok(v) => v,
                 Err(YesError::Unverified) => {
-                    return err_json("Handover signature could not be verified.")
+                    return Err(RemoteError::protocol_msg(
+                        "Handover signature could not be verified.",
+                    ))
                 }
-                Err(YesError::Refused(e)) => return err_json(&format_share_http_error(&e)),
+                Err(YesError::Refused(e)) => return Err(RemoteError::from_http(&e)),
             };
             if status == "taken" {
                 take_list(&ctx.remote(), store, sid, &pin, &handover);
             }
-            sync_and_return_board(
+            Ok(sync_and_return_board(
                 &ctx.session(),
                 store,
                 &[("handoverStatus", Value::String(status))],
-            )
+            ))
         }
 
         "category" => {
@@ -495,53 +461,75 @@ pub(super) fn handle_accept_offer(
                 shared_category_id
             };
             if find_cat_by_shared_id(&store.workspace, cid).is_some() {
-                return sync_and_return_board(&ctx.session(), store, &[]);
+                return Ok(sync_and_return_board(&ctx.session(), store, &[]));
             }
             if store.workspace.categories.len() >= MAX_CATEGORIES {
-                return err_json("You already have the maximum number of categories (25).");
+                return Err(RemoteError::protocol_msg(
+                    "You already have the maximum number of categories (25).",
+                ));
             }
-            if let Err(e) = client.rpc(
-                token,
-                "noticas_respond_to_category_invite",
-                &json!({ "p_category_id": cid, "p_accept": true }),
-            ) {
-                return err_json(&format_share_http_error(&e));
-            }
-            // Check if grant exists
+            client
+                .rpc(
+                    token,
+                    "noticas_respond_to_category_invite",
+                    &json!({ "p_category_id": cid, "p_accept": true }),
+                )
+                .map_err(|e| RemoteError::from_http(&e))?;
             let mrow_q = format!(
-                "/rest/v1/noticas_category_members?category_id=eq.{cid}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
-                acc.id
+                "/rest/v1/noticas_category_members?category_id=eq.{cid}&user_id=eq.{acc_id}&select=epoch,role,wrapped_key,signature"
             );
-            let mrows = client
-                .rest_get(token, &mrow_q)
-                .ok()
-                .and_then(CategoryMemberRow::vec_from_value)
-                .unwrap_or_default();
+            let mrows = match client.rest_get(token, &mrow_q) {
+                Ok(v) => CategoryMemberRow::vec_from_value(v).unwrap_or_default(),
+                Err(e) => {
+                    let re = RemoteError::from_http(&e);
+                    if re.is_unauthorized() {
+                        return Err(re);
+                    }
+                    Vec::new()
+                }
+            };
             let Some(mrow) = mrows.first() else {
-                return json!({ "ok": true, "status": "waiting" }).to_string();
+                return Ok(json!({ "ok": true, "status": "waiting" }));
             };
             let crow_q = format!(
                 "/rest/v1/noticas_shared_categories?id=eq.{cid}&select=id,owner_id,epoch,revision,ciphertext"
             );
-            let Some(crows) = client
-                .rest_get(token, &crow_q)
-                .ok()
-                .and_then(SharedCategoryRow::vec_from_value)
-            else {
-                return err_json("Could not read shared category.");
+            let crows_val = client.rest_get(token, &crow_q).map_err(|e| {
+                let re = RemoteError::from_http(&e);
+                if re.is_unauthorized() {
+                    re
+                } else {
+                    RemoteError::protocol_msg("Could not read shared category.")
+                }
+            })?;
+            let Some(crows) = SharedCategoryRow::vec_from_value(crows_val) else {
+                return Err(RemoteError::protocol_msg(
+                    "Could not read shared category.",
+                ));
             };
             let Some(crow) = crows.first() else {
-                return err_json("Shared category is no longer available.");
+                return Err(RemoteError::protocol_msg(
+                    "Shared category is no longer available.",
+                ));
             };
-            let Ok(skey_val) = client.rpc(
-                token,
-                "noticas_category_owner_signing_key",
-                &json!({ "p_category_id": cid }),
-            ) else {
-                return err_json("Could not verify category owner.");
-            };
+            let skey_val = client
+                .rpc(
+                    token,
+                    "noticas_category_owner_signing_key",
+                    &json!({ "p_category_id": cid }),
+                )
+                .map_err(|e| {
+                    let re = RemoteError::from_http(&e);
+                    if re.is_unauthorized() {
+                        re
+                    } else {
+                        RemoteError::protocol_msg("Could not verify category owner.")
+                    }
+                })?;
             let Some(skey) = skey_val.as_str().filter(|s| is_account_public_key(s)) else {
-                return err_json("Could not verify category owner key.");
+                return Err(RemoteError::protocol_msg(
+                    "Could not verify category owner key.",
+                ));
             };
             let owner_id = crow.owner_id.as_deref().unwrap_or("");
             let epoch = crow.epoch.unwrap_or(1);
@@ -549,30 +537,26 @@ pub(super) fn handle_accept_offer(
                 list_id: cid,
                 epoch: mrow.epoch.unwrap_or(epoch),
                 owner_id,
-                recipient_id: &acc.id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role: mrow.role.as_deref().unwrap_or("editor"),
                 kind: GrantKind::Category,
             };
-            let (ckey, _, _) = match open_list_grant(
+            let (ckey, _, _) = open_list_grant(
                 &keys.private_key,
                 skey,
                 mrow.wrapped_key.as_deref().unwrap_or(""),
                 mrow.signature.as_deref().unwrap_or(""),
                 1,
                 &subj,
-            ) {
-                Ok(v) => v,
-                Err(_) => return err_json("Could not verify category grant."),
-            };
+            )
+            .map_err(|_| RemoteError::protocol_msg("Could not verify category grant."))?;
             let rev = crow.revision.as_deref().unwrap_or("");
             let ct = crow.ciphertext.as_deref().unwrap_or("");
-            let Ok((raw, _)) = decrypt_shared_category(&ckey, cid, rev, epoch, ct, 1) else {
-                return err_json("Could not decrypt shared category.");
-            };
-            let Ok(clean) = read_shared_category(&raw) else {
-                return err_json("Invalid shared category.");
-            };
+            let (raw, _) = decrypt_shared_category(&ckey, cid, rev, epoch, ct, 1)
+                .map_err(|_| RemoteError::protocol_msg("Could not decrypt shared category."))?;
+            let clean = read_shared_category(&raw)
+                .map_err(|_| RemoteError::protocol_msg("Invalid shared category."))?;
             let new_cat_id = random_uuid();
             store.workspace.categories.push(Category {
                 id: new_cat_id.clone(),
@@ -605,35 +589,34 @@ pub(super) fn handle_accept_offer(
             });
             store.workspace.selected_id = Some(new_cat_id);
             store.pending = true;
-            sync_and_return_board(
+            Ok(sync_and_return_board(
                 &ctx.session(),
                 store,
                 &[("status", Value::String("added".to_string()))],
-            )
+            ))
         }
 
         _ => {
             let sid = shared_id;
             if find_list_by_shared_id(&store.workspace, sid).is_some() {
-                return sync_and_return_board(&ctx.session(), store, &[]);
+                return Ok(sync_and_return_board(&ctx.session(), store, &[]));
             }
             if unnamed {
-                if let Err(e) = client.rpc(
-                    token,
-                    "noticas_respond_to_invite",
-                    &json!({ "p_list_id": sid, "p_accept": true }),
-                ) {
-                    return err_json(&format_share_http_error(&e));
-                }
+                client
+                    .rpc(
+                        token,
+                        "noticas_respond_to_invite",
+                        &json!({ "p_list_id": sid, "p_accept": true }),
+                    )
+                    .map_err(|e| RemoteError::from_http(&e))?;
                 let _ = client.invoke_function(
                     token,
                     "invite-email",
                     &json!({ "listId": sid, "notice": "accepted" }),
                 );
-                return json!({ "ok": true, "status": "waiting" }).to_string();
+                return Ok(json!({ "ok": true, "status": "waiting" }));
             }
 
-            // Pick target personal category
             let req_cat = category_id;
             let target_ci = if !req_cat.is_empty() {
                 store.workspace.categories.iter().position(|c| {
@@ -660,46 +643,65 @@ pub(super) fn handle_accept_offer(
                     .position(|c| !is_shared_category(c) && c.lists.len() < MAX_LISTS_PER_CATEGORY)
             });
             let Some(ci) = target_ci else {
-                return err_json("No personal category has room for another list.");
+                return Err(RemoteError::protocol_msg(
+                    "No personal category has room for another list.",
+                ));
             };
 
-            // Verify grant & decrypt from server so we pin authentic owner/signingKey/epoch
             let grant_q = format!(
-                "/rest/v1/noticas_list_members?list_id=eq.{sid}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
-                acc.id
+                "/rest/v1/noticas_list_members?list_id=eq.{sid}&user_id=eq.{acc_id}&select=epoch,role,wrapped_key,signature"
             );
-            let Some(grows) = client
-                .rest_get(token, &grant_q)
-                .ok()
-                .and_then(ListMemberRow::vec_from_value)
-            else {
-                return err_json("Could not read list invite.");
+            let grows_val = client.rest_get(token, &grant_q).map_err(|e| {
+                let re = RemoteError::from_http(&e);
+                if re.is_unauthorized() {
+                    re
+                } else {
+                    RemoteError::protocol_msg("Could not read list invite.")
+                }
+            })?;
+            let Some(grows) = ListMemberRow::vec_from_value(grows_val) else {
+                return Err(RemoteError::protocol_msg("Could not read list invite."));
             };
             let Some(grow) = grows.first() else {
-                return err_json("This invite is no longer open.");
+                return Err(RemoteError::protocol_msg("This invite is no longer open."));
             };
             let lq = format!(
                 "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,ciphertext"
             );
-            let Some(lrows) = client
-                .rest_get(token, &lq)
-                .ok()
-                .and_then(SharedListRow::vec_from_value)
-            else {
-                return err_json("Could not read shared list.");
+            let lrows_val = client.rest_get(token, &lq).map_err(|e| {
+                let re = RemoteError::from_http(&e);
+                if re.is_unauthorized() {
+                    re
+                } else {
+                    RemoteError::protocol_msg("Could not read shared list.")
+                }
+            })?;
+            let Some(lrows) = SharedListRow::vec_from_value(lrows_val) else {
+                return Err(RemoteError::protocol_msg("Could not read shared list."));
             };
             let Some(lrow) = lrows.first() else {
-                return err_json("Shared list is no longer available.");
+                return Err(RemoteError::protocol_msg(
+                    "Shared list is no longer available.",
+                ));
             };
-            let Ok(skey_val) = client.rpc(
-                token,
-                "noticas_list_owner_signing_key",
-                &json!({ "p_list_id": sid }),
-            ) else {
-                return err_json("Could not verify list owner.");
-            };
+            let skey_val = client
+                .rpc(
+                    token,
+                    "noticas_list_owner_signing_key",
+                    &json!({ "p_list_id": sid }),
+                )
+                .map_err(|e| {
+                    let re = RemoteError::from_http(&e);
+                    if re.is_unauthorized() {
+                        re
+                    } else {
+                        RemoteError::protocol_msg("Could not verify list owner.")
+                    }
+                })?;
             let Some(skey) = skey_val.as_str().filter(|s| is_account_public_key(s)) else {
-                return err_json("Could not verify list owner key.");
+                return Err(RemoteError::protocol_msg(
+                    "Could not verify list owner key.",
+                ));
             };
             let owner_id = lrow.owner_id.as_deref().unwrap_or("");
             let g_epoch = grow.epoch.unwrap_or(1);
@@ -708,32 +710,32 @@ pub(super) fn handle_accept_offer(
                 list_id: sid,
                 epoch: g_epoch,
                 owner_id,
-                recipient_id: &acc.id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role,
                 kind: GrantKind::List,
             };
-            let (lkey, _, _) = match open_list_grant(
+            let (lkey, _, _) = open_list_grant(
                 &keys.private_key,
                 skey,
                 grow.wrapped_key.as_deref().unwrap_or(""),
                 grow.signature.as_deref().unwrap_or(""),
                 g_epoch,
                 &subj,
-            ) {
-                Ok(v) => v,
-                Err(_) => return err_json("Could not verify list grant."),
-            };
+            )
+            .map_err(|_| RemoteError::protocol_msg("Could not verify list grant."))?;
             let rev = lrow.revision.as_deref().unwrap_or("");
             let ct = lrow.ciphertext.as_deref().unwrap_or("");
-            let Ok((raw, _)) = decrypt_shared_list(&lkey, sid, rev, g_epoch, ct, g_epoch) else {
-                return err_json("Could not decrypt shared list.");
-            };
-            let Ok(content) = read_shared_list(&raw, now) else {
-                return err_json("Invalid shared list.");
-            };
+            let (raw, _) = decrypt_shared_list(&lkey, sid, rev, g_epoch, ct, g_epoch)
+                .map_err(|_| RemoteError::protocol_msg("Could not decrypt shared list."))?;
+            let content = read_shared_list(&raw, now)
+                .map_err(|_| RemoteError::protocol_msg("Invalid shared list."))?;
             let from_email = client
-                .rpc(token, "noticas_list_owner_email", &json!({ "p_list_id": sid }))
+                .rpc(
+                    token,
+                    "noticas_list_owner_email",
+                    &json!({ "p_list_id": sid }),
+                )
                 .ok()
                 .and_then(|v| v.as_str().map(|s| s.to_string()))
                 .unwrap_or_default();
@@ -754,13 +756,13 @@ pub(super) fn handle_accept_offer(
             }
             .to_value();
 
-            if let Err(e) = client.rpc(
-                token,
-                "noticas_respond_to_invite",
-                &json!({ "p_list_id": sid, "p_accept": true }),
-            ) {
-                return err_json(&format_share_http_error(&e));
-            }
+            client
+                .rpc(
+                    token,
+                    "noticas_respond_to_invite",
+                    &json!({ "p_list_id": sid, "p_accept": true }),
+                )
+                .map_err(|e| RemoteError::from_http(&e))?;
 
             let new_list_id = random_uuid();
             store.workspace.categories[ci].lists.push(List {
@@ -780,11 +782,11 @@ pub(super) fn handle_accept_offer(
                 ..Default::default()
             });
             store.pending = true;
-            sync_and_return_board(
+            Ok(sync_and_return_board(
                 &ctx.session(),
                 store,
                 &[("listId", Value::String(new_list_id))],
-            )
+            ))
         }
     }
 }
@@ -796,7 +798,7 @@ pub(super) fn handle_decline_offer(
     shared_id: &str,
     category_id: &str,
     shared_category_id: &str,
-) -> String {
+) -> Result<Value, RemoteError> {
     match offer_kind {
         "handover" => handle_decline_handover_offer(client, token, shared_id),
         "category" => {
@@ -805,24 +807,24 @@ pub(super) fn handle_decline_offer(
             } else {
                 shared_category_id
             };
-            if let Err(e) = client.rpc(
-                token,
-                "noticas_respond_to_category_invite",
-                &json!({ "p_category_id": cid, "p_accept": false }),
-            ) {
-                return err_json(&format_share_http_error(&e));
-            }
-            json!({ "ok": true }).to_string()
+            client
+                .rpc(
+                    token,
+                    "noticas_respond_to_category_invite",
+                    &json!({ "p_category_id": cid, "p_accept": false }),
+                )
+                .map_err(|e| RemoteError::from_http(&e))?;
+            Ok(json!({ "ok": true }))
         }
         _ => {
-            if let Err(e) = client.rpc(
-                token,
-                "noticas_respond_to_invite",
-                &json!({ "p_list_id": shared_id, "p_accept": false }),
-            ) {
-                return err_json(&format_share_http_error(&e));
-            }
-            json!({ "ok": true }).to_string()
+            client
+                .rpc(
+                    token,
+                    "noticas_respond_to_invite",
+                    &json!({ "p_list_id": shared_id, "p_accept": false }),
+                )
+                .map_err(|e| RemoteError::from_http(&e))?;
+            Ok(json!({ "ok": true }))
         }
     }
 }
@@ -831,39 +833,42 @@ pub(super) fn handle_block_sender(
     client: &SupabaseClient,
     token: &str,
     sender_id: &str,
-) -> String {
+) -> Result<Value, RemoteError> {
     if sender_id.is_empty() {
-        return err_json("Invalid sender.");
+        return Err(RemoteError::protocol_msg("Invalid sender."));
     }
-    if let Err(e) = client.rpc(
-        token,
-        "noticas_block_invite_sender",
-        &json!({ "p_sender_id": sender_id }),
-    ) {
-        return err_json(&format_share_http_error(&e));
-    }
-    json!({ "ok": true }).to_string()
+    client
+        .rpc(
+            token,
+            "noticas_block_invite_sender",
+            &json!({ "p_sender_id": sender_id }),
+        )
+        .map_err(|e| RemoteError::from_http(&e))?;
+    Ok(json!({ "ok": true }))
 }
 
 pub(super) fn handle_unblock_sender(
     client: &SupabaseClient,
     token: &str,
     sender_id: &str,
-) -> String {
+) -> Result<Value, RemoteError> {
     if sender_id.is_empty() {
-        return err_json("Invalid sender.");
+        return Err(RemoteError::protocol_msg("Invalid sender."));
     }
-    if let Err(e) = client.rpc(
-        token,
-        "noticas_unblock_invite_sender",
-        &json!({ "p_sender_id": sender_id }),
-    ) {
-        return err_json(&format_share_http_error(&e));
-    }
-    json!({ "ok": true }).to_string()
+    client
+        .rpc(
+            token,
+            "noticas_unblock_invite_sender",
+            &json!({ "p_sender_id": sender_id }),
+        )
+        .map_err(|e| RemoteError::from_http(&e))?;
+    Ok(json!({ "ok": true }))
 }
 
-pub(super) fn handle_blocked_senders(client: &SupabaseClient, token: &str) -> String {
+pub(super) fn handle_blocked_senders(
+    client: &SupabaseClient,
+    token: &str,
+) -> Result<Value, RemoteError> {
     match client.rpc(token, "noticas_blocked_invite_senders", &json!({})) {
         Ok(Value::Array(rows)) => {
             let people: Vec<Value> = rows
@@ -877,9 +882,9 @@ pub(super) fn handle_blocked_senders(client: &SupabaseClient, token: &str) -> St
                     })
                 })
                 .collect();
-            json!({ "ok": true, "people": people }).to_string()
+            Ok(json!({ "ok": true, "people": people }))
         }
-        Ok(_) => json!({ "ok": true, "people": [] }).to_string(),
-        Err(e) => err_json(&format_share_http_error(&e)),
+        Ok(_) => Ok(json!({ "ok": true, "people": [] })),
+        Err(e) => Err(RemoteError::from_http(&e)),
     }
 }

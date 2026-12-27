@@ -1,5 +1,7 @@
 use crate::auth::{ensure_account_key_pairs, ensure_valid_token, valid_token};
-use noticas_remote::{HttpError, SupabaseClient};
+use noticas_remote::{
+    is_api_key_401, seal_planned_reminders, HttpError, RemoteError, SupabaseClient, SyncHeads,
+};
 use crate::runtime::{hold, runtime};
 use crate::store::{
     begin_long, commit_store, commit_store_if_changed, dir_path, err_json, load_image_impl,
@@ -12,14 +14,12 @@ use noticas_core::backup::{
     backup_images, create_backup_file_with_shared, own_workspace, shared_lists_for_backup,
 };
 use noticas_core::crypto::{
-    decrypt_workspace_snapshot, encrypt_workspace, seal_reminder, trusted_stamp,
+    decrypt_workspace_snapshot, encrypt_workspace, trusted_stamp,
 };
 use noticas_core::model::{initial_state, split_board, stamp_version, List, Workspace};
-use noticas_core::reminders::{now_unix_ms, planned_reminders};
-use noticas_remote::local_time::reminder_due_ms;
+use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::random_uuid;
 use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
-use noticas_remote::{SharedCategoryRow, SharedListRow};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -162,58 +162,6 @@ fn same_workspace_contents(a: &Workspace, b: &Workspace) -> bool {
     a.categories == b.categories && a.trash == b.trash && a.haptics == b.haptics
 }
 
-type SyncHeads = (
-    Option<String>,
-    HashMap<String, SharedCategoryRow>,
-    HashMap<String, SharedListRow>,
-);
-
-fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncHeads>, HttpError> {
-    if runtime().is_sync_heads_unsupported(&client.base_url) {
-        return Ok(None);
-    }
-    match client.rpc_read(token, "noticas_sync_heads", &json!({})) {
-        Ok(Value::Object(obj)) if obj.contains_key("workspace_revision") => {
-            let ws_rev = obj
-                .get("workspace_revision")
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-            let cat_heads = obj
-                .get("shared_categories")
-                .cloned()
-                .and_then(SharedCategoryRow::vec_from_value)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|r| Some((r.id.clone()?, r)))
-                .collect();
-            let list_heads = obj
-                .get("shared_lists")
-                .cloned()
-                .and_then(SharedListRow::vec_from_value)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|r| Some((r.id.clone()?, r)))
-                .collect();
-            Ok(Some((ws_rev, cat_heads, list_heads)))
-        }
-        Ok(_) => {
-            runtime().mark_sync_heads_unsupported(&client.base_url);
-            Ok(None)
-        }
-        Err(HttpError::Status { status: 404, .. }) => {
-            runtime().mark_sync_heads_unsupported(&client.base_url);
-            Ok(None)
-        }
-        Err(HttpError::Status { ref body, .. })
-            if body.contains("42883") || body.contains("PGRST202") =>
-        {
-            runtime().mark_sync_heads_unsupported(&client.base_url);
-            Ok(None)
-        }
-        Err(e) => Err(e),
-    }
-}
-
 pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     sync_core(storage_dir, supabase_url, pub_key, true)
 }
@@ -290,7 +238,7 @@ fn sync_core(
     let client = SupabaseClient::new(supabase_url, pub_key);
     let mut token = match ensure_valid_token(&dir, &client, &mut acc) {
         Ok(t) => t,
-        Err(e) if e == "offline" => {
+        Err(e) if e.is_offline_or_unavailable() => {
             let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
                 workspace: initial_state(Some(&acc.id)),
                 revision: None,
@@ -361,13 +309,13 @@ fn sync_core(
     // 0. Fetch workspace revision + shared category/list heads in one round-trip when supported.
     let mut prefetched_heads: Option<SyncHeads> = None;
     let mut prefetched_err: Option<SyncRowError> = None;
-    match fetch_sync_heads(&client, &token) {
+    match client.fetch_sync_heads(&token) {
         Ok(h) => prefetched_heads = h,
         Err(HttpError::Status { status: 401, .. }) => {
             match valid_token(&dir, &client, &mut acc, true) {
                 Ok(t) => {
                     token = t;
-                    match fetch_sync_heads(&client, &token) {
+                    match client.fetch_sync_heads(&token) {
                         Ok(h) => prefetched_heads = h,
                         Err(HttpError::Unreachable(_)) => prefetched_err = Some(SyncRowError::Offline),
                         Err(HttpError::Status { status: 429 | 500..=599, .. }) => prefetched_err = Some(SyncRowError::ServerDown),
@@ -375,7 +323,7 @@ fn sync_core(
                         Err(_) => {}
                     }
                 }
-                Err(e) if e == "offline" => prefetched_err = Some(SyncRowError::Offline),
+                Err(e) if e.is_offline_or_unavailable() => prefetched_err = Some(SyncRowError::Offline),
                 Err(_) => prefetched_err = Some(SyncRowError::Unauthorized),
             }
         }
@@ -385,7 +333,10 @@ fn sync_core(
     }
 
     let (prefetched_ws_rev, prefetched_shared) = match prefetched_heads {
-        Some((ws_rev, cat_heads, list_heads)) => (Some(ws_rev), Some((cat_heads, list_heads))),
+        Some(heads) => (
+            Some(heads.workspace_revision),
+            Some((heads.shared_categories, heads.shared_lists)),
+        ),
         None => (None, None),
     };
 
@@ -409,7 +360,7 @@ fn sync_core(
                 token = t;
                 first = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
             }
-            Err(e) if e == "offline" => first = Err(SyncRowError::Offline),
+            Err(e) if e.is_offline_or_unavailable() => first = Err(SyncRowError::Offline),
             Err(_) => first = Err(SyncRowError::Unauthorized),
         }
     }
@@ -602,31 +553,15 @@ fn run_sync_maintenance(
     // 3. Publish reminder schedule RPC, only when it differs from the last one published from here.
     let mut reminders_ok = true;
     if let Some(ref rev) = store.revision {
-        let planned = planned_reminders(&store.workspace, now, reminder_due_ms);
-        let fingerprint = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            planned.hash(&mut h);
-            format!("{:016x}", h.finish())
-        };
+        let schedule = seal_planned_reminders(ws_key, &acc.id, &store.workspace, now);
         let published = dir.join("reminders_published");
-        if std::fs::read_to_string(&published).ok().as_deref() != Some(fingerprint.as_str()) {
-            let entries: Vec<Value> = planned
-                .iter()
-                .filter_map(|p| {
-                    seal_reminder(ws_key, &acc.id, &p.id, p.due, &p.payload)
-                        .ok()
-                        .map(|sealed| json!({ "id": p.id, "due": p.due, "payload": sealed }))
-                })
-                .collect();
-            let sent = client.rpc(
-                token,
-                "noticas_replace_reminder_schedule",
-                &json!({ "p_revision": rev, "p_reminders": entries }),
-            );
+        if std::fs::read_to_string(&published).ok().as_deref() != Some(schedule.fingerprint.as_str()) {
             // The server answers false when the workspace moved on meanwhile: the schedule is sent again next time.
-            if matches!(sent, Ok(Value::Bool(true))) {
-                let _ = write_atomic(&published, fingerprint.as_bytes());
+            if matches!(
+                client.replace_reminder_schedule(token, rev, &schedule.entries),
+                Ok(true)
+            ) {
+                let _ = write_atomic(&published, schedule.fingerprint.as_bytes());
             } else {
                 reminders_ok = false;
             }
@@ -941,18 +876,6 @@ fn sync_workspace_row_with_rev(
     Err(SyncRowError::ServerDown)
 }
 
-fn is_auth_expired_response(res: &str) -> bool {
-    let Ok(v) = serde_json::from_str::<Value>(res) else {
-        return false;
-    };
-    if v.get("ok").and_then(Value::as_bool) != Some(false) {
-        return false;
-    }
-    v.get("error").and_then(Value::as_str).is_some_and(|msg| {
-        msg.contains("Session expired") || msg.contains("Sign in again") || msg.contains("401")
-    })
-}
-
 pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, action_json: &str) -> String {
     let dir = dir_path(storage_dir);
     let action: Value = match serde_json::from_str(action_json) {
@@ -970,12 +893,12 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         Err(e) => return err_json(&e),
     };
     let client = SupabaseClient::new(supabase_url, pub_key);
-    let token = match ensure_valid_token(&dir, &client, &mut acc) {
+    let mut token = match ensure_valid_token(&dir, &client, &mut acc) {
         Ok(t) => t,
-        Err(e) => return err_json(&e),
+        Err(e) => return err_json(&e.user_share_message()),
     };
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    if let Some(resp) = crate::account_actions::try_handle_account_action(
+    if let Some(account_res) = crate::account_actions::try_handle_account_action(
         storage_dir,
         supabase_url,
         pub_key,
@@ -987,9 +910,38 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         &action,
         kind,
     ) {
-        return resp;
+        return match account_res {
+            Ok(resp) => resp,
+            Err(RemoteError::Unauthorized(_)) => match valid_token(&dir, &client, &mut acc, true) {
+                Ok(fresh_token) => match crate::account_actions::try_handle_account_action(
+                    storage_dir,
+                    supabase_url,
+                    pub_key,
+                    &dir,
+                    &mut acc,
+                    &ws_key,
+                    &client,
+                    &fresh_token,
+                    &action,
+                    kind,
+                ) {
+                    Some(Ok(resp)) => resp,
+                    Some(Err(e)) => err_json(&e.user_share_message()),
+                    None => err_json("Sharing action failed. Please try again."),
+                },
+                Err(e) => err_json(&e.user_share_message()),
+            },
+            Err(e) => err_json(&e.user_share_message()),
+        };
     }
-    let _ = ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key);
+    if let Err(RemoteError::Unauthorized(_)) =
+        ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key)
+    {
+        if let Ok(fresh_token) = valid_token(&dir, &client, &mut acc, true) {
+            token = fresh_token;
+            let _ = ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key);
+        }
+    }
     let _round = begin_long();
     let mut store = read_for_long(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
@@ -1001,24 +953,33 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         shared_categories: HashMap::new(),
         stamp: Default::default(),
     });
-    let mut res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
-    // Retry once with a freshly refreshed token only when the action returned an auth-expired error.
-    if is_auth_expired_response(&res) {
+    let before_attempt = store.clone();
+    let mut res = crate::sharing::execute_share_action_typed(
+        &dir, &acc, &ws_key, &client, &token, &mut store, &action,
+    );
+    // Retry once with a freshly refreshed token when the action failed due to an expired/rejected JWT.
+    if matches!(res, Err(RemoteError::Unauthorized(_))) {
         if let Ok(fresh_token) = valid_token(&dir, &client, &mut acc, true) {
-            let _ = ensure_account_key_pairs(&dir, &client, &fresh_token, &mut acc, &ws_key);
-            res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &fresh_token, &mut store, &action);
+            token = fresh_token;
+            store = before_attempt;
+            let _ = ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key);
+            res = crate::sharing::execute_share_action_typed(
+                &dir, &acc, &ws_key, &client, &token, &mut store, &action,
+            );
         }
     }
-    let action_ok = serde_json::from_str::<Value>(&res)
-        .ok()
-        .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
-        .unwrap_or(false);
-    if action_ok {
-        if let Err(e) = commit_store(&dir, &mut store) {
-            return err_json(&format!("Could not save changes on this device: {e}"));
+    match res {
+        Ok(val) => {
+            let action_ok = val.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            if action_ok {
+                if let Err(e) = commit_store(&dir, &mut store) {
+                    return err_json(&format!("Could not save changes on this device: {e}"));
+                }
+            }
+            val.to_string()
         }
+        Err(err) => err_json(&err.user_share_message()),
     }
-    res
 }
 
 pub(crate) fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, format: &str) -> Vec<u8> {
@@ -1152,14 +1113,23 @@ pub(crate) fn image_usage_impl(storage_dir: &str, supabase_url: &str, pub_key: &
     let client = SupabaseClient::new(supabase_url, pub_key);
     let token = match ensure_valid_token(&dir, &client, &mut acc) {
         Ok(t) => t,
-        Err(e) => return err_json(&e),
+        Err(e) => return err_json(&e.user_share_message()),
     };
-    match client.rpc(&token, "noticas_image_bytes", &json!({})) {
+    let mut res = client.rpc(&token, "noticas_image_bytes", &json!({}));
+    if matches!(&res, Err(e) if matches!(e, HttpError::Status { status: 401, .. }) && !is_api_key_401(e)) {
+        if let Ok(fresh) = valid_token(&dir, &client, &mut acc, true) {
+            res = client.rpc(&fresh, "noticas_image_bytes", &json!({}));
+        }
+    }
+    match res {
         Ok(v) => {
             let used = v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0);
             json!({ "ok": true, "used": used.max(0.0) as u64 }).to_string()
         }
         Err(e) if e.is_unreachable() => err_json("Check your connection and try again."),
+        Err(e) if matches!(&e, HttpError::Status { status: 401, .. }) && !is_api_key_401(&e) => {
+            err_json(&RemoteError::from_http(&e).user_share_message())
+        }
         Err(_) => err_json("Could not check image storage."),
     }
 }

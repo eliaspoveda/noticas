@@ -44,6 +44,10 @@ unsafe fn jni_bytes(env: JniEnv, f: impl FnOnce() -> Vec<u8>) -> JByteArray {
     }
 }
 
+unsafe fn jni_void(f: impl FnOnce()) {
+    let _ = catch_unwind(AssertUnwindSafe(f));
+}
+
 // ============================================================================
 // JNI C-ABI Exports (com.grupico.noticas.NoticasCore)
 // ============================================================================
@@ -223,7 +227,9 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeResetNe
     _env: JniEnv,
     _cls: JClass,
 ) {
-    noticas_remote::reset_connection_pool();
+    jni_void(|| {
+        noticas_remote::reset_connection_pool();
+    });
 }
 
 #[no_mangle]

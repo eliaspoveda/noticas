@@ -989,6 +989,409 @@ public final class NoticasCoreJniTest {
         }
     }
 
+    @Test
+    public void multiRoundSyncResolveMergePreservesDeviceContainerAndSavesBothRecoveryCopiesOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String dev1 = tempDir().getAbsolutePath();
+            String dev2 = tempDir().getAbsolutePath();
+            long now = 1_801_000_000_000L;
+
+            JSONObject up1 = signUpAndSignIn(dev1, url, pk, "merge2r@noticas.test", "alice-strong-pw-123");
+            assertTrue(up1.getBoolean("ok"));
+            JSONObject cat0 = up1.getJSONObject("board").getJSONArray("categories").getJSONObject(0);
+            String catId = cat0.getString("id");
+            JSONObject list1 = cat0.getJSONArray("lists").getJSONObject(0);
+            String list1Id = list1.getString("id");
+            String task1Id = list1.getJSONArray("tasks").getJSONObject(0).getString("id");
+
+            // Add a second list with a task so container deletion on list1 + field conflict on list2 trigger 2 rounds
+            JSONObject addList2 = new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "list.add").put("categoryId", catId).put("name", "Second List").toString(),
+                    now + 10));
+            assertTrue(addList2.getBoolean("ok"));
+            String list2Id = findListByName(addList2.getJSONObject("board"), "Second List").getString("id");
+            JSONObject addTask2 = new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.add").put("listId", list2Id).put("title", "Second List Original").toString(),
+                    now + 20));
+            assertTrue(addTask2.getBoolean("ok"));
+            String task2Id = findTaskByTitle(findListByName(addTask2.getJSONObject("board"), "Second List"), "Second List Original").getString("id");
+            assertTrue(new JSONObject(NoticasCore.nativeSync(dev1, url, pk)).getBoolean("ok"));
+
+            // dev2 signs in to the synced base, deletes list1, and edits task2 in list2
+            JSONObject in2 = new JSONObject(NoticasCore.nativeSignIn(dev2, url, pk, "merge2r@noticas.test", "alice-strong-pw-123"));
+            assertTrue(in2.getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev2,
+                    new JSONObject().put("type", "list.delete").put("id", list1Id).toString(),
+                    now + 30)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev2,
+                    new JSONObject().put("type", "task.edit").put("id", task2Id).put("title", "Cloud Second Title").toString(),
+                    now + 40)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(dev2, url, pk)).getBoolean("ok"));
+
+            // dev1 concurrently modifies task1 inside list1 AND edits task2's title in list2
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.edit").put("id", task1Id).put("title", "Device First Title").toString(),
+                    now + 50)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.edit").put("id", task2Id).put("title", "Device Second Title").toString(),
+                    now + 60)).getBoolean("ok"));
+
+            // Syncing dev1 enters Round 1: container deletion conflict `delete:<list1Id>`
+            JSONObject round1 = new JSONObject(NoticasCore.nativeSync(dev1, url, pk));
+            assertEquals("conflict", round1.getString("syncStatus"));
+            JSONArray round1Issues = round1.getJSONObject("conflict").getJSONArray("issues");
+            assertEquals(1, round1Issues.length());
+            String containerIssueId = "delete:" + list1Id;
+            assertEquals(containerIssueId, round1Issues.getJSONObject(0).getString("id"));
+
+            // Resolve Round 1 container conflict to "device" -> advances to Round 2 (item title conflict on task2)
+            JSONObject round2 = new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject()
+                            .put("type", "sync.resolveMerge")
+                            .put("choices", new JSONObject().put(containerIssueId, "device"))
+                            .toString(),
+                    now + 70));
+            assertTrue(round2.getBoolean("ok"));
+            assertEquals("conflict", round2.getString("syncStatus"));
+            JSONArray round2Issues = round2.getJSONObject("conflict").getJSONArray("issues");
+            assertTrue("Round 2 must present remaining field conflict", round2Issues.length() >= 1);
+            String fieldIssueId = round2Issues.getJSONObject(0).getString("id");
+
+            // Resolve Round 2 field conflict to "cloud" -> completes merge and saves BOTH recovery copies
+            JSONObject resolved = new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject()
+                            .put("type", "sync.resolveMerge")
+                            .put("choices", new JSONObject().put(fieldIssueId, "cloud"))
+                            .toString(),
+                    now + 80));
+            assertTrue(resolved.getBoolean("ok"));
+            assertEquals("pending", resolved.getString("syncStatus"));
+            assertTrue(resolved.isNull("conflict"));
+
+            // Both device's kept list1 edit and cloud's chosen list2 edit are present on the merged board
+            JSONObject mergedBoard = resolved.getJSONObject("board");
+            JSONObject keptList1 = findListByName(mergedBoard, list1.getString("name"));
+            assertNotNull("Device list1 must survive after choosing device on delete:<list1Id>", keptList1);
+            assertTrue(taskTitles(keptList1).contains("Device First Title"));
+            JSONObject mergedList2 = findListByName(mergedBoard, "Second List");
+            assertNotNull(mergedList2);
+            assertTrue(taskTitles(mergedList2).contains("Cloud Second Title"));
+
+            // Both device and cloud recovery copies must be saved
+            JSONArray recoveries = resolved.getJSONArray("recoveries");
+            assertEquals(2, recoveries.length());
+            boolean sawDeviceCopy = false;
+            boolean sawCloudCopy = false;
+            for (int i = 0; i < recoveries.length(); i++) {
+                JSONObject rec = recoveries.getJSONObject(i);
+                String side = rec.optString("side");
+                if ("device".equals(side)) sawDeviceCopy = true;
+                if ("cloud".equals(side)) sawCloudCopy = true;
+                assertEquals("conflict-merge", rec.optString("reason"));
+            }
+            assertTrue("Device recovery copy must be saved", sawDeviceCopy);
+            assertTrue("Cloud recovery copy must be saved", sawCloudCopy);
+
+            JSONObject finalSync = new JSONObject(NoticasCore.nativeSync(dev1, url, pk));
+            assertEquals("synced", finalSync.getString("syncStatus"));
+        }
+    }
+
+    @Test
+    public void syncResolveDiffsCombinesTwoWayPerItemChoicesWhenBaseIsAbsentOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            File dev1Dir = tempDir();
+            String dev1 = dev1Dir.getAbsolutePath();
+            String dev2 = tempDir().getAbsolutePath();
+            long now = 1_801_100_000_000L;
+
+            JSONObject up1 = signUpAndSignIn(dev1, url, pk, "diffs2w@noticas.test", "alice-strong-pw-123");
+            String listId = up1.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.add").put("listId", listId).put("title", "Alpha Original").toString(),
+                    now + 10)).getBoolean("ok"));
+            JSONObject afterBeta = new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.add").put("listId", listId).put("title", "Beta Original").toString(),
+                    now + 20));
+            assertTrue(afterBeta.getBoolean("ok"));
+            JSONObject baseList = afterBeta.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0);
+            String alphaId = findTaskByTitle(baseList, "Alpha Original").getString("id");
+            String betaId = findTaskByTitle(baseList, "Beta Original").getString("id");
+            assertTrue(new JSONObject(NoticasCore.nativeSync(dev1, url, pk)).getBoolean("ok"));
+
+            // dev2 edits both tasks and syncs to cloud
+            assertTrue(new JSONObject(NoticasCore.nativeSignIn(dev2, url, pk, "diffs2w@noticas.test", "alice-strong-pw-123")).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev2,
+                    new JSONObject().put("type", "task.edit").put("id", alphaId).put("title", "Alpha Cloud").toString(),
+                    now + 30)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev2,
+                    new JSONObject().put("type", "task.edit").put("id", betaId).put("title", "Beta Cloud").toString(),
+                    now + 40)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(dev2, url, pk)).getBoolean("ok"));
+
+            // dev1 edits both tasks offline, then loses its merge `base` snapshot
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.edit").put("id", alphaId).put("title", "Alpha Device").toString(),
+                    now + 50)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject().put("type", "task.edit").put("id", betaId).put("title", "Beta Device").toString(),
+                    now + 60)).getBoolean("ok"));
+
+            File wsFile = new File(dev1Dir, "workspace.json");
+            JSONObject rawStore = new JSONObject(new String(Files.readAllBytes(wsFile.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+            rawStore.remove("base");
+            Files.write(wsFile.toPath(), rawStore.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            new File(dev1Dir, "sync_base.json").delete();
+
+            // Sync without `base` surfaces a 2-way conflict with `differences` (and `issues == null`)
+            JSONObject conflicted = new JSONObject(NoticasCore.nativeSync(dev1, url, pk));
+            assertEquals("conflict", conflicted.getString("syncStatus"));
+            JSONObject conflictObj = conflicted.getJSONObject("conflict");
+            assertTrue("2-way conflict without base must not have 3-way issues", conflictObj.isNull("issues"));
+            JSONArray diffs = conflictObj.getJSONArray("differences");
+            assertTrue("Expected at least 2 item differences, got " + diffs, diffs.length() >= 2);
+
+            // Resolve per-item via sync.resolveDiffs: keep device for Alpha and cloud for Beta
+            JSONObject resolved = new JSONObject(NoticasCore.nativeTransition(
+                    dev1,
+                    new JSONObject()
+                            .put("type", "sync.resolveDiffs")
+                            .put("choices", new JSONObject()
+                                    .put("task:" + alphaId, "device")
+                                    .put("task:" + betaId, "cloud"))
+                            .toString(),
+                    now + 70));
+            assertTrue(resolved.optString("error"), resolved.getBoolean("ok"));
+            assertEquals("pending", resolved.getString("syncStatus"));
+            assertTrue(resolved.isNull("conflict"));
+
+            JSONObject mergedList = resolved.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0);
+            List<String> titles = taskTitles(mergedList);
+            assertTrue("Alpha must take device choice: " + titles, titles.contains("Alpha Device"));
+            assertTrue("Beta must take cloud choice: " + titles, titles.contains("Beta Cloud"));
+            assertEquals(2, resolved.getJSONArray("recoveries").length());
+        }
+    }
+
+    @Test
+    public void cloudGenerationRollbackTriggersOlderConflictOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String dev = tempDir().getAbsolutePath();
+            long now = 1_801_200_000_000L;
+
+            JSONObject signedIn = signUpAndSignIn(dev, url, pk, "rollback@noticas.test", "alice-strong-pw-123");
+            assertTrue(signedIn.getBoolean("ok"));
+            String accountId = signedIn.getString("accountId");
+            String listId = signedIn.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+
+            // Capture generation 1 snapshot on the server
+            JSONObject gen1Row = new JSONObject(cloud.workspaces.get(accountId).toString());
+
+            // Advance device + server to generation 2
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev,
+                    new JSONObject().put("type", "task.add").put("listId", listId).put("title", "Newer Gen2 Task").toString(),
+                    now + 10)).getBoolean("ok"));
+            JSONObject syncedGen2 = new JSONObject(NoticasCore.nativeSync(dev, url, pk));
+            assertEquals("synced", syncedGen2.getString("syncStatus"));
+
+            // Roll server workspace row back to older generation 1 snapshot (different revision, cgen < store.generation)
+            cloud.workspaces.put(accountId, gen1Row);
+
+            JSONObject afterRollback = new JSONObject(NoticasCore.nativeSync(dev, url, pk));
+            assertTrue(afterRollback.getBoolean("ok"));
+            assertEquals("conflict", afterRollback.getString("syncStatus"));
+            JSONObject conflict = afterRollback.getJSONObject("conflict");
+            assertTrue("Rollback must flag conflict.older == true", conflict.getBoolean("older"));
+
+            // Newer local task must not have been overwritten by the older cloud snapshot
+            JSONObject currentList = afterRollback.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0);
+            assertTrue(taskTitles(currentList).contains("Newer Gen2 Task"));
+        }
+    }
+
+    @Test
+    public void googleKeepZipPlanStoreImageAndImportRoundTripsNotesChecklistsAndImagesOverJni() throws Exception {
+        String path = tempDir().getAbsolutePath();
+        JSONObject opened = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        assertTrue(opened.getBoolean("ok"));
+        int initialCategories = opened.getJSONObject("board").getJSONArray("categories").length();
+
+        byte[] jpegBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 11, 22, 33, 44, 55};
+        String keepNoteJson = new JSONObject()
+                .put("title", "Trip Note")
+                .put("textContent", "Flight departs at 09:00")
+                .put("isTrashed", false)
+                .put("isArchived", false)
+                .put("isPinned", true)
+                .put("userEditedTimestampUsec", 1_760_000_000_000_000L)
+                .put("labels", new JSONArray().put(new JSONObject().put("name", "Travel")))
+                .put("attachments", new JSONArray().put(new JSONObject()
+                        .put("filePath", "boarding.jpg")
+                        .put("mimetype", "image/jpeg")))
+                .toString();
+        String keepChecklistJson = new JSONObject()
+                .put("title", "Packing")
+                .put("isTrashed", false)
+                .put("isArchived", false)
+                .put("isPinned", false)
+                .put("userEditedTimestampUsec", 1_760_000_001_000_000L)
+                .put("labels", new JSONArray().put(new JSONObject().put("name", "Travel")))
+                .put("listContent", new JSONArray()
+                        .put(new JSONObject().put("text", "Charger").put("isChecked", false))
+                        .put(new JSONObject().put("text", "Tickets").put("isChecked", true)))
+                .toString();
+
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(baos)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("Takeout/Keep/Trip Note.json"));
+            zos.write(keepNoteJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new java.util.zip.ZipEntry("Takeout/Keep/Packing.json"));
+            zos.write(keepChecklistJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new java.util.zip.ZipEntry("Takeout/Keep/boarding.jpg"));
+            zos.write(jpegBytes);
+            zos.closeEntry();
+        }
+        byte[] keepZip = baos.toByteArray();
+
+        // 1. Plan preview without mutating workspace
+        JSONObject plan = new JSONObject(NoticasCore.nativePlanGoogleKeep(path, keepZip));
+        assertTrue(plan.optString("error"), plan.getBoolean("ok"));
+        assertEquals(1, plan.getInt("lists"));
+        assertEquals(1, plan.getInt("notes"));
+        assertEquals(3, plan.getInt("tasks"));
+        assertEquals(1, plan.getInt("completed"));
+        assertEquals(1, plan.getInt("images"));
+        assertEquals(0, plan.getInt("leftOut"));
+        JSONArray imageEntries = plan.getJSONArray("imageEntries");
+        assertEquals(1, imageEntries.length());
+        String zipImageEntry = imageEntries.getString(0);
+        assertEquals("Takeout/Keep/boarding.jpg", zipImageEntry);
+
+        // 2. Store encrypted image via nativeStoreImage
+        JSONObject storedRes = new JSONObject(NoticasCore.nativeStoreImage(path, jpegBytes, 120, 90));
+        assertTrue(storedRes.optString("error"), storedRes.getBoolean("ok"));
+        JSONObject storedRef = storedRes.getJSONObject("image");
+
+        // 3. Import Google Keep ZIP with stored image mapping
+        JSONObject storedMap = new JSONObject().put(zipImageEntry, storedRef);
+        JSONObject imported = new JSONObject(NoticasCore.nativeImportGoogleKeep(path, keepZip, storedMap.toString()));
+        assertTrue(imported.optString("error"), imported.getBoolean("ok"));
+        JSONObject board = imported.getJSONObject("board");
+        assertEquals(initialCategories + 1, board.getJSONArray("categories").length());
+
+        JSONObject travelList = findListByName(board, "Travel");
+        assertNotNull("Travel label must map to Travel list", travelList);
+        JSONObject tripNote = findTaskByTitle(travelList, "Trip Note");
+        assertEquals("note", tripNote.optString("kind"));
+        assertEquals("Flight departs at 09:00", tripNote.optString("details"));
+        JSONArray noteImages = tripNote.getJSONArray("images");
+        assertEquals(1, noteImages.length());
+        assertArrayEquals(
+                jpegBytes,
+                NoticasCore.nativeLoadImage(path, "", "", "", noteImages.getJSONObject(0).toString()));
+
+        JSONObject packingParent = findTaskByTitle(travelList, "Packing");
+        JSONObject ticketsItem = findTaskByTitle(travelList, "Tickets");
+        assertEquals(packingParent.getString("id"), ticketsItem.optString("parentId"));
+        assertTrue(ticketsItem.getBoolean("done"));
+    }
+
+    @Test
+    public void expiredAccessTokenAutoRefreshesAndRetriesDuringNativeShareActionOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String aliceDir = tempDir().getAbsolutePath();
+            String bobDir = tempDir().getAbsolutePath();
+
+            JSONObject aliceIn = signUpAndSignIn(aliceDir, url, pk, "a401@noticas.test", "alice-strong-pw-123");
+            JSONObject bobIn = signUpAndSignIn(bobDir, url, pk, "b401@noticas.test", "bob-strong-pw-123");
+            String aliceId = aliceIn.getString("accountId");
+            String bobId = bobIn.getString("accountId");
+            String aliceListId = aliceIn.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+
+            // 1. Expire Alice's access token on server while local expires_at is still in the future ->
+            // share_list receives HTTP 401 {"message":"Unauthorized"}, auto-refreshes token, and succeeds!
+            cloud.expireAccessTokensForAccount(aliceId);
+            JSONObject shareRes = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject()
+                            .put("type", "share_list")
+                            .put("listId", aliceListId)
+                            .put("email", "b401@noticas.test")
+                            .put("role", "editor")
+                            .toString()));
+            assertTrue("share_list must auto-refresh on 401: " + shareRes, shareRes.getBoolean("ok"));
+            String sid = shareRes.getString("sharedId");
+
+            // 2. Expire Bob's access token -> offers and accept_offer must also auto-refresh on 401 (never swallow 401 into empty offers!)
+            cloud.expireAccessTokensForAccount(bobId);
+            JSONObject offersRes = new JSONObject(NoticasCore.nativeShareAction(
+                    bobDir, url, pk,
+                    new JSONObject().put("type", "offers").toString()));
+            assertTrue("offers must auto-refresh on 401: " + offersRes, offersRes.getBoolean("ok"));
+            assertEquals(1, offersRes.getJSONArray("listOffers").length());
+
+            cloud.expireAccessTokensForAccount(bobId);
+            JSONObject acceptRes = new JSONObject(NoticasCore.nativeShareAction(
+                    bobDir, url, pk,
+                    new JSONObject()
+                            .put("type", "accept_offer")
+                            .put("offerKind", "list")
+                            .put("sharedId", sid)
+                            .toString()));
+            assertTrue("accept_offer must auto-refresh on 401: " + acceptRes, acceptRes.getBoolean("ok"));
+
+            // 3. Expire Alice's rotated access token again -> account actions via nativeShareAction also auto-refresh on 401!
+            cloud.expireAccessTokensForAccount(aliceId);
+            JSONObject nameRes = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject()
+                            .put("type", "account_set_name")
+                            .put("name", "Alice Refreshed")
+                            .toString()));
+            assertTrue("account_set_name must auto-refresh on 401: " + nameRes, nameRes.getBoolean("ok"));
+            assertEquals("Alice Refreshed", nameRes.optString("accountName"));
+        }
+    }
+
     private static JSONObject signUpAndSignIn(String dir, String url, String pk, String email, String password) throws Exception {
         JSONObject up = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, email, password));
         assertTrue(up.optString("error"), up.getBoolean("ok"));

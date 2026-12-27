@@ -1,12 +1,10 @@
 use super::actions::{handle_unshare_or_delete_category, handle_unshare_or_delete_list};
+use super::hydrate_lists::cached_list_content;
 use super::invites::{invite_to_category_helper, invite_to_list_helper};
 use super::{
-    cat_pin, find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
-    find_list_by_shared_id_mut, format_share_http_error, list_pin, open_account_key_bundle,
-    open_my_list_grant, push_notice, timestamp_ms, RemoteCtx, ShareCtx, MAX_CAS_RETRIES,
+    may_run, open_account_key_bundle, push_notice, try_open_my_list_grant, RemoteCtx, ShareSession,
     ROTATE_AGAIN_MS,
 };
-use noticas_remote::SupabaseClient;
 use crate::{AccountState, LocalStore};
 use noticas_core::crypto::{is_account_public_key, normalize_account_email};
 use noticas_core::model::in_shared_category;
@@ -17,33 +15,25 @@ use noticas_core::shared_crypto::{
     verify_list_grant, GrantKind, GrantSubject,
 };
 use noticas_core::shared_list::{read_shared_category, read_shared_list};
+use noticas_remote::shared_board::{
+    cat_pin, find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
+    find_list_by_shared_id_mut, list_pin,
+};
 use noticas_remote::{
-    check_cas_rpc, is_retryable_rotation_error, CasSaveResult, CategoryMemberRow, ListMemberRow,
-    SharedCategoryRow, SharedListRow, SharedPin,
+    check_cas_rpc, is_retryable_rotation_error, timestamp_ms, CasSaveResult, CategoryMemberRow,
+    ListMemberRow, RemoteError, SharedCategoryRow, SharedListRow, SharedPin, SupabaseClient,
+    MAX_CAS_RETRIES,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use zeroize::Zeroizing;
 
-// How often an owner's device looks at invites still waiting for an account (shared-lists.js ASK_AGAIN), and
-// checks its record of a list's people against the server (RECORD_AGAIN).
 const ASK_AGAIN_MS: i64 = 60_000;
 const RECORD_AGAIN_MS: i64 = 5 * 60_000;
 
 type RotatedListKeyMap = HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)>;
 
-/// Whether a change of key for `id` may be tried now, noting the try.
-pub(super) fn rotation_may_run(id: &str, now: i64) -> bool {
-    may_run(id, ROTATE_AGAIN_MS, now)
-}
-
-/// Whether the background job `key` may run now, at most once every `every` ms, noting the run.
-pub(super) fn may_run(key: &str, every: i64, now: i64) -> bool {
-    crate::runtime::runtime().may_run(key, every, now)
-}
-
-/// The people the owner's record marks as being removed (`removing`), whom a change of key leaves out.
 pub(super) fn removing_ids(pin: &SharedPin) -> Vec<String> {
     pin.members
         .as_deref()
@@ -54,10 +44,6 @@ pub(super) fn removing_ids(pin: &SharedPin) -> Vec<String> {
         .collect()
 }
 
-/// The owner's background upkeep of the lists it shares, after each sync's look at them: invites to addresses that
-/// have since got an account become grants, people the record lost are put back, and a list nobody else is on
-/// any more is taken back as the owner's own (shared-lists.js considerInvites, considerRecord, takeBack).
-/// Returns whether the workspace changed.
 pub(crate) fn owner_upkeep(
     dir: &Path,
     acc: &AccountState,
@@ -70,17 +56,22 @@ pub(crate) fn owner_upkeep(
     let Ok(keys) = open_account_key_bundle(acc, ws_key) else {
         return false;
     };
-    let ctx = ShareCtx {
+    let session = ShareSession {
         dir,
         acc,
         ws_key,
+        client,
+        token,
+    };
+    let remote = RemoteCtx {
+        acc,
         keys: &keys,
         client,
         token,
         now,
     };
-    let session = ctx.session();
-    let remote = ctx.remote();
+    let acc_id = &acc.id;
+
     let owned: Vec<(String, SharedPin)> = store
         .workspace
         .categories
@@ -88,14 +79,12 @@ pub(crate) fn owner_upkeep(
         .flat_map(|c| c.lists.iter())
         .filter(|l| !in_shared_category(l))
         .filter_map(|l| Some((l.shared_id.clone()?, list_pin(l)?)))
-        .filter(|(_, pin)| pin.owner == acc.id)
+        .filter(|(_, pin)| pin.owner == *acc_id)
         .collect();
     let mut dirty = false;
     let mut take_back = Vec::new();
     for (sid, pin) in owned {
         let members = pin.members.as_deref();
-        // Taken back once everyone has gone: a list whose key never changed was just shared and waits for its
-        // first person.
         let left_alone = pin.epoch > 1;
         if left_alone && members.is_some_and(|m| m.is_empty()) {
             if may_run(&format!("back:{sid}"), ROTATE_AGAIN_MS, now) {
@@ -120,20 +109,18 @@ pub(crate) fn owner_upkeep(
             dirty |= before != after;
         }
     }
-    // A request to take over a list of this account's that was declined or ran out is ended, and the person is told
-    // the list is still theirs (shared-lists.js considerHandover).
+
     let owned_sids: HashSet<String> = store
         .workspace
         .categories
         .iter()
         .flat_map(|c| c.lists.iter())
-        .filter(|l| list_pin(l).is_some_and(|p| p.owner == acc.id))
+        .filter(|l| list_pin(l).is_some_and(|p| p.owner == *acc_id))
         .filter_map(|l| l.shared_id.clone())
         .collect();
     if !owned_sids.is_empty() && may_run("handovers", ASK_AGAIN_MS, now) {
         let q = format!(
-            "/rest/v1/noticas_list_handover_requests?from_owner=eq.{}&select=list_id,to_user,expires_at,declined_at",
-            acc.id
+            "/rest/v1/noticas_list_handover_requests?from_owner=eq.{acc_id}&select=list_id,to_user,expires_at,declined_at"
         );
         if let Ok(Value::Array(rows)) = client.rest_get(token, &q) {
             for row in rows {
@@ -187,14 +174,12 @@ pub(crate) fn owner_upkeep(
         }
     }
 
-    // Shared categories of this account's: invites still waiting for an account become grants, and a category
-    // nobody else is in any more is taken back (shared-categories.js settle).
     let owned_cats: Vec<(String, SharedPin)> = store
         .workspace
         .categories
         .iter()
         .filter_map(|c| Some((c.shared_category_id.clone()?, cat_pin(c)?)))
-        .filter(|(_, pin)| pin.owner == acc.id)
+        .filter(|(_, pin)| pin.owner == *acc_id)
         .collect();
     for (sc_id, pin) in owned_cats {
         let members = pin.members;
@@ -206,7 +191,9 @@ pub(crate) fn owner_upkeep(
             let Some(rows) = client
                 .rest_get(
                     token,
-                    &format!("/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id"),
+                    &format!(
+                        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id"
+                    ),
                 )
                 .ok()
                 .and_then(CategoryMemberRow::vec_from_value)
@@ -215,15 +202,14 @@ pub(crate) fn owner_upkeep(
             };
             if rows
                 .iter()
-                .any(|r| r.user_id.as_deref() != Some(acc.id.as_str()))
+                .any(|r| r.user_id.as_deref() != Some(acc_id.as_str()))
             {
                 continue;
             }
-            let res = handle_unshare_or_delete_category(&session, store, &sc_id, false, now);
-            dirty |= serde_json::from_str::<Value>(&res)
-                .ok()
-                .and_then(|v| v.get("ok")?.as_bool())
-                == Some(true);
+            if let Ok(res) = handle_unshare_or_delete_category(&session, store, &sc_id, false, now)
+            {
+                dirty |= res.get("ok").and_then(|v| v.as_bool()) == Some(true);
+            }
             continue;
         }
         let waiting: Vec<String> = members
@@ -246,8 +232,8 @@ pub(crate) fn owner_upkeep(
             dirty |= before != after;
         }
     }
+
     for sid in take_back {
-        // Only when the server, too, shows nobody but the owner on it.
         let Some(rows) = client
             .rest_get(
                 token,
@@ -260,30 +246,25 @@ pub(crate) fn owner_upkeep(
         };
         if rows
             .iter()
-            .any(|r| r.user_id.as_deref() != Some(acc.id.as_str()))
+            .any(|r| r.user_id.as_deref() != Some(acc_id.as_str()))
         {
             continue;
         }
-        let res = handle_unshare_or_delete_list(&session, store, &sid, false, now);
-        dirty |= serde_json::from_str::<Value>(&res)
-            .ok()
-            .and_then(|v| v.get("ok")?.as_bool())
-            == Some(true);
+        if let Ok(res) = handle_unshare_or_delete_list(&session, store, &sid, false, now) {
+            dirty |= res.get("ok").and_then(|v| v.as_bool()) == Some(true);
+        }
     }
     dirty
 }
 
-/// The owner's upkeep of a list it shares (shared-lists.js considerInvites and considerRecord): an invite to an
-/// address that has since got an account is turned into a grant (`settle_invites`), and someone the owner's signature
-/// gave the key to whom the record lost is put back (always). Returns the list's member rows as the server has them.
 pub(super) fn settle_owned_list(
     ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     pin: &SharedPin,
     settle_invites: bool,
-) -> Vec<ListMemberRow> {
-    let acc = ctx.acc;
+) -> Result<Vec<ListMemberRow>, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
@@ -301,18 +282,17 @@ pub(super) fn settle_owned_list(
             }
         }
     }
-    // Recover any provenPeople missing from local record
     let cur_epoch = pin.epoch;
-    let mrows = client
-        .rest_get(
-            token,
-            &format!(
-                "/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id,epoch,role,wrapped_key,signature,accepted_at"
-            ),
-        )
-        .ok()
-        .and_then(ListMemberRow::vec_from_value)
-        .unwrap_or_default();
+    let mrows = match client.get_list_members(token, Some(sid), None) {
+        Ok(rows) => rows,
+        Err(e) => {
+            let re = RemoteError::from_http(&e);
+            if re.is_unauthorized() {
+                return Err(re);
+            }
+            Vec::new()
+        }
+    };
     let current_record = find_list_by_shared_id(&store.workspace, sid)
         .and_then(list_pin)
         .and_then(|p| p.members)
@@ -326,7 +306,7 @@ pub(super) fn settle_owned_list(
         .iter()
         .filter(|r| {
             let uid = r.user_id.as_deref().unwrap_or("");
-            uid != acc.id && r.epoch == Some(cur_epoch) && !known_ids.contains(uid)
+            uid != acc_id && r.epoch == Some(cur_epoch) && !known_ids.contains(uid)
         })
         .collect();
     if !missing_rows.is_empty() {
@@ -339,10 +319,14 @@ pub(super) fn settle_owned_list(
                 let role = r.role.as_deref().unwrap_or("editor");
                 let wk = r.wrapped_key.as_deref().unwrap_or("");
                 let sig = r.signature.as_deref().unwrap_or("");
-                if let Some(pk_row) =
-                    pkeys.iter().find(|p| p.get("user_id").and_then(|v| v.as_str()) == Some(uid))
+                if let Some(pk_row) = pkeys
+                    .iter()
+                    .find(|p| p.get("user_id").and_then(|v| v.as_str()) == Some(uid))
                 {
-                    let pk = pk_row.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
+                    let pk = pk_row
+                        .get("public_key")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
                     let em = pk_row
                         .get("email")
                         .and_then(|v| v.as_str())
@@ -352,7 +336,7 @@ pub(super) fn settle_owned_list(
                         let subj = GrantSubject {
                             list_id: sid,
                             epoch: cur_epoch,
-                            owner_id: &acc.id,
+                            owner_id: acc_id,
                             recipient_id: uid,
                             recipient_public_key: pk,
                             role,
@@ -385,7 +369,7 @@ pub(super) fn settle_owned_list(
             }
         }
     }
-    mrows
+    Ok(mrows)
 }
 
 pub(super) fn rotate_shared_list_key(
@@ -393,17 +377,19 @@ pub(super) fn rotate_shared_list_key(
     store: &mut LocalStore,
     sid: &str,
     removed_ids: &[String],
-) -> Result<i64, String> {
-    let acc = ctx.acc;
+) -> Result<i64, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
     let list = find_list_by_shared_id(&store.workspace, sid)
-        .ok_or_else(|| "Shared list not found.".to_string())?;
-    let pin = list_pin(list).ok_or_else(|| "Missing shared metadata.".to_string())?;
-    if pin.owner != acc.id {
-        return Err("Only the owner can rotate this list's key.".to_string());
+        .ok_or_else(|| RemoteError::protocol_msg("Shared list not found."))?;
+    let pin = list_pin(list).ok_or_else(|| RemoteError::protocol_msg("Missing shared metadata."))?;
+    if pin.owner != *acc_id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can rotate this list's key.",
+        ));
     }
     let list_q = format!(
         "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
@@ -420,13 +406,13 @@ pub(super) fn rotate_shared_list_key(
         } else {
             let raw = client
                 .rest_get(token, &list_q)
-                .map_err(|e| format_share_http_error(&e))?;
+                .map_err(|e| RemoteError::from_http(&e))?;
             let lrows = SharedListRow::vec_from_value(raw)
-                .ok_or_else(|| "Could not read shared list.".to_string())?;
+                .ok_or_else(|| RemoteError::protocol_msg("Could not read shared list."))?;
             lrows
                 .into_iter()
                 .next()
-                .ok_or_else(|| "Shared list not found on server.".to_string())?
+                .ok_or_else(|| RemoteError::protocol_msg("Shared list not found on server."))?
         };
         let cur_epoch = lrow.epoch.unwrap_or(1);
         let rev = lrow.revision.clone().unwrap_or_default();
@@ -434,42 +420,38 @@ pub(super) fn rotate_shared_list_key(
         let ct = lrow.ciphertext.as_deref().unwrap_or("");
         let floor = pin.epoch;
 
-        let (cur_key, _, _) = open_my_list_grant(ctx, sid, &pin, cur_epoch)
-            .ok_or_else(|| "Could not open current list key.".to_string())?;
+        let (cur_key, _, _) = try_open_my_list_grant(ctx, sid, &pin, cur_epoch)?
+            .ok_or_else(|| RemoteError::protocol_msg("Could not open current list key."))?;
         let (raw, dec_gen) = decrypt_shared_list(&cur_key, sid, &rev, cur_epoch, ct, floor)
-            .map_err(|e| e.to_string())?;
-        let content = read_shared_list(&raw, now).map_err(|e| e.to_string())?;
+            .map_err(RemoteError::from)?;
+        let content = read_shared_list(&raw, now).map_err(RemoteError::from)?;
 
-        // Unread, the list's people are unknown: the change waits rather than leave everyone out.
         let on_server: HashSet<String> = match client.rest_get(token, &m_q) {
             Ok(raw) => ListMemberRow::vec_from_value(raw)
-                .ok_or_else(|| "Could not read the list's people.".to_string())?
+                .ok_or_else(|| RemoteError::protocol_msg("Could not read the list's people."))?
                 .into_iter()
                 .filter_map(|r| r.user_id)
                 .collect(),
-            Err(e) => return Err(format_share_http_error(&e)),
+            Err(e) => return Err(RemoteError::from_http(&e)),
         };
 
         let removed_set: HashSet<&str> = removed_ids.iter().map(|s| s.as_str()).collect();
         let record = pin.members.clone().unwrap_or_default();
-        // Someone on the server's list the record doesn't know was added by another of the owner's devices a moment
-        // ago: the change waits for that record to arrive, rather than leave them out (shared-lists.js rotate).
         let in_record: HashSet<&str> = record
             .iter()
             .filter_map(|m| m.get("id").and_then(|v| v.as_str()))
             .collect();
         if on_server
             .iter()
-            .any(|id| id != &acc.id && !in_record.contains(id.as_str()))
+            .any(|id| id != acc_id && !in_record.contains(id.as_str()))
         {
-            return Err(
-                "The list's record of its people is behind; the change of key waits for it."
-                    .to_string(),
-            );
+            return Err(RemoteError::protocol_msg(
+                "The list's record of its people is behind; the change of key waits for it.",
+            ));
         }
 
         let next_epoch = cur_epoch + 1;
-        let (next_key, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
+        let (next_key, _) = new_list_key(next_epoch).map_err(RemoteError::from)?;
         let mut grants: Vec<Value> = Vec::new();
         let owner_grant = make_list_grant(
             &next_key,
@@ -477,16 +459,16 @@ pub(super) fn rotate_shared_list_key(
             &GrantSubject {
                 list_id: sid,
                 epoch: next_epoch,
-                owner_id: &acc.id,
-                recipient_id: &acc.id,
+                owner_id: acc_id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role: "owner",
                 kind: GrantKind::List,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(RemoteError::from)?;
         grants.push(json!({
-            "user_id": acc.id,
+            "user_id": acc_id,
             "role": "owner",
             "wrapped_key": owner_grant.wrapped_key,
             "signature": owner_grant.signature,
@@ -511,14 +493,14 @@ pub(super) fn rotate_shared_list_key(
                 &GrantSubject {
                     list_id: sid,
                     epoch: next_epoch,
-                    owner_id: &acc.id,
+                    owner_id: acc_id,
                     recipient_id: mid,
                     recipient_public_key: mpub,
                     role: mrole,
                     kind: GrantKind::List,
                 },
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(RemoteError::from)?;
             grants.push(json!({
                 "user_id": mid,
                 "role": mrole,
@@ -530,7 +512,7 @@ pub(super) fn rotate_shared_list_key(
         let nrev = random_uuid();
         let ngen = gen.max(dec_gen) + 1;
         let nct = encrypt_shared_list(&next_key, sid, &nrev, ngen, next_epoch, &content)
-            .map_err(|e| e.to_string())?;
+            .map_err(RemoteError::from)?;
 
         match check_cas_rpc(client.rpc(
             token,
@@ -550,8 +532,6 @@ pub(super) fn rotate_shared_list_key(
                     if let Some(mut cur_pin) = list_pin(list_mut) {
                         cur_pin.epoch = next_epoch;
                         if let Some(ref mut arr) = cur_pin.members {
-                            // Those removed are gone, and so are people neither on the list nor invited to it: they went on
-                            // their own.
                             arr.retain(|m| {
                                 let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
                                 let pending = m.get("pending").is_some_and(|v| !v.is_null());
@@ -561,12 +541,10 @@ pub(super) fn rotate_shared_list_key(
                         list_mut.shared = Some(cur_pin.to_value());
                     }
                 }
-                // Preserve prior merge base (`prev_content`) when present and omit `"revision"` so the next sync
-                // fetches the server's latest copy instead of diffing `workspace` (v1) against `v2`.
                 if let Some(prev_content) = store
                     .shared_lists
                     .get(sid)
-                    .and_then(|v| v.get("content"))
+                    .and_then(cached_list_content)
                     .cloned()
                 {
                     store.shared_lists.insert(
@@ -585,7 +563,9 @@ pub(super) fn rotate_shared_list_key(
             }
             Ok(CasSaveResult::Conflict(saved)) => {
                 if attempt + 1 >= MAX_CAS_RETRIES {
-                    return Err("Key rotation conflicted with another change; try again.".to_string());
+                    return Err(RemoteError::Conflict(
+                        "Key rotation conflicted with another change; try again.".to_string(),
+                    ));
                 }
                 cached_row = SharedListRow::from_value(&saved);
             }
@@ -593,12 +573,14 @@ pub(super) fn rotate_shared_list_key(
                 if attempt + 1 < MAX_CAS_RETRIES && is_retryable_rotation_error(&e) {
                     cached_row = None;
                 } else {
-                    return Err(format_share_http_error(&e));
+                    return Err(RemoteError::from_http(&e));
                 }
             }
         }
     }
-    Err("Key rotation conflicted with another change; try again.".to_string())
+    Err(RemoteError::Conflict(
+        "Key rotation conflicted with another change; try again.".to_string(),
+    ))
 }
 
 pub(super) fn rotate_shared_category_key(
@@ -606,17 +588,20 @@ pub(super) fn rotate_shared_category_key(
     store: &mut LocalStore,
     sc_id: &str,
     removed_ids: &[String],
-) -> Result<i64, String> {
-    let acc = ctx.acc;
+) -> Result<i64, RemoteError> {
+    let acc_id = &ctx.acc.id;
     let keys = ctx.keys;
     let client = ctx.client;
     let token = ctx.token;
     let now = ctx.now;
     let cat = find_cat_by_shared_id(&store.workspace, sc_id)
-        .ok_or_else(|| "Shared category not found.".to_string())?;
-    let pin = cat_pin(cat).ok_or_else(|| "Missing shared category metadata.".to_string())?;
-    if pin.owner != acc.id {
-        return Err("Only the owner can remove members from this category.".to_string());
+        .ok_or_else(|| RemoteError::protocol_msg("Shared category not found."))?;
+    let pin = cat_pin(cat)
+        .ok_or_else(|| RemoteError::protocol_msg("Missing shared category metadata."))?;
+    if pin.owner != *acc_id {
+        return Err(RemoteError::protocol_msg(
+            "Only the owner can remove members from this category.",
+        ));
     }
 
     let crow_q = format!(
@@ -638,13 +623,13 @@ pub(super) fn rotate_shared_category_key(
         } else {
             let raw = client
                 .rest_get(token, &crow_q)
-                .map_err(|e| format_share_http_error(&e))?;
+                .map_err(|e| RemoteError::from_http(&e))?;
             let crows = SharedCategoryRow::vec_from_value(raw)
-                .ok_or_else(|| "Could not read shared category.".to_string())?;
+                .ok_or_else(|| RemoteError::protocol_msg("Could not read shared category."))?;
             crows
                 .into_iter()
                 .next()
-                .ok_or_else(|| "Shared category not found on server.".to_string())?
+                .ok_or_else(|| RemoteError::protocol_msg("Shared category not found on server."))?
         };
         let cur_epoch = crow.epoch.unwrap_or(1);
         let rev = crow.revision.clone().unwrap_or_default();
@@ -654,13 +639,13 @@ pub(super) fn rotate_shared_category_key(
 
         let raw_mrows = client
             .rest_get(token, &mrow_q)
-            .map_err(|e| format_share_http_error(&e))?;
+            .map_err(|e| RemoteError::from_http(&e))?;
         let all_mrows = CategoryMemberRow::vec_from_value(raw_mrows)
-            .ok_or_else(|| "Could not read category members.".to_string())?;
+            .ok_or_else(|| RemoteError::protocol_msg("Could not read category members."))?;
         let my_mrow = all_mrows
             .iter()
-            .find(|r| r.user_id.as_deref() == Some(acc.id.as_str()))
-            .ok_or_else(|| "Missing owner grant for category.".to_string())?;
+            .find(|r| r.user_id.as_deref() == Some(acc_id.as_str()))
+            .ok_or_else(|| RemoteError::protocol_msg("Missing owner grant for category."))?;
         let (cur_ckey, _, _) = open_list_grant(
             &keys.private_key,
             &keys.signing_public_key,
@@ -670,35 +655,36 @@ pub(super) fn rotate_shared_category_key(
             &GrantSubject {
                 list_id: sc_id,
                 epoch: my_mrow.epoch.unwrap_or(cur_epoch),
-                owner_id: &acc.id,
-                recipient_id: &acc.id,
+                owner_id: acc_id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role: "owner",
                 kind: GrantKind::Category,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(RemoteError::from)?;
         let (raw, dec_gen) = decrypt_shared_category(&cur_ckey, sc_id, &rev, cur_epoch, ct, floor)
-            .map_err(|e| e.to_string())?;
-        let mut content = read_shared_category(&raw).map_err(|e| e.to_string())?;
+            .map_err(RemoteError::from)?;
+        let mut content = read_shared_category(&raw).map_err(RemoteError::from)?;
 
-        let on_server: HashSet<String> = all_mrows.iter().filter_map(|r| r.user_id.clone()).collect();
+        let on_server: HashSet<String> =
+            all_mrows.iter().filter_map(|r| r.user_id.clone()).collect();
         let record = pin.members.clone().unwrap_or_default();
-        // Refuse to rotate if the server has a member this device's pin record hasn't synced yet
-        // (matching rotate_shared_list_key and Web's rotation.js record-behind guard).
         let known_ids: HashSet<String> = record
             .iter()
             .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(str::to_string))
             .collect();
-        let unknown_on_server = on_server
-            .iter()
-            .any(|uid| uid != &acc.id && !known_ids.contains(uid) && !removed_set.contains(uid.as_str()));
+        let unknown_on_server = on_server.iter().any(|uid| {
+            uid != acc_id && !known_ids.contains(uid) && !removed_set.contains(uid.as_str())
+        });
         if unknown_on_server {
-            return Err("Sync before changing category members: another device added someone.".to_string());
+            return Err(RemoteError::protocol_msg(
+                "Sync before changing category members: another device added someone.",
+            ));
         }
 
         let next_epoch = cur_epoch + 1;
-        let (next_ckey, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
+        let (next_ckey, _) = new_list_key(next_epoch).map_err(RemoteError::from)?;
         let mut grants: Vec<Value> = Vec::new();
         let owner_grant = make_list_grant(
             &next_ckey,
@@ -706,16 +692,16 @@ pub(super) fn rotate_shared_category_key(
             &GrantSubject {
                 list_id: sc_id,
                 epoch: next_epoch,
-                owner_id: &acc.id,
-                recipient_id: &acc.id,
+                owner_id: acc_id,
+                recipient_id: acc_id,
                 recipient_public_key: &keys.public_key,
                 role: "owner",
                 kind: GrantKind::Category,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(RemoteError::from)?;
         grants.push(json!({
-            "user_id": acc.id,
+            "user_id": acc_id,
             "role": "owner",
             "wrapped_key": owner_grant.wrapped_key,
             "signature": owner_grant.signature,
@@ -739,14 +725,14 @@ pub(super) fn rotate_shared_category_key(
                 &GrantSubject {
                     list_id: sc_id,
                     epoch: next_epoch,
-                    owner_id: &acc.id,
+                    owner_id: acc_id,
                     recipient_id: mid,
                     recipient_public_key: mpub,
                     role: "editor",
                     kind: GrantKind::Category,
                 },
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(RemoteError::from)?;
             grants.push(json!({
                 "user_id": mid,
                 "role": "editor",
@@ -755,7 +741,6 @@ pub(super) fn rotate_shared_category_key(
             }));
         }
 
-        // Rekey every list in content.lists and content.deleted for next_epoch while keeping cur_epoch key
         let mut new_list_keys: RotatedListKeyMap = HashMap::new();
         let cur_epoch_key = cur_epoch.to_string();
         for field in ["lists", "deleted"] {
@@ -774,10 +759,8 @@ pub(super) fn rotate_shared_category_key(
                         .and_then(|v| v.get(cur_epoch_key.as_str()))
                         .and_then(|v| v.as_str())
                         .and_then(import_list_key);
-                    let (fresh_k, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
+                    let (fresh_k, _) = new_list_key(next_epoch).map_err(RemoteError::from)?;
                     let fresh_str = export_list_key(&fresh_k);
-                    // Preserve up to 2 prior epoch keys alongside next_epoch (MAX_KEYS = 3),
-                    // so lists not yet resaved from an earlier rotation remain decryptable.
                     let mut next_km = Map::new();
                     next_km.insert(next_epoch.to_string(), Value::String(fresh_str));
                     if let Some(prev_keys) = entry.get("keys").and_then(|v| v.as_object()) {
@@ -805,7 +788,7 @@ pub(super) fn rotate_shared_category_key(
         let nrev = random_uuid();
         let ngen = gen.max(dec_gen) + 1;
         let nct = encrypt_shared_category(&next_ckey, sc_id, &nrev, ngen, next_epoch, &content)
-            .map_err(|e| e.to_string())?;
+            .map_err(RemoteError::from)?;
 
         match check_cas_rpc(client.rpc(
             token,
@@ -826,7 +809,9 @@ pub(super) fn rotate_shared_category_key(
             }
             Ok(CasSaveResult::Conflict(saved)) => {
                 if attempt + 1 >= MAX_CAS_RETRIES {
-                    return Err("Key rotation conflicted with another change; try again.".to_string());
+                    return Err(RemoteError::Conflict(
+                        "Key rotation conflicted with another change; try again.".to_string(),
+                    ));
                 }
                 cached_row = SharedCategoryRow::from_value(&saved);
             }
@@ -834,18 +819,19 @@ pub(super) fn rotate_shared_category_key(
                 if attempt + 1 < MAX_CAS_RETRIES && is_retryable_rotation_error(&e) {
                     cached_row = None;
                 } else {
-                    return Err(format_share_http_error(&e));
+                    return Err(RemoteError::from_http(&e));
                 }
             }
         }
     }
 
     let Some((next_epoch, new_list_keys)) = rotated else {
-        return Err("Key rotation conflicted with another change; try again.".to_string());
+        return Err(RemoteError::Conflict(
+            "Key rotation conflicted with another change; try again.".to_string(),
+        ));
     };
     let cur_epoch = next_epoch - 1;
 
-    // Resave every list in the category under next_epoch with its fresh key
     for (lid, (old_k_opt, new_k)) in new_list_keys {
         let Some(old_k) = old_k_opt else { continue };
         let lq = format!(
@@ -869,16 +855,22 @@ pub(super) fn rotate_shared_category_key(
             if lep >= next_epoch {
                 break;
             }
-            let Ok((raw_l, dgen)) = decrypt_shared_list(&old_k, &lid, lrev, lep, lct, cur_epoch) else {
+            let Ok((raw_l, dgen)) = decrypt_shared_list(&old_k, &lid, lrev, lep, lct, cur_epoch)
+            else {
                 break;
             };
             let Ok(clean_l) = read_shared_list(&raw_l, now) else {
                 break;
             };
             let nlrev = random_uuid();
-            let Ok(nlct) =
-                encrypt_shared_list(&new_k, &lid, &nlrev, lgen.max(dgen) + 1, next_epoch, &clean_l)
-            else {
+            let Ok(nlct) = encrypt_shared_list(
+                &new_k,
+                &lid,
+                &nlrev,
+                lgen.max(dgen) + 1,
+                next_epoch,
+                &clean_l,
+            ) else {
                 break;
             };
             match check_cas_rpc(client.rpc(
@@ -915,7 +907,6 @@ pub(super) fn rotate_shared_category_key(
             cat_mut.shared_category = Some(cur_pin.to_value());
         }
     }
-    // Keep store.shared_categories unchanged so concurrent server edits aren't overwritten on the next merge.
     store.pending = true;
     Ok(next_epoch)
 }

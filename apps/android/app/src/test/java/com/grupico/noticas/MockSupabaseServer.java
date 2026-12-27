@@ -75,6 +75,8 @@ final class MockSupabaseServer implements AutoCloseable {
     final Map<String, Account> accountsById = new HashMap<>();
     final Map<String, Account> accountsByEmail = new HashMap<>();
     final Map<String, Account> accountsByToken = new HashMap<>();
+    final Map<String, Account> accountsByRefreshToken = new HashMap<>();
+    private int refreshCounter = 0;
 
     final Map<String, JSONObject> workspaces = new HashMap<>();
     final Map<String, JSONObject> recoveryCodes = new HashMap<>();
@@ -108,6 +110,10 @@ final class MockSupabaseServer implements AutoCloseable {
 
     String baseUrl() {
         return "http://127.0.0.1:" + server.getLocalPort();
+    }
+
+    synchronized void expireAccessTokensForAccount(String accountId) {
+        accountsByToken.entrySet().removeIf(e -> accountId.equals(e.getValue().id));
     }
 
     @Override
@@ -213,6 +219,7 @@ final class MockSupabaseServer implements AutoCloseable {
                 accountsById.put(id, acc);
                 accountsByEmail.put(email, acc);
                 accountsByToken.put(token, acc);
+                accountsByRefreshToken.put("ref-" + id, acc);
                 JSONObject resp = new JSONObject()
                         .put("id", id)
                         .put("email", email)
@@ -222,6 +229,29 @@ final class MockSupabaseServer implements AutoCloseable {
             }
             if ("POST".equals(method) && "/auth/v1/token".equals(path)) {
                 JSONObject req = new JSONObject(bodyStr);
+                if ("refresh_token".equals(query.get("grant_type"))) {
+                    String rt = req.optString("refresh_token", "");
+                    Account acc = accountsByRefreshToken.remove(rt);
+                    if (acc == null) {
+                        sendJson(ex, 400, new JSONObject().put("error_code", "refresh_token_not_found").toString());
+                        return;
+                    }
+                    int seq = ++refreshCounter;
+                    String newToken = "tok-refreshed-" + seq + "-" + acc.id;
+                    String newRefresh = "ref-" + seq + "-" + acc.id;
+                    accountsByToken.put(newToken, acc);
+                    accountsByRefreshToken.put(newRefresh, acc);
+                    JSONObject resp = new JSONObject()
+                            .put("access_token", newToken)
+                            .put("refresh_token", newRefresh)
+                            .put("expires_at", Instant.now().getEpochSecond() + 3600)
+                            .put("user", new JSONObject()
+                                    .put("id", acc.id)
+                                    .put("email", acc.email)
+                                    .put("user_metadata", acc.metadata));
+                    sendJson(ex, 200, resp.toString());
+                    return;
+                }
                 String email = req.optString("email", "").trim().toLowerCase();
                 String pw = req.optString("password", "");
                 Account acc = accountsByEmail.get(email);
@@ -229,9 +259,12 @@ final class MockSupabaseServer implements AutoCloseable {
                     sendJson(ex, 400, new JSONObject().put("error_code", "invalid_credentials").toString());
                     return;
                 }
+                String refreshToken = "ref-" + (++refreshCounter) + "-" + acc.id;
+                accountsByToken.put(acc.token, acc);
+                accountsByRefreshToken.put(refreshToken, acc);
                 JSONObject resp = new JSONObject()
                         .put("access_token", acc.token)
-                        .put("refresh_token", "ref-" + acc.id)
+                        .put("refresh_token", refreshToken)
                         .put("expires_at", Instant.now().getEpochSecond() + 3600)
                         .put("user", new JSONObject()
                                 .put("id", acc.id)
@@ -257,6 +290,15 @@ final class MockSupabaseServer implements AutoCloseable {
                 if (hook.handle(ex, actor, method, path, query, bodyStr)) {
                     return;
                 }
+            }
+
+            if ("GET".equals(method) && "/auth/v1/user".equals(path)) {
+                sendJson(ex, 200, new JSONObject()
+                        .put("id", actor.id)
+                        .put("email", actor.email)
+                        .put("created_at", "2026-01-01T00:00:00Z")
+                        .put("user_metadata", actor.metadata).toString());
+                return;
             }
 
             if ("PUT".equals(method) && "/auth/v1/user".equals(path)) {

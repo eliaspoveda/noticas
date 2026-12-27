@@ -551,12 +551,6 @@ body.category-manager-open #desktop-category-manage,
    A note's title is shown whole. */
 .task:not(.note) .task-title-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; line-clamp:6; overflow:hidden; overflow-wrap:anywhere }
 .task-title-text a { pointer-events:auto }
-/* JetBrains Mono sits high in its line box, so text centred on its line rides about a pixel above the middle of the box
-   or icon beside it. A card's title, description and subtasks drop by that pixel, read or being typed, placeholders
-   included, to line up with them. */
-.task :is(.task-title-text,.note-text-lines,.task-field>:is(textarea.task-inline-input,textarea.task-prompt-input,.task-input-hint),.task-done-subtask>.task-field) {
-  translate:0 var(--font-optical-offset)
-}
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) :is(.task-title-text,.task-title>.note-text>.note-text-lines),

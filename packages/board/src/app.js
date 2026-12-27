@@ -798,9 +798,16 @@ function saveOpenEdits({ flush = false } = {}) {
   return !store.activeInlineEdit && taskSaved && noteSaved;
 }
 
+function resetViewportScroll() {
+  if ((window.visualViewport?.scale ?? 1) !== 1) return;
+  if (document.activeElement?.matches('input:not([type="checkbox"],[type="radio"],[type="range"]), textarea, [contenteditable]')) return;
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+}
+
 window.addEventListener('pagehide', () => { saveOpenEdits({ flush: true }); });
+window.addEventListener('pageshow', resetViewportScroll);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return;
+  if (!document.hidden) { resetViewportScroll(); return; }
   if (android || narrow.matches) saveOpenEdits({ flush: true });
   else { store.activeTaskScreen?.save(); store.activeNote?.save(); }
 });
@@ -825,6 +832,7 @@ window.visualViewport?.addEventListener('resize', settingsController.positionFul
 window.visualViewport?.addEventListener('scroll', settingsController.positionFullScreenDialogs);
 window.visualViewport?.addEventListener('resize', settingsController.repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', settingsController.repositionAccountPanel);
+window.visualViewport?.addEventListener('resize', resetViewportScroll);
 reduce.addEventListener?.('change', settingsController.cancelDialogMotion);
 
 document.addEventListener('scroll', event => {

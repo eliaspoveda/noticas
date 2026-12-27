@@ -1079,6 +1079,6 @@ test('renaming a list keeps its Add button visible while new-list setup hides it
 test('#app is pinned to the viewport edges instead of height:100dvh so the mobile bottom bar stays visible', () => {
   const landingAuthCss = readFileSync(new URL('../src/styles/landing-auth.css', import.meta.url), 'utf8');
 
-  assert.match(landingAuthCss, /^#app\s*\{\s*position:fixed;\s*inset:0\s*\}$/m);
+  assert.match(landingAuthCss, /^#app\s*\{\s*position:fixed;\s*inset:0;\s*overflow:auto\s*\}$/m);
   assert.doesNotMatch(landingAuthCss, /^#app\s*\{[^}]*height:\s*100dvh/m);
 });

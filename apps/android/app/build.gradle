@@ -22,6 +22,8 @@ def rustJniInputs = [
 def rustJniInputFiles = [
     // Built into noticas-core.
     new File(repoRoot, 'packages/core/src/starter.json'),
+    new File(repoRoot, 'packages/core/src/starter-daisies.jpg'),
+    new File(repoRoot, 'packages/board/tests/sample-board.json'),
     new File(repoRoot, 'crates/noticas-core/Cargo.toml'),
     new File(repoRoot, 'crates/noticas-remote/Cargo.toml'),
     new File(repoRoot, 'crates/noticas-android/Cargo.toml'),
@@ -43,7 +45,7 @@ def buildRustJniArm64 = tasks.register('buildRustJniArm64', Exec) {
     commandLine 'cargo', 'ndk', '--platform', '30',
         '-t', 'arm64-v8a',
         '-o', generatedJniLibsDir.get().asFile.absolutePath,
-        'build', '--release', '-p', 'noticas-android'
+        'build', '--release', '--locked', '-p', 'noticas-android'
     rustJniInputs.each { inputs.dir(it) }
     rustJniInputFiles.each { inputs.file(it) }
     outputs.file(generatedJniLibsDir.map { it.file('arm64-v8a/libnoticas_core.so') })
@@ -56,7 +58,7 @@ def buildRustJniX86_64 = tasks.register('buildRustJniX86_64', Exec) {
     commandLine 'cargo', 'ndk', '--platform', '30',
         '-t', 'x86_64',
         '-o', generatedJniLibsDir.get().asFile.absolutePath,
-        'build', '--release', '-p', 'noticas-android'
+        'build', '--release', '--locked', '-p', 'noticas-android'
     rustJniInputs.each { inputs.dir(it) }
     rustJniInputFiles.each { inputs.file(it) }
     outputs.file(generatedJniLibsDir.map { it.file('x86_64/libnoticas_core.so') })
@@ -66,22 +68,21 @@ def buildRustJni = tasks.register('buildRustJni') {
     dependsOn(buildRustJniArm64, buildRustJniX86_64)
 }
 
+def rustJniTasksByAbi = [
+    'arm64-v8a': buildRustJniArm64,
+    'x86_64': buildRustJniX86_64,
+]
+def requestedAbi = providers.gradleProperty('abi').orNull?.trim() ?: null
+if (requestedAbi && !rustJniTasksByAbi.containsKey(requestedAbi)) {
+    throw new GradleException("Unsupported -Pabi='${requestedAbi}'. Expected one of: ${rustJniTasksByAbi.keySet().join(', ')}.")
+}
+
 def buildHostRustJni = tasks.register('buildHostRustJni', Exec) {
     workingDir repoRoot
-    def pathEnv = System.getenv('PATH') ?: ''
-    def cargoBin = "${System.getProperty('user.home')}/.cargo/bin:${System.getProperty('user.home')}/.local/bin"
-    environment 'PATH', "${cargoBin}:${pathEnv}"
-    commandLine 'cargo', 'build', '--release', '-p', 'noticas-android'
-    inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
-    // Built into noticas-core.
-    inputs.file(new File(repoRoot, 'packages/core/src/starter.json'))
-    inputs.dir(new File(repoRoot, 'crates/noticas-remote/src'))
-    inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
-    inputs.file(new File(repoRoot, 'crates/noticas-core/Cargo.toml'))
-    inputs.file(new File(repoRoot, 'crates/noticas-remote/Cargo.toml'))
-    inputs.file(new File(repoRoot, 'crates/noticas-android/Cargo.toml'))
-    inputs.file(new File(repoRoot, 'Cargo.toml'))
-    inputs.file(new File(repoRoot, 'Cargo.lock'))
+    environment 'PATH', "${rustCargoBin}:${System.getenv('PATH') ?: ''}"
+    commandLine 'cargo', 'build', '--release', '--locked', '-p', 'noticas-android'
+    rustJniInputs.each { inputs.dir(it) }
+    rustJniInputFiles.each { inputs.file(it) }
     outputs.file(new File(repoRoot, 'target/release/libnoticas_core.so'))
 }
 
@@ -114,8 +115,13 @@ android {
         abi {
             enable true
             reset()
-            include 'arm64-v8a', 'x86_64'
-            universalApk true
+            if (requestedAbi) {
+                include requestedAbi
+                universalApk false
+            } else {
+                include 'arm64-v8a', 'x86_64'
+                universalApk true
+            }
         }
     }
 
@@ -194,10 +200,11 @@ android {
 }
 
 tasks.named('preBuild') {
-    dependsOn(buildRustJni)
+    dependsOn(requestedAbi ? rustJniTasksByAbi[requestedAbi] : buildRustJni)
 }
 
 tasks.withType(Test).configureEach {
     dependsOn(buildHostRustJni)
+    inputs.files(buildHostRustJni)
     systemProperty 'java.library.path', new File(repoRoot, 'target/release').absolutePath
 }

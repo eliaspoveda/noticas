@@ -1,10 +1,13 @@
+import { realpathSync } from 'node:fs';
 import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { boardSource, contentSecurityPolicy, coreSource, favicon, preloadModules, readBoardIndex } from '../../../packages/board/assets.mjs';
-import { authConfig, authenticatedIndex, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
+import {
+  authConfig, authenticatedIndex, hostedAuthFields, placeholderPublishableKey,
+} from '../../../packages/board/auth-assets.mjs';
 import { isNewer, readRelease, withApk } from './apk.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 import { withStaticPage } from '../../../packages/board/static-pages.mjs';
@@ -31,7 +34,7 @@ function minifyHTML(html) {
 }
 
 // Collect static ESM dependencies of the given entry files from esbuild's metafile (leaving out dynamic imports).
-function staticPreloads(metafile, outDir, entries) {
+export function staticPreloads(metafile, entries) {
   const byName = new Map();
   for (const [outPath, info] of Object.entries(metafile.outputs)) {
     byName.set(basename(outPath), info);
@@ -92,9 +95,13 @@ function withPageInfo(html, { path, title, socialCard, app = false }) {
   return html.replace(/<title>.*<\/title>/, `<title>${escape(title)}</title>\n  ${tags.join('\n  ')}`);
 }
 
+async function build() {
 if (hosted) {
   if (!hostedAuthFields.supabaseUrl.test(SUPABASE_URL)) throw new Error('Set SUPABASE_URL to the project’s HTTPS origin.');
   if (!hostedAuthFields.publishableKey.test(SUPABASE_PUBLISHABLE_KEY)) throw new Error('Set SUPABASE_PUBLISHABLE_KEY to a Supabase publishable key.');
+  if (placeholderPublishableKey.test(SUPABASE_PUBLISHABLE_KEY)) {
+    throw new Error('SUPABASE_PUBLISHABLE_KEY is a placeholder key, so this app could not sign anyone in.');
+  }
 }
 
 await rm(output, { recursive: true, force: true });
@@ -141,6 +148,7 @@ if (hosted) {
 }
 
 const bundleResult = await esbuild.build({
+  absWorkingDir: stageDir,
   entryPoints,
   outdir: join(output, 'src'),
   bundle: true,
@@ -158,6 +166,7 @@ const bundleResult = await esbuild.build({
 
 // Bundle and minify CSS @imports, resolving relative .woff2 URLs from styles/ into src/.
 await esbuild.build({
+  absWorkingDir: stageDir,
   entryPoints: [join(stageDir, 'styles.css')],
   bundle: true,
   minify: true,
@@ -196,6 +205,7 @@ if (hosted) {
 
   // Tree-shake and minify @supabase/supabase-js into the global window.supabase shim expected by auth.js.
   await esbuild.build({
+    absWorkingDir: webDir,
     stdin: {
       contents: "import { createClient } from '@supabase/supabase-js'; window.supabase = { createClient };",
       resolveDir: webDir,
@@ -212,9 +222,9 @@ if (hosted) {
   await cp(join(webDir, 'node_modules/@supabase/supabase-js/LICENSE'), join(output, 'src', 'supabase.LICENSE.txt'));
 
   // Preload only sign-in chunks; the board chunk (app.js) lazy-loads after signing in.
-  const signInModules = staticPreloads(bundleResult.metafile, join(output, 'src'), ['startup.js', 'auth.js']);
+  const signInModules = staticPreloads(bundleResult.metafile, ['startup.js', 'auth.js']);
   // The download page offers the Android release downloads/android.json names, which GitHub serves.
-  const apk = await readRelease();
+  const apk = await readRelease(process.env.NOTICAS_ANDROID_JSON || undefined);
   const version = (await readFile(join(webDir, '../../VERSION'), 'utf8')).trim();
   if (apk && isNewer(apk.version, version)) throw new Error(`Android ${apk.version} is published, but VERSION says ${version}.`);
   const html = withApk(preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules), apk)
@@ -224,33 +234,12 @@ if (hosted) {
   const sourceAssets = (await readdir(join(output, 'src'))).filter(file => /\.(js|css|woff2|jpg)$/.test(file)).sort();
   const staticAssets = ['favicon.svg', ...installAssets, ...Object.values(icons)];
   const shell = [...staticAssets, ...sourceAssets.map(file => `src/${file}`)];
-  const hash = createHash('sha256').update(worker).update(html);
-  for (const file of shell) hash.update(file).update(await readFile(join(output, file)));
-  const releaseHash = hash.digest('hex').slice(0, 24);
-  const release = `releases/${releaseHash}`;
-  const releaseFavicon = `${release}/favicon.svg`;
   // The home and download pages carry a copy of themselves for visitors and search engines that don't run scripts.
-  const hostedPage = page => withStaticPage(html, page, apk).replace('href="./favicon.svg"', `href="/${releaseFavicon}"`)
+  const hostedPage = (page, release) => withStaticPage(html, page, apk).replace('href="./favicon.svg"', `href="/${release}/favicon.svg"`)
     .replaceAll('="./src/', `="/${release}/src/`).replaceAll('="./', '="/');
-  await mkdir(join(output, release), { recursive: true });
-  await cp(join(output, 'favicon.svg'), join(output, releaseFavicon));
-  await rename(join(output, 'src'), join(output, release, 'src'));
-  const home = minifyHTML(withPageInfo(hostedPage('home'), { path: '/', title: 'Noticas – Encrypted Notes & Tasks', socialCard, app: true }));
-  await writeFile(join(output, 'index.html'), home);
-  // The same shell at /download opens the download page.
-  await writeFile(join(output, 'download.html'), minifyHTML(withPageInfo(hostedPage('download'), { path: '/download', title: 'Get Noticas · Noticas', socialCard })));
-  // A release's own copy of the shell names the home page as the one to list.
-  await writeFile(join(output, release, 'index.html'), home);
-  await writeFile(join(output, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteOrigin}/sitemap.xml\n`);
-  await writeFile(join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}</loc></url>`).join('\n')}\n</urlset>\n`);
-  // Where the latest Android release is, for an installed app to compare with its own version; and the address the
-  // site used to serve the APK at, for links to it from before releases moved to GitHub.
-  await writeFile(join(output, 'android.json'), `${JSON.stringify(apk ? { version: apk.version, code: apk.code, url: apk.url, ...(apk.majorCode ? { majorCode: apk.majorCode } : {}) } : null)}\n`);
-  if (apk) await writeFile(join(output, '_redirects'), `/noticas.apk ${apk.url} 302\n`);
-  // The Android personal build reads the public configuration at this path in unminified format.
-  await mkdir(join(output, 'src'), { recursive: true });
-  await writeFile(join(output, 'src', 'auth-config.js'), authConfig({ supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY }));
-  const shareErrors = Object.fromEntries(['emptyShare', 'failedShare'].map(kind => [
+  const renderHome = release => minifyHTML(withPageInfo(hostedPage('home', release), { path: '/', title: 'Noticas – Encrypted Notes & Tasks', socialCard, app: true }));
+  const renderDownload = release => minifyHTML(withPageInfo(hostedPage('download', release), { path: '/download', title: 'Get Noticas · Noticas', socialCard }));
+  const renderShareErrors = release => Object.fromEntries(['emptyShare', 'failedShare'].map(kind => [
     kind, minifyHTML(`<!doctype html>
 <html lang="en">
 <head>
@@ -263,6 +252,77 @@ if (hosted) {
 <body><div id="app">${recoveryHTML(kind)}</div></body>
 </html>`),
   ]));
+  const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${siteOrigin}/sitemap.xml\n`;
+  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}</loc></url>`).join('\n')}\n</urlset>\n`;
+  // Where the latest Android release is, for an installed app to compare with its own version; and the address the
+  // site used to serve the APK at, for links to it from before releases moved to GitHub.
+  const androidJson = `${JSON.stringify(apk ? { version: apk.version, code: apk.code, url: apk.url, ...(apk.majorCode ? { majorCode: apk.majorCode } : {}) } : null)}\n`;
+  const redirects = apk ? `/noticas.apk ${apk.url} 302\n` : '';
+  // X-Robots-Tag: noindex under /* keeps the hosted site out of search results until the public launch. Remove that
+  // one then; the one under /releases/* stays, since only the home page itself should be listed.
+  // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
+  const headers = [
+    '/*',
+    `  Content-Security-Policy: ${contentSecurityPolicy(html)}`,
+    '  Cross-Origin-Opener-Policy: same-origin',
+    '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
+    '  Referrer-Policy: no-referrer',
+    '  Strict-Transport-Security: max-age=31536000; includeSubDomains',
+    '  X-Content-Type-Options: nosniff',
+    '  X-Frame-Options: DENY',
+    '  X-Robots-Tag: noindex',
+    '/',
+    '  Cache-Control: no-cache',
+    '/index.html',
+    '  Cache-Control: no-cache',
+    '/download',
+    '  Cache-Control: no-cache',
+    '/download.html',
+    '  Cache-Control: no-cache',
+    '/manifest.webmanifest',
+    '  Cache-Control: no-cache',
+    '/sw.js',
+    '  Cache-Control: no-cache',
+    '/noticas.apk',
+    '  Cache-Control: no-store',
+    '/releases/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '  X-Robots-Tag: noindex',
+    '/icons/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '/android.json',
+    '  Cache-Control: no-cache',
+    '  Access-Control-Allow-Origin: *',
+    '',
+  ].join('\n');
+  const hash = createHash('sha256')
+    .update(worker)
+    .update(renderHome('releases/__RELEASE__'))
+    .update(renderDownload('releases/__RELEASE__'))
+    .update(JSON.stringify(renderShareErrors('releases/__RELEASE__')))
+    .update(robotsTxt)
+    .update(sitemapXml)
+    .update(androidJson)
+    .update(redirects)
+    .update(headers);
+  for (const file of [...shell, socialCard]) hash.update(file).update(await readFile(join(output, file)));
+  const releaseHash = hash.digest('hex').slice(0, 24);
+  const release = `releases/${releaseHash}`;
+  const releaseFavicon = `${release}/favicon.svg`;
+  await mkdir(join(output, release), { recursive: true });
+  await cp(join(output, 'favicon.svg'), join(output, releaseFavicon));
+  await rename(join(output, 'src'), join(output, release, 'src'));
+  const home = renderHome(release);
+  await writeFile(join(output, 'index.html'), home);
+  // The same shell at /download opens the download page.
+  await writeFile(join(output, 'download.html'), renderDownload(release));
+  // A release's own copy of the shell names the home page as the one to list.
+  await writeFile(join(output, release, 'index.html'), home);
+  await writeFile(join(output, 'robots.txt'), robotsTxt);
+  await writeFile(join(output, 'sitemap.xml'), sitemapXml);
+  await writeFile(join(output, 'android.json'), androidJson);
+  if (redirects) await writeFile(join(output, '_redirects'), redirects);
+  const shareErrors = renderShareErrors(release);
   // Keep VERSION, SHELL, and SHARE_ERRORS on their own unminified header lines for release.mjs.
   await writeFile(join(output, 'sw.js'), [
     `const VERSION = ${JSON.stringify(releaseHash)};`,
@@ -270,13 +330,15 @@ if (hosted) {
     `const SHARE_ERRORS = ${JSON.stringify(shareErrors)};`,
     worker,
   ].join('\n'));
-  // X-Robots-Tag: noindex under /* keeps the hosted site out of search results until the public launch. Remove that
-  // one then; the one under /releases/* stays, since only the home page itself should be listed.
-  // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
-  await writeFile(join(output, '_headers'), `/*\n  Content-Security-Policy: ${contentSecurityPolicy(home)}\n  Strict-Transport-Security: max-age=31536000; includeSubDomains\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/android.json\n  Cache-Control: no-cache\n  Access-Control-Allow-Origin: *\n`);
+  await writeFile(join(output, '_headers'), headers);
 } else {
-  const offlinePreloads = staticPreloads(bundleResult.metafile, join(output, 'src'), ['startup.js', 'app.js']);
+  const offlinePreloads = staticPreloads(bundleResult.metafile, ['startup.js', 'app.js']);
   await writeFile(join(output, 'index.html'), minifyHTML(preloadModules(await readBoardIndex(), offlinePreloads)));
 }
 
 console.log(`Built Noticas → ${outputName}/`);
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  await build();
+}

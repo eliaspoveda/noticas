@@ -3,17 +3,42 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { preloadModules, staticImports } from '../assets.mjs';
+import * as esbuild from 'esbuild';
+import { preloadModules } from '../assets.mjs';
+import { staticPreloads } from '../../../apps/web/scripts/build.mjs';
 
-test('the preload list follows static imports and leaves out modules loaded later', async () => {
+test('staticPreloads follows static ESM chunks in esbuild metafile and excludes dynamic/external imports and startup.js', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'noticas-preload-'));
   try {
     const files = {
-      'auth.js': "import { a } from './a.js';\nimport {\n  b,\n} from './b.js';\nimport './c.js';\n/** @typedef {import('./typed.js').T} T */\nawait import('./app.js');\n",
-      'a.js': "export * from './d.js';\n", 'b.js': '', 'c.js': '', 'd.js': '', 'app.js': "import './never.js';\n",
+      'shared.js': 'export const shared = 42;\n',
+      'board-only.js': 'export const boardOnly = "later";\n',
+      'startup.js': "import { shared } from './shared.js';\nconsole.log(shared);\nawait import('./auth.js');\n",
+      'auth.js': "import { shared } from './shared.js';\nimport './android-platform.js';\nexport const run = () => import('./app.js');\nconsole.log(shared);\n",
+      'app.js': "import { shared } from './shared.js';\nimport { boardOnly } from './board-only.js';\nconsole.log(shared, boardOnly);\n",
     };
     for (const [file, source] of Object.entries(files)) await writeFile(join(directory, file), source);
-    assert.deepEqual(await staticImports(directory, ['auth.js']), ['a.js', 'auth.js', 'b.js', 'c.js', 'd.js']);
+    const result = await esbuild.build({
+      entryPoints: {
+        startup: join(directory, 'startup.js'),
+        auth: join(directory, 'auth.js'),
+        app: join(directory, 'app.js'),
+      },
+      outdir: join(directory, 'out'),
+      bundle: true,
+      splitting: true,
+      format: 'esm',
+      entryNames: '[name]',
+      chunkNames: 'chunk-[hash]',
+      external: ['./android-platform.js'],
+      metafile: true,
+    });
+    const preloads = staticPreloads(result.metafile, ['startup.js', 'auth.js']);
+    assert.ok(preloads.includes('auth.js'), 'includes auth.js entry');
+    assert.ok(preloads.some(file => file.startsWith('chunk-')), 'includes shared static chunk');
+    assert.ok(!preloads.includes('startup.js'), 'omits startup.js loaded by script tag');
+    assert.ok(!preloads.includes('app.js'), 'omits dynamically imported app.js');
+    assert.ok(!preloads.includes('android-platform.js'), 'omits external android-platform.js');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

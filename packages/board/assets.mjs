@@ -1,5 +1,4 @@
-import { cp, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 export const boardSource = fileURLToPath(new URL('./src', import.meta.url));
@@ -31,30 +30,6 @@ export function contentSecurityPolicy(html) {
   const policy = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1];
   if (!policy || /'unsafe-eval'|script-src[^;]*'unsafe-inline'/.test(policy)) throw new Error('The page needs a policy that allows only its own scripts.');
   return `${policy}; frame-ancestors 'none'`;
-}
-
-export async function copyBoard(output) {
-  await cp(favicon, `${output}/favicon.svg`);
-  await cp(boardSource, `${output}/src`, { recursive: true });
-  // Replace the source-only core re-export with the actual core modules.
-  await cp(coreSource, `${output}/src`, { recursive: true });
-}
-
-// The modules that load with `entries` through static imports, found by following them in the built `src` directory.
-// Imports written as `import('./x.js')` load later and are left out.
-export async function staticImports(directory, entries) {
-  const found = new Set();
-  const pending = [...entries];
-  while (pending.length) {
-    const file = pending.pop();
-    if (found.has(file)) continue;
-    found.add(file);
-    const source = await readFile(join(directory, file), 'utf8');
-    for (const [, imported] of source.matchAll(/^\s*(?:import|export)\b[^;'"()]*?['"]\.\/([\w.-]+\.js)['"]/gm)) {
-      pending.push(imported);
-    }
-  }
-  return [...found].sort();
 }
 
 // Lists `modules` in the page so the browser fetches them all at once instead of finding them one import at a time.

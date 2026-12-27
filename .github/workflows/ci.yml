@@ -1,7 +1,7 @@
 name: CI
 
 # Runs checks and Android builds on every push to main, PR, and manual dispatch.
-# Pushes to main that change the hosted web app (and manual dispatches) deploy to noticas.org after `check` passes.
+# Pushes to main (and manual dispatches) deploy to noticas.org after `check` passes.
 # Supabase migrations and edge functions are still deployed by hand.
 on:
   push:
@@ -12,48 +12,44 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded PR runs; never cancel main pushes or manual dispatches.
+# Cancel superseded PR runs; serialize main runs so pushes deploy in order without cancelling an in-flight deploy.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      deploy: ${{ steps.changes.outputs.deploy }}
     steps:
       # Actions are pinned to commits so a moved tag cannot change what runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Check if hosted web app changed
-        id: changes
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif [ -n "$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- apps/web packages VERSION .github/workflows/ci.yml)" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with:
           shared-key: rust-check
       - run: npm ci --ignore-scripts
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo build --release -p noticas-cli
-      - run: cargo test --release
+      - run: npm ci --ignore-scripts --prefix apps/web
+      - name: Typecheck Supabase Edge Functions
+        run: |
+          for fn in supabase/functions/*/index.ts; do
+            deno check --config "${fn%/index.ts}/deno.json" "$fn"
+          done
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo build --release --locked -p noticas-cli
+      - run: cargo test --release --locked
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -71,10 +67,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Cache Android NDK 28
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          key: ${{ runner.os }}-android-ndk-28.2.13676358
       - name: Install Android SDK Platform 36 and NDK 28
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          if [ -f "${ANDROID_HOME}/ndk/28.2.13676358/source.properties" ]; then
+            sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          else
+            sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          fi
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -93,7 +98,7 @@ jobs:
     needs: [check]
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.check.outputs.deploy == 'true')
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Releases go out one at a time and in push order. The group was `production` until run 49813387785 got stuck in it.
@@ -123,10 +128,12 @@ jobs:
         env:
           SUPABASE_URL: https://yvvuhiqhqhaafekhdxvv.supabase.co
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      - run: node scripts/release.mjs stage "$RUNNER_TEMP/release"
+      - id: stage
         working-directory: apps/web
+        run: node scripts/release.mjs stage "$RUNNER_TEMP/release" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
       - name: Upload a Worker version
         id: upload
+        if: steps.stage.outputs.changed == 'true'
         working-directory: ${{ runner.temp }}/release
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -137,6 +144,7 @@ jobs:
           if [ -z "$version" ]; then echo '::error::The upload did not print a Worker Version ID.'; exit 1; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Send all traffic to the new version
+        if: steps.stage.outputs.changed == 'true'
         working-directory: ${{ runner.temp }}/release
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -145,5 +153,6 @@ jobs:
         run: >-
           "$CF" workers deployments create --worker noticas --strategy percentage
           --versions "[{\"version_id\":\"$VERSION_ID\",\"percentage\":100}]"
-      - run: node scripts/release.mjs verify
+      - if: steps.stage.outputs.changed == 'true'
+        run: node scripts/release.mjs verify
         working-directory: apps/web

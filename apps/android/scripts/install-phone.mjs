@@ -40,13 +40,17 @@ function findAdb() {
   return name;
 }
 
-run(windows ? 'gradlew.bat' : './gradlew', [':app:assemblePersonalRelease'], android);
-
+const supportedAbis = new Set(['arm64-v8a', 'x86_64']);
 const adb = findAdb();
 let deviceAbi = '';
 try {
-  deviceAbi = execFileSync(adb, ['shell', 'getprop', 'ro.product.cpu.abi'], { cwd: android, env, encoding: 'utf8', shell: windows }).trim();
+  deviceAbi = execFileSync(adb, ['shell', 'getprop', 'ro.product.cpu.abi'], {
+    cwd: android, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: windows,
+  }).trim();
 } catch { /* fall back to universal APK */ }
+const abi = supportedAbis.has(deviceAbi) ? deviceAbi : '';
+run(windows ? 'gradlew.bat' : './gradlew', [':app:assemblePersonalRelease', ...(abi ? [`-Pabi=${abi}`] : [])], android);
+
 const apkCandidates = [
   deviceAbi ? join(apkDir, `app-personal-${deviceAbi}-release.apk`) : null,
   join(apkDir, 'app-personal-arm64-v8a-release.apk'),

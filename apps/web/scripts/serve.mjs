@@ -34,7 +34,7 @@ if (!preview) {
     rootFiles.push(file);
   }
 }
-// Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
+// Core modules win over board files of the same name, as in build.mjs. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {
   // Core modules may sit one folder down, as shared-lists/ does.
   const parts = relative.split(sep);
@@ -47,9 +47,27 @@ async function sourceFile(relative) {
 }
 const port = Number(process.env.PORT || 4173);
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+const securityHeaders = index => ({
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy': contentSecurityPolicy(index),
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+});
 http.createServer(async (req, res) => {
   try {
     let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (hosted && path === '/noticas.apk') {
+      const index = await readFile(join(root, 'index.html'), 'utf8');
+      const apk = JSON.parse(await readFile(join(root, 'android.json'), 'utf8'));
+      if (apk?.url) {
+        res.writeHead(302, { ...securityHeaders(index), Location: apk.url });
+        res.end();
+        return;
+      }
+    }
     // The download page is the app's shell at another address, as in the hosted build.
     if (path === '/download') path = hosted ? '/download.html' : '/index.html';
     const file = resolve(root, `.${path.endsWith('/') ? `${path}index.html` : path}`);
@@ -67,8 +85,7 @@ http.createServer(async (req, res) => {
     else if (!hosted && relative === 'sw.js') body = clearWorker;
     else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
     else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
-    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': contentSecurityPolicy(index), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', ...securityHeaders(index) });
     res.end(body);
   } catch { res.writeHead(404); res.end('Not found'); }
 }).listen(port, '127.0.0.1', () => console.log(`Noticas is ready at http://127.0.0.1:${port} (${root})`));

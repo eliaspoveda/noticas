@@ -257,8 +257,6 @@ final class SettingsAndScreens {
             }
             FrameLayout scrim = new FrameLayout(ctx);
             ModalFrame frame = new ModalFrame(ctx);
-            int ring = UiStyle.dp(ctx, 2);
-            frame.setPadding(ring, ring, ring, ring);
             frame.addView(container, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             // As tall as its page, up to the screen less the 12px edges; About is a 350px dialog, Appearance a wide one.
@@ -344,9 +342,7 @@ final class SettingsAndScreens {
         boolean modal = modalDialogs.contains(dlg);
         if (modal && container.getParent() instanceof ModalFrame) {
             View frame = (View) container.getParent();
-            frame.setBackground(UiStyle.panelBox(ctx, p));
-            frame.setForeground(UiStyle.panelFrame(ctx, p));
-            frame.setClipToOutline(p.surfaceStyle.radiusPanelDp > 0f);
+            UiStyle.stylePanel(ctx, frame, p, true);
             container.setBackgroundColor(0);
         } else {
             container.setBackgroundColor(p.background);
@@ -467,7 +463,7 @@ final class SettingsAndScreens {
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.background);
+        if (!buildingModal) root.setBackgroundColor(p.background);
 
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);

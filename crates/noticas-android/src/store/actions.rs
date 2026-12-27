@@ -8,7 +8,9 @@ use super::cache::{
     write_local_store, write_local_store_owned,
 };
 use super::journal::{note_edit, same_except_selected, stamp_replay_ids};
-use super::theme::{read_theme, write_theme};
+use super::theme::{
+    is_valid_corners, is_valid_font, is_valid_mode, read_theme, write_theme,
+};
 use super::{dir_path, write_atomic, LocalStore, SyncBase};
 use crate::auth::{ensure_valid_token, valid_token};
 use crate::runtime::{hold, runtime};
@@ -115,7 +117,9 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
     if action.get("type").and_then(|v| v.as_str()) == Some("theme") {
         let mut theme = read_theme(dir);
         if let Some(m) = action.get("mode").and_then(|v| v.as_str()) {
-            theme.mode = m.to_string();
+            if is_valid_mode(m) {
+                theme.mode = m.to_string();
+            }
         }
         if let Some(l) = action.get("light").and_then(|v| v.as_str()) {
             theme.light = l.to_string();
@@ -124,12 +128,12 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
             theme.dark = d.to_string();
         }
         if let Some(c) = action.get("corners").and_then(|v| v.as_str()) {
-            if matches!(c, "theme" | "sharp" | "rounded" | "rounder") {
+            if is_valid_corners(c) {
                 theme.corners = c.to_string();
             }
         }
         if let Some(f) = action.get("font").and_then(|v| v.as_str()) {
-            if matches!(f, "theme" | "mono" | "sans") {
+            if is_valid_font(f) {
                 theme.font = f.to_string();
             }
         }

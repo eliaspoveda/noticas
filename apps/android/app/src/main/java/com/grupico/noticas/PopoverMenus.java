@@ -59,8 +59,8 @@ final class PopoverMenus {
         int edgeMargin = UiStyle.dp(ctx, 8);
         int gap = UiStyle.dp(ctx, 6);
 
-        content.setBackground(UiStyle.panelBox(ctx, palette));
-        content.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.panelElevationDp));
+        int elev = UiStyle.dp(ctx, palette.surfaceStyle.panelElevationDp);
+        UiStyle.stylePanel(ctx, content, palette, elev > 0);
         content.setMinimumWidth(UiStyle.dp(ctx, minWidthDp));
 
         int maxW = screenW - 2 * edgeMargin;
@@ -119,8 +119,32 @@ final class PopoverMenus {
             }
         };
         final float collapsedY = UiStyle.dp(ctx, flipUp ? 4 : -4);
+        int shadowPad = elev > 0 ? elev * 2 : 0;
+        int sPadL = Math.min(shadowPad, x);
+        int sPadT = Math.min(shadowPad, y);
+        int sPadR = Math.min(shadowPad, Math.max(0, screenW - x - menuW));
+        int sPadB = Math.min(shadowPad, Math.max(0, screenH - y - menuH));
+        View windowView = content;
+        final PopupWindow[] pwRef = new PopupWindow[1];
+        if (shadowPad > 0) {
+            android.widget.FrameLayout stage = new android.widget.FrameLayout(ctx);
+            stage.setClipChildren(false);
+            stage.setClipToPadding(false);
+            stage.setPadding(sPadL, sPadT, sPadR, sPadB);
+            stage.addView(content, new android.widget.FrameLayout.LayoutParams(menuW, menuH));
+            stage.setOnTouchListener((v, ev) -> {
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                        && (ev.getX() < content.getLeft() || ev.getX() >= content.getRight()
+                        || ev.getY() < content.getTop() || ev.getY() >= content.getBottom())) {
+                    if (pwRef[0] != null) pwRef[0].dismiss();
+                    return true;
+                }
+                return false;
+            });
+            windowView = stage;
+        }
         // Closing folds the menu back toward where it came from, 105ms ease-in (app.js closeMenu).
-        PopupWindow pw = new PopupWindow(content, menuW, menuH, true) {
+        PopupWindow pw = new PopupWindow(windowView, menuW + sPadL + sPadR, menuH + sPadT + sPadB, true) {
             private boolean closing;
 
             @Override
@@ -137,11 +161,12 @@ final class PopoverMenus {
                         .withEndAction(super::dismiss).start();
             }
         };
+        pwRef[0] = pw;
         pw.setBackgroundDrawable(new ColorDrawable(0x00000000));
         pw.setElevation(0f);
         pw.setOutsideTouchable(true);
         if (keepKeyboard) pw.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
-        pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
+        pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x - sPadL, y - sPadT);
 
         // The menu grows out of its trigger's side and edge (transform-origin at the anchor), 165ms --ease.
         float pivotX = centerHorizontal

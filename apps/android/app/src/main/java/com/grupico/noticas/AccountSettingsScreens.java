@@ -353,9 +353,9 @@ final class AccountSettingsScreens {
             submit.setGravity(Gravity.CENTER);
             submit.setPadding(dp(20), 0, dp(20), 0);
             submit.setTextColor(danger ? p.background : p.buttonInk);
-            submit.setBackground(danger ? UiStyle.controlBox(ctx, p, p.danger, p.danger, 1f)
-                    : UiStyle.controlBox(ctx, p, p.buttonFill, p.buttonLine, 1f));
-            submit.setForeground(pressedBackground(ctx, p));
+            submit.setBackground(danger
+                    ? UiStyle.pressedBox(ctx, p, p.danger, 0, 0f, ThemePalette.mix(p.danger, p.foreground, 86), p.surfaceStyle.radiusControlDp)
+                    : UiStyle.pressedBox(ctx, p, p.buttonFill, p.buttonLine, 1f, p.buttonFillPressed, p.surfaceStyle.radiusControlDp));
             submit.setClickable(true);
             submit.setFocusable(true);
             submit.setOnClickListener(v -> submit());

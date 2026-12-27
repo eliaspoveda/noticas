@@ -57,7 +57,7 @@
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
 .task-highlight,
-:where(button:not(.category-tab,.category-bar-tab),.completed-toggle,.search-history-row,.theme-option,.theme-card,.settings-toggle)::after {
+:where(button:not(.primary-button,.category-tab,.category-bar-tab),.completed-toggle,.search-history-row,.theme-option,.theme-card,.settings-toggle)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
   border-radius:var(--radius-control); background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
@@ -79,7 +79,7 @@ body.category-manager-open #desktop-category-manage,
   --hover-highlight-opacity:1; color:var(--ink)
 }
 .completed-toggle::after { border-radius:0 }
-:where(.primary-button,.secondary-button,.danger-button)::after { inset:0 }
+:where(.secondary-button,.danger-button)::after { inset:0 }
 :where(.mouse-hover) :where(
   button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),

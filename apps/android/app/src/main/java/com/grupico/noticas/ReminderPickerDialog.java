@@ -180,9 +180,7 @@ final class ReminderPickerDialog {
         };
         dialog.setCanceledOnTouchOutside(false);
         FrameLayout stage = new FrameLayout(ctx);
-        stage.setBackground(UiStyle.panelBox(ctx, palette));
-        stage.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.panelElevationDp));
-        if (palette.surfaceStyle.radiusPanelDp > 0f) stage.setClipToOutline(true);
+        UiStyle.stylePanel(ctx, stage, palette, false);
         int padH = UiStyle.dp(ctx, 16);
         stage.setPadding(padH, UiStyle.dp(ctx, 20), padH, UiStyle.dp(ctx, 16));
 
@@ -1286,8 +1284,8 @@ final class ReminderPickerDialog {
             am.setTypeface(fonts.medium);
             am.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             am.setGravity(Gravity.CENTER);
-            am.setBackground(UiStyle.controlBox(ctx, p, !isPm ? p.accentTintStrong : 0x00000000,
-                    !isPm ? p.accent : p.line, 1f));
+            am.setBackground(UiStyle.controlBox(ctx, p, !isPm ? p.chosenFill : 0x00000000,
+                    !isPm ? p.chosenLine : p.line, 1f));
             am.setTextColor(!isPm ? p.foreground : (amDisabled ? p.subtle : p.muted));
             am.setAlpha(amDisabled && isPm ? 0.45f : 1f);
             am.setEnabled(!amDisabled);
@@ -1296,8 +1294,8 @@ final class ReminderPickerDialog {
             pm.setTypeface(fonts.medium);
             pm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             pm.setGravity(Gravity.CENTER);
-            pm.setBackground(UiStyle.controlBox(ctx, p, isPm ? p.accentTintStrong : 0x00000000,
-                    isPm ? p.accent : p.line, 1f));
+            pm.setBackground(UiStyle.controlBox(ctx, p, isPm ? p.chosenFill : 0x00000000,
+                    isPm ? p.chosenLine : p.line, 1f));
             pm.setTextColor(isPm ? p.foreground : (pmDisabled ? p.subtle : p.muted));
             pm.setAlpha(pmDisabled && !isPm ? 0.45f : 1f);
             pm.setEnabled(!pmDisabled);

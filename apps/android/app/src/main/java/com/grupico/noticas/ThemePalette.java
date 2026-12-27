@@ -113,7 +113,7 @@ public final class ThemePalette {
     public final int primaryInk;      // --primary-ink (= background, or the theme's own)
     public final int buttonFill;      // --button-fill (= accentTint, or primaryFill where main buttons are solid)
     public final int buttonFillPressed; // --button-fill-hover
-    public final int buttonLine;      // --button-line (= accent, or primaryFill)
+    public final int buttonLine;      // --button-line (= accent, or none where main buttons are solid)
     public final int buttonInk;       // --button-ink (= foreground, or primaryInk)
     public final int chosenLine;      // --chosen-line (= accent, or none)
     public final int chosenFill;      // --chosen-fill (= accentTintStrong, or 22% accent without the line)
@@ -170,7 +170,7 @@ public final class ThemePalette {
         boolean solid = primary != null;
         this.buttonFill = solid ? primaryFill : accentTint;
         this.buttonFillPressed = solid ? primaryFillPressed : accentTintStrong;
-        this.buttonLine = solid ? primaryFill : accent;
+        this.buttonLine = solid ? 0 : accent;
         this.buttonInk = solid ? primaryInk : foreground;
         this.accentSelected = mix(accent, surface, 24);
         this.dangerTint = (danger & 0x00FFFFFF) | 0x14000000;
@@ -247,6 +247,10 @@ public final class ThemePalette {
 
     public boolean isSans() {
         return "sans".equals(surfaceStyle.font);
+    }
+
+    public static String normalizeCorners(String corners) {
+        return corners != null && CORNERS.containsKey(corners) ? corners : "theme";
     }
 
     public ThemePalette withCorners(String corners) {
@@ -342,7 +346,7 @@ public final class ThemePalette {
                 0xFF6d4aff, 0xFF6441e6, 0xFFb02841, 0xFF1ea885, 0xFF14735b,
                 0xFFff9900, 0xFF211600,
                 70, 90, 85, 49, 10, 5,
-                new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 0f, 0, 0, 0f, "sans", 0xFFdee1fb, false),
+                new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFFdee1fb, false),
                 new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
 
         // 21 Dark palettes
@@ -357,7 +361,7 @@ public final class ThemePalette {
                 0xFF8a6eff, 0xFFa18bff, 0xFFf8748c, 0xFF1ea885, 0xFF4bb99d,
                 0xFFff9900, 0xFF211600,
                 70, 90, 85, 40, 7, 0,
-                new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 0f, 0, 0, 0f, "sans", 0xFF4a4658, false),
+                new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFF4a4658, false),
                 new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
         put(m, "tokyo-night", "Tokyo Night", true,
                 0xFF1a1b26, 0xFF13141c, 0xFF24283b, 0xFF292e42, 0xFF414868, 0xFFa9b1d6,

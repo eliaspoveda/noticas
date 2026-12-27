@@ -745,11 +745,18 @@ public final class MainActivity extends Activity
         }
         JSONObject th = obj.optJSONObject("theme");
         if (th != null && pendingThemeSaves == 0 && (incomingStamp < 0 || incomingStamp >= boardStamp)) {
-            themeMode = th.optString("mode", themeMode);
-            lightTheme = th.optString("light", lightTheme);
-            darkTheme = th.optString("dark", darkTheme);
-            themeCorners = th.optString("corners", themeCorners);
-            themeFont = th.optString("font", themeFont);
+            String nextMode = th.optString("mode", themeMode);
+            themeMode = ("auto".equals(nextMode) || "light".equals(nextMode) || "dark".equals(nextMode))
+                    ? nextMode : "auto";
+            String nextLight = th.optString("light", lightTheme);
+            lightTheme = ThemePalette.all().containsKey(nextLight) && !ThemePalette.byId(nextLight).dark
+                    ? nextLight : "noticas-light";
+            String nextDark = th.optString("dark", darkTheme);
+            darkTheme = ThemePalette.all().containsKey(nextDark) && ThemePalette.byId(nextDark).dark
+                    ? nextDark : "noticas-dark";
+            themeCorners = ThemePalette.normalizeCorners(th.optString("corners", themeCorners));
+            String nextFont = th.optString("font", themeFont);
+            themeFont = ("mono".equals(nextFont) || "sans".equals(nextFont)) ? nextFont : "theme";
         }
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
         syncActiveFonts();

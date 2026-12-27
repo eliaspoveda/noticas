@@ -715,6 +715,7 @@ button.note-screen-list>span {
   border-color:var(--field-line); color:var(--ink); font-weight:700
 }
 /* Full-screen / Settings Manage categories button takes the solid primary CTA treatment. */
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add::after { display:none }
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
   border-color:var(--primary-fill); background:var(--primary-bg); color:var(--primary-ink)
 }
@@ -850,10 +851,10 @@ button.note-screen-list>span {
 :where(.mouse-hover) .theme-card:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:var(--focus-ring); outline-offset:1px }
 /* A board in the theme's own colours and shape: a list holding Add in the theme's highlight and two tasks. */
-.theme-preview { display:block; padding:var(--space-1-5); border-radius:var(--radius-control); background:var(--paper-fill) }
+.theme-preview { display:block; padding:var(--space-1-5); border-radius:min(var(--radius-control),8px); background:var(--paper-fill) }
 .theme-preview-list {
   display:grid; gap:var(--space-1-5); padding:var(--space-1-5); border:1px solid var(--panel-line);
-  border-radius:var(--radius-card); background:var(--surface-fill); box-shadow:var(--card-shadow)
+  border-radius:min(var(--radius-card),8px); background:var(--surface-fill); box-shadow:var(--card-shadow)
 }
 .theme-preview-list>i { display:flex; align-items:center; gap:var(--space-1); height:7px }
 .theme-preview-list>i::before { content:""; flex:none; width:7px; height:7px; border:1px solid var(--task-ink) }
@@ -1263,7 +1264,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   position:relative; display:grid; place-items:center; height:var(--control-md); padding:0; border:1px solid transparent; border-radius:var(--radius-control); color:var(--muted)
 }
 .category-icon-option svg { width:20px; height:20px }
-.category-icon-option[aria-checked="true"] { border-color:var(--chosen-line); background:var(--chosen-icon-fill); color:var(--ink) }
+.category-icon-option[aria-checked="true"] { --hover-highlight-opacity:0; border-color:var(--chosen-line); background:var(--chosen-icon-fill); color:var(--ink) }
 .category-icon-option:focus-visible { outline-offset:-2px }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   .list-width-setting { display:none }
@@ -1653,7 +1654,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-clock-meridiem { display:grid; gap:var(--space-1); margin-inline-start:var(--space-2) }
 .reminder-clock .reminder-clock-meridiem button { min-width:var(--control-xl); min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
 .reminder-clock .reminder-clock-meridiem button[aria-checked="true"] {
-  border-color:var(--chosen-line); background:var(--chosen-fill); color:var(--ink)
+  --hover-highlight-opacity:0; border-color:var(--chosen-line); background:var(--chosen-fill); color:var(--ink)
 }
 /* The dial is round, unlike the square calendar above it, and keeps a clock's direction in right-to-left languages. */
 .reminder-dial {

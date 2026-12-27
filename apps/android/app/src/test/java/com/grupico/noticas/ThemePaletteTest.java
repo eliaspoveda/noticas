@@ -74,7 +74,12 @@ public final class ThemePaletteTest {
             boolean omarchy = ThemePalette.isOmarchy(p.id);
             assertEquals(p.id, omarchy ? p.accent : 0, p.chosenLine);
             assertEquals(p.id, omarchy ? p.accentTintStrong : (p.accent & 0x00FFFFFF) | 0x38000000, p.chosenFill);
+            assertEquals(p.id, omarchy ? p.selection : p.chosenFill, p.chosenIconFill);
             assertEquals(p.id, p.chosenLine, p.withAppearance("rounder", "mono").chosenLine);
+            if (!omarchy) {
+                double gap = Math.abs(lightness(compositeOver(p.chosenFill, p.background)) - lightness(p.background));
+                assertTrue(p.id + " chosen option lightness gap: " + gap, gap >= 6.8);
+            }
         }
     }
 
@@ -83,17 +88,27 @@ public final class ThemePaletteTest {
         for (String id : new String[]{"violet-light", "violet-dark"}) {
             ThemePalette p = ThemePalette.byId(id);
             assertEquals(0xFF6d4aff, p.buttonFill);
+            assertEquals(0xFF6243e6, p.buttonFillPressed);
+            assertEquals(0, p.buttonLine);
             assertEquals(0xFFffffff, p.buttonInk);
             assertNotEquals(p.accent, p.panelBorder);
+            assertEquals(1f, p.surfaceStyle.panelBorderDp, 0.001f);
+            assertEquals(8f, p.surfaceStyle.panelElevationDp, 0.001f);
             // The Corners and Font settings keep both.
             ThemePalette sharp = p.withAppearance("sharp", "mono");
             assertEquals(p.panelBorder, sharp.panelBorder);
             assertEquals(p.buttonFill, sharp.buttonFill);
+            assertEquals(p.buttonLine, sharp.buttonLine);
+            assertEquals(8f, sharp.surfaceStyle.panelElevationDp, 0.001f);
         }
         ThemePalette noticas = ThemePalette.byId("noticas-light");
         assertEquals(noticas.accentTint, noticas.buttonFill);
+        assertEquals(noticas.accentTintStrong, noticas.buttonFillPressed);
+        assertEquals(noticas.accent, noticas.buttonLine);
         assertEquals(noticas.foreground, noticas.buttonInk);
         assertEquals(noticas.accent, noticas.panelBorder);
+        assertEquals(2f, noticas.surfaceStyle.panelBorderDp, 0.001f);
+        assertEquals(0f, noticas.surfaceStyle.panelElevationDp, 0.001f);
     }
 
     @Test
@@ -129,6 +144,14 @@ public final class ThemePaletteTest {
             assertTrue(p.id + " red text on highlighted row", contrast(p.danger, highlighted) >= 4.5);
             assertTrue(p.id + " green text on highlighted row", contrast(p.success, highlighted) >= 4.5);
             assertTrue(p.id + " open category's icon and name", contrast(p.foreground, p.openCategory) >= 4.5);
+            assertTrue(p.id + " primaryInk on primaryFill", contrast(p.primaryInk, p.primaryFill) >= 4.5);
+            assertTrue(p.id + " primaryInk on primaryFillPressed", contrast(p.primaryInk, p.primaryFillPressed) >= 4.5);
+            assertTrue(p.id + " buttonInk on buttonFill over panel", contrast(p.buttonInk, compositeOver(p.buttonFill, p.background)) >= 4.5);
+            assertTrue(p.id + " buttonInk on buttonFill over page", contrast(p.buttonInk, compositeOver(p.buttonFill, p.page)) >= 4.5);
+            assertTrue(p.id + " buttonInk on buttonFillPressed over panel", contrast(p.buttonInk, compositeOver(p.buttonFillPressed, p.background)) >= 4.5);
+            assertTrue(p.id + " buttonInk on buttonFillPressed over page", contrast(p.buttonInk, compositeOver(p.buttonFillPressed, p.page)) >= 4.5);
+            assertTrue(p.id + " foreground on chosenFill", contrast(p.foreground, compositeOver(p.chosenFill, p.background)) >= 4.5);
+            assertTrue(p.id + " foreground on chosenIconFill", contrast(p.foreground, compositeOver(p.chosenIconFill, p.background)) >= 4.5);
         }
     }
 
@@ -249,6 +272,24 @@ public final class ThemePaletteTest {
         assertTrue(tokyoTheme == ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme"));
         assertTrue(tokyoRounded == ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounded"));
         assertTrue(solitudeSharp == ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "sharp"));
+        ThemePalette tokyoRounder = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounder");
+        assertTrue(tokyoRounder == ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounder"));
+
+        // Unknown or null corner values normalize to "theme" and return the base palette instance.
+        for (String valid : new String[]{"theme", "sharp", "rounded", "rounder"}) {
+            assertEquals(valid, ThemePalette.normalizeCorners(valid));
+        }
+        for (String unknown : new String[]{null, "", "square", "pill"}) {
+            assertEquals("theme", ThemePalette.normalizeCorners(unknown));
+            assertTrue(tokyoTheme == tokyoTheme.withCorners(unknown));
+        }
+
+        // Switching Violet themes to sharp/rounded and back to theme restores their 12/12/16/6/4 radii.
+        ThemePalette violetSharp = ThemePalette.resolve("light", "violet-light", "violet-dark", false, "sharp");
+        assertEquals(0f, violetSharp.surfaceStyle.radiusPanelDp, 0.001f);
+        ThemePalette violetTheme = ThemePalette.resolve("light", "violet-light", "violet-dark", false, "theme");
+        assertEquals(16f, violetTheme.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(12f, violetTheme.surfaceStyle.radiusControlDp, 0.001f);
     }
 
     @Test

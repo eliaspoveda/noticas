@@ -33,8 +33,10 @@ test('the default themes and their startup colours match packages/core/src/theme
   has('../../../crates/noticas-android/src/store/theme.rs', `light: "${light.id}"`, `dark: "${dark.id}"`);
   has('../app/src/main/java/com/grupico/noticas/MainActivity.java', `lightTheme = "${light.id}"`, `darkTheme = "${dark.id}"`, `byId("${light.id}")`);
   has('../app/src/main/java/com/grupico/noticas/ThemePalette.java', `ALL.get("${light.id}")`, `useDark ? "${dark.id}" : "${light.id}"`);
-  has('../../../packages/board/src/styles/tokens-themes.css', ...['background', 'darkBackground', 'foreground']
-    .map(role => `light-dark(${light.colors[role]},${dark.colors[role]})`));
+  has('../../../packages/board/src/styles/tokens-themes.css',
+    ...['background', 'darkBackground', 'foreground', 'accent'].map(role => `light-dark(${light.colors[role]},${dark.colors[role]})`),
+    `light-dark(${light.readable?.accentText ?? light.colors.accent},${dark.readable?.accentText ?? dark.colors.accent})`,
+    `--theme-radius-control:${light.surface.radiusControl}px`);
   has('../../../packages/board/index.html', `content="${light.colors.darkBackground}"`, `content="${dark.colors.darkBackground}"`);
   has('../../web/manifest.webmanifest', `"background_color": "${dark.colors.darkBackground}"`, `"theme_color": "${dark.colors.darkBackground}"`);
   for (const [path, theme] of [['values', light], ['values-night', dark]]) {
@@ -74,6 +76,33 @@ test('motion curves in tokens-themes.css, motion.js and Android UiStyle.java sta
   assert.deepEqual(javaCurve('EASE'), bezier(ease));
   assert.deepEqual(javaCurve('SHEET_EXIT'), bezier(easeExit));
   assert.deepEqual(javaCurve('EASE_MOVE'), bezier(easeMove));
+});
+
+test('corner preset IDs stay in sync across themes.json, Web UI, Android Settings, and Rust JNI', () => {
+  const { corners } = JSON.parse(read('../../../packages/core/src/themes.json'));
+  const expected = ['theme', ...Object.keys(corners)];
+
+  const themeJs = read('../../../packages/board/src/theme.js');
+  const jsOptions = [...(themeJs.match(/const cornerOptions = \[([^\]]+)\]/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(m => m[1]);
+  assert.deepEqual(jsOptions, expected, 'theme.js cornerOptions');
+
+  const appearanceJs = read('../../../packages/board/src/appearance.js');
+  const iconKeys = [...(appearanceJs.match(/const cornerIcons = \{([^}]+)\}/)?.[1] ?? '').matchAll(/(\w+)\s*:/g)].map(m => m[1]);
+  assert.deepEqual(iconKeys, expected, 'appearance.js cornerIcons');
+
+  const textJs = read('../../../packages/board/src/text.js');
+  const labelKeys = [...(textJs.match(/cornerModes:\s*\{([^}]+)\}/)?.[1] ?? '').matchAll(/(\w+)\s*:/g)].map(m => m[1]);
+  assert.deepEqual(labelKeys, expected, 'text.js cornerModes');
+
+  const settingsJava = read('../app/src/main/java/com/grupico/noticas/SettingsAndScreens.java');
+  const javaIds = [...(settingsJava.match(/pageHeading\(ctx, p, fonts, "Corners"\)\);\s*body\.addView\(optionRow\(ctx, host,\s*new String\[\]\{([^}]+)\}/)?.[1] ?? '')
+    .matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(javaIds, expected, 'SettingsAndScreens.java Corners optionRow');
+
+  const themeRs = read('../../../crates/noticas-android/src/store/theme.rs');
+  const rustArms = [...(themeRs.match(/fn is_valid_corners[^{]*\{\s*matches!\(corners,\s*([^)]+)\)/)?.[1] ?? '')
+    .matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(rustArms, expected, 'theme.rs is_valid_corners');
 });
 
 test('platform.js phoneLayout matches the phone breakpoint in styles.css', () => {

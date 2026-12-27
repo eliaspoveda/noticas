@@ -521,14 +521,10 @@ final class TaskAndNoteScreens {
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(host.isTabletMode()
-                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.panelBorder,
-                        p.surfaceStyle.panelBorderDp > 0f ? UiStyle.dp(ctx, p.surfaceStyle.panelBorderDp) : 0, UiStyle.dp(ctx, p.surfaceStyle.radiusPanelDp))
-                : new ColorDrawable(p.surface));
         if (host.isTabletMode()) {
-            root.setForeground(UiStyle.panelFrame(ctx, p));
-            root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
-            if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
+            UiStyle.stylePanel(ctx, root, p, p.surface, p.surfaceStyle.surfaceGradientEnd, false);
+        } else {
+            root.setBackground(new ColorDrawable(p.surface));
         }
 
         // Sticky Header
@@ -1119,14 +1115,10 @@ final class TaskAndNoteScreens {
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(host.isTabletMode()
-                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.panelBorder,
-                        p.surfaceStyle.panelBorderDp > 0f ? UiStyle.dp(ctx, p.surfaceStyle.panelBorderDp) : 0, UiStyle.dp(ctx, p.surfaceStyle.radiusPanelDp))
-                : new ColorDrawable(p.surface));
         if (host.isTabletMode()) {
-            root.setForeground(UiStyle.panelFrame(ctx, p));
-            root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
-            if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
+            UiStyle.stylePanel(ctx, root, p, p.surface, p.surfaceStyle.surfaceGradientEnd, false);
+        } else {
+            root.setBackground(new ColorDrawable(p.surface));
         }
 
         // Sticky Header (matches showTaskScreen so turning the checkbox on or off keeps every row in place)

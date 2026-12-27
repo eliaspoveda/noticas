@@ -32,8 +32,20 @@
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
   .reminder-dial-hand,.reminder-dial::after { forced-color-adjust:none; background:CanvasText }
-  .reminder-calendar button[aria-current="date"],.reminder-weekdays button[aria-pressed="true"],.reminder-clock .reminder-dial button[aria-checked="true"] {
-    forced-color-adjust:none; background:Highlight; color:HighlightText; box-shadow:none
+  .reminder-calendar button[aria-current="date"],.reminder-weekdays button[aria-pressed="true"],.reminder-clock .reminder-dial button[aria-checked="true"],
+  .theme-option:has(input:checked),.category-icon-option[aria-checked="true"],.reminder-clock .reminder-clock-meridiem button[aria-checked="true"] {
+    forced-color-adjust:none; background:Highlight; color:HighlightText; border-color:Highlight; box-shadow:none
+  }
+  .theme-card:has(input:checked) { border-color:Highlight }
+  .theme-card:has(input:checked)::after {
+    forced-color-adjust:none; opacity:1; background:none; border:2px solid Highlight; border-radius:inherit
+  }
+  :where(:root:not(.pointer-focus)) :is(
+    .theme-option:has(input:checked):has(input:focus-visible),
+    .category-icon-option[aria-checked="true"]:focus-visible,
+    .reminder-clock .reminder-clock-meridiem button[aria-checked="true"]:focus-visible
+  ) {
+    outline-color:Highlight; outline-offset:2px
   }
 }
 
@@ -44,7 +56,7 @@
     --panel-backdrop-filter:none;
     --chrome-backdrop-filter:none
   }
-  .primary-button.is-solid,
+  .primary-button,
   #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
     border-color:ButtonText
   }

@@ -71,6 +71,8 @@ function shortfalls(palette, mode) {
   const open = { name: "the sidebar's open category", colour: color('sidebar-open-category') };
   check('Text', color('sidebar-ink'), [sidebar, pointedAt, open], text);
   check('Quiet text', color('sidebar-quiet-text'), [sidebar], text);
+  check('Subtle text', color('sidebar-subtle'), [sidebar], text);
+  check('Quiet icons', color('sidebar-quiet-icon'), [sidebar], edge);
   check("The open category's icon", color('sidebar-accent-text'), [open], edge);
   check('The focus ring', color('sidebar-focus'), [sidebar], edge);
   check('Text on a delete button', color('danger-ink'), [fill('danger')], text);
@@ -156,6 +158,17 @@ test("a chosen option without an edge shows by its fill alone, in Noticas's own 
   }
 });
 
+test('main buttons shift visibly on hover and press without stacking the generic hover highlight', () => {
+  assert.match(css, /:where\(button:not\(\.primary-button,/);
+  for (const palette of Object.values(colorThemes).flat()) {
+    const { color } = themeColors(palette);
+    const rest = lightness(over(color('button-fill'), color('panel')));
+    const hovered = lightness(over(color('button-fill-hover'), color('panel')));
+    const delta = Math.abs(hovered - rest);
+    assert.ok(delta >= 1.5, `${palette}: main button hover fill is only ${delta.toFixed(2)} L* from rest`);
+  }
+});
+
 test('lists stand out from the page behind them, and fields show on lists, in every theme', () => {
   for (const palette of Object.values(colorThemes).flat()) {
     const { color } = themeColors(palette);
@@ -177,9 +190,11 @@ test('an open archived category keeps a readable name and icon in every theme', 
   const opacity = Number(css.match(/:is\(\.category-tab-archived,\.category-bar-tab-archived\) \.category-icon\s*\{\s*opacity:([\d.]+)/)?.[1]);
   for (const palette of Object.values(colorThemes).flat()) {
     const { color } = themeColors(palette);
-    const [red, green, blue] = color('ink');
-    const ratio = contrast(over([red, green, blue, opacity], color('open-category')), color('open-category'));
-    assert.ok(ratio >= edge, `${palette}: an archived category's icon is ${ratio.toFixed(2)}:1, needs ${edge}:1`);
+    for (const [inkRole, openRole] of [['ink', 'open-category'], ['sidebar-ink', 'sidebar-open-category']]) {
+      const [red, green, blue] = color(inkRole);
+      const ratio = contrast(over([red, green, blue, opacity], color(openRole)), color(openRole));
+      assert.ok(ratio >= edge, `${palette}: archived icon (${inkRole} on ${openRole}) is ${ratio.toFixed(2)}:1, needs ${edge}:1`);
+    }
   }
 });
 

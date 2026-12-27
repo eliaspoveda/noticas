@@ -882,10 +882,7 @@ final class CategoryAndListManagerScreens {
         };
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(UiStyle.panelBox(ctx, p));
-        root.setForeground(UiStyle.panelFrame(ctx, p));
-        root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
-        if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
+        UiStyle.stylePanel(ctx, root, p, false);
 
         // .compact-dialog: heading 16/16/12, a body that scrolls (3/16/16), a line, then the actions (12/16).
         TextView title = new TextView(ctx);
@@ -951,7 +948,7 @@ final class CategoryAndListManagerScreens {
                 boolean sel = icName.equals(selectedIcon[0]);
                 FrameLayout cell = iconCells.get(i);
                 cell.setBackground(UiStyle.pressedBox(ctx, p, sel ? p.chosenIconFill : 0x00000000,
-                        sel ? p.chosenLine : 0x00000000, 1f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
+                        sel ? p.chosenLine : 0x00000000, 1f, sel ? p.chosenIconFill : p.hoverHighlight, p.surfaceStyle.radiusControlDp));
                 ((NoticasIcons.IconView) cell.getChildAt(0)).setTint(sel ? p.foreground : p.muted);
             }
         };

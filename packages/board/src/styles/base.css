@@ -49,7 +49,7 @@ a { color:inherit; text-underline-offset:3px }
   min-height:var(--control-md); border:1px solid var(--button-line); border-radius:var(--radius-control); background:var(--button-fill);
   color:var(--button-ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
 }
-.mouse-hover .primary-button:enabled:hover { background:var(--button-fill-hover) }
+.mouse-hover .primary-button:not(:disabled):hover,.primary-button:not(:disabled):active { background:var(--button-fill-hover) }
 .primary-button svg { width:18px; height:18px }
 .secondary-button {
   min-height:var(--control-md); border:1px solid var(--line); border-radius:var(--radius-control);
@@ -61,7 +61,7 @@ a { color:inherit; text-underline-offset:3px }
 .primary-button.is-solid {
   border-color:var(--primary-fill); background:var(--primary-bg); color:var(--primary-ink)
 }
-.mouse-hover .primary-button.is-solid:not(:disabled):hover {
+.mouse-hover .primary-button.is-solid:not(:disabled):hover,.primary-button.is-solid:not(:disabled):active {
   background:var(--primary-fill-pressed)
 }
 

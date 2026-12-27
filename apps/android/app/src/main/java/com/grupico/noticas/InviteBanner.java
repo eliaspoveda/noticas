@@ -453,13 +453,17 @@ final class InviteBanner extends LinearLayout {
 
     @Override
     public void draw(Canvas c) {
-        // The panel's 2px accent ring (--panel-shadow) and the pulse's halo, outside the banner.
+        // The panel's ring (--panel-shadow) and the pulse's halo, outside the banner.
         float density = getResources().getDisplayMetrics().density;
         float r = dp(p.surfaceStyle.radiusPanelDp);
-        ring.setColor(p.accent);
-        ring.setStrokeWidth(2 * density);
-        if (r > 0f) c.drawRoundRect(-density, -density, getWidth() + density, getHeight() + density, r + density, r + density, ring);
-        else c.drawRect(-density, -density, getWidth() + density, getHeight() + density, ring);
+        float bw = p.surfaceStyle.panelBorderDp * density;
+        if (bw > 0f) {
+            float half = bw * 0.5f;
+            ring.setColor(p.panelBorder);
+            ring.setStrokeWidth(bw);
+            if (r > 0f) c.drawRoundRect(-half, -half, getWidth() + half, getHeight() + half, r + half, r + half, ring);
+            else c.drawRect(-half, -half, getWidth() + half, getHeight() + half, ring);
+        }
         if (pulseRing > 0) {
             float s = pulseSpread * density;
             ring.setColor((p.accent & 0x00FFFFFF) | (Math.round(pulseRing * 255) << 24));

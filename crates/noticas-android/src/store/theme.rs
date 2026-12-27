@@ -19,6 +19,18 @@ fn default_font() -> String {
     "theme".to_string()
 }
 
+pub(super) fn is_valid_mode(mode: &str) -> bool {
+    matches!(mode, "auto" | "light" | "dark")
+}
+
+pub(super) fn is_valid_corners(corners: &str) -> bool {
+    matches!(corners, "theme" | "sharp" | "rounded" | "rounder")
+}
+
+pub(super) fn is_valid_font(font: &str) -> bool {
+    matches!(font, "theme" | "mono" | "sans")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ThemePrefs {
     #[serde(default = "default_theme_version")]
@@ -71,6 +83,15 @@ pub(crate) fn read_theme(dir: &Path) -> ThemePrefs {
         prefs.corners = defaults.corners;
         prefs.font = defaults.font;
         prefs.version = THEME_PREFS_VERSION;
+    }
+    if !is_valid_mode(&prefs.mode) {
+        prefs.mode = "auto".to_string();
+    }
+    if !is_valid_corners(&prefs.corners) {
+        prefs.corners = default_corners();
+    }
+    if !is_valid_font(&prefs.font) {
+        prefs.font = default_font();
     }
     let mut guard = hold(&runtime().theme_cache);
     let map = guard.get_or_insert_with(HashMap::new);
@@ -159,6 +180,18 @@ mod tests {
             hold(&runtime().theme_cache).as_mut().map(|m| m.remove(&dir));
             assert_eq!(read_theme(&dir).corners, kept);
         }
+
+        // Unknown/downgraded v2 values on disk fall back to valid defaults when loaded.
+        fs::write(
+            dir.join("theme.json"),
+            r#"{"version":2,"mode":"system","light":"proton-light","dark":"proton-dark","corners":"pill","font":"serif"}"#,
+        )
+        .unwrap();
+        hold(&runtime().theme_cache).as_mut().map(|m| m.remove(&dir));
+        let normalized = read_theme(&dir);
+        assert_eq!(normalized.mode, "auto");
+        assert_eq!(normalized.corners, "theme");
+        assert_eq!(normalized.font, "theme");
 
         let _ = fs::remove_dir_all(&dir);
     }

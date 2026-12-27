@@ -86,12 +86,19 @@ test('Rounder is kept like the other choices and gives any theme the Violet them
   assert.equal(currentAppearance().corners, 'rounder');
   assert.match(appearanceHTML(), /name="corners" value="rounder"[^>]*checked/);
 
-  const { themes } = JSON.parse(readFileSync(new URL('../../core/src/themes.json', import.meta.url), 'utf8'));
+  const { corners, themes } = JSON.parse(readFileSync(new URL('../../core/src/themes.json', import.meta.url), 'utf8'));
   const css = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
-  const rule = css.match(/:root\[data-corners="rounder"\],:root\[data-corners="rounder"\] \[data-palette\] \{([^}]*)\}/)?.[1];
+  for (const [name, radii] of Object.entries(corners)) {
+    const rule = css.match(new RegExp(`:root\\[data-corners="${name}"\\],:root\\[data-corners="${name}"\\] \\[data-palette\\] \\{([^}]*)\\}`))?.[1];
+    assert.ok(rule, `missing data-corners="${name}" CSS rule`);
+    for (const part of ['Control', 'Card', 'Panel', 'Chip', 'Check']) {
+      assert.match(rule, new RegExp(`--radius-${part.toLowerCase()}:${radii[`radius${part}`]}px`), `${name} ${part}`);
+    }
+  }
+  const rounderRule = css.match(/:root\[data-corners="rounder"\],:root\[data-corners="rounder"\] \[data-palette\] \{([^}]*)\}/)?.[1];
   for (const { surface } of themes.filter(({ id }) => id.startsWith('violet-'))) {
     for (const part of ['Control', 'Card', 'Panel', 'Chip', 'Check']) {
-      assert.match(rule, new RegExp(`--radius-${part.toLowerCase()}:${surface[`radius${part}`]}px`), part);
+      assert.match(rounderRule, new RegExp(`--radius-${part.toLowerCase()}:${surface[`radius${part}`]}px`), part);
     }
   }
 });
@@ -185,12 +192,18 @@ test('scrollbars, list tab underlines, and drag ghosts follow corner radius toke
   assert.match(dialogsCss, /\.board>\.list::after\s*\{[^}]*border:2px solid color-mix\(in srgb,var\(--accent\) 45%,var\(--paper\)\)[^}]*border-radius:var\(--radius-card\)/);
 });
 
-test('Noticas Light, Noticas Dark, Rosa Miri and Solitude default to rounded corners in CSS tokens', () => {
+test('Noticas Light, Noticas Dark, Rosa Miri, Solitude and the Violet themes default to their own radii in CSS tokens', () => {
   const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
   for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'solitude']) {
     assert.match(
       themesCss,
       new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:6px;\\s*--theme-radius-card:6px;\\s*--theme-radius-panel:6px;\\s*--theme-radius-chip:4px;\\s*--theme-radius-check:4px`),
+    );
+  }
+  for (const palette of ['violet-light', 'violet-dark']) {
+    assert.match(
+      themesCss,
+      new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:12px;\\s*--theme-radius-card:12px;\\s*--theme-radius-panel:16px;\\s*--theme-radius-chip:6px;\\s*--theme-radius-check:4px`),
     );
   }
 });

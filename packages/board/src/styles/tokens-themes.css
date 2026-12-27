@@ -305,11 +305,14 @@
     --chrome-backdrop-filter:none
   }
 }
-/* Until the saved theme loads, the defaults' background, text and font follow the system. */
+/* Until the saved theme loads, the defaults' background, text, accent and shape follow the system. */
 :root:not([data-palette]) {
   --theme-background:light-dark(#ffffff,#1a1e29);
   --theme-dark-background:light-dark(#f0f3f8,#10131b);
   --theme-foreground:light-dark(#1c2435,#dee4f0);
+  --theme-accent:light-dark(#3158d8,#8caaff);
+  --theme-accent-text:light-dark(#2a4dc4,#8caaff);
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px;
   --theme-font:var(--font-sans); --theme-font-scale:1px; --theme-font-optical-offset:0px
 }
 /* @generated:themes:start */

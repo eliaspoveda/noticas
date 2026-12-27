@@ -90,7 +90,7 @@ function themeSection(palette, mode) {
       <input value="A typed value" aria-label="Typed value" style="width:180px">
       <label class="settings-toggle"><span>On</span><input type="checkbox" role="switch" class="sr-only" checked><span class="settings-switch" aria-hidden="true"></span></label>
       <label class="settings-toggle"><span>Off</span><input type="checkbox" role="switch" class="sr-only"><span class="settings-switch" aria-hidden="true"></span></label>
-      <span class="review-fill" style="background:var(--accent-tint-strong); border:1px solid var(--accent)">Chosen</span>
+      <span class="review-fill" style="background:var(--chosen-fill); border:1px solid var(--chosen-line)">Chosen</span>
     </div></div>
     <div><h2>On a list</h2><div class="review-on-list review-row">
       <span style="color:var(--task-ink)">A task's title</span>

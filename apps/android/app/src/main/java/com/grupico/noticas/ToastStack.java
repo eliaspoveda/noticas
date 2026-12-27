@@ -189,10 +189,7 @@ final class ToastStack {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        ThemePalette.Surface s = palette.surfaceStyle;
-        box.setBackground(UiStyle.surfaceBox(palette.background, 0, palette.panelBorder,
-                s.panelBorderDp > 0f ? UiStyle.dp(ctx, s.panelBorderDp) : 0, UiStyle.dp(ctx, s.radiusPanelDp)));
-        box.setElevation(UiStyle.dp(ctx, s.panelElevationDp));
+        UiStyle.stylePanel(ctx, box, palette, true);
         int pad = UiStyle.dp(ctx, 8);
         box.setPadding(UiStyle.dp(ctx, 16), pad, pad, pad);
         Object max = stack.getTag();

@@ -193,6 +193,25 @@ final class UiStyle {
                 s.panelBorderDp > 0f ? dp(ctx, s.panelBorderDp) : 0, dp(ctx, s.radiusPanelDp));
     }
 
+    /**
+     * Styles a floating or modal panel with a stroke-free opaque fill background (for ViewOutlineProvider clipping
+     * and shadows, without double-stroking corners) and {@link #panelFrame} in the foreground over its children.
+     * Pass {@code castShadow = false} when the panel fills a tightly sized Dialog window with no outer shadow margin.
+     */
+    static void stylePanel(Context ctx, View v, ThemePalette p, boolean castShadow) {
+        stylePanel(ctx, v, p, p.background, p.surfaceStyle.paperGradientEnd, castShadow);
+    }
+
+    static void stylePanel(
+            Context ctx, View v, ThemePalette p, int fillColor, int gradientEndColor, boolean castShadow) {
+        ThemePalette.Surface s = p.surfaceStyle;
+        float r = dp(ctx, s.radiusPanelDp);
+        v.setBackground(surfaceBox(fillColor, gradientEndColor, 0, 0, r));
+        v.setForeground(panelFrame(ctx, p));
+        v.setElevation(castShadow ? dp(ctx, s.panelElevationDp) : 0f);
+        v.setClipToOutline(r > 0f);
+    }
+
     static GradientDrawable panelBox(Context ctx, ThemePalette p) {
         ThemePalette.Surface s = p.surfaceStyle;
         return surfaceBox(p.background, s.paperGradientEnd, p.panelBorder,
@@ -228,7 +247,7 @@ final class UiStyle {
 
     static GradientDrawable controlBox(Context ctx, ThemePalette p, int fillColor, int strokeColor, float strokeDp) {
         return surfaceBox(fillColor, 0, strokeColor,
-                strokeDp > 0f ? dp(ctx, strokeDp) : 0, dp(ctx, p.surfaceStyle.radiusControlDp));
+                (strokeColor != 0 && strokeDp > 0f) ? dp(ctx, strokeDp) : 0, dp(ctx, p.surfaceStyle.radiusControlDp));
     }
 
     /** Overdue reminder dot: sharp square when corners are sharp, rounded when corners are rounded. */
@@ -346,10 +365,7 @@ final class UiStyle {
             this.dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
             this.root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackground(panelBox(ctx, p));
-            root.setForeground(panelFrame(ctx, p));
-            root.setElevation(dp(ctx, p.surfaceStyle.panelElevationDp));
-            if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
+            stylePanel(ctx, root, p, false);
         }
 
         void prepare(int maxWidthDp, int marginDp) {
@@ -1272,7 +1288,7 @@ final class UiStyle {
     static StateListDrawable pressedBox(
             Context ctx, ThemePalette p, int fillColor, int strokeColor, float strokeDp,
             int pressedFillColor, float radiusDp) {
-        int strokePx = strokeDp > 0f ? dp(ctx, strokeDp) : 0;
+        int strokePx = (strokeColor != 0 && strokeDp > 0f) ? dp(ctx, strokeDp) : 0;
         float r = dp(ctx, radiusDp);
         StateListDrawable d = new StateListDrawable();
         d.setExitFadeDuration(120);

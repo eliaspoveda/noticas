@@ -281,11 +281,14 @@ dialog.account-panel-dialog[open].dialog-closing {
   animation:none; translate:100% 0; transition:translate var(--duration-medium) var(--ease-exit)
 }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) and (prefers-reduced-motion:no-preference) {
-  /* Beside the sidebar the blade slides out from under the sidebar's edge and back under it: its contents move inside
-     the frame, whose edge hides them, as one composited motion, so nothing is ever drawn over the sidebar. Leaving is
-     quicker than arriving. */
+  /* On desktop the 380px full-height blade slides at a deliberate pace that spreads travel across the motion
+     instead of spending most of it in the first frames; beside the sidebar its contents move inside the frame
+     so nothing draws over the sidebar. Leaving is quicker than arriving. */
+  dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) {
+    animation:account-panel-slide-in var(--duration-slower) var(--card-page-ease)
+  }
   dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating)::backdrop {
-    animation:fade-in var(--duration-slow) var(--ease)
+    animation:fade-in var(--duration-slower) var(--card-page-ease)
   }
   dialog.account-panel-dialog[open].dialog-closing::backdrop {
     animation:none; transition:background-color var(--duration-medium) var(--ease-exit)
@@ -294,10 +297,10 @@ dialog.account-panel-dialog[open].dialog-closing {
     animation:none
   }
   dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)::backdrop {
-    animation:fade-in var(--duration-slow) var(--ease)
+    animation:fade-in var(--duration-slower) var(--card-page-ease)
   }
   dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)>.compact-dialog {
-    animation:account-panel-from-sidebar var(--duration-slow) var(--ease)
+    animation:account-panel-from-sidebar var(--duration-slower) var(--card-page-ease)
   }
   dialog.account-panel-dialog.beside[open].dialog-closing { translate:none; transition:none }
   dialog.account-panel-dialog.beside[open].dialog-closing::backdrop {

@@ -5,7 +5,7 @@ import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
 import { attachBoardNavigation } from '../src/list-navigation.js';
 import { revealOpenedCompleted } from '../src/list-scroll.js';
-import { ease, pressDownDuration, pressElement, pressOvershoot, pressPulseDuration, pressReleaseDuration, pressScale, pulseOut, revealScreen, screenRevealTiming } from '../src/motion.js';
+import { ease, easeMove, pressDownDuration, pressElement, pressOvershoot, pressPulseDuration, pressReleaseDuration, pressScale, pulseOut, revealScreen, screenRevealTiming } from '../src/motion.js';
 import { categoryPanelHTML, listHTML, searchResultsHTML, workspaceHTML } from '../src/view.js';
 
 test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
@@ -456,7 +456,7 @@ test('pressElement dips down quickly, snaps back past rest, and skips animation 
       keyframes: [
         { transform: 'scale(1)', easing: pulseOut },
         { transform: `scale(${pressScale})`, offset: pressDownDuration / pressPulseDuration, easing: ease },
-        { transform: `scale(${pressOvershoot})`, offset: (pressDownDuration + pressReleaseDuration * 0.55) / pressPulseDuration, easing: ease },
+        { transform: `scale(${pressOvershoot})`, offset: (pressDownDuration + pressReleaseDuration * 0.55) / pressPulseDuration, easing: easeMove },
         { transform: 'scale(1)' },
       ],
       options: { duration: pressPulseDuration },
@@ -1080,7 +1080,7 @@ test('renaming a list keeps its Add button visible while new-list setup hides it
   assert.match(chromeCss, /\.list-head:where\(:has\(\.list-title-input\)\)>\[data-action="list\.menu"\]\s*\{\s*display:none\s*\}/);
   assert.doesNotMatch(chromeCss, /\.list-head:where\(:has\(\.list-title-input\)\)[^>]*\.task-add-button/);
   assert.match(boardCss, /\.list:has\(\.new-list-setup\)\s+\.list-head>\.task-add-button\s*\{\s*display:none\s*\}/);
-  assert.match(boardCss, /\.task-drop-nesting-arrow:not\(\.is-confirmed,\.task-drop-nesting-arrow-landing\)\s*\{\s*transform:translateX\(-4px\)\s*\}/);
+  assert.match(boardCss, /\.task-drop-nesting-arrow:not\(\.is-confirmed,\.task-drop-nesting-arrow-landing\)\s*\{[^}]*transform:translateX\(-4px\)/);
 });
 
 test('#app is pinned to the viewport edges instead of height:100dvh so the mobile bottom bar stays visible', () => {

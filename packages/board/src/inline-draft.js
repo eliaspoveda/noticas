@@ -101,6 +101,7 @@ export function createInlineDraft({
       draft.classList.toggle('is-note', noteDraft);
       draftCard.setAttribute('aria-label', noteDraft ? t.newNote : t.newTask);
       titleInput.required = !noteDraft;
+      resizeTaskInput(titleInput);
       showCheckboxTool(checkboxTool, !noteDraft, savedDraft);
     };
     // What would be saved now. A note needs no title, and one with only pictures needs no words.

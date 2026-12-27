@@ -82,9 +82,25 @@ export function attachSheetSwipe(dialog, surface, { signal, dismiss }) {
     const flicked = velocity > flickSpeed;
     // Going back up at the end keeps the sheet open, however far it was pulled.
     const closing = event.type === 'touchend' && velocity >= -flickSpeed / 2 && (far || flicked);
-    // The sheet's own transitions take over from where it is: down and away, or back up.
-    reset();
-    if (closing) dismiss();
+    if (closing) {
+      // Carry the swipe's downward momentum into the close instead of stalling on a fixed ease-in curve.
+      const remaining = Math.max(0, (surface.offsetHeight || 1) - ended.distance);
+      const duration = Math.max(80, Math.min(200, Math.round(remaining / Math.max(velocity, 1.2))));
+      surface.style.transition = `transform ${duration}ms ease-out`;
+      dialog.style.transition = `background-color ${duration}ms ease-out`;
+      surface.style.removeProperty('transform');
+      dialog.style.removeProperty('background-color');
+      const cleanup = () => {
+        surface.style.removeProperty('transition');
+        dialog.style.removeProperty('transition');
+      };
+      surface.addEventListener('transitionend', cleanup, { once: true, signal });
+      setTimeout(cleanup, duration + 50);
+      dismiss();
+    } else {
+      // The sheet's own transitions spring it back up from where it is.
+      reset();
+    }
   };
   surface.addEventListener('touchend', end, { signal, passive: true });
   surface.addEventListener('touchcancel', end, { signal, passive: true });

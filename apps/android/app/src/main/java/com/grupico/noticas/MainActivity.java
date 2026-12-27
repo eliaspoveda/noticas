@@ -1252,6 +1252,7 @@ public final class MainActivity extends Activity
         final float overshoot = 1.02f;
         final float peak = .55f;
         final android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+        final android.view.animation.Interpolator easeMove = new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
         final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(155);
         anim.setInterpolator(new android.view.animation.LinearInterpolator());
@@ -1259,7 +1260,7 @@ public final class MainActivity extends Activity
             float t = (float) a.getAnimatedValue();
             float scale = t < peak
                     ? from + (overshoot - from) * ease.getInterpolation(t / peak)
-                    : overshoot + (1f - overshoot) * ease.getInterpolation((t - peak) / (1f - peak));
+                    : overshoot + (1f - overshoot) * easeMove.getInterpolation((t - peak) / (1f - peak));
             setFabScale(scale);
         });
         anim.addListener(new android.animation.AnimatorListenerAdapter() {

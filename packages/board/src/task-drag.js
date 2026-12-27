@@ -707,12 +707,21 @@ export function attachTaskDrag({
     const parentChanged = (previous.element.dataset.parentTask ?? null) !== previous.parentId;
     if (ghostShape && parentChanged) {
       const destinationStyle = getComputedStyle(previous.ghost);
-      const destinationShape = Object.fromEntries(Object.keys(ghostShape).map(property => [property, destinationStyle[property]]));
-      if (previous.compact && !intoTab) {
-        ghostShape.height = `${COMPACT_DRAG_MAX_HEIGHT}px`;
-        destinationShape.height = `${rect.height}px`;
+      const fromHeight = previous.compact && !intoTab ? `${COMPACT_DRAG_MAX_HEIGHT}px` : ghostShape.height;
+      const toHeight = previous.compact && !intoTab ? `${rect.height}px` : destinationStyle.height;
+      // Animate outer height/corners on the ghost and glide inner content horizontally via translate so multi-line
+      // titles never rewrap mid-flight during indent/outdent landing.
+      previous.ghost.animate([
+        { height: fromHeight, borderRadius: ghostShape.borderRadius, overflow: 'hidden' },
+        { height: toHeight, borderRadius: destinationStyle.borderRadius, overflow: 'hidden' },
+      ], { ...TASK_LAYOUT_MOTION, easing: TASK_LANDING_EASING });
+      const deltaIndent = (parseFloat(destinationStyle.paddingInlineStart) || 0) - (parseFloat(ghostShape.paddingInlineStart) || 0);
+      if (Math.abs(deltaIndent) >= .5 && typeof previous.ghost.querySelectorAll === 'function') {
+        const dir = destinationStyle.direction === 'rtl' ? -1 : 1;
+        for (const child of previous.ghost.querySelectorAll(':scope > .task-check, :scope > .task-text')) {
+          child.animate?.({ translate: [`${-deltaIndent * dir}px 0`, '0 0'] }, { ...TASK_LAYOUT_MOTION, easing: TASK_LANDING_EASING });
+        }
       }
-      previous.ghost.animate([ghostShape, destinationShape], { ...TASK_LAYOUT_MOTION, easing: TASK_LANDING_EASING });
     } else if (previous.compact && !intoTab) {
       expandCompactGhost(previous.ghost, rect.height);
     }
@@ -988,12 +997,12 @@ export function attachTaskDrag({
     const rest = { opacity: 1, transform: 'none' };
     const frames = reducedMotion() ? [{ opacity: 1 }] : [
       { ...rest, easing: 'ease-out' },
-      { ...rest, transform: 'translateY(3px) scale(.88)', offset: .17, easing: 'ease-out' },
-      { ...rest, offset: .46 },
-      { ...rest, offset: .64, easing: 'ease-in' },
+      { ...rest, transform: 'translateY(3px) scale(.88)', offset: .18, easing: ease },
+      { ...rest, offset: .48 },
+      { ...rest, offset: .64, easing: 'ease-out' },
       { ...rest, opacity: 0 },
     ];
-    const animation = arrow.animate(frames, { duration: 420 });
+    const animation = arrow.animate(frames, { duration: 360 });
     const remove = () => {
       arrow.remove();
       if (confirmedArrow === arrow) confirmedArrow = null;

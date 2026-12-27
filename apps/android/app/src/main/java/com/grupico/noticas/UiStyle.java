@@ -790,7 +790,10 @@ final class UiStyle {
                 }
                 if (parts[0] != null) {
                     parts[0].setAlpha(0f);
-                    parts[0].animate().alpha(1f).setDuration(150).start();
+                    parts[0].setScaleX(.6f);
+                    parts[0].setScaleY(.6f);
+                    parts[0].animate().alpha(1f).scaleX(1f).scaleY(1f)
+                            .setStartDelay(75).setDuration(160).setInterpolator(TURN_EASE).start();
                 }
                 return true;
             }

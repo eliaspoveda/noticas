@@ -1,5 +1,7 @@
 import { escapeHTML as e } from './text.js';
 import { button, categoryIconHTML, workspaceLimitHTML } from './view.js';
+import { animateDialogClose } from './dialogs.js';
+import { prefersReducedMotion } from './motion.js';
 
 // The one list picker. A new task's or note's sheet, a saved task's page, a note's page and the board's Move to…
 // popover all render their grouped lists through this module. An item keeps its kind wherever it goes, since any list
@@ -45,7 +47,17 @@ export function listMoveMenuHTML(title, groups) {
  */
 export function attachListPicker({ picker, trigger, groups, currentId, choose, dismissOnBackdrop, signal }) {
   const choices = /** @type {HTMLElement} */ (picker.querySelector('.task-list-choices'));
+  const closePicker = () => {
+    if (!picker.open || picker.classList.contains('dialog-closing')) return;
+    if (prefersReducedMotion()) { picker.close(); return; }
+    choices.inert = true;
+    animateDialogClose(picker, { closingClass: 'dialog-closing' });
+  };
   trigger.addEventListener('click', () => {
+    picker.classList.remove('dialog-closing');
+    choices.inert = false;
+    const first = /** @type {HTMLElement | null} */ (picker.firstElementChild);
+    if (first) first.inert = false;
     /** @type {HTMLElement} */ (picker.querySelector('[data-workspace-limit]')).hidden = true;
     choices.innerHTML = listChoicesHTML(groups(), currentId());
     trigger.setAttribute('aria-expanded', 'true');
@@ -53,13 +65,24 @@ export function attachListPicker({ picker, trigger, groups, currentId, choose, d
     // The order stays as it is; the current list starts in the middle of the picker where the list allows.
     choices.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
   }, { signal });
-  picker.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'), { signal });
-  dismissOnBackdrop(picker, () => picker.close(), () => true);
+  picker.addEventListener('cancel', event => {
+    if (prefersReducedMotion()) return;
+    event.preventDefault();
+    closePicker();
+  }, { signal });
+  picker.addEventListener('close', () => {
+    picker.classList.remove('dialog-closing');
+    choices.inert = false;
+    const first = /** @type {HTMLElement | null} */ (picker.firstElementChild);
+    if (first) first.inert = false;
+    trigger.setAttribute('aria-expanded', 'false');
+  }, { signal });
+  dismissOnBackdrop(picker, closePicker, () => true);
   choices.addEventListener('click', event => {
     const id = /** @type {HTMLElement} */ (event.target).closest('[data-action="task.choose-list"]')?.getAttribute('data-id');
     const destination = groups().flatMap(group => group.lists).find(item => item.id === id);
     if (!destination) return;
     if (destination.id !== currentId() && choose(destination) === false) return;
-    if (picker.open) picker.close();
+    closePicker();
   }, { signal });
 }

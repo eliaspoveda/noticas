@@ -197,9 +197,9 @@
 :is(.category-tab,.category-archived-row).list-drop-arrival .category-tab-content::after { transition:none }
 /* It carries on from the held drop highlight: off, on, off, on, crisply, and then the tab shows as the open one. */
 /* A category opened by holding a dragged item over its tab blinks the drop highlight twice. */
-@keyframes category-opened-blink { 0%,50% { opacity:0 } 25%,75%,100% { opacity:1 } }
+@keyframes category-opened-blink { 0%,50%,100% { opacity:1 } 22%,72% { opacity:.15 } }
 .category-tab.category-opened .category-tab-content { color:var(--ink) }
-.category-tab.category-opened .category-tab-content::after { animation:category-opened-blink 480ms steps(1,end) forwards; transition:none }
+.category-tab.category-opened .category-tab-content::after { animation:category-opened-blink 420ms ease-in-out forwards; transition:none }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:var(--radius-control) }
 /* A new category pulses where its entry is, in the sidebar or the phone's category bar: the open category's highlight
    glows toward the accent, holds a moment, then settles to its resting colour, while the icon swells once. */

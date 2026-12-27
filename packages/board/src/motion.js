@@ -51,7 +51,7 @@ export function pressElement(element) {
   return element.animate([
     { transform: 'scale(1)', easing: pulseOut },
     { transform: `scale(${pressScale})`, offset: pressDownDuration / pressPulseDuration, easing: ease },
-    { transform: `scale(${pressOvershoot})`, offset: (pressDownDuration + pressReleaseDuration * 0.55) / pressPulseDuration, easing: ease },
+    { transform: `scale(${pressOvershoot})`, offset: (pressDownDuration + pressReleaseDuration * 0.55) / pressPulseDuration, easing: easeMove },
     { transform: 'scale(1)' },
   ], { duration: pressPulseDuration });
 }

@@ -417,15 +417,29 @@ export function createCategoryManagerController(deps) {
 
     function close({ restoreFocus = false } = {}) {
       if (!panel) return;
-      hideTooltip(panel);
+      const closingPanel = panel;
+      const closingBackdrop = backdrop;
+      hideTooltip(closingPanel);
       popoverEvents?.abort();
       popoverEvents = null;
-      backdrop?.remove();
-      panel.remove();
       backdrop = null;
       panel = null;
       trigger.setAttribute('aria-expanded', 'false');
       if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+      const remove = () => {
+        closingBackdrop?.remove();
+        closingPanel.remove();
+      };
+      if (reduce.matches || !closingPanel.isConnected) return remove();
+      closingPanel.inert = true;
+      closingPanel.classList.add('is-closing');
+      closingBackdrop?.classList.add('is-closing');
+      const animations = [
+        ...(closingPanel.getAnimations?.() ?? []),
+        ...(closingBackdrop?.getAnimations?.() ?? []),
+      ];
+      if (!animations.length) return remove();
+      Promise.all(animations.map(animation => animation.finished)).then(remove, remove);
     }
 
     function open() {

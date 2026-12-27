@@ -280,7 +280,8 @@ final class ToastStack {
             return;
         }
         v.setEnabled(false);
-        v.animate().alpha(0f).setDuration(160).setInterpolator(new PathInterpolator(0f, 0f, .58f, 1f))
+        v.animate().alpha(0f).translationY(UiStyle.dp(ctx, 4)).scaleX(.97f).scaleY(.97f)
+                .setDuration(160).setInterpolator(new PathInterpolator(.4f, 0f, 1f, 1f))
                 .withEndAction(() -> stack.removeView(v)).start();
     }
 }

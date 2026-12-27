@@ -264,10 +264,13 @@ body.category-manager-open #desktop-category-manage,
   opacity:1; visibility:visible; transform:none; transition:none
 }
 @media(prefers-reduced-motion:no-preference) {
-  .task-drop-nesting-arrow:not(.is-confirmed,.task-drop-nesting-arrow-landing) { transform:translateX(-4px) }
+  .task-drop-nesting-arrow:not(.is-confirmed,.task-drop-nesting-arrow-landing) {
+    transform:translateX(-4px);
+    transition:opacity var(--duration-quick) var(--ease-exit),transform var(--duration-quick) var(--ease-exit),visibility 0s var(--duration-quick)
+  }
   .task-drop-nesting-arrow.is-visible {
     transform:translateX(0);
-    transition:opacity var(--duration-fast) ease,transform var(--duration-fast) var(--ease)
+    transition:opacity var(--duration-fast) ease,transform var(--duration-fast) var(--ease),visibility 0s
   }
   @starting-style {
     .task-drop-nesting-arrow.is-visible { opacity:0; transform:translateX(-4px) }
@@ -381,8 +384,10 @@ body.category-manager-open #desktop-category-manage,
    A completed parent's subtasks tick in turn, each --cascade after the parent (set by subtaskCascade in app.js);
    until then a subtask's box holds its unticked look. A subtask on its task's page ticks the same way. */
 :is(.task,.task-screen-subtask).task-completing {
-  --check-release:34ms; --cascade:0ms; animation:completion-glow 540ms var(--cascade) ease-out
+  --check-release:34ms; --cascade:0ms
 }
+.task.task-completing>.task-highlight { animation:completion-highlight-glow 540ms var(--cascade) ease-out }
+.task-screen-subtask.task-completing { animation:completion-glow 540ms var(--cascade) ease-out }
 .task-completing .task-check>span {
   position:relative; animation:check-pop 380ms var(--cascade) var(--ease) both
 }
@@ -406,23 +411,27 @@ body.category-manager-open #desktop-category-manage,
 }
 .task-reopening .task-check>span { animation:check-return 340ms var(--ease) both }
 .task-reopening .task-check path {
-  opacity:1; stroke-dasharray:1; animation:check-draw var(--duration-medium) ease-out reverse both
+  opacity:1; stroke-dasharray:1; animation:check-undraw var(--duration-medium) ease-out both
 }
 @keyframes check-return {
-  0% { --task-ring-color:transparent; transform:scale(1.04) }
-  58% { --task-ring-color:currentColor; transform:scale(.94) }
+  0% { --task-ring-color:transparent; transform:scale(1) }
+  45% { --task-ring-color:currentColor; transform:scale(.92) }
   100% { --task-ring-color:currentColor; transform:scale(1) }
 }
 @keyframes completion-glow {
   0%,100% { background-color:transparent }
   27% { background-color:color-mix(in srgb,var(--ink) 5%,transparent) }
 }
+@keyframes completion-highlight-glow {
+  0%,100% { opacity:0; background-color:color-mix(in srgb,var(--ink) 5%,transparent) }
+  27% { opacity:1; background-color:color-mix(in srgb,var(--ink) 5%,transparent) }
+}
 @keyframes check-pop {
   0% { transform:scale(1); --task-ring-color:currentColor }
   /* A quick press from the rest size, instead of starting already shrunk; 9% of 380ms is --check-release. */
   9% { transform:scale(.86); --task-ring-color:currentColor }
-  34% { transform:scale(1.13); --task-ring-color:color-mix(in srgb,var(--ink) 40%,transparent) }
-  64% { transform:scale(.98); --task-ring-color:color-mix(in srgb,var(--ink) 15%,transparent) }
+  34% { transform:scale(1.13); --task-ring-color:color-mix(in srgb,currentColor 40%,transparent) }
+  64% { transform:scale(.98); --task-ring-color:color-mix(in srgb,currentColor 15%,transparent) }
   100% { transform:scale(1); --task-ring-color:transparent }
 }
 @keyframes check-ripple {
@@ -430,11 +439,12 @@ body.category-manager-open #desktop-category-manage,
   to { opacity:0; transform:scale(1.8) }
 }
 @keyframes check-sparks {
-  0% { opacity:0; transform:scale(.72) }
-  28% { opacity:.85 }
-  100% { opacity:0; transform:scale(1.38) }
+  0% { opacity:0; transform:scale(.82) }
+  28% { opacity:.85; transform:scale(1.08) }
+  100% { opacity:0; transform:scale(1.2) }
 }
 @keyframes check-draw { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
+@keyframes check-undraw { from { stroke-dashoffset:0 } to { stroke-dashoffset:1 } }
 /* A new task lands with the add sound. The row's highlight carries on from the draft's editing highlight,
    warms toward the accent as the pop's pitch tops out, then settles to the resting state; the box springs
    from its own size to a slight overshoot at 70ms. Kept light, as tasks are often added several in a row. */
@@ -494,16 +504,15 @@ body.category-manager-open #desktop-category-manage,
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
   animation:list-cleared-edge 700ms 244ms ease-out both
 }
-/* The band is drawn three times the card's width, so it enters wholly from beyond the left edge and leaves past the right. */
+/* The band translates across the card on the compositor, entering wholly from beyond the left edge and leaving past the right. */
 .list-cleared .cleared-card::after {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
-  background:linear-gradient(100deg,transparent 40%,color-mix(in srgb,var(--accent) 32%,transparent) 50%,transparent 60%)
-    0 0 / 300% 100% no-repeat;
+  background:linear-gradient(100deg,transparent 15%,color-mix(in srgb,var(--accent) 32%,transparent) 50%,transparent 85%);
   animation:list-cleared-sheen 480ms 34ms ease-in-out both
 }
 @keyframes list-cleared-sheen {
-  0% { background-position-x:100% }
-  100% { background-position-x:0% }
+  0% { translate:-100% 0 }
+  100% { translate:100% 0 }
 }
 @keyframes list-cleared-sweep {
   /* The band's centre starts at the cards' left edge and reaches the right edge on the last note. */
@@ -521,7 +530,7 @@ body.category-manager-open #desktop-category-manage,
   12% { box-shadow:inset 0 0 0 1px var(--accent) }
 }
 @keyframes list-cleared-surface {
-  12% { background-color:color-mix(in srgb,var(--accent) 7%,var(--surface)) }
+  12% { background-color:color-mix(in srgb,var(--accent) 7%,var(--surface-fill)) }
 }
 .task-text { min-width:0 }
 .task-title {
@@ -621,12 +630,12 @@ body.category-manager-open #desktop-category-manage,
 .task-input-hint {
   position:absolute; top:0; left:0;
   color:var(--task-placeholder); pointer-events:none; user-select:none;
-  opacity:0; transition:opacity var(--duration-quick) ease-out
+  opacity:0; transition:none
 }
-.task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
+.task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:opacity var(--duration-quick) ease-out }
 .task-title-prompt,.task-details-prompt,.task-inline-subtasks {
   display:grid; grid-template-rows:0fr; opacity:0;
-  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-quick) ease-in
+  transition:grid-template-rows 220ms var(--ease-move),opacity var(--duration-quick) ease-in
 }
 .task-inline-subtasks { position:relative }
 :is(.task-title-prompt,.task-details-prompt,.task-inline-subtasks):not([inert]) { grid-template-rows:1fr; opacity:1 }
@@ -854,7 +863,7 @@ body.category-manager-open #desktop-category-manage,
 .task-reminder-prompt {
   grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
   margin-inline:calc(-1 * var(--space-2));
-  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-quick) ease-in,visibility 0s 220ms
+  transition:grid-template-rows 220ms var(--ease-move),opacity var(--duration-quick) ease-in,visibility 0s 220ms
 }
 .task-editing>.task-reminder-prompt {
   grid-template-rows:1fr; opacity:1; visibility:visible;
@@ -982,6 +991,7 @@ body.category-manager-open #desktop-category-manage,
    the first frames, where it looks like a jump. Pictures stay with the faces. Behind a note's page the board dims in
    step. */
 :root { --card-page-duration:340ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+:root.card-page-closing { --card-page-duration:260ms }
 .card-page-moving::view-transition-group(*.card-page-part),
 .card-page-moving::view-transition-group(card-page),
 .card-page-moving::view-transition-group(root),
@@ -1009,7 +1019,7 @@ body.category-manager-open #desktop-category-manage,
   animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
 }
 .card-page-moving::view-transition-old(card-page):only-child {
-  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
+  animation:card-page-sink var(--card-page-duration) var(--ease-exit) both
 }
 .card-page-moving::view-transition-old(*.card-page-part),.card-page-moving::view-transition-new(*.card-page-part) {
   inline-size:auto; block-size:auto; transform-origin:0 0
@@ -1029,10 +1039,11 @@ body.category-manager-open #desktop-category-manage,
   animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
 }
 .card-page-moving::view-transition-old(*.card-page-part):only-child {
-  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
+  animation:card-page-sink var(--card-page-duration) var(--ease-exit) both
 }
 @keyframes card-page-fill { from { background-color:var(--card-page-from) } to { background-color:var(--card-page-to) } }
 @keyframes card-page-out { to { opacity:0 } }
 @keyframes card-page-scale-out { to { scale:var(--card-page-scale,1) } }
 @keyframes card-page-scale-in { from { scale:calc(1 / var(--card-page-scale,1)) } }
 @keyframes card-page-rise { from { opacity:0; translate:0 32px } }
+@keyframes card-page-sink { to { opacity:0; translate:0 24px } }

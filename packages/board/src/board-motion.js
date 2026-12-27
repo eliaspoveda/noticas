@@ -13,19 +13,19 @@ export const categoryFadeEasing = 'ease-in-out';
 export const categoryFadeOutTiming = { duration: categoryFadeOutDuration, easing: categoryFadeEasing, fill: 'forwards' };
 export const categoryFadeInTiming = { delay: categoryFadeOutDuration, duration: categoryFadeInDuration, easing: categoryFadeEasing, fill: 'backwards' };
 export const listFadeDuration = 180;
-export const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
+export const listSlideTiming = { duration: 300, easing: easeMove };
 export const inlineEditTiming = { duration: 200, easing: ease };
 // Collapsing an inline edit resizes the card back to its resting shape on the board, so it eases at both ends.
 export const inlineEditCloseTiming = { duration: 220, easing: easeMove, id: 'inline-edit-close' };
-// A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
+// A deleted task fades out, its space briefly breathes, and then the tasks below slide up into it.
 // A deleted task's row slides away and fades; the delete sound in sounds.js lasts as long.
 export const taskDeleteFade = { duration: 220, easing: 'ease-out' };
-export const taskDeleteGap = 160;
-export const taskDeleteSlide = { duration: 320, easing: ease };
+export const taskDeleteGap = 40;
+export const taskDeleteSlide = { duration: 260, easing: ease };
 // Deleted from its open page on a phone, a task or note waits for the page to close and the list to be seen for a
 // moment before its row goes, so the two don't happen at once.
 export const taskDeleteAfterPage = 120;
-const TASK_MOVE_DURATION = 260;
+const TASK_MOVE_DURATION = 220;
 /** @type {KeyframeAnimationOptions} */
 export const taskMoveTiming = { duration: TASK_MOVE_DURATION, easing: easeMove, fill: 'both' };
 
@@ -186,9 +186,9 @@ export function collapseInlinePanel(panel, onCollapsed) {
 export function animateTaskRows(cards, entering, delay = 0, timing = taskMoveTiming) {
   const heights = cards.map(card => card.getBoundingClientRect().height);
   return cards.map((card, index) => {
-    // Change the occupied space and clip the row at the same rate.
-    const collapsed = { marginBlockEnd: `-${heights[index]}px`, clipPath: 'inset(0 0 100%)' };
-    const expanded = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
+    // Change the occupied space, clip, and fade the row together so it never reads as a hard guillotine cut.
+    const collapsed = { marginBlockEnd: `-${heights[index]}px`, clipPath: 'inset(0 0 100%)', opacity: 0 };
+    const expanded = { marginBlockEnd: '0px', clipPath: 'inset(0)', opacity: 1 };
     const frames = entering ? [collapsed, expanded] : [expanded, collapsed];
     return card.animate(frames, { ...timing, delay });
   });
@@ -376,7 +376,9 @@ export function animateTaskStatusTransition({
   const moveAt = now + delay;
   extendTaskMotion?.(moveAt + 2 * TASK_MOVE_DURATION);
   const outgoing = [...rows, ...relocating].map(({ card }) => card);
-  const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
+  const animations = lastReopening
+    ? outgoing.map(card => card.animate([{ opacity: 1 }, { opacity: 0 }], { ...taskMoveTiming, delay }))
+    : animateTaskRows(outgoing, false, delay);
   const showsOpen = () => Boolean(activeList.querySelector('[data-task]:not([hidden]),.task-draft'));
   const emptying = completed && !showsOpen();
   const filling = !completed && !showsOpen();

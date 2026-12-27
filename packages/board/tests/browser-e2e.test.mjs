@@ -386,7 +386,7 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     await pressEscape();
     await waitFor('!document.querySelector(".popover-menu")', 'mobile context menu closed');
 
-    // 5b. Mobile: moving the first list to a new category opens that category, and Undo puts it back at position 0.
+    // 5b. Mobile: moving the first list to a new category stays in the current category, and Undo puts it back at position 0.
     const mobileMoveSetup = await evaluate(`(() => {
       const catHeading = document.querySelector('#category-heading')?.textContent?.trim() || '';
       const listIds = [...document.querySelectorAll('#category-panel .list-tabs .list-tab')].map(el => el.dataset.id);
@@ -409,18 +409,21 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     })()`);
     assert.ok(mobileDestName && mobileDestName !== mobileMoveSetup.catHeading, 'picked different destination category on mobile');
     await waitFor(
-      `document.querySelector('#category-heading')?.textContent?.trim() === ${JSON.stringify(mobileDestName)}`
-      + ` && document.querySelector('#category-panel .list-tabs .list-tab[aria-current]')?.dataset.id === '${mobileMoveSetup.movedListId}'`
+      `document.querySelector('#category-heading')?.textContent?.trim() === ${JSON.stringify(mobileMoveSetup.catHeading)}`
+      + ` && !document.querySelector('#category-panel .list-tabs .list-tab[data-id="${mobileMoveSetup.movedListId}"]')`
       + ` && Boolean(document.querySelector('[data-action="list.undo-move"]'))`,
-      'mobile switched to destination category with moved list active and Undo toast shown',
+      'mobile stayed in current category after moving list and showed Undo toast',
     );
     await evaluate(`document.querySelector('[data-action="list.undo-move"]').click()`);
     await waitFor(
-      `document.querySelector('#category-heading')?.textContent?.trim() === ${JSON.stringify(mobileMoveSetup.catHeading)}`,
-      'mobile Undo switched back to original category',
+      `JSON.stringify([...document.querySelectorAll('#category-panel .list-tabs .list-tab')].map(el => el.dataset.id)) === ${JSON.stringify(JSON.stringify(mobileMoveSetup.listIds))}`,
+      'mobile Undo restored list to original index 0',
     );
-    const restoredMobileListIds = await evaluate(`[...document.querySelectorAll('#category-panel .list-tabs .list-tab')].map(el => el.dataset.id)`);
-    assert.deepEqual(restoredMobileListIds, mobileMoveSetup.listIds, 'mobile Undo restored list to original index 0');
+    assert.equal(
+      await evaluate(`document.querySelector('#category-heading')?.textContent?.trim()`),
+      mobileMoveSetup.catHeading,
+      'mobile stayed in original category after Undo',
+    );
 
     await send('Emulation.clearDeviceMetricsOverride');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });

@@ -76,7 +76,6 @@ export function createCategoryAndListOps(deps) {
     const firstMovedName = source.lists[index].name;
     const moves = [];
     const moveToast = { message: '', undoAction: 'list.undo-move', listMove: null };
-    const selectDestination = compactCategories();
     const moved = undoHistory.batch('Move lists', () => {
       for (const id of orderedIds.slice(0, -1)) {
         const from = sourceOf().lists.findIndex(list => list.id === id);
@@ -96,7 +95,6 @@ export function createCategoryAndListOps(deps) {
       return lastIndex >= 0 && dispatch({
         type: 'list.move', listId: lastId, categoryId: source.id, toCategoryId,
         index: store.state.categories.find(cat => cat.id === toCategoryId)?.lists.length ?? 0,
-        ...(selectDestination && { selectDestination: true }),
       }, {
         message: `${message} Undo is available.`,
         banner: moveToast,
@@ -109,7 +107,7 @@ export function createCategoryAndListOps(deps) {
       return;
     }
     moveToast.historyToken = undoHistory.lastToken();
-    if (!selectDestination) trackListArrival(arrival, toCategoryId);
+    trackListArrival(arrival, toCategoryId);
   }
 
   function carryListToCategory(categoryId, carried) {

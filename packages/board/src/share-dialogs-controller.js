@@ -12,7 +12,6 @@ import { copy as t, phrases as p } from './text.js';
  * @param {{
  *   announce: (text: string) => void,
  *   closeDialog: (force?: boolean) => void,
- *   compactCategories?: () => boolean,
  *   confirmAction: (options: any) => void,
  *   confirmChange: (message: string) => void,
  *   current: () => any,
@@ -20,10 +19,8 @@ import { copy as t, phrases as p } from './text.js';
  *   dispatch: (action: any, options?: any) => boolean,
  *   openDialog: (content: string | Node, returnTo?: any) => void,
  *   renderApp: (focus?: string | null, options?: any) => void,
- *   selectCategory?: (id: string, onSelected?: () => void) => void,
  *   shared: any,
  *   showActionError: (message: string, action?: any) => void,
- *   showList?: (id: string) => void,
  *   takeSharedLists: () => boolean,
  *   toasts: any,
  *   store: any,
@@ -35,7 +32,6 @@ export function createShareDialogsController(deps) {
   const {
     announce,
     closeDialog,
-    compactCategories = () => false,
     confirmAction,
     confirmChange,
     current,
@@ -43,10 +39,8 @@ export function createShareDialogsController(deps) {
     dispatch,
     openDialog,
     renderApp,
-    selectCategory,
     shared,
     showActionError,
-    showList,
     takeSharedLists,
     toasts,
     store,
@@ -895,14 +889,6 @@ export function createShareDialogsController(deps) {
    */
   function moveAcrossSharedCategory(lists, source, destination, index) {
     const into = isSharedCategory(destination);
-    const showDestination = (/** @type {string | null | undefined} */ shownId) => {
-      if (compactCategories() && store.state.selectedId !== destination.id && selectCategory) {
-        selectCategory(destination.id, () => { if (shownId) showList?.(shownId); });
-      } else {
-        renderApp();
-        if (compactCategories() && shownId) showList?.(shownId);
-      }
-    };
     if (into && !isSharedCategory(source) && !lists.some(isSharedList)) {
       let at = Math.min(index ?? destination.lists.length, destination.lists.length);
       for (const list of lists) {
@@ -911,7 +897,7 @@ export function createShareDialogsController(deps) {
           { render: false, recordHistory: false },
         );
       }
-      showDestination(lists[0].id);
+      renderApp();
       const message = lists.length === 1
         ? p.movedIntoSharedCategory(lists[0].name, destination.name)
         : p.movedIntoSharedCategory('', destination.name, lists.length);
@@ -923,13 +909,9 @@ export function createShareDialogsController(deps) {
       let at = index;
       for (const list of lists) {
         const outOf = isSharedCategory(source);
-        /** @type {string | null} */
-        let shownId = null;
-        /** @type {string | null} */
-        let movedSharedId = null;
         try {
-          if (outOf) shownId = await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
-          else if (isSharedList(list)) movedSharedId = await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
+          if (outOf) await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
+          else if (isSharedList(list)) await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
           else if (!dispatch({
             type: 'list.move',
             listId: list.id,
@@ -944,8 +926,7 @@ export function createShareDialogsController(deps) {
         }
         store.sharedBehind = true;
         takeSharedLists();
-        const destCat = store.state.categories.find((/** @type {any} */ cat) => cat.id === destination.id);
-        showDestination(shownId ?? (movedSharedId && destCat?.lists.find((/** @type {any} */ each) => each.sharedId === movedSharedId)?.id) ?? list.id);
+        renderApp();
         const message = !outOf ? p.movedIntoSharedCategory(list.name, destination.name)
           : into ? p.movedBetweenSharedCategories(list.name, source.name, destination.name)
           : p.movedOutOfSharedCategory(list.name, source.name);

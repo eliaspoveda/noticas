@@ -934,7 +934,7 @@ public final class NoticasCoreJniTest {
     }
 
     @Test
-    public void moveListToCategorySwitchesCategoryAndUndoRestoresOriginalPosition() throws Exception {
+    public void moveListToCategoryStaysInCategoryAndUndoRestoresOriginalPosition() throws Exception {
         String path = tempDir().getAbsolutePath();
         long now = 1_800_000_000_000L;
 
@@ -960,11 +960,12 @@ public final class NoticasCoreJniTest {
             expectedOrder.add(fromListsBefore.getJSONObject(i).getString("id"));
         }
 
-        // Move the first list (index 0) and then undo: must return to index 0, not the end.
+        // Move the first list (index 0) and then undo: stays in original category, and undo returns to original index.
         for (int moveIndex : new int[]{0, 1}) {
             JSONObject currentBoard = new JSONObject(NoticasCore.nativeOpenLocal(path, true)).getJSONObject("board");
             String listId = expectedOrder.get(moveIndex);
             JSONObject moveAction = MainActivity.buildMoveListToCategoryAction(listId, toCatId);
+            assertFalse(moveAction.optBoolean("selectDestination"));
             JSONObject undoAction = MainActivity.buildUndoListMoveAction(currentBoard, moveAction);
             assertNotNull(undoAction);
             assertEquals(moveIndex, undoAction.getInt("index"));
@@ -973,7 +974,7 @@ public final class NoticasCoreJniTest {
             JSONObject moved = new JSONObject(NoticasCore.nativeTransition(path, moveAction.toString(), now));
             assertTrue(moved.optString("error"), moved.getBoolean("ok"));
             JSONObject movedBoard = moved.getJSONObject("board");
-            assertEquals(toCatId, movedBoard.getString("selectedId"));
+            assertEquals(fromCatId, movedBoard.getString("selectedId"));
 
             JSONObject undone = new JSONObject(NoticasCore.nativeTransition(path, undoAction.toString(), now + 500));
             assertTrue(undone.optString("error"), undone.getBoolean("ok"));

@@ -3068,8 +3068,7 @@ public final class MainActivity extends Activity
         return new JSONObject()
                 .put("type", "list.move")
                 .put("id", listId)
-                .put("categoryId", toCatId)
-                .put("selectDestination", true);
+                .put("categoryId", toCatId);
     }
 
     static JSONObject buildUndoListMoveAction(JSONObject board, JSONObject action) throws JSONException {
@@ -3165,9 +3164,6 @@ public final class MainActivity extends Activity
                                     if (toasts != null) toasts.showError(r.optString("error", "Couldn’t move list out."));
                                     return;
                                 }
-                                String movedId = r.optString("listId", "");
-                                if (!movedId.isEmpty()) pendingShowListId = movedId;
-                                onSelectCategory(toCatId);
                                 notice("“" + name + "” moved to “" + to.optString("name") + "”.");
                             });
                         } catch (JSONException ignored) {}
@@ -3221,9 +3217,6 @@ public final class MainActivity extends Activity
                                         if (toasts != null) toasts.showError(moved.optString("error", "Couldn’t move the list."));
                                         return;
                                     }
-                                    String movedId = moved.optString("listId", "");
-                                    if (!movedId.isEmpty()) pendingShowListId = movedId;
-                                    onSelectCategory(to.optString("id"));
                                     notice("“" + name + "” moved to “" + toName + "”.");
                                 });
                             } catch (JSONException ignored) {}

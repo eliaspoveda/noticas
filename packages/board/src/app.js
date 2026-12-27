@@ -325,9 +325,9 @@ shareInvites = createShareInvitesController({
 });
 
 const shareDialogs = createShareDialogsController({
-  announce, closeDialog: settingsController.closeDialog, compactCategories, confirmAction: settingsController.confirmAction,
+  announce, closeDialog: settingsController.closeDialog, confirmAction: settingsController.confirmAction,
   confirmChange, current: () => store.current(), dialog, dispatch, openDialog: settingsController.openDialog,
-  renderApp, selectCategory, shared, showActionError, showList,
+  renderApp, shared, showActionError,
   takeSharedLists: shareInvites.takeSharedLists, toasts, store, getAccount: () => account,
   clearPendingListBatch: selection.clearPendingListBatch,
 });

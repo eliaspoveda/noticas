@@ -12,9 +12,11 @@ import {
   makeCategoryGrant, makeListGrant, makeListHandover, openCategoryGrant, openListGrant,
   openListHandover, verifyListGrant,
 } from '../../../packages/core/src/shared-list-crypto.js';
-import { nextReminder } from '../../../packages/core/src/reminders.js';
+import { nextReminder, pendingReminders } from '../../../packages/core/src/reminders.js';
+import { reminderSchedule } from '../../../packages/core/src/reminder-schedule.js';
 import { mergeWorkspace } from '../../../packages/core/src/workspace-merge.js';
 import { mergeSharedList, readSharedList, stampSharedList } from '../../../packages/core/src/shared-list.js';
+import { readSharedCategory } from '../../../packages/core/src/shared-category.js';
 import { createBackupFile, readBackupFile } from '../../../packages/core/src/backup-archive.js';
 import { decryptImage, encryptImage } from '../../../packages/core/src/images.js';
 import { markdownFiles } from '../../../packages/core/src/markdown-export.js';
@@ -50,21 +52,38 @@ function mulberry32(seed) {
   };
 }
 
+function makeFakeImage(rng, num) {
+  const hex = num.toString(16).padStart(12, '0').slice(-12);
+  const sub = Math.floor(rng() * 0xffff).toString(16).padStart(4, '0');
+  const keyChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let key = '';
+  for (let i = 0; i < 43; i++) key += keyChars[Math.floor(rng() * 64)];
+  return {
+    id: `00000000-${sub}-4000-8000-${hex}`,
+    key,
+    width: 64 + Math.floor(rng() * 512),
+    height: 64 + Math.floor(rng() * 512),
+  };
+}
+
 function makeBaseWorkspace(rng, seed) {
   const mkId = prefix => `${prefix}-${seed}-${Math.floor(rng() * 1e9).toString(36)}`;
   const c1 = mkId('cat');
   const c2 = mkId('cat');
+  const c3 = mkId('cat');
   const l1 = mkId('list');
   const l2 = mkId('list');
   const l3 = mkId('list');
+  const l4 = mkId('list');
   const t1 = mkId('task');
   const t2 = mkId('task');
   const t3 = mkId('task');
   const t4 = mkId('task');
   const t5 = mkId('task');
   const t6 = mkId('task');
+  const t7 = mkId('task');
   return {
-    version: 1,
+    version: 8,
     selectedId: c1,
     haptics: rng() > 0.5,
     categories: [
@@ -76,9 +95,15 @@ function makeBaseWorkspace(rng, seed) {
             tasks: [
               { id: t1, title: 'Alpha', details: 'Details A', done: false },
               { id: t2, title: 'Sub Alpha', details: '', done: false, parentId: t1 },
-              { id: t3, title: 'Beta', details: 'Details B', done: false },
+              {
+                id: t3, title: 'Beta', details: 'Details B', done: false,
+                reminder: { date: '2026-06-01', time: '09:00', repeat: { every: 1, unit: 'week', start: '2026-06-01' } },
+              },
               { id: t4, title: 'Gamma', details: '', done: true, completedOrder: 1 },
-              { id: t6, kind: 'note', title: '', details: 'Mixed note', done: false, created: 1000, edited: 1000 },
+              {
+                id: t6, kind: 'note', title: '', details: 'Mixed note\nSecond line', done: false, created: 1000, edited: 1000,
+                ...(rng() > 0.5 ? { reminder: { date: '2027-02-15', time: '14:00' } } : {}),
+              },
             ],
           },
           {
@@ -92,7 +117,21 @@ function makeBaseWorkspace(rng, seed) {
       {
         id: c2, name: 'Work', icon: 'briefcase',
         lists: [
-          { id: l3, name: 'Projects', tasks: [] },
+          {
+            id: l3, name: 'Projects',
+            tasks: [
+              {
+                id: t7, title: 'Roadmap', details: 'Q3 deliverables', done: false,
+                reminder: { date: '2027-04-10', time: '09:00' },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: c3, name: 'ArchiveBox', icon: 'box',
+        lists: [
+          { id: l4, name: 'Someday', tasks: [] },
         ],
       },
     ],
@@ -100,77 +139,300 @@ function makeBaseWorkspace(rng, seed) {
   };
 }
 
-function mutateWorkspace(base, rng, sideTag, now) {
+function mutateWorkspace(base, rng, sideTag, now, maxSteps = 5) {
   let state = structuredClone(base);
-  const steps = 1 + Math.floor(rng() * 4);
+  const steps = 2 + Math.floor(rng() * maxSteps);
+  const words = ['alpha', 'beta', 'gamma', 'delta', 'omega', 'sigma'];
+  const icons = ['home', 'briefcase', 'cart', 'book', 'star', 'rocket', 'leaf'];
+  const pickOf = arr => (arr.length ? arr[Math.floor(rng() * arr.length)] : null);
+
   for (let s = 0; s < steps; s++) {
-    const pick = Math.floor(rng() * 13);
+    const stepNow = now + s * 10;
+    const pick = Math.floor(rng() * 18);
     const cats = state.categories;
-    if (!cats.length) break;
-    const cat = cats[Math.floor(rng() * cats.length)];
-    const lists = cat.lists;
-    const list = lists.length ? lists[Math.floor(rng() * lists.length)] : null;
-    const tasks = list ? list.tasks : [];
-    const task = tasks.length ? tasks[Math.floor(rng() * tasks.length)] : null;
-    try {
-      if (pick === 0 && list) {
-        const id = `new-${sideTag}-${s}-${Math.floor(rng() * 1e6)}`;
-        state = transition(state, {
-          type: 'task.add', listId: list.id, id,
-          title: `Task ${sideTag} ${s}`, details: rng() > 0.5 ? `Info ${sideTag}` : '',
-          ...(rng() > 0.7 ? { kind: 'note' } : {}),
-          ...(rng() > 0.8 ? { reminder: { date: '2027-04-01' } } : {}),
-          now,
-        });
-      } else if (pick === 1 && task) {
-        state = transition(state, {
-          type: 'task.edit', id: task.id,
-          title: rng() > 0.3 ? `${task.title} ${sideTag}` : task.title,
-          details: rng() > 0.5 ? `${task.details} +${sideTag}` : task.details,
-          now,
-        });
-      } else if (pick === 2 && task && task.kind !== 'note') {
-        state = transition(state, { type: 'task.toggle', id: task.id, now });
-      } else if (pick === 3 && task) {
-        state = transition(state, { type: 'task.delete', id: task.id, now });
-      } else if (pick === 4 && list && tasks.length >= 2) {
-        const a = tasks[Math.floor(rng() * tasks.length)];
-        const b = tasks[Math.floor(rng() * tasks.length)];
-        if (a.id !== b.id && !a.parentId && !b.parentId) {
-          state = transition(state, { type: 'task.move', id: a.id, listId: list.id, before: b.id, now });
-        }
-      } else if (pick === 5 && task && cats.length >= 1) {
-        const allLists = cats.flatMap(c => c.lists);
-        const dest = allLists[Math.floor(rng() * allLists.length)];
-        if (dest && dest.id !== list.id && !task.parentId) {
-          state = transition(state, { type: 'task.move', id: task.id, listId: dest.id, now });
-        }
-      } else if (pick === 6 && list) {
-        state = transition(state, { type: 'list.rename', id: list.id, name: `List ${sideTag} ${s}`, now });
-      } else if (pick === 7 && cat) {
-        state = transition(state, { type: 'category.rename', id: cat.id, name: `Cat ${sideTag} ${s}`, now });
-      } else if (pick === 8 && list && lists.length >= 2) {
-        state = transition(state, { type: 'list.delete', id: list.id, now });
-      } else if (pick === 9 && task) {
-        state = transition(state, {
-          type: 'task.reminder', id: task.id,
-          reminder: rng() > 0.3 ? { date: '2027-03-15', time: '10:30' } : null,
-          now,
-        });
-      } else if (pick === 10) {
-        state = transition(state, { type: 'haptics', enabled: rng() > 0.5, now });
-      } else if (pick === 11 && task) {
-        state = transition(state, { type: 'task.kind', id: task.id, kind: task.kind === 'note' ? 'task' : 'note', now });
-      } else if (pick === 12 && task) {
-        const allLists = cats.flatMap(c => c.lists);
-        const dest = allLists[Math.floor(rng() * allLists.length)];
-        const destCat = cats.find(c => c.lists.includes(dest));
-        state = transition(state, {
-          type: 'task.move', id: task.id, toCategoryId: destCat.id, toListId: dest.id, index: Math.floor(rng() * (dest.tasks.length + 1)), now,
-        });
+    const allLists = cats.flatMap(category => category.lists.map(list => ({ category, list })));
+    const allTasks = allLists.flatMap(({ category, list }) => list.tasks.map(task => ({ category, list, task })));
+    const mkNewId = prefix => `${prefix}-${sideTag}-${s}-${Math.floor(rng() * 1e6)}`;
+
+    let action = null;
+    if (pick === 0 && allLists.length) {
+      // task.add: tasks, notes (some untitled), repeating reminders, subtasks
+      const { category, list } = pickOf(allLists);
+      const isNoteItem = rng() > 0.7;
+      const hasRem = rng() > 0.65;
+      const isRepeat = hasRem && !isNoteItem && rng() > 0.45;
+      const title = isNoteItem && rng() > 0.5 ? '' : `Task ${sideTag} ${s} ${pickOf(words)}`;
+      const details = isNoteItem || rng() > 0.4 ? `Info ${sideTag} ${pickOf(words)}` : '';
+      action = {
+        type: 'task.add',
+        categoryId: category.id,
+        listId: list.id,
+        id: mkNewId('new'),
+        title,
+        details,
+        ...(isNoteItem ? { kind: 'note' } : {}),
+        ...(hasRem ? {
+          reminder: isRepeat
+            ? { date: '2026-06-10', time: '09:00', repeat: { every: 1, unit: rng() > 0.5 ? 'day' : 'week' } }
+            : { date: '2027-04-01', ...(rng() > 0.5 ? { time: '10:15' } : {}) },
+        } : {}),
+        ...(!isNoteItem && rng() > 0.75 ? {
+          subtasks: [{ id: mkNewId('sub'), title: `Sub ${sideTag} ${s}`, details: '', done: rng() > 0.7 }],
+        } : {}),
+        ...(rng() > 0.6 ? { last: true } : {}),
+        now: stepNow,
+      };
+    } else if (pick === 1 && allTasks.length) {
+      // task.edit
+      const { category, list, task } = pickOf(allTasks);
+      const newTitle = task.kind === 'note' && rng() > 0.6
+        ? ''
+        : (rng() > 0.25 ? `${(task.title || 'Item').split(' ')[0]} ${sideTag}${s}` : task.title);
+      const newDetails = (task.kind === 'note' && !newTitle) || rng() > 0.3
+        ? `${task.details ? `${task.details}\n` : ''}Edit ${sideTag} ${s} ${pickOf(words)}`
+        : task.details;
+      action = {
+        type: 'task.edit',
+        categoryId: category.id,
+        listId: list.id,
+        taskId: task.id,
+        title: newTitle,
+        details: newDetails,
+        now: stepNow,
+      };
+    } else if (pick === 2 && allTasks.length) {
+      // task.toggle (including repeating tasks spawning nextId)
+      const candidates = allTasks.filter(({ task }) => task.kind !== 'note');
+      const chosen = pickOf(candidates);
+      if (chosen) {
+        const { category, list, task } = chosen;
+        action = {
+          type: 'task.toggle',
+          categoryId: category.id,
+          listId: list.id,
+          taskId: task.id,
+          ...(!task.done && task.reminder?.repeat ? { nextId: mkNewId('rep') } : {}),
+          now: stepNow,
+        };
       }
+    } else if (pick === 3 && allTasks.length) {
+      // task.delete
+      const { category, list, task } = pickOf(allTasks);
+      action = {
+        type: 'task.delete',
+        categoryId: category.id,
+        listId: list.id,
+        taskId: task.id,
+        now: stepNow,
+      };
+    } else if (pick === 4 && allTasks.length) {
+      // task.move within same list (with/without withSubtasks & parentId)
+      const { category, list, task } = pickOf(allTasks);
+      const otherRoots = list.tasks.filter(t => t.id !== task.id && !t.parentId && t.kind !== 'note');
+      const attachParent = !task.parentId && task.kind !== 'note' && rng() > 0.65 && otherRoots.length
+        ? pickOf(otherRoots).id
+        : undefined;
+      action = {
+        type: 'task.move',
+        categoryId: category.id,
+        listId: list.id,
+        taskId: task.id,
+        toListId: list.id,
+        index: Math.floor(rng() * (list.tasks.length + 1)),
+        ...(rng() > 0.4 ? { withSubtasks: true } : {}),
+        ...(attachParent ? { parentId: attachParent } : {}),
+        ...(task.kind !== 'note' && rng() > 0.8 ? { done: !task.done } : {}),
+        now: stepNow,
+      };
+    } else if (pick === 5 && allTasks.length && allLists.length >= 2) {
+      // task.move cross-list / cross-category
+      const { category, list, task } = pickOf(allTasks);
+      const others = allLists.filter(entry => entry.list.id !== list.id);
+      const dest = pickOf(others);
+      if (dest) {
+        action = {
+          type: 'task.move',
+          categoryId: category.id,
+          listId: list.id,
+          taskId: task.id,
+          toCategoryId: dest.category.id,
+          toListId: dest.list.id,
+          index: Math.floor(rng() * (dest.list.tasks.length + 1)),
+          ...(rng() > 0.4 ? { withSubtasks: true } : {}),
+          now: stepNow,
+        };
+      }
+    } else if (pick === 6 && allTasks.length) {
+      // task.subtask.add
+      const roots = allTasks.filter(({ task }) => task.kind !== 'note' && !task.parentId);
+      const chosen = pickOf(roots);
+      if (chosen) {
+        action = {
+          type: 'task.subtask.add',
+          categoryId: chosen.category.id,
+          listId: chosen.list.id,
+          taskId: chosen.task.id,
+          id: mkNewId('sub'),
+          title: `Subtask ${sideTag} ${s}`,
+          details: rng() > 0.6 ? `Sub detail ${sideTag}` : '',
+          now: stepNow,
+        };
+      }
+    } else if (pick === 7 && allLists.length) {
+      // list.rename
+      const { category, list } = pickOf(allLists);
+      action = {
+        type: 'list.rename',
+        categoryId: category.id,
+        listId: list.id,
+        name: `List ${sideTag} ${s}`,
+        now: stepNow,
+      };
+    } else if (pick === 8 && allLists.length >= 2) {
+      // list.delete
+      const { category, list } = pickOf(allLists);
+      action = {
+        type: 'list.delete',
+        categoryId: category.id,
+        listId: list.id,
+        now: stepNow,
+      };
+    } else if (pick === 9 && allLists.length && cats.length) {
+      // list.move (same or cross-category)
+      const { category, list } = pickOf(allLists);
+      const destCat = pickOf(cats);
+      action = {
+        type: 'list.move',
+        categoryId: category.id,
+        listId: list.id,
+        toCategoryId: destCat.id,
+        index: Math.floor(rng() * (destCat.lists.length + 1)),
+        now: stepNow,
+      };
+    } else if (pick === 10 && cats.length) {
+      // category.rename
+      const category = pickOf(cats);
+      action = {
+        type: 'category.rename',
+        categoryId: category.id,
+        name: `Cat ${sideTag} ${s}`,
+        ...(rng() > 0.5 ? { icon: pickOf(icons) } : {}),
+        now: stepNow,
+      };
+    } else if (pick === 11 && cats.length) {
+      // category.archive / category.unarchive
+      const archived = cats.filter(c => Number.isSafeInteger(c.archivedAt));
+      const active = cats.filter(c => !Number.isSafeInteger(c.archivedAt));
+      if (archived.length && (rng() > 0.5 || active.length <= 1)) {
+        action = { type: 'category.unarchive', categoryId: pickOf(archived).id, now: stepNow };
+      } else if (active.length >= 2) {
+        action = { type: 'category.archive', categoryId: pickOf(active).id, now: stepNow };
+      }
+    } else if (pick === 12 && allLists.length) {
+      // list.archive / list.unarchive
+      const archived = allLists.filter(({ list }) => Number.isSafeInteger(list.archivedAt));
+      const active = allLists.filter(({ category, list }) => !Number.isSafeInteger(category.archivedAt) && !Number.isSafeInteger(list.archivedAt));
+      if (archived.length && rng() > 0.5) {
+        const chosen = pickOf(archived);
+        action = { type: 'list.unarchive', categoryId: chosen.category.id, listId: chosen.list.id, now: stepNow };
+      } else if (active.length) {
+        const chosen = pickOf(active);
+        action = { type: 'list.archive', categoryId: chosen.category.id, listId: chosen.list.id, now: stepNow };
+      }
+    } else if (pick === 13 && allTasks.length) {
+      // task.kind
+      const { category, list, task } = pickOf(allTasks);
+      action = {
+        type: 'task.kind',
+        categoryId: category.id,
+        listId: list.id,
+        taskId: task.id,
+        kind: task.kind === 'note' ? 'task' : 'note',
+        now: stepNow,
+      };
+    } else if (pick === 14 && allTasks.length) {
+      // task.later on open reminded items, else task.reminder
+      const remindedOpen = allTasks.filter(({ task }) => task.reminder && !task.done);
+      if (remindedOpen.length && rng() > 0.35) {
+        const { category, list, task } = pickOf(remindedOpen);
+        action = {
+          type: 'task.later',
+          categoryId: category.id,
+          listId: list.id,
+          taskId: task.id,
+          date: rng() > 0.5 ? '2027-07-20' : '2027-08-05',
+          time: rng() > 0.5 ? '11:45' : '16:00',
+          now: stepNow,
+        };
+      } else {
+        const { category, list, task } = pickOf(allTasks);
+        action = {
+          type: 'task.reminder',
+          categoryId: category.id,
+          listId: list.id,
+          taskId: task.id,
+          reminder: rng() > 0.25
+            ? {
+              date: '2027-03-15',
+              time: '10:30',
+              ...(task.kind !== 'note' && rng() > 0.5 ? { repeat: { every: 1, unit: 'week' } } : {}),
+            }
+            : null,
+          now: stepNow,
+        };
+      }
+    } else if (pick === 15 && state.trash.length) {
+      // undo (top of stack or specific deletedId)
+      const entry = rng() > 0.5 ? pickOf(state.trash) : null;
+      action = {
+        type: 'undo',
+        ...(entry ? { deletedId: entry.entity.id } : {}),
+        now: stepNow,
+      };
+    } else if (pick === 16) {
+      // category.delete or category.add / list.add
+      if (cats.length >= 2 && rng() > 0.45) {
+        const cat = pickOf(cats);
+        action = { type: 'category.delete', categoryId: cat.id, now: stepNow };
+      } else if (rng() > 0.5 || !cats.length) {
+        action = {
+          type: 'category.add',
+          id: mkNewId('cat'),
+          name: `NewCat ${sideTag}${s}`,
+          ...(rng() > 0.5 ? { icon: pickOf(icons) } : {}),
+          now: stepNow,
+        };
+      } else {
+        const cat = pickOf(cats);
+        action = {
+          type: 'list.add',
+          categoryId: cat.id,
+          id: mkNewId('lst'),
+          name: `NewList ${sideTag}${s}`,
+          now: stepNow,
+        };
+      }
+    } else if (pick === 17) {
+      if (allLists.length && rng() > 0.5) {
+        const { category, list } = pickOf(allLists);
+        const orders = ['manual', 'name', 'reminder'];
+        action = {
+          type: 'list.sort',
+          categoryId: category.id,
+          listId: list.id,
+          sortOrder: pickOf(orders),
+          now: stepNow,
+        };
+      } else {
+        action = { type: 'haptics', enabled: rng() > 0.5, now: stepNow };
+      }
+    }
+
+    if (!action) continue;
+    try {
+      state = transition(state, action);
     } catch {
-      // Ignore invalid random transitions (e.g. moving subtask)
+      // Ignore domain-rejected random transitions (e.g. archiving last active category or missing parent on undo)
     }
   }
   return state;
@@ -182,12 +444,13 @@ function makeBaseSharedList(rng, seed) {
   const t2 = mkId('st');
   const t3 = mkId('st');
   const t4 = mkId('st');
+  const baseImg = rng() > 0.4 ? [makeFakeImage(rng, seed * 100 + 1)] : undefined;
   return {
     version: 2,
     name: 'Shared Groceries',
     at: { name: 1000 },
     tasks: [
-      { id: t1, title: 'Milk', details: '2L', done: false, at: { _: 1000 } },
+      { id: t1, title: 'Milk', details: '2L', done: false, ...(baseImg ? { images: baseImg } : {}), at: { _: 1000 } },
       { id: t2, title: 'Organic', details: '', done: false, parentId: t1, at: { _: 1000 } },
       { id: t3, title: 'Bread', details: 'Sourdough', done: false, at: { _: 1000 } },
       { id: t4, kind: 'note', title: '', details: 'Shop opens at 9', done: false, created: 1000, edited: 1000, at: { _: 1000 } },
@@ -196,16 +459,17 @@ function makeBaseSharedList(rng, seed) {
   };
 }
 
-function mutateSharedList(base, rng, sideTag, now) {
+function mutateSharedList(base, rng, sideTag, now, seed = 1) {
   const list = {
     id: 'list',
     name: base.name,
     tasks: structuredClone(base.tasks).map(({ at: _, ...t }) => t),
   };
   const trash = structuredClone(base.trash);
-  const steps = 1 + Math.floor(rng() * 4);
+  const steps = 1 + Math.floor(rng() * 5);
+  let imgSeq = seed * 1000 + (sideTag === 'D' ? 100 : 500);
   for (let s = 0; s < steps; s++) {
-    const pick = Math.floor(rng() * 8);
+    const pick = Math.floor(rng() * 9);
     if (pick === 0) {
       const note = rng() > 0.7;
       list.tasks.splice(Math.floor(rng() * (list.tasks.length + 1)), 0, {
@@ -215,16 +479,19 @@ function mutateSharedList(base, rng, sideTag, now) {
         details: note || rng() > 0.5 ? `Note ${sideTag}` : '',
         done: false,
         ...(note ? { created: now, edited: now } : {}),
+        ...(rng() > 0.75 ? { images: [makeFakeImage(rng, ++imgSeq)] } : {}),
       });
     } else if (pick === 1 && list.tasks.length) {
       const t = list.tasks[Math.floor(rng() * list.tasks.length)];
-      if (rng() > 0.4) t.title = `${t.title} ${sideTag}`;
-      if (rng() > 0.4) t.details = `${t.details} ${sideTag}`;
+      if (rng() > 0.4) t.title = `${t.title || 'Untitled'} ${sideTag}`;
+      if (rng() > 0.4) t.details = `${t.details} ${sideTag}`.trim();
     } else if (pick === 2 && list.tasks.length) {
       const t = list.tasks[Math.floor(rng() * list.tasks.length)];
-      t.done = !t.done;
-      if (t.done) t.completedOrder = Math.floor(rng() * 100) + 1;
-      else delete t.completedOrder;
+      if (t.kind !== 'note') {
+        t.done = !t.done;
+        if (t.done) t.completedOrder = Math.floor(rng() * 100) + 1;
+        else delete t.completedOrder;
+      }
     } else if (pick === 3 && list.tasks.length) {
       const idx = Math.floor(rng() * list.tasks.length);
       const [removed] = list.tasks.splice(idx, 1);
@@ -254,10 +521,62 @@ function mutateSharedList(base, rng, sideTag, now) {
         Object.assign(t, { kind: 'note', done: false, created: now, edited: now });
         delete t.completedOrder; delete t.parentId;
       }
+    } else if (pick === 8 && list.tasks.length) {
+      // Mutate images: add 1..7 images, drop an existing image, or clear images (if text exists)
+      const t = list.tasks[Math.floor(rng() * list.tasks.length)];
+      const cur = t.images ? [...t.images] : [];
+      const mode = rng();
+      if (mode < 0.72) {
+        const addCount = rng() > 0.45 ? 7 : (1 + Math.floor(rng() * 3));
+        for (let k = 0; k < addCount && cur.length < 10; k++) {
+          cur.push(makeFakeImage(rng, ++imgSeq));
+        }
+        if (cur.length) t.images = cur;
+      } else if (mode < 0.85 && cur.length > 1) {
+        cur.splice(Math.floor(rng() * cur.length), 1);
+        t.images = cur;
+      } else if (t.title.trim() || t.details.trim()) {
+        delete t.images;
+      }
     }
   }
   const next = { version: 1, name: list.name, tasks: list.tasks, trash };
   return stampSharedList(base, next, now);
+}
+
+function chooseForStrategy(issue, idx, round, strategy) {
+  if (strategy === 'device') return 'device';
+  if (strategy === 'cloud') return 'cloud';
+  if (issue.id.startsWith('field:') && issue.id.endsWith(':details')) {
+    return { text: `Merged details r${round}: ${(issue.device || '').slice(0, 120)} | ${(issue.cloud || '').slice(0, 120)}` };
+  }
+  return (idx + round) % 2 === 0 ? 'device' : 'cloud';
+}
+
+function runMultiRoundWorkspaceMerge(base, device, cloud, strategy, nowMs) {
+  const choices = new Map();
+  const rounds = [];
+  for (let round = 0; round < 10; round++) {
+    const out = mergeWorkspace(base, device, cloud, choices, nowMs);
+    rounds.push(out);
+    if (!out.issues) break;
+    out.issues.forEach((issue, idx) => {
+      choices.set(issue.id, chooseForStrategy(issue, idx, round, strategy));
+    });
+  }
+  return rounds;
+}
+
+async function openSealedReminder(key, owner, { id, due, payload }) {
+  const match = /^v1\.([\w-]{16})\.([\w-]+)$/.exec(payload);
+  if (!match) throw new Error('Unrecognized reminder envelope.');
+  const additionalData = new TextEncoder().encode(`noticas.reminder.v1:${owner}:${id}:${due}`);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: fromBase64url(match[1]), additionalData },
+    key,
+    fromBase64url(match[2]),
+  );
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
 }
 
 async function handle(req) {
@@ -420,7 +739,7 @@ async function handle(req) {
       const stripped = req.emojiSamples.map(stripEmojis);
       const queries = req.queries.map(normalizeSearchQuery);
       const hits = searchTasks(ws, req.searchQuery).map(h => ({
-        taskId: h.task.id, rank: h.rank, titleMatches: h.titleMatches, excerpt: h.excerpt, excerptMatches: h.excerptMatches,
+        taskId: h.task.id, titleMatches: h.titleMatches, excerpt: h.excerpt, excerptMatches: h.excerptMatches,
       }));
       const nextRems = req.reminders.map(({ reminder, nowMs }) => nextReminder(reminder, new Date(nowMs)));
       const archive = await createBackupFile(ws, async () => null);
@@ -439,10 +758,18 @@ async function handle(req) {
       for (let i = 0; i < req.count; i++) {
         const seed = req.seedStart + i;
         const rng = mulberry32(seed);
-        const base = makeBaseWorkspace(rng, seed);
-        const device = mutateWorkspace(base, rng, 'D', now + 1000);
-        const cloud = mutateWorkspace(base, rng, 'C', now + 2000);
+        const rawBase = makeBaseWorkspace(rng, seed);
+        const base = seed % 3 === 0 ? mutateWorkspace(rawBase, rng, 'B', now, 2) : rawBase;
+        const device = mutateWorkspace(base, rng, 'D', now + 1000, 5);
+        const cloud = mutateWorkspace(base, rng, 'C', now + 2000, 5);
         const expected = mergeWorkspace(base, device, cloud, new Map(), now + 3000);
+        const resolutions = expected.issues && i < (req.resolveIssuesLimit ?? 60)
+          ? {
+            device: runMultiRoundWorkspaceMerge(base, device, cloud, 'device', now + 3000),
+            cloud: runMultiRoundWorkspaceMerge(base, device, cloud, 'cloud', now + 3000),
+            mixed: runMultiRoundWorkspaceMerge(base, device, cloud, 'mixed', now + 3000),
+          }
+          : null;
         const encryptThis = i < req.encryptCount;
         if (encryptThis) {
           const revB = `00000000-0000-4000-8000-${String(seed).padStart(12, '0')}`;
@@ -453,13 +780,22 @@ async function handle(req) {
             ctBase: await encryptWorkspace(wsKey, owner, revB, base, 1),
             ctDev: await encryptWorkspace(wsKey, owner, revD, device, 2),
             ctCloud: await encryptWorkspace(wsKey, owner, revC, cloud, 2),
-            expected,
+            expected, resolutions,
           });
         } else {
-          cases.push({ seed, encrypted: false, base, device, cloud, expected });
+          cases.push({ seed, encrypted: false, base, device, cloud, expected, resolutions });
         }
       }
       return { cases };
+    }
+    case 'resolve_workspace_issues_batch': {
+      return {
+        results: req.cases.map(({ base, device, cloud, nowMs }) => ({
+          device: runMultiRoundWorkspaceMerge(base, device, cloud, 'device', nowMs),
+          cloud: runMultiRoundWorkspaceMerge(base, device, cloud, 'cloud', nowMs),
+          mixed: runMultiRoundWorkspaceMerge(base, device, cloud, 'mixed', nowMs),
+        })),
+      };
     }
     case 'fuzz_shared_list_gen': {
       const listKey = await importAesKey(req.keyB64);
@@ -469,28 +805,79 @@ async function handle(req) {
       for (let i = 0; i < req.count; i++) {
         const seed = req.seedStart + i;
         const rng = mulberry32(seed);
-        // Each side is read as a device reads what it decrypts, so items that don't fit their kind take its form.
         const base = readSharedList(makeBaseSharedList(rng, seed), now + 5000);
-        const device = readSharedList(mutateSharedList(base, rng, 'D', now + 1000 + (seed % 5)), now + 5000);
-        const cloud = readSharedList(mutateSharedList(base, rng, 'C', now + 1000 + ((seed + 2) % 5)), now + 5000);
-        const expected = mergeSharedList(base, device, cloud, now + 5000);
+        // Exercise equal timestamps every 4th seed so UTF-16 JSON tie-breaks on fields and images fire.
+        const devNow = now + 1000 + (seed % 4 === 0 ? 0 : seed % 5);
+        const cldNow = now + 1000 + (seed % 4 === 0 ? 0 : (seed + 2) % 5);
+        const device = readSharedList(mutateSharedList(base, rng, 'D', devNow, seed), now + 5000);
+        const cloud = readSharedList(mutateSharedList(base, rng, 'C', cldNow, seed), now + 5000);
+        const twoWay = seed % 5 === 0;
+        const expected = mergeSharedList(twoWay ? null : base, device, cloud, now + 5000);
         const encryptThis = i < req.encryptCount;
         if (encryptThis) {
           const revB = `10000000-0000-4000-8000-${String(seed).padStart(12, '0')}`;
           const revD = `10000000-0000-4000-9000-${String(seed).padStart(12, '0')}`;
           const revC = `10000000-0000-4000-a000-${String(seed).padStart(12, '0')}`;
           cases.push({
-            seed, encrypted: true, listId, revB, revD, revC,
+            seed, encrypted: true, twoWay, listId, revB, revD, revC,
             ctBase: await encryptSharedList(listKey, { listId, revision: revB, generation: 1, epoch: 1 }, base),
             ctDev: await encryptSharedList(listKey, { listId, revision: revD, generation: 2, epoch: 1 }, device),
             ctCloud: await encryptSharedList(listKey, { listId, revision: revC, generation: 2, epoch: 1 }, cloud),
             expected,
           });
         } else {
-          cases.push({ seed, encrypted: false, base, device, cloud, expected });
+          cases.push({ seed, encrypted: false, twoWay, base, device, cloud, expected });
         }
       }
       return { cases };
+    }
+    case 'merge_shared_list_batch': {
+      return {
+        results: req.cases.map(({ base, device, cloud, nowMs }) =>
+          mergeSharedList(base ?? null, device, cloud, nowMs)),
+      };
+    }
+    case 'read_shared_category_batch': {
+      return {
+        results: req.inputs.map(input => {
+          try {
+            return { ok: true, content: readSharedCategory(input) };
+          } catch (err) {
+            return { ok: false, ...errInfo(err) };
+          }
+        }),
+      };
+    }
+    case 'reminder_schedule_parity': {
+      const wsKey = await importAesKey(req.wsKeyB64);
+      const pending = pendingReminders(req.workspace);
+      const jsSchedule = await reminderSchedule(wsKey, req.owner, pending, req.nowMs);
+      const sortEntries = entries => [...entries].sort((a, b) => (a.due - b.due) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const jsSorted = sortEntries(jsSchedule);
+      const jsOpened = await Promise.all(jsSorted.map(async entry => ({
+        id: entry.id,
+        due: entry.due,
+        contents: await openSealedReminder(wsKey, req.owner, entry),
+      })));
+      const rustOpened = await Promise.all(req.rustSealed.map(async entry => ({
+        id: entry.id,
+        due: entry.due,
+        contents: await openSealedReminder(wsKey, req.owner, entry),
+      })));
+      return { jsOpened, rustOpened };
+    }
+    case 'search_tasks_batch': {
+      return {
+        results: req.queries.map(q => searchTasks(req.workspace, q).map(h => ({
+          categoryId: h.category.id,
+          listId: h.list.id,
+          taskId: h.task.id,
+          title: h.task.title.normalize(),
+          excerpt: h.excerpt,
+          titleMatches: h.titleMatches,
+          excerptMatches: h.excerptMatches,
+        }))),
+      };
     }
     case 'normalize_workspace': {
       try {

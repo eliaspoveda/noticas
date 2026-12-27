@@ -184,16 +184,13 @@ pub fn derive_account_keys(email: &str, password: &str) -> DerivedAccountKeys {
     let address = normalize_account_email(email);
     let salt = format!("noticas.account.v1:{address}");
     let mut root = Zeroizing::new([0u8; 32]);
-    pbkdf2::<Hmac<Sha256>>(password.as_bytes(), salt.as_bytes(), 600_000, &mut *root)
-        .expect("PBKDF2-HMAC-SHA256 output length is valid");
+    let _ = pbkdf2::<Hmac<Sha256>>(password.as_bytes(), salt.as_bytes(), 600_000, &mut *root);
 
     let hk = Hkdf::<Sha256>::new(Some(&[0u8; 32]), &*root);
     let mut sign_in = Zeroizing::new([0u8; 32]);
-    hk.expand(b"noticas.account.v1:sign-in", &mut *sign_in)
-        .expect("HKDF expand 32 bytes");
+    let _ = hk.expand(b"noticas.account.v1:sign-in", &mut *sign_in);
     let mut wrapping_key = Zeroizing::new([0u8; 32]);
-    hk.expand(b"noticas.account.v1:workspace-key", &mut *wrapping_key)
-        .expect("HKDF expand 32 bytes");
+    let _ = hk.expand(b"noticas.account.v1:workspace-key", &mut *wrapping_key);
 
     DerivedAccountKeys {
         credential: format!("N1!{}", base64url(&*sign_in)),
@@ -586,9 +583,15 @@ pub fn decrypt_image(image: &ImageRef, encrypted: &[u8]) -> CoreResult<Vec<u8>> 
     }
     let mut key = Zeroizing::new([0u8; 32]);
     key.copy_from_slice(&key_vec);
-    let iv: [u8; 12] = encrypted[0..12].try_into().unwrap();
+    let Some((iv_slice, ct_slice)) = encrypted.split_at_checked(12) else {
+        return Err(CoreError::InvalidInput(
+            "Unrecognized encrypted image.".to_string(),
+        ));
+    };
+    let mut iv = [0u8; 12];
+    iv.copy_from_slice(iv_slice);
     let aad = format!("noticas.image.v1:{}", image.id);
-    aes_gcm_decrypt(&key, &iv, aad.as_bytes(), &encrypted[12..])
+    aes_gcm_decrypt(&key, &iv, aad.as_bytes(), ct_slice)
 }
 
 pub fn reminder_entry_id(task_id: &str, date: &str, time: &str) -> String {

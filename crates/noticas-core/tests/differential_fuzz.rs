@@ -3,22 +3,22 @@ use noticas_core::crypto::{
     account_name, base64url, decrypt_image, decrypt_workspace_snapshot, derive_account_keys,
     encrypt_image, encrypt_workspace, import_recovery_code, new_account_key_pair,
     new_recovery_code, new_signing_key_pair, new_workspace_key, open_account_private_key,
-    open_signing_private_key, open_workspace_key, seal_workspace_key,
+    open_signing_private_key, open_workspace_key, seal_reminder, seal_workspace_key,
 };
 use noticas_core::error::CoreError;
 use noticas_core::model::{
     board_from_content, initial_state, normalize_search_query, normalize_workspace, search_tasks, strip_emojis,
-    Workspace,
+    Category, Item, List, Workspace,
 };
-use noticas_core::reminders::{next_reminder, Reminder};
+use noticas_core::reminders::{next_reminder, planned_reminders, reminder_moment_ms, Reminder};
 use noticas_core::seeded::ImageRef;
 use noticas_core::shared_crypto::{
     accept_list_handover, decrypt_shared_category, decrypt_shared_list, encrypt_shared_category,
     encrypt_shared_list, make_list_grant, make_list_handover, open_list_grant, open_list_handover,
     verify_list_grant, GrantKind, GrantSubject, HandoverMember,
 };
-use noticas_core::shared_list::{merge_shared_list, read_shared_list};
-use noticas_core::workspace_merge::{merge_workspace, MergeOutcome};
+use noticas_core::shared_list::{merge_shared_list, read_shared_category, read_shared_list, stamp_shared_list};
+use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeIssue, MergeOutcome};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -623,7 +623,7 @@ fn differential_model_unicode_reminders_search_and_backups() {
         );
     }
 
-    // searchTasks parity
+    // searchTasks parity (including excerpt and excerpt_matches)
     let rust_hits = search_tasks(&rust_ws, "quarter");
     let js_hits = js_res["hits"].as_array().unwrap();
     assert_eq!(rust_hits.len(), js_hits.len());
@@ -631,6 +631,9 @@ fn differential_model_unicode_reminders_search_and_backups() {
         assert_eq!(rh.task_id, jh["taskId"].as_str().unwrap());
         let r_tm: Vec<Value> = rh.title_matches.iter().map(|&(s, e)| json!([s, e])).collect();
         assert_eq!(Value::Array(r_tm), jh["titleMatches"]);
+        assert_eq!(rh.excerpt, jh["excerpt"].as_str().unwrap());
+        let r_em: Vec<Value> = rh.excerpt_matches.iter().map(|&(s, e)| json!([s, e])).collect();
+        assert_eq!(Value::Array(r_em), jh["excerptMatches"]);
     }
 
     // nextReminder parity
@@ -658,6 +661,148 @@ fn differential_model_unicode_reminders_search_and_backups() {
     assert_eq!(rust_reread.workspace, rust_ws);
 }
 
+fn assert_merge_outcome_eq(rust_out: &MergeOutcome, exp: &Value, ctx: &str) {
+    match rust_out {
+        MergeOutcome::Merged(ref ws) => {
+            assert!(
+                exp.get("workspace").is_some(),
+                "{ctx}: Rust merged but JS returned {exp}"
+            );
+            assert_eq!(
+                canonicalize_json(&serde_json::to_value(ws).unwrap()),
+                canonicalize_json(&exp["workspace"]),
+                "{ctx}: merged workspace diverged"
+            );
+        }
+        MergeOutcome::Issues(ref issues) => {
+            assert!(
+                exp.get("issues").is_some(),
+                "{ctx}: Rust returned issues {issues:?} but JS returned {exp}"
+            );
+            assert_eq!(
+                canonicalize_json(&serde_json::to_value(issues).unwrap()),
+                canonicalize_json(&exp["issues"]),
+                "{ctx}: issues diverged"
+            );
+        }
+        MergeOutcome::Limit(ref msg) => {
+            assert_eq!(
+                exp.get("limit").and_then(|v| v.as_str()),
+                Some(msg.as_str()),
+                "{ctx}: limit diverged"
+            );
+        }
+        MergeOutcome::Unmergeable => {
+            assert!(
+                exp.as_object().is_some_and(|o| o.is_empty()),
+                "{ctx}: Rust Unmergeable but JS returned {exp}"
+            );
+        }
+    }
+}
+
+fn slice_utf16_prefix(s: &str, max_u16: usize) -> String {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let end = max_u16.min(units.len());
+    String::from_utf16_lossy(&units[..end])
+}
+
+fn choose_for_strategy_rust(
+    issue: &MergeIssue,
+    idx: usize,
+    round: usize,
+    strategy: &str,
+    details_text_used: &mut usize,
+) -> MergeChoice {
+    match strategy {
+        "device" => MergeChoice::Device,
+        "cloud" => MergeChoice::Cloud,
+        _ => {
+            if issue.id.starts_with("field:") && issue.id.ends_with(":details") {
+                *details_text_used += 1;
+                let dev_part = slice_utf16_prefix(&issue.device, 120);
+                let cld_part = slice_utf16_prefix(&issue.cloud, 120);
+                MergeChoice::DetailsText(format!("Merged details r{round}: {dev_part} | {cld_part}"))
+            } else if (idx + round).is_multiple_of(2) {
+                MergeChoice::Device
+            } else {
+                MergeChoice::Cloud
+            }
+        }
+    }
+}
+
+fn verify_multi_round_resolutions(
+    base: &Workspace,
+    device: &Workspace,
+    cloud: &Workspace,
+    now_ms: i64,
+    js_resolutions: &Value,
+    ctx: &str,
+) -> (usize, usize) {
+    let mut multi_round_count = 0usize;
+    let mut details_text_used = 0usize;
+    for strategy in ["device", "cloud", "mixed"] {
+        let js_rounds = js_resolutions[strategy]
+            .as_array()
+            .unwrap_or_else(|| panic!("{ctx}: missing JS rounds for {strategy}"));
+        let mut choices: HashMap<String, MergeChoice> = HashMap::new();
+        let mut rust_rounds = Vec::new();
+        for round in 0..10 {
+            let out = merge_workspace(base, device, cloud, &choices, now_ms);
+            let next_issues = match &out {
+                MergeOutcome::Issues(iss) => Some(iss.clone()),
+                _ => None,
+            };
+            rust_rounds.push(out);
+            let Some(iss) = next_issues else { break };
+            for (idx, issue) in iss.iter().enumerate() {
+                let c = choose_for_strategy_rust(issue, idx, round, strategy, &mut details_text_used);
+                choices.insert(issue.id.clone(), c);
+            }
+        }
+        if rust_rounds.len() > 2 {
+            multi_round_count += 1;
+        }
+        assert_eq!(
+            rust_rounds.len(),
+            js_rounds.len(),
+            "{ctx} ({strategy}): round count mismatch: Rust={} JS={}",
+            rust_rounds.len(),
+            js_rounds.len()
+        );
+        for (r_idx, (r_out, j_out)) in rust_rounds.iter().zip(js_rounds.iter()).enumerate() {
+            assert_merge_outcome_eq(r_out, j_out, &format!("{ctx} ({strategy} round {r_idx})"));
+        }
+    }
+    (multi_round_count, details_text_used)
+}
+
+fn workspace_task_titles(ws: &Workspace) -> HashMap<String, (String, String, bool)> {
+    let mut map = HashMap::new();
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            for t in &list.tasks {
+                map.insert(t.id.clone(), (t.title.clone(), t.details.clone(), t.done));
+            }
+        }
+    }
+    map
+}
+
+fn workspace_positions(ws: &Workspace) -> HashMap<String, (String, usize)> {
+    let mut map = HashMap::new();
+    for cat in &ws.categories {
+        for (li, list) in cat.lists.iter().enumerate() {
+            map.insert(format!("L:{}", list.id), (cat.id.clone(), li));
+            for (ti, t) in list.tasks.iter().enumerate() {
+                map.insert(format!("T:{}", t.id), (list.id.clone(), ti));
+            }
+        }
+    }
+    map
+}
+
 #[test]
 fn differential_fuzz_6000_workspace_merges_and_crypto() {
     let mut js = JsOracle::spawn();
@@ -670,6 +815,13 @@ fn differential_fuzz_6000_workspace_merges_and_crypto() {
     let batch_size = 500usize;
     let mut merged_count = 0usize;
     let mut issues_count = 0usize;
+    let mut edited_cases = 0usize;
+    let mut moved_cases = 0usize;
+    let mut completed_cases = 0usize;
+    let mut trashed_cases = 0usize;
+    let mut archived_cases = 0usize;
+    let mut multi_round_count = 0usize;
+    let mut details_text_used = 0usize;
 
     for batch_start in (0..total_cases).step_by(batch_size) {
         let count = batch_size.min(total_cases - batch_start);
@@ -678,7 +830,8 @@ fn differential_fuzz_6000_workspace_merges_and_crypto() {
             "wsKeyB64": ws_key_b64,
             "seedStart": batch_start + 1,
             "count": count,
-            "encryptCount": 25, // 300 full AES-256-GCM v2 round-trips across batches + 6000 merge comparisons
+            "encryptCount": 25,
+            "resolveIssuesLimit": 250,
         }));
         let cases = resp["cases"].as_array().unwrap();
         for case in cases {
@@ -715,21 +868,47 @@ fn differential_fuzz_6000_workspace_merges_and_crypto() {
                 (b, d, c)
             };
 
+            // Track mutation coverage to ensure mutateWorkspace is genuinely exercising transitions!
+            let base_tasks = workspace_task_titles(&base);
+            let dev_tasks = workspace_task_titles(&device);
+            let cld_tasks = workspace_task_titles(&cloud);
+            if base_tasks.iter().any(|(id, (bt, bd, _))| {
+                dev_tasks.get(id).is_some_and(|(dt, dd, _)| dt != bt || dd != bd)
+                    || cld_tasks.get(id).is_some_and(|(ct, cd, _)| ct != bt || cd != bd)
+            }) {
+                edited_cases += 1;
+            }
+            if base_tasks.iter().any(|(id, (_, _, bdone))| {
+                dev_tasks.get(id).is_some_and(|(_, _, ddone)| ddone != bdone)
+                    || cld_tasks.get(id).is_some_and(|(_, _, cdone)| cdone != bdone)
+            }) {
+                completed_cases += 1;
+            }
+            let base_pos = workspace_positions(&base);
+            let dev_pos = workspace_positions(&device);
+            let cld_pos = workspace_positions(&cloud);
+            if base_pos.iter().any(|(k, bp)| {
+                dev_pos.get(k).is_some_and(|dp| dp != bp)
+                    || cld_pos.get(k).is_some_and(|cp| cp != bp)
+            }) {
+                moved_cases += 1;
+            }
+            if !device.trash.is_empty() || !cloud.trash.is_empty() {
+                trashed_cases += 1;
+            }
+            if device.categories.iter().any(|c| c.archived_at.is_some() || c.lists.iter().any(|l| l.archived_at.is_some()))
+                || cloud.categories.iter().any(|c| c.archived_at.is_some() || c.lists.iter().any(|l| l.archived_at.is_some()))
+            {
+                archived_cases += 1;
+            }
+
             let rust_out = merge_workspace(&base, &device, &cloud, &empty_choices, now);
             let exp = &case["expected"];
+            assert_merge_outcome_eq(&rust_out, exp, &format!("seed {seed}"));
 
             match rust_out {
                 MergeOutcome::Merged(ref ws) => {
                     merged_count += 1;
-                    assert!(
-                        exp.get("workspace").is_some(),
-                        "seed {seed}: Rust merged but JS returned {exp}"
-                    );
-                    assert_eq!(
-                        canonicalize_json(&serde_json::to_value(ws).unwrap()),
-                        canonicalize_json(&exp["workspace"]),
-                        "seed {seed}: merged workspace diverged"
-                    );
                     if case["encrypted"].as_bool() == Some(true) {
                         let owner = case["owner"].as_str().unwrap();
                         let rev_m = format!("00000000-0000-4000-b000-{seed:012}");
@@ -749,31 +928,102 @@ fn differential_fuzz_6000_workspace_merges_and_crypto() {
                         );
                     }
                 }
-                MergeOutcome::Issues(ref issues) => {
+                MergeOutcome::Issues(_) => {
                     issues_count += 1;
-                    assert!(
-                        exp.get("issues").is_some(),
-                        "seed {seed}: Rust returned issues {issues:?} but JS returned {exp}"
-                    );
-                    assert_eq!(
-                        canonicalize_json(&serde_json::to_value(issues).unwrap()),
-                        canonicalize_json(&exp["issues"]),
-                        "seed {seed}: issues diverged"
-                    );
+                    if !case["resolutions"].is_null() {
+                        let (mr, dt) = verify_multi_round_resolutions(
+                            &base,
+                            &device,
+                            &cloud,
+                            now,
+                            &case["resolutions"],
+                            &format!("seed {seed}"),
+                        );
+                        multi_round_count += mr;
+                        details_text_used += dt;
+                    }
                 }
-                MergeOutcome::Limit(ref msg) => {
-                    assert_eq!(exp.get("limit").and_then(|v| v.as_str()), Some(msg.as_str()));
-                }
-                MergeOutcome::Unmergeable => {
-                    assert!(
-                        exp.as_object().is_some_and(|o| o.is_empty()),
-                        "seed {seed}: Rust Unmergeable but JS returned {exp}"
-                    );
-                }
+                MergeOutcome::Limit(_) | MergeOutcome::Unmergeable => {}
             }
         }
     }
-    assert!(merged_count > 1000 && issues_count > 100, "merged={merged_count}, issues={issues_count}");
+
+    // Explicit multi-round cascading conflict test (Round 1: delete:<list> vs edits inside list;
+    // Round 2 after keeping list: field:<task>:details + order:<list> + haptics conflicts!)
+    {
+        let base = initial_state(Some("multi-round-owner"));
+        let cat_id = base.categories[0].id.clone();
+        let list_id = base.categories[0].lists[0].id.clone();
+        let t0 = base.categories[0].lists[0].tasks[0].id.clone();
+        let t_last = base.categories[0].lists[0].tasks.last().unwrap().id.clone();
+
+        // Device deletes the list AND flips haptics, after editing t0 details in a second list?
+        // Better: Device edits t0 details + reorders list; Cloud deletes the list (Round 1 = delete:<list>),
+        // AND in another list both edit details + reorder + toggle haptics!
+        let list2_id = base.categories[0].lists[1].id.clone();
+        let t2_0 = base.categories[0].lists[1].tasks[0].id.clone();
+        let mut dev = noticas_core::model::transition(
+            &base,
+            &json!({ "type": "task.edit", "id": t0, "details": "Device details inside deleted list" }),
+            now - 200,
+        )
+        .unwrap();
+        dev = noticas_core::model::transition(
+            &dev,
+            &json!({ "type": "task.edit", "id": t2_0, "details": "Device details in list 2" }),
+            now - 190,
+        )
+        .unwrap();
+        dev = noticas_core::model::transition(
+            &dev,
+            &json!({ "type": "task.move", "id": t_last, "listId": list_id, "toIndex": 0 }),
+            now - 180,
+        )
+        .unwrap();
+        dev = noticas_core::model::transition(&dev, &json!({ "type": "haptics", "enabled": false }), now - 170).unwrap();
+
+        let mut cld = noticas_core::model::transition(
+            &base,
+            &json!({ "type": "list.delete", "categoryId": cat_id, "id": list_id }),
+            now - 160,
+        )
+        .unwrap();
+        cld = noticas_core::model::transition(
+            &cld,
+            &json!({ "type": "task.edit", "id": t2_0, "details": "Cloud details in list 2" }),
+            now - 150,
+        )
+        .unwrap();
+        let _ = list2_id;
+
+        let js_multi = js.call(json!({
+            "op": "resolve_workspace_issues_batch",
+            "cases": [{ "base": base, "device": dev, "cloud": cld, "nowMs": now }],
+        }));
+        let (mr, dt) = verify_multi_round_resolutions(
+            &base,
+            &dev,
+            &cld,
+            now,
+            &js_multi["results"][0],
+            "explicit-multi-round",
+        );
+        multi_round_count += mr;
+        details_text_used += dt;
+    }
+
+    assert!(
+        merged_count > 1000 && issues_count > 500,
+        "merged={merged_count}, issues={issues_count}"
+    );
+    assert!(
+        edited_cases > 500 && moved_cases > 500 && completed_cases > 500 && trashed_cases > 500 && archived_cases > 200,
+        "mutation coverage too low: edited={edited_cases}, moved={moved_cases}, completed={completed_cases}, trashed={trashed_cases}, archived={archived_cases}"
+    );
+    assert!(
+        multi_round_count > 5 && details_text_used > 10,
+        "choice resolution coverage too low: multi_round={multi_round_count}, details_text={details_text_used}"
+    );
 }
 
 #[test]
@@ -785,6 +1035,10 @@ fn differential_fuzz_5000_shared_list_merges_and_crypto() {
 
     let total_cases = 5_000usize;
     let batch_size = 500usize;
+    let mut two_way_count = 0usize;
+    let mut image_cases = 0usize;
+    let mut capped_10_images = 0usize;
+    let mut clash_cases = 0usize;
 
     for batch_start in (0..total_cases).step_by(batch_size) {
         let count = batch_size.min(total_cases - batch_start);
@@ -798,6 +1052,10 @@ fn differential_fuzz_5000_shared_list_merges_and_crypto() {
         let cases = resp["cases"].as_array().unwrap();
         for case in cases {
             let seed = case["seed"].as_u64().unwrap();
+            let two_way = case["twoWay"].as_bool() == Some(true);
+            if two_way {
+                two_way_count += 1;
+            }
             let (base, device, cloud) = if case["encrypted"].as_bool() == Some(true) {
                 let lid = case["listId"].as_str().unwrap();
                 let (b, _) = decrypt_shared_list(&list_key, lid, case["revB"].as_str().unwrap(), 1, case["ctBase"].as_str().unwrap(), 1).unwrap();
@@ -808,39 +1066,66 @@ fn differential_fuzz_5000_shared_list_merges_and_crypto() {
                 (case["base"].clone(), case["device"].clone(), case["cloud"].clone())
             };
 
-            let rust_res = merge_shared_list(Some(&base), &device, &cloud, now);
+            let rust_res = merge_shared_list(if two_way { None } else { Some(&base) }, &device, &cloud, now);
             let exp = &case["expected"];
-            let r_content = rust_res.content.as_ref().expect("merged shared list content");
-            assert_eq!(
-                canonicalize_json(r_content),
-                canonicalize_json(&exp["content"]),
-                "seed {seed}: shared list merge content diverged"
-            );
+            match (&rust_res.content, exp.get("content")) {
+                (Some(r_content), Some(j_content)) if !j_content.is_null() => {
+                    assert_eq!(
+                        canonicalize_json(r_content),
+                        canonicalize_json(j_content),
+                        "seed {seed}: shared list merge content diverged"
+                    );
+                    if let Some(tasks) = r_content["tasks"].as_array() {
+                        for t in tasks {
+                            if let Some(imgs) = t.get("images").and_then(|v| v.as_array()) {
+                                image_cases += 1;
+                                if imgs.len() == 10 {
+                                    capped_10_images += 1;
+                                }
+                            }
+                        }
+                    }
+                    if case["encrypted"].as_bool() == Some(true) {
+                        let lid = case["listId"].as_str().unwrap();
+                        let rev_m = format!("10000000-0000-4000-b000-{seed:012}");
+                        let ct = encrypt_shared_list(&list_key, lid, &rev_m, 3, 1, r_content).unwrap();
+                        let js_dec = js.call(json!({
+                            "op": "decrypt_shared_list",
+                            "keyB64": list_key_b64,
+                            "row": { "listId": lid, "revision": rev_m, "epoch": 1, "ciphertext": ct },
+                            "epochFloor": 1,
+                        }));
+                        assert_eq!(js_dec["ok"], Value::Bool(true));
+                        assert_eq!(
+                            canonicalize_json(&js_dec["list"]),
+                            canonicalize_json(j_content)
+                        );
+                    }
+                }
+                (None, Some(Value::Null)) | (None, None) => {}
+                (r, j) => panic!("seed {seed}: shared list content presence diverged: Rust={r:?} JS={j:?}"),
+            }
             let exp_clashes = exp.get("clashes").cloned().unwrap_or_else(|| json!([]));
+            if !rust_res.clashes.is_empty() {
+                clash_cases += 1;
+            }
             assert_eq!(
                 canonicalize_json(&serde_json::to_value(&rust_res.clashes).unwrap()),
                 canonicalize_json(&exp_clashes),
                 "seed {seed}: shared list clashes diverged"
             );
-
-            if case["encrypted"].as_bool() == Some(true) {
-                let lid = case["listId"].as_str().unwrap();
-                let rev_m = format!("10000000-0000-4000-b000-{seed:012}");
-                let ct = encrypt_shared_list(&list_key, lid, &rev_m, 3, 1, r_content).unwrap();
-                let js_dec = js.call(json!({
-                    "op": "decrypt_shared_list",
-                    "keyB64": list_key_b64,
-                    "row": { "listId": lid, "revision": rev_m, "epoch": 1, "ciphertext": ct },
-                    "epochFloor": 1,
-                }));
-                assert_eq!(js_dec["ok"], Value::Bool(true));
-                assert_eq!(
-                    canonicalize_json(&js_dec["list"]),
-                    canonicalize_json(&exp["content"])
-                );
-            }
+            let exp_overflow = exp.get("overflow").cloned().unwrap_or_else(|| json!([]));
+            assert_eq!(
+                canonicalize_json(&serde_json::to_value(&rust_res.overflow).unwrap()),
+                canonicalize_json(&exp_overflow),
+                "seed {seed}: shared list overflow diverged"
+            );
         }
     }
+    assert!(
+        two_way_count >= 900 && image_cases > 500 && capped_10_images > 10 && clash_cases > 100,
+        "shared list fuzz coverage: two_way={two_way_count}, images={image_cases}, capped10={capped_10_images}, clashes={clash_cases}"
+    );
 }
 
 #[test]
@@ -849,7 +1134,11 @@ fn differential_transitions_markdown_choices_and_two_way_shared_merge() {
     let owner = "diff-owner";
     let steps = vec![
         (json!({ "type": "category.add", "id": "cat-work", "name": "Work", "icon": "briefcase" }), 1_800_000_000_100i64),
+        (json!({ "type": "category.add", "id": "cat-noicon", "name": "Later" }), 1_800_000_000_150),
+        (json!({ "type": "category.select", "categoryId": "cat-work", "id": "cat-work" }), 1_800_000_000_180),
         (json!({ "type": "list.add", "categoryId": "cat-work", "id": "list-sprint", "name": "Sprint" }), 1_800_000_000_200),
+        (json!({ "type": "list.sort", "categoryId": "cat-work", "listId": "list-sprint", "id": "list-sprint", "sortOrder": "reminder" }), 1_800_000_000_220),
+        (json!({ "type": "list.sort", "categoryId": "cat-work", "listId": "list-sprint", "id": "list-sprint", "sortOrder": "manual" }), 1_800_000_000_250),
         (json!({ "type": "task.add", "categoryId": "cat-work", "listId": "list-sprint", "id": "t1", "title": "Ship it", "details": "Check parity" }), 1_800_000_000_300),
         (json!({ "type": "task.add", "categoryId": "cat-work", "listId": "list-sprint", "id": "n1", "kind": "note", "title": "Notes", "details": "Line 1\nLine 2" }), 1_800_000_000_400),
         (json!({ "type": "task.toggle", "categoryId": "cat-work", "listId": "list-sprint", "taskId": "t1", "id": "t1" }), 1_800_000_000_500),
@@ -857,6 +1146,9 @@ fn differential_transitions_markdown_choices_and_two_way_shared_merge() {
         (json!({ "type": "task.kind", "categoryId": "cat-work", "listId": "list-sprint", "taskId": "n1", "id": "n1", "kind": "task" }), 1_800_000_000_700),
         (json!({ "type": "list.rename", "categoryId": "cat-work", "listId": "list-sprint", "id": "list-sprint", "name": "Sprint 2" }), 1_800_000_000_800),
         (json!({ "type": "category.rename", "categoryId": "cat-work", "id": "cat-work", "name": "Work Items" }), 1_800_000_000_900),
+        (json!({ "type": "task.delete", "categoryId": "cat-work", "listId": "list-sprint", "taskId": "t1", "id": "t1" }), 1_800_000_000_920),
+        (json!({ "type": "category.select", "categoryId": "cat-noicon", "id": "cat-noicon" }), 1_800_000_000_940),
+        (json!({ "type": "undo", "deletedId": "t1" }), 1_800_000_000_960),
     ];
 
     let mut rs_ws = initial_state(Some(owner));
@@ -894,7 +1186,6 @@ fn differential_transitions_markdown_choices_and_two_way_shared_merge() {
     );
 
     // 3-way workspace merge with explicit user choices
-    use noticas_core::workspace_merge::MergeChoice;
     let base = initial_state(Some(owner));
     let dev = noticas_core::model::transition(
         &base,
@@ -1164,4 +1455,469 @@ fn differential_importers_and_image_backups() {
     assert_eq!(rs_read.workspace, ws, "Rust read JS image backup workspace mismatch");
     let rs_img = rs_read.pictures.get(img_id).expect("missing image in Rust backup read");
     assert_eq!(rs_img.as_slice(), img_bytes, "Rust read JS image backup bytes mismatch");
+}
+
+#[test]
+fn differential_shared_list_overflow_shedding_category_reminders_and_search() {
+    let mut js = JsOracle::spawn();
+    let now = 1_800_000_000_000i64;
+
+    // 1. Shared-list near-500-item overflow, byte-cap trash shedding + clash filtering, and 2-way merges
+    let mut sl_cases = Vec::new();
+
+    // Case A: 499-item base, cloud adds 1 (hits 500), device adds 3 new items -> returns cloud + 3 overflow items
+    let crowded_tasks: Vec<Value> = (0..499)
+        .map(|i| json!({ "id": format!("t{i}"), "title": format!("Item {i}"), "details": "", "done": false }))
+        .collect();
+    let crowded_base = read_shared_list(
+        &json!({ "version": 1, "name": "Crowded", "tasks": crowded_tasks, "trash": [] }),
+        now,
+    )
+    .unwrap();
+    let mut c_tasks = crowded_tasks.clone();
+    c_tasks.push(json!({ "id": "cld-500", "title": "Cloud 500", "details": "", "done": false }));
+    let c_list: List = serde_json::from_value(json!({ "id": "l", "name": "Crowded", "tasks": c_tasks })).unwrap();
+    let cloud_500 = stamp_shared_list(Some(&crowded_base), &c_list, &[], now + 10);
+
+    let mut d_tasks = crowded_tasks.clone();
+    for k in 0..3 {
+        d_tasks.push(json!({ "id": format!("dev-extra-{k}"), "title": format!("Extra {k}"), "details": "overflow", "done": false }));
+    }
+    let d_list: List = serde_json::from_value(json!({ "id": "l", "name": "Crowded", "tasks": d_tasks })).unwrap();
+    let dev_overflow = stamp_shared_list(Some(&crowded_base), &d_list, &[], now + 20);
+    sl_cases.push((Some(crowded_base.clone()), dev_overflow.clone(), cloud_500.clone()));
+    // Also 2-way (`base = None`) on the crowded 500 + extra list:
+    // Wait: in 2-way (`base = None`), all 499 items exist in both `device` and `cloud` so `remote.has(id)` is true,
+    // leaving only `dev-extra-0..2` as `overflow`!
+    sl_cases.push((None, dev_overflow, cloud_500.clone()));
+
+    // Case B: 499-item base, device edits an existing item AND adds a new item -> content: None, overflow: []
+    let mut d_edit_tasks = crowded_tasks;
+    d_edit_tasks[0] = json!({ "id": "t0", "title": "Edited t0", "details": "changed", "done": false });
+    d_edit_tasks.push(json!({ "id": "dev-extra-edit", "title": "Extra", "details": "", "done": false }));
+    let d_edit_list: List = serde_json::from_value(json!({ "id": "l", "name": "Crowded", "tasks": d_edit_tasks })).unwrap();
+    let dev_edit_overflow = stamp_shared_list(Some(&crowded_base), &d_edit_list, &[], now + 25);
+    sl_cases.push((Some(crowded_base), dev_edit_overflow, cloud_500));
+
+    // Case C: Byte-cap trash shedding + text clash where oldest trash (including trashed notes) is shed
+    let big = "x".repeat(9_000);
+    let byte_base_tasks: Vec<Value> = (0..38)
+        .map(|i| json!({ "id": format!("b{i}"), "title": format!("Big {i}"), "details": big, "done": false }))
+        .collect();
+    let trashed_notes: Vec<Value> = (0..4)
+        .map(|i| {
+            json!({
+                "kind": "task",
+                "entity": { "id": format!("trashed-note-{i}"), "kind": "note", "title": "", "details": "y".repeat(9_000), "done": false },
+                "index": 0,
+                "deleted": now - 5_000 + (i as i64) * 10
+            })
+        })
+        .collect();
+    let byte_base = read_shared_list(
+        &json!({ "version": 2, "name": "NearByteCap", "tasks": byte_base_tasks, "trash": trashed_notes }),
+        now,
+    )
+    .unwrap();
+    let mut byte_dev_tasks = byte_base_tasks.clone();
+    byte_dev_tasks[0]["details"] = json!(format!("Device clash {}", "d".repeat(9_000)));
+    let byte_dev_list: List = serde_json::from_value(json!({ "id": "l", "name": "NearByteCap", "tasks": byte_dev_tasks })).unwrap();
+    let byte_dev = stamp_shared_list(
+        Some(&byte_base),
+        &byte_dev_list,
+        &serde_json::from_value::<Vec<noticas_core::model::TrashEntry>>(byte_base["trash"].clone()).unwrap(),
+        now + 10,
+    );
+    let mut byte_cld_tasks = byte_base_tasks;
+    byte_cld_tasks[0]["details"] = json!(format!("Cloud clash {}", "c".repeat(9_000)));
+    let byte_cld_list: List = serde_json::from_value(json!({ "id": "l", "name": "NearByteCap", "tasks": byte_cld_tasks })).unwrap();
+    let byte_cld = stamp_shared_list(
+        Some(&byte_base),
+        &byte_cld_list,
+        &serde_json::from_value::<Vec<noticas_core::model::TrashEntry>>(byte_base["trash"].clone()).unwrap(),
+        now + 20,
+    );
+    sl_cases.push((Some(byte_base), byte_dev, byte_cld));
+
+    let js_sl_req: Vec<Value> = sl_cases
+        .iter()
+        .map(|(b, d, c)| json!({ "base": b, "device": d, "cloud": c, "nowMs": now + 100 }))
+        .collect();
+    let js_sl_res = js.call(json!({ "op": "merge_shared_list_batch", "cases": js_sl_req }));
+    let js_sl_arr = js_sl_res["results"].as_array().unwrap();
+    let mut saw_overflow = false;
+    let mut saw_none = false;
+    for (idx, ((b, d, c), j_exp)) in sl_cases.iter().zip(js_sl_arr.iter()).enumerate() {
+        let r_out = merge_shared_list(b.as_ref(), d, c, now + 100);
+        match (&r_out.content, j_exp.get("content")) {
+            (Some(rc), Some(jc)) if !jc.is_null() => {
+                assert_eq!(canonicalize_json(rc), canonicalize_json(jc), "sl_case {idx} content mismatch");
+            }
+            (None, Some(Value::Null)) | (None, None) => {
+                saw_none = true;
+            }
+            (r, j) => panic!("sl_case {idx} content presence mismatch: {r:?} vs {j:?}"),
+        }
+        if !r_out.overflow.is_empty() {
+            saw_overflow = true;
+        }
+        assert_eq!(
+            canonicalize_json(&serde_json::to_value(&r_out.overflow).unwrap()),
+            canonicalize_json(&j_exp.get("overflow").cloned().unwrap_or_else(|| json!([]))),
+            "sl_case {idx} overflow mismatch"
+        );
+        assert_eq!(
+            canonicalize_json(&serde_json::to_value(&r_out.clashes).unwrap()),
+            canonicalize_json(&j_exp.get("clashes").cloned().unwrap_or_else(|| json!([]))),
+            "sl_case {idx} clashes mismatch"
+        );
+    }
+    assert!(saw_overflow && saw_none);
+
+    // 2. read_shared_category parity across non-objects, malformed keys, >3 epochs, duplicate UUIDs, long UTF-16 names, version > 1
+    let valid_k1 = "A".repeat(43);
+    let valid_k2 = "b".repeat(43);
+    let valid_k3 = "9".repeat(43);
+    let valid_k4 = "-".repeat(43);
+    let valid_k5 = "_".repeat(43);
+    let u1 = "11111111-1111-4111-8111-111111111111";
+    let u2 = "22222222-2222-4222-8222-222222222222";
+    let u3 = "33333333-3333-4333-8333-333333333333";
+
+    let mut over_30_lists = Vec::new();
+    for i in 0..35 {
+        over_30_lists.push(json!({
+            "id": format!("00000000-0000-4000-8000-{i:012}"),
+            "at": i * 10,
+            "keys": { "1": valid_k1 }
+        }));
+    }
+
+    let sc_inputs = vec![
+        Value::Null,
+        json!(42),
+        json!("not-an-object"),
+        json!([1, 2, 3]),
+        json!({}),
+        json!({ "version": 2, "name": "Newer" }),
+        json!({ "version": 99, "name": "Future" }),
+        json!({ "version": 0, "name": "   ", "icon": "x".repeat(65), "at": { "name": -5, "icon": "bad" } }),
+        // >3 epochs + malformed epochs/keys + duplicate live/deleted UUIDs + uppercase UUID
+        json!({
+            "version": 1,
+            "name": "Team Category",
+            "icon": "briefcase",
+            "at": { "name": 12345, "icon": 0, "extra": 999 },
+            "extraTop": true,
+            "lists": [
+                {
+                    "id": u1,
+                    "at": 500,
+                    "keys": {
+                        "0": valid_k1,
+                        "-1": valid_k1,
+                        "10000000000": valid_k1,
+                        "abc": valid_k1,
+                        "1": valid_k1,
+                        "2": valid_k2,
+                        "10": valid_k3,
+                        "5": valid_k4,
+                        "99": valid_k5,
+                        "3": "short",
+                        "4": "+".repeat(43),
+                        "6": 12345
+                    }
+                },
+                { "id": u1, "at": 999, "keys": { "1": valid_k2 } },
+                { "id": "11111111-1111-4111-8111-11111111111A", "at": 10, "keys": {} },
+                { "id": u2, "at": -10, "keys": "not-obj" }
+            ],
+            "deleted": [
+                { "id": u1, "at": 2000, "keys": { "1": valid_k1 } },
+                { "id": u3, "at": 700, "keys": { "7": valid_k1 } },
+                { "id": u3, "at": 800, "keys": { "8": valid_k2 } }
+            ]
+        }),
+        // Long UTF-16 names: >400 ASCII, astral emoji straddling index 399..401, ZWJ family emoji straddling 395..406, NFD accents
+        json!({ "version": 1, "name": "a".repeat(450) }),
+        json!({ "version": 1, "name": format!("{}🚀trailing", "a".repeat(399)) }),
+        json!({ "version": 1, "name": format!("{}👨‍👩‍👧‍👦trailing", "a".repeat(395)) }),
+        json!({ "version": 1, "name": "e\u{0301}".repeat(250) }),
+        json!({ "version": 1, "name": "Many lists", "lists": over_30_lists, "deleted": over_30_lists }),
+    ];
+
+    let js_sc_res = js.call(json!({ "op": "read_shared_category_batch", "inputs": sc_inputs }));
+    let js_sc_arr = js_sc_res["results"].as_array().unwrap();
+    for (idx, (inp, j_res)) in sc_inputs.iter().zip(js_sc_arr.iter()).enumerate() {
+        match read_shared_category(inp) {
+            Ok(r_val) => {
+                assert_eq!(j_res["ok"], Value::Bool(true), "sc case {idx} ({inp}): Rust Ok, JS {j_res}");
+                assert_eq!(
+                    canonicalize_json(&r_val),
+                    canonicalize_json(&j_res["content"]),
+                    "sc case {idx} ({inp}) diverged"
+                );
+            }
+            Err(e) => {
+                assert_eq!(j_res["ok"], Value::Bool(false), "sc case {idx} ({inp}): Rust Err({e}), JS {j_res}");
+                assert_eq!(
+                    j_res["errorMessage"].as_str(),
+                    Some("This shared category was saved by a newer Noticas.")
+                );
+            }
+        }
+    }
+
+    // 3. planned_reminders + seal_reminder vs JS pendingReminders / reminderSchedule + WebCrypto decryption
+    let ws_key = new_workspace_key();
+    let ws_key_b64 = base64url(&*ws_key);
+    let owner = "11111111-1111-4111-8111-111111111111";
+    let sched_now = noticas_core::reminders::ymd_hm_to_epoch_ms(2026, 11, 20, 12, 0);
+    let fake_img = ImageRef {
+        id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee".to_string(),
+        key: ws_key_b64.clone(),
+        width: 100,
+        height: 100,
+    };
+    let rem_ws = Workspace {
+        version: 11,
+        selected_id: Some("cat-active".to_string()),
+        haptics: true,
+        categories: vec![
+            Category {
+                id: "cat-active".to_string(),
+                name: "Active".to_string(),
+                lists: vec![
+                    List {
+                        id: "list-active".to_string(),
+                        name: "Inbox".to_string(),
+                        tasks: vec![
+                            Item {
+                                id: "due-soon".to_string(),
+                                title: "Call dentist".to_string(),
+                                details: "Bring insurance card".to_string(),
+                                reminder: Some(serde_json::from_value(json!({ "date": "2026-11-21", "time": "09:30" })).unwrap()),
+                                ..Default::default()
+                            },
+                            Item {
+                                id: "default-time".to_string(),
+                                title: "🦊".repeat(150),
+                                details: "é".repeat(200),
+                                reminder: Some(serde_json::from_value(json!({ "date": "2026-11-22" })).unwrap()),
+                                ..Default::default()
+                            },
+                            Item {
+                                id: "untitled-note".to_string(),
+                                kind: Some("note".to_string()),
+                                title: String::new(),
+                                details: "First note line\nSecond note line\nThird line".to_string(),
+                                created: Some(1000),
+                                edited: Some(1000),
+                                reminder: Some(serde_json::from_value(json!({ "date": "2026-11-21", "time": "09:30" })).unwrap()),
+                                ..Default::default()
+                            },
+                            Item {
+                                id: "image-only-note".to_string(),
+                                kind: Some("note".to_string()),
+                                title: String::new(),
+                                details: String::new(),
+                                images: Some(vec![fake_img]),
+                                created: Some(1000),
+                                edited: Some(1000),
+                                reminder: Some(serde_json::from_value(json!({ "date": "2026-11-23", "time": "18:00" })).unwrap()),
+                                ..Default::default()
+                            },
+                            Item {
+                                id: "past-task".to_string(),
+                                title: "Already due".to_string(),
+                                reminder: Some(serde_json::from_value(json!({ "date": "2026-11-20", "time": "12:00" })).unwrap()),
+                                ..Default::default()
+                            },
+                            Item {
+                                id: "done-task".to_string(),
+                                title: "Completed".to_string(),
+                                done: true,
+                                completed_order: Some(1),
+                                reminder: Some(serde_json::from_value(json!({ "date": "2026-11-25", "time": "10:00" })).unwrap()),
+                                ..Default::default()
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                    List {
+                        id: "list-archived".to_string(),
+                        name: "Archived List".to_string(),
+                        archived_at: Some(1000),
+                        tasks: vec![Item {
+                            id: "in-archived-list".to_string(),
+                            title: "Hidden".to_string(),
+                            reminder: Some(serde_json::from_value(json!({ "date": "2026-11-25", "time": "10:00" })).unwrap()),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            Category {
+                id: "cat-archived".to_string(),
+                name: "Archived Cat".to_string(),
+                archived_at: Some(1000),
+                lists: vec![List {
+                    id: "list-in-arch-cat".to_string(),
+                    name: "Inside".to_string(),
+                    tasks: vec![Item {
+                        id: "in-archived-cat".to_string(),
+                        title: "Hidden 2".to_string(),
+                        reminder: Some(serde_json::from_value(json!({ "date": "2026-11-25", "time": "10:00" })).unwrap()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+        trash: Vec::new(),
+        ..Default::default()
+    };
+    assert!(noticas_core::model::validate_state(&rem_ws));
+
+    let rust_planned = planned_reminders(&rem_ws, sched_now, reminder_moment_ms);
+    assert_eq!(rust_planned.len(), 4);
+    let rust_sealed: Vec<Value> = rust_planned
+        .iter()
+        .map(|p| {
+            let sealed = seal_reminder(&ws_key, owner, &p.id, p.due, &p.payload).unwrap();
+            json!({ "id": p.id, "due": p.due, "payload": sealed })
+        })
+        .collect();
+
+    let js_rem = js.call(json!({
+        "op": "reminder_schedule_parity",
+        "workspace": rem_ws,
+        "wsKeyB64": ws_key_b64,
+        "owner": owner,
+        "nowMs": sched_now,
+        "rustSealed": rust_sealed,
+    }));
+    assert_eq!(
+        canonicalize_json(&js_rem["rustOpened"]),
+        canonicalize_json(&js_rem["jsOpened"]),
+        "planned_reminders + seal_reminder diverged from JS reminderSchedule"
+    );
+
+    // 4. search_tasks excerpt & excerpt_matches parity with NFD/NFC accents and astral emojis
+    let search_ws = Workspace {
+        version: 8,
+        selected_id: Some("sc-1".to_string()),
+        haptics: true,
+        categories: vec![Category {
+            id: "sc-1".to_string(),
+            name: "Search".to_string(),
+            lists: vec![List {
+                id: "sl-1".to_string(),
+                name: "Corpus".to_string(),
+                tasks: vec![
+                    // NFD accents in title & details
+                    Item {
+                        id: "nfd-cafe".to_string(),
+                        title: "Visiter le cafe\u{0301} re\u{0301}tro".to_string(),
+                        details: format!(
+                            "{} avant le re\u{0301}sume\u{0301} na\u{00EF}f et apre\u{0300}s {}",
+                            "intro ".repeat(8),
+                            "fin ".repeat(45)
+                        ),
+                        ..Default::default()
+                    },
+                    // Astral emojis right around start (matchStart - 16) and end (start + 160), no spaces in emoji run!
+                    Item {
+                        id: "emoji-window".to_string(),
+                        title: "Rocket launch 🚀 plan".to_string(),
+                        details: format!(
+                            "{}targetword{}🚀trailing",
+                            "🚀".repeat(12), // 24 UTF-16 code units before targetword -> matchStart=24, start=24-16=8 (even) or odd!
+                            "x".repeat(149)  // puts 🚀 right across index start + 160!
+                        ),
+                        ..Default::default()
+                    },
+                    // Odd UTF-16 offset before astral emoji run so start = matchStart - 16 lands ON a low surrogate (0xDC00..0xDFFF)!
+                    Item {
+                        id: "emoji-odd-surrogate".to_string(),
+                        title: "Surrogate boundary".to_string(),
+                        details: format!(
+                            "a{}needle{}🦊end",
+                            "🚀".repeat(12), // 1 + 24 = 25 -> matchStart = 25, 25 - 16 = 9 (LOW surrogate of 4th 🚀 at 7..9!)
+                            "b".repeat(153)  // puts 🦊 across end = start + 160!
+                        ),
+                        ..Default::default()
+                    },
+                    // Title-only match with astral emoji straddling UTF-16 index 159..161 in details!
+                    Item {
+                        id: "title-only-emoji-160".to_string(),
+                        title: "UniqueTitleHit".to_string(),
+                        details: format!("{}🚀{}", "z".repeat(159), "w".repeat(30)),
+                        ..Default::default()
+                    },
+                    // ZWJ family emojis + multi-word out-of-order search
+                    Item {
+                        id: "zwj-multi".to_string(),
+                        kind: Some("note".to_string()),
+                        title: "👨‍👩‍👧‍👦 Family reunion Crème Brûlée".to_string(),
+                        details: "Bring crème brûlée 🇺🇸 and 🚀 fireworks for the family reunion!".to_string(),
+                        created: Some(1000),
+                        edited: Some(1000),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        trash: Vec::new(),
+        ..Default::default()
+    };
+    assert!(noticas_core::model::validate_state(&search_ws));
+
+    let search_queries = vec![
+        "café",
+        "cafe\u{0301}",
+        "résumé",
+        "re\u{0301}sume\u{0301} naif",
+        "naif retro",
+        "targetword",
+        "needle",
+        "UniqueTitleHit",
+        "🚀",
+        "creme brulee",
+        "fireworks family",
+        "🇺🇸 🚀",
+    ];
+    let js_search = js.call(json!({
+        "op": "search_tasks_batch",
+        "workspace": search_ws,
+        "queries": search_queries,
+    }));
+    let js_search_arr = js_search["results"].as_array().unwrap();
+    for (q, j_hits_val) in search_queries.iter().zip(js_search_arr.iter()) {
+        let r_hits = search_tasks(&search_ws, q);
+        let j_hits = j_hits_val.as_array().unwrap();
+        assert_eq!(
+            r_hits.len(),
+            j_hits.len(),
+            "query {q:?}: hit count mismatch: Rust={} JS={}",
+            r_hits.len(),
+            j_hits.len()
+        );
+        for (rh, jh) in r_hits.iter().zip(j_hits.iter()) {
+            assert_eq!(rh.category_id, jh["categoryId"].as_str().unwrap(), "query {q:?}");
+            assert_eq!(rh.list_id, jh["listId"].as_str().unwrap(), "query {q:?}");
+            assert_eq!(rh.task_id, jh["taskId"].as_str().unwrap(), "query {q:?}");
+            assert_eq!(rh.title, jh["title"].as_str().unwrap(), "query {q:?}");
+            assert_eq!(rh.excerpt, jh["excerpt"].as_str().unwrap(), "query {q:?} excerpt diverged on task {}", rh.task_id);
+            let r_tm: Vec<Value> = rh.title_matches.iter().map(|&(s, e)| json!([s, e])).collect();
+            assert_eq!(Value::Array(r_tm), jh["titleMatches"], "query {q:?} titleMatches diverged on task {}", rh.task_id);
+            let r_em: Vec<Value> = rh.excerpt_matches.iter().map(|&(s, e)| json!([s, e])).collect();
+            assert_eq!(Value::Array(r_em), jh["excerptMatches"], "query {q:?} excerptMatches diverged on task {}", rh.task_id);
+        }
+    }
 }

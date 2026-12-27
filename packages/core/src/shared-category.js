@@ -22,7 +22,22 @@ const MAX_NAME = 400;
 const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 const keyPattern = /^[\w-]{43}$/;
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const time = value => Number.isFinite(value) && value >= 0 ? value : 0;
+const time = value => Number.isFinite(value) && value >= 0 ? (value === 0 ? 0 : value) : 0;
+const nameSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+
+function cutName(text, limit) {
+  if (text.length <= limit) return text;
+  if (nameSegmenter) {
+    let end = 0;
+    for (const { index, segment } of nameSegmenter.segment(text)) {
+      if (index + segment.length > limit) break;
+      end = index + segment.length;
+    }
+    if (end > 0) return text.slice(0, end);
+  }
+  const code = text.charCodeAt(limit - 1);
+  return text.slice(0, code >= 0xD800 && code <= 0xDBFF ? limit - 1 : limit);
+}
 
 export const SHARED_CATEGORY_VERSION = 1;
 
@@ -58,7 +73,7 @@ export function readSharedCategory(value) {
   const at = isObject(content.at) ? content.at : {};
   return {
     version: SHARED_CATEGORY_VERSION,
-    name: typeof content.name === 'string' && content.name.trim() ? content.name.slice(0, MAX_NAME) : 'Shared category',
+    name: typeof content.name === 'string' && content.name.trim() ? cutName(content.name, MAX_NAME) : 'Shared category',
     icon: typeof content.icon === 'string' && content.icon.length <= 64 ? content.icon : null,
     at: { name: time(at.name), icon: time(at.icon) },
     lists: readEntries(content.lists, MAX_LISTS, seen),

@@ -107,7 +107,8 @@ impl Namer {
         } else {
             extensions
         };
-        for n in 1usize.. {
+        let mut n = 1usize;
+        loop {
             let candidate = if n == 1 {
                 name.to_string()
             } else {
@@ -123,8 +124,8 @@ impl Namer {
                 }
                 return candidate;
             }
+            n += 1;
         }
-        unreachable!()
     }
 }
 

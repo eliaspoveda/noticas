@@ -1,6 +1,11 @@
+pub mod board;
+pub mod search;
+pub mod starter;
+pub mod text;
 pub mod transition;
 pub mod types;
 pub mod validation;
+pub mod version;
 
 pub use transition::*;
 pub use types::*;

@@ -200,6 +200,14 @@ fn validate_list_header(list: &List) -> bool {
     if list.extra.contains_key("kind") {
         return false;
     }
+    let item_count = if is_shared_list(list) {
+        list.tasks.len()
+    } else {
+        list.tasks.iter().filter(|t| !t.done).count()
+    };
+    if item_count > LIST_ITEM_LIMIT {
+        return false;
+    }
     if let Some(ref s) = list.sort_order {
         if !matches!(s.as_str(), "manual" | "name" | "reminder") {
             return false;
@@ -359,6 +367,25 @@ pub fn validate_state(workspace: &Workspace) -> bool {
     }
     if workspace.categories.len() > CATEGORY_LIMIT {
         return false;
+    }
+    if let Some(updated_at) = workspace.extra.get("updatedAt") {
+        if !updated_at
+            .as_i64()
+            .is_some_and(|at| (1..=9_007_199_254_740_991).contains(&at))
+        {
+            return false;
+        }
+    }
+    let mut personal_open = 0usize;
+    for cat in &workspace.categories {
+        for list in &cat.lists {
+            if !is_shared_list(list) {
+                personal_open += list.tasks.iter().filter(|t| !t.done).count();
+                if personal_open > TOTAL_ITEM_LIMIT {
+                    return false;
+                }
+            }
+        }
     }
     let id_count: usize = workspace
         .categories

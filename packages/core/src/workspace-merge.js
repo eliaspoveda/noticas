@@ -38,6 +38,22 @@ const withoutNext = reminder => {
   return rest;
 };
 const fieldNames = { name: 'Name', kind: 'Kind', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon', images: 'Images' };
+const canonicalFields = [
+  'name', 'icon', 'sortOrder', 'archivedAt', 'kind', 'title', 'details', 'done', 'completedOrder',
+  'parentId', 'reminder', 'images', 'created', 'edited', 'sharedId', 'shared', 'reminders',
+  'sharedCategoryId', 'sharedCategory', 'sharing', 'unavailable',
+];
+const fieldRank = new Map(canonicalFields.map((f, i) => [f, i]));
+function sortFieldKeys(keys) {
+  return [...keys].sort((a, b) => {
+    const ra = fieldRank.get(a);
+    const rb = fieldRank.get(b);
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
 const describeKind = kind => kind === 'note' ? 'Note' : 'Task';
 const describeImages = images => !images?.length ? 'No images' : images.length === 1 ? '1 image' : `${images.length} images`;
 const describeReminder = reminder => !reminder ? 'No reminder'
@@ -446,9 +462,9 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
       const title = name(fromDevice.item);
       const parent = value(`parent:${id}`, title, fieldNames.parent, before?.parent, fromDevice.parent, fromCloud.parent,
         parentId => name(local.records.get(parentId)?.item ?? remote.records.get(parentId)?.item ?? { name: 'Workspace' }));
-      const keys = new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]);
+      const keys = sortFieldKeys(new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]));
       const pointer = isPointer(fromDevice) || isPointer(fromCloud);
-      const fields = Object.fromEntries([...keys].map(field => [field, stamps.has(field)
+      const fields = Object.fromEntries(keys.map(field => [field, stamps.has(field)
         ? mergeStamp(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         : pointer ? ((fromDevice.kind === 'category' ? categoryPointerFields : pointerFields)[field] ?? settle)(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         // The note that a list's shared list is being made, or still has to be deleted, is not the person's

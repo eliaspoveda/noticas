@@ -334,8 +334,7 @@ fn derive_ecdh_wrapping_key(
     let shared = diffie_hellman(private_key.to_nonzero_scalar(), peer_public.as_affine());
     let hk = Hkdf::<Sha256>::new(Some(&[0u8; 32]), shared.raw_secret_bytes());
     let mut out = Zeroizing::new([0u8; 32]);
-    hk.expand(context.as_bytes(), &mut *out)
-        .expect("HKDF expand 32 bytes");
+    let _ = hk.expand(context.as_bytes(), &mut *out);
     out
 }
 

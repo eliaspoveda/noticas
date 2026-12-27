@@ -7,6 +7,21 @@ members = [
     "crates/noticas-android",
 ]
 
+[workspace.package]
+version = "1.18.13"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+base64 = "0.22"
+libc = "0.2"
+noticas-core = { path = "crates/noticas-core" }
+noticas-remote = { path = "crates/noticas-remote" }
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "ecdsa", "pkcs8"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+zeroize = { version = "1.8", features = ["derive"] }
+
 [profile.release]
 opt-level = "s"
 lto = "fat"

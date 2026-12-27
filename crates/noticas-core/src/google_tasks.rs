@@ -721,7 +721,8 @@ pub fn import_google_tasks(
     loop {
         let mut taken = base_taken.clone();
         let mut next_category_name = || -> String {
-            for n in 1usize.. {
+            let mut n = 1usize;
+            loop {
                 let name = if n == 1 {
                     GOOGLE_TASKS_CATEGORY.to_string()
                 } else {
@@ -732,8 +733,8 @@ pub fn import_google_tasks(
                     taken.insert(key);
                     return name;
                 }
+                n += 1;
             }
-            unreachable!()
         };
 
         let categories: Vec<Category> = (0..category_count)

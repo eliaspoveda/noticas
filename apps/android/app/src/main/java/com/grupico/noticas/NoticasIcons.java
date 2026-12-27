@@ -29,13 +29,13 @@ public final class NoticasIcons {
 
     /** All 71 category icons in exact picker order from `packages/board/src/text.js`. */
     public static final String[] CATEGORY_ICONS = {
-            "home", "briefcase", "cart", "book", "idea", "star", "heart", "smile", "baby", "suitcase", "car", "train",
-            "dumbbell", "food", "coffee", "cake", "music", "headphones", "camera", "film", "game", "puzzle", "gift",
-            "balloon", "money", "school", "code", "palette", "scissors", "leaf", "flower", "tree", "paw", "wrench",
-            "broom", "shirt", "bed", "box", "calendar", "health", "flag", "trophy", "rocket", "mail", "plane", "map",
-            "globe", "mountain", "tent", "umbrella", "anchor", "bike", "ball", "pill", "phone", "chat", "tag",
-            "chart", "target", "clipboard", "pencil", "lock", "key", "shield", "cloud", "bolt", "flame", "clock",
-            "sun", "moon", "folder"
+            "folder", "home", "briefcase", "cart", "book", "idea", "star", "heart", "smile", "baby", "suitcase", "car",
+            "train", "dumbbell", "food", "coffee", "cake", "music", "headphones", "camera", "film", "game", "puzzle",
+            "gift", "balloon", "money", "school", "code", "palette", "scissors", "leaf", "flower", "tree", "paw",
+            "wrench", "broom", "shirt", "bed", "box", "calendar", "health", "flag", "trophy", "rocket", "mail",
+            "plane", "map", "globe", "mountain", "tent", "umbrella", "anchor", "bike", "ball", "pill", "phone",
+            "chat", "tag", "chart", "target", "clipboard", "pencil", "lock", "key", "shield", "cloud", "bolt",
+            "flame", "clock", "sun", "moon"
     };
 
     private static final Set<String> CATEGORY_ICON_SET =

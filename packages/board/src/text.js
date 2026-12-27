@@ -25,7 +25,7 @@ export const copy = {
   noArchivedCategories: 'Nothing archived.',
   categoryArchivedTitle: 'Archived', categoryArchivedBanner: 'Reminders here won’t go off until you unarchive it.',
   categoryIcons: {
-    home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',
+    folder: 'Folder', home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',
     heart: 'Heart', smile: 'Smiling face', baby: 'Baby', suitcase: 'Suitcase', car: 'Car', train: 'Train',
     dumbbell: 'Dumbbell', food: 'Fork and knife', coffee: 'Coffee cup', cake: 'Cake', music: 'Music note',
     headphones: 'Headphones', camera: 'Camera', film: 'Film', game: 'Game controller', puzzle: 'Puzzle piece',
@@ -36,7 +36,7 @@ export const copy = {
     mountain: 'Mountain', tent: 'Tent', umbrella: 'Umbrella', anchor: 'Anchor', bike: 'Bicycle', ball: 'Ball',
     pill: 'Pill', phone: 'Phone', chat: 'Speech bubble', tag: 'Price tag', chart: 'Bar chart', target: 'Target',
     clipboard: 'Clipboard', pencil: 'Pencil', lock: 'Padlock', key: 'Key', shield: 'Shield', cloud: 'Cloud',
-    bolt: 'Lightning bolt', flame: 'Flame', clock: 'Clock', sun: 'Sun', moon: 'Moon', folder: 'Folder',
+    bolt: 'Lightning bolt', flame: 'Flame', clock: 'Clock', sun: 'Sun', moon: 'Moon',
   },
   // Words in a category's name that suggest its icon, until one is picked. A word matches when it starts with one of
   // these, so "groceries" matches "grocer".

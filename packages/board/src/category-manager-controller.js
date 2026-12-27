@@ -399,10 +399,10 @@ export function createCategoryManagerController(deps) {
     const label = t.categoryIcons[selected] ?? selected;
     return `<button type="button" class="category-icon-trigger" data-icon="${e(selected)}"
       aria-haspopup="dialog" aria-expanded="false" aria-label="${e(`${t.categoryIcon}: ${label}`)}"
-      data-tooltip="${e(t.categoryIcon)}">${icon(selected)}</button>`;
+      data-tooltip="${e(t.categoryIcon)}"><span class="category-icon-trigger-glyph">${icon(selected)}</span><span class="category-icon-trigger-caret" aria-hidden="true">${icon('chevron-down')}</span></button>`;
   }
 
-  function createCategoryIconPicker(trigger, { initial, follows }) {
+  function createCategoryIconPicker(trigger, { initial, follows, onChange = null, returnFocus = null }) {
     let selected = initial;
     let panel = null;
     let backdrop = null;
@@ -411,8 +411,11 @@ export function createCategoryManagerController(deps) {
     function updateTrigger(name) {
       selected = name;
       trigger.dataset.icon = name;
-      trigger.innerHTML = icon(name);
+      const glyph = trigger.querySelector('.category-icon-trigger-glyph');
+      if (glyph) glyph.innerHTML = icon(name);
+      else trigger.innerHTML = icon(name);
       trigger.setAttribute('aria-label', `${t.categoryIcon}: ${t.categoryIcons[name] ?? name}`);
+      onChange?.(name);
     }
 
     function close({ restoreFocus = false } = {}) {
@@ -425,7 +428,8 @@ export function createCategoryManagerController(deps) {
       backdrop = null;
       panel = null;
       trigger.setAttribute('aria-expanded', 'false');
-      if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+      const focusTarget = returnFocus || trigger;
+      if (restoreFocus && focusTarget.isConnected) focusTarget.focus({ preventScroll: true });
     }
 
     function open() {
@@ -527,6 +531,7 @@ export function createCategoryManagerController(deps) {
         visible[next].focus();
       });
 
+      menu.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
       menu.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -550,7 +555,7 @@ export function createCategoryManagerController(deps) {
         anchor: trigger,
         menu,
         align: 'left',
-        heightCap: 340,
+        heightCap: 480,
         animate: !mobileSheet && !reduce.matches,
         onClose: () => close({ restoreFocus: true }),
       }));
@@ -562,7 +567,6 @@ export function createCategoryManagerController(deps) {
         menu.style.height = `${menu.offsetHeight}px`;
         searchInput.focus({ preventScroll: true });
       }
-      options.find(option => option.dataset.icon === selected)?.scrollIntoView({ block: 'nearest' });
     }
 
     trigger.addEventListener('click', open);
@@ -578,17 +582,91 @@ export function createCategoryManagerController(deps) {
   }
 
   function categoryNameDialog(id = null, returnTo = null) {
+    store.activeInlineEdit?.();
     const settings = getSettingsController();
     const trigger = store.menu?.trigger || returnTo;
     const entity = store.state.categories.find(c => c.id === id);
     const original = entity?.name || '';
     const initialIcon = entity ? categoryIcon(entity) : suggestCategoryIcon('');
     const heading = entity ? t.renameCategory : t.newCategory;
-    const positioning = categoryDialogPosition.prepareEditor();
+    const mobileSheet = compactCategories();
+
+    function commitCategory(name, chosenIcon, close) {
+      const message = !entity ? p.created(name) : name !== entity.name ? p.renamed(name) : p.iconChanged(name);
+      if (!dispatch({ type: entity ? 'category.rename' : 'category.add', name, icon: chosenIcon, categoryId: id }, { message })) return;
+      if (!entity) {
+        animateCategoryArrival(store.state.selectedId);
+        playSound('categoryAdd');
+        settleCategoryAddButtons();
+      }
+      close();
+      if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
+      else focusCategory(entity?.id ?? store.state.selectedId, { quietly: !entity });
+    }
+
+    if (mobileSheet) {
+      settings.openDialog(`<form class="new-list-page category-name-sheet">
+        <header class="new-list-header">
+          <h2 id="dialog-title" class="new-list-heading">${e(heading)}</h2>
+        </header>
+        <div class="new-list-body">
+          <div class="category-name-row">
+            ${categoryIconTriggerHTML(initialIcon)}
+            <label class="sr-only" for="category-title">${t.categoryName}</label>
+            <input id="category-title" type="text" maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
+              placeholder="${e(t.categoryName)}" required autofocus
+              autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
+          </div>
+          ${workspaceLimitHTML}
+        </div>
+        <footer class="new-list-footer">
+          <button class="fullscreen-primary-action" type="submit" disabled>${entity ? t.saveTask : t.create}</button>
+        </footer>
+      </form>`, returnTo);
+      if (trigger?.matches?.('#desktop-category-add') || (trigger && categoryManager.contains(trigger))) {
+        dialog.dataset.categoryTrigger = 'picker';
+      }
+      const form = dialog.querySelector('form');
+      const input = form.querySelector('#category-title');
+      const submit = form.querySelector('[type="submit"]');
+      if (entity) input.setSelectionRange(input.value.length, input.value.length);
+      const syncSubmit = () => {
+        const value = input.value.trim();
+        const changed = !entity || value !== original || iconPicker.value() !== initialIcon;
+        submit.disabled = !value || !changed;
+      };
+      const iconPicker = createCategoryIconPicker(form.querySelector('.category-icon-trigger'), {
+        initial: initialIcon,
+        follows: !entity || !hasOwnCategoryIcon(entity),
+        onChange: () => syncSubmit(),
+        returnFocus: input,
+      });
+      syncSubmit();
+      const swipeEvents = new AbortController();
+      attachSheetSwipe(dialog, dialog, { signal: swipeEvents.signal, dismiss: () => settings.dismissDialog() });
+      dialog.addEventListener('close', () => swipeEvents.abort(), { once: true });
+      settings.setDialogDirty(() => (entity
+        ? input.value.trim() !== original || iconPicker.value() !== initialIcon
+        : Boolean(input.value.trim())));
+      input.addEventListener('input', () => {
+        input.setCustomValidity('');
+        iconPicker.suggest(input.value);
+        syncSubmit();
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const name = input.value.trim();
+        if (!name) return;
+        const chosenIcon = iconPicker.value();
+        if (entity && name === original && chosenIcon === initialIcon) { settings.dismissDialog(true); return; }
+        commitCategory(name, chosenIcon, () => settings.dismissDialog(true));
+      });
+      return;
+    }
+
     const field = `<div class="category-name-row">
       ${categoryIconTriggerHTML(initialIcon)}
       <input id="category-title" class="dialog-field" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
-        ${positioning ? 'data-category-name-editor' : ''}
         autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
     </div>
     ${workspaceLimitHTML}`;
@@ -603,36 +681,13 @@ export function createCategoryManagerController(deps) {
       initial: initialIcon,
       follows: !entity || !hasOwnCategoryIcon(entity),
     });
-    positioning?.track(input);
-    input.focus({ preventScroll: Boolean(positioning) });
+    input.focus();
     input.select();
     if (!entity) settings.setDialogDirty(() => input.value !== original);
     dialog.querySelector('form').onsubmit = event => {
       event.preventDefault();
       if (!input.value.trim()) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
-      const name = input.value.trim();
-      const chosenIcon = iconPicker.value();
-      const message = !entity ? p.created(name) : name !== entity.name ? p.renamed(name) : p.iconChanged(name);
-      if (!dispatch({ type: entity ? 'category.rename' : 'category.add', name, icon: chosenIcon, categoryId: id }, { message })) return;
-      if (!entity && positioning) {
-        const slot = app.querySelector('#board .empty-list-slot');
-        if (slot) slot.hidden = true;
-        positioning.afterKeyboardCloses(() => {
-          if (slot) {
-            slot.hidden = false;
-            animateArrival(slot, { delay: 120, inert: true });
-          }
-          playSound('categoryAdd', 120);
-          pulseNewCategory(store.state.selectedId, 120);
-        });
-      } else if (!entity) {
-        animateCategoryArrival(store.state.selectedId);
-        playSound('categoryAdd');
-      }
-      if (!entity) settleCategoryAddButtons();
-      settings.closeDialog(true);
-      if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
-      else focusCategory(entity?.id ?? store.state.selectedId, { quietly: !entity });
+      commitCategory(input.value.trim(), iconPicker.value(), () => settings.closeDialog(true));
     };
     input.oninput = () => {
       input.setCustomValidity('');

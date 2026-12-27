@@ -67,7 +67,7 @@ test('the people icon, which looks like the shared mark, is no longer offered, a
   assert.equal(suggestCategoryIcon('Friends'), 'smile');
 });
 
-test('every icon is offered once, with folder, the fallback, last', () => {
+test('every icon is offered once, with folder, the fallback, first', () => {
   assert.equal(new Set(CATEGORY_ICONS).size, CATEGORY_ICONS.length);
-  assert.equal(CATEGORY_ICONS.at(-1), DEFAULT_CATEGORY_ICON);
+  assert.equal(CATEGORY_ICONS[0], DEFAULT_CATEGORY_ICON);
 });

@@ -1295,15 +1295,28 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 /* Phones switch categories from a bar of icons along the bottom, in reach of the thumb. The open category's name is
    the screen's title above, beside Search and the account button, and More at the bar's end adds and manages them. */
 .category-bar { display:none }
+dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,140px) auto }
 .category-name-row { display:flex; align-items:center; gap:var(--space-2) }
 .category-name-row>.dialog-field { flex:1 1 auto; min-width:0 }
+.category-name-sheet .category-name-row { gap:var(--space-3) }
+.category-name-sheet .category-icon-trigger { background:var(--surface); border-color:var(--panel-line) }
+.category-name-sheet #category-title {
+  flex:1 1 auto; min-width:0; min-height:var(--control-xl); padding:var(--space-2) 0;
+  border:0; border-radius:0; background:transparent;
+  color:var(--ink); font-size:var(--text-lg); font-weight:400; line-height:1.35
+}
+.category-name-sheet #category-title:focus { outline:none }
+.category-name-sheet #category-title::placeholder { color:var(--quiet-text); font-weight:400 }
 .category-icon-trigger {
-  position:relative; display:grid; flex:none; place-items:center;
-  width:42px; height:42px; padding:0;
+  position:relative; display:inline-flex; flex:none; align-items:center; justify-content:center; gap:3px;
+  min-width:54px; height:42px; padding:0 var(--space-1-5) 0 var(--space-2);
   border:1px solid var(--line); border-radius:var(--radius-control);
   background:var(--panel); color:var(--ink)
 }
-.category-icon-trigger svg { width:20px; height:20px }
+.category-icon-trigger-glyph,.category-icon-trigger-caret { display:grid; place-items:center }
+.category-icon-trigger-glyph svg { width:20px; height:20px }
+.category-icon-trigger-caret { color:var(--muted) }
+.category-icon-trigger-caret svg { width:12px; height:12px }
 .category-icon-trigger[aria-expanded="true"] { border-color:var(--chosen-line); background:var(--chosen-icon-fill) }
 .category-icon-trigger:focus-visible { outline-offset:-2px }
 .popover-menu.category-icon-popover {
@@ -1349,15 +1362,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   .list-width-setting { display:none }
-  .popover-backdrop.category-icon-backdrop { background:rgb(0 0 0 / 44%) }
+  .popover-backdrop.category-icon-backdrop { background:transparent }
   .popover-menu.category-icon-popover {
-    inset:auto 0 0 0;
+    inset:0;
     width:100%; max-width:none;
-    height:min(88dvh,calc(100dvh - max(24px,env(safe-area-inset-top))));
-    max-height:none;
-    padding:var(--space-3) var(--space-4) calc(var(--space-4) + var(--safe-area-bottom));
+    height:100dvh; max-height:none;
+    padding:calc(var(--space-2) + env(safe-area-inset-top)) var(--space-4) calc(var(--space-4) + var(--safe-area-bottom));
     gap:var(--space-3);
-    border-radius:var(--radius-panel) var(--radius-panel) 0 0
+    border:0; border-radius:0; box-shadow:none;
+    background:var(--panel); backdrop-filter:none
   }
   @media (prefers-reduced-motion:no-preference) {
     .popover-menu.category-icon-popover { animation:sheet-slide-in var(--duration-medium) var(--ease) }

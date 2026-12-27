@@ -861,70 +861,60 @@ final class CategoryAndListManagerScreens {
         return wrap;
     }
 
-    /** 350dp centered modal for creating or editing a category with an icon trigger + searchable icon popover. */
+    /** Keyboard-riding bottom sheet for creating or editing a category, matching NewListScreen and new-task sheet. */
     static void showCategoryEditorDialog(
             Context ctx, Host host, JSONObject existing, Runnable closeParent, Runnable onSaved) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
         boolean isEdit = existing != null;
 
-        final String[] selectedIcon = {
-                isEdit ? NoticasIcons.resolveCategoryIcon(existing) : NoticasIcons.DEFAULT_CATEGORY_ICON
-        };
+        final String initialIcon = isEdit ? NoticasIcons.resolveCategoryIcon(existing) : NoticasIcons.DEFAULT_CATEGORY_ICON;
+        final String[] selectedIcon = {initialIcon};
         final boolean[] userPickedIcon = {isEdit && !existing.optString("icon", "").isEmpty()};
         final Dialog[] openIconSheet = {null};
-
         final String originalName = isEdit ? existing.optString("name", "") : "";
-        final Runnable[] closeRef = new Runnable[1];
-        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar) {
-            // A new category with a name typed asks before it's thrown away (dialogDirty, confirmDiscard).
-            @Override
-            public void onBackPressed() { if (closeRef[0] != null) closeRef[0].run(); else super.onBackPressed(); }
-        };
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        UiStyle.stylePanel(ctx, root, p, false);
 
-        // .compact-dialog: heading 16/16/12, a body that scrolls (3/16/16), a line, then the actions (12/16).
+        KeyboardBottomSheet kbs = new KeyboardBottomSheet(ctx, p);
+        LinearLayout sheet = kbs.surface;
+
+        // Header: subtle muted title matching NewListScreen.
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), 0);
+
         TextView title = new TextView(ctx);
         title.setText(isEdit ? "Edit category" : "New category");
-        title.setTypeface(fonts.bold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTextColor(p.foreground);
-        title.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
-        root.addView(title);
+        title.setTypeface(fonts.medium);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        title.setTextColor(p.muted);
+        header.addView(title);
+        sheet.addView(header);
 
-        final int bodyMax = UiStyle.dp(ctx, 390);
-        ScrollView bodyScroll = new ScrollView(ctx) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                int avail = MeasureSpec.getSize(heightSpec);
-                int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? bodyMax : Math.min(bodyMax, avail);
-                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
-            }
-        };
-        bodyScroll.setVerticalScrollBarEnabled(true);
+        // Body: icon trigger on the left + borderless category name input on the right.
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 3), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        bodyScroll.addView(body);
-
-        int dialogW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 350));
+        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
 
         LinearLayout nameRow = new LinearLayout(ctx);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        FrameLayout iconTrigger = new FrameLayout(ctx);
+        LinearLayout iconTrigger = new LinearLayout(ctx);
+        iconTrigger.setOrientation(LinearLayout.HORIZONTAL);
+        iconTrigger.setGravity(Gravity.CENTER);
+        iconTrigger.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 6), 0);
         NoticasIcons.IconView triggerIcon = new NoticasIcons.IconView(ctx, selectedIcon[0], 20f, p.foreground);
-        iconTrigger.addView(triggerIcon, new FrameLayout.LayoutParams(
-                UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), Gravity.CENTER));
-        iconTrigger.setContentDescription("Icon: " + selectedIcon[0]);
+        iconTrigger.addView(triggerIcon, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20)));
+        NoticasIcons.IconView triggerCaret = new NoticasIcons.IconView(ctx, "chevron-down", 12f, p.muted);
+        LinearLayout.LayoutParams caretLp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12));
+        caretLp.leftMargin = UiStyle.dp(ctx, 3);
+        iconTrigger.addView(triggerCaret, caretLp);
         final Runnable styleIconTrigger = () -> {
             boolean expanded = openIconSheet[0] != null && openIconSheet[0].isShowing();
             iconTrigger.setBackground(UiStyle.pressedBox(ctx, p,
-                    expanded ? p.chosenIconFill : p.background,
-                    expanded ? p.chosenLine : p.fieldLine,
+                    expanded ? p.chosenIconFill : p.surface,
+                    expanded ? p.chosenLine : p.selection,
                     1f,
                     expanded ? p.chosenIconFill : p.hoverHighlight,
                     p.surfaceStyle.radiusControlDp));
@@ -932,59 +922,36 @@ final class CategoryAndListManagerScreens {
             iconTrigger.setContentDescription("Icon: " + selectedIcon[0]);
         };
         styleIconTrigger.run();
-        LinearLayout.LayoutParams triggerLp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 42), UiStyle.dp(ctx, 42));
-        triggerLp.rightMargin = UiStyle.dp(ctx, 8);
+        LinearLayout.LayoutParams triggerLp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 54), UiStyle.dp(ctx, 42));
+        triggerLp.rightMargin = UiStyle.dp(ctx, 12);
         nameRow.addView(iconTrigger, triggerLp);
 
-        EditText nameInput = new EditText(ctx);
-        nameInput.setHint("Category name");
-        nameInput.setHintTextColor(p.subtle);
-        nameInput.setText(originalName);
-        nameInput.setSelectAllOnFocus(true);
-        nameInput.setTextColor(p.foreground);
-        nameInput.setTypeface(fonts.regular);
-        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        nameInput.setSingleLine(true);
-        nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        nameInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        EditText nameInput = styledInput(ctx, p, fonts, "Category name", originalName,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        nameInput.setBackground(UiStyle.controlBox(ctx, p, p.background, p.fieldLine, 1f));
-        nameInput.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
-        nameRow.addView(nameInput, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 42), 1f));
+        nameInput.setHintTextColor(p.quietText);
+        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        nameInput.setTypeface(fonts.regular);
+        nameInput.setMinHeight(UiStyle.dp(ctx, 48));
+        nameInput.setMinimumHeight(UiStyle.dp(ctx, 48));
+        nameInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        nameInput.setBackground(null);
+        nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        if (!originalName.isEmpty()) nameInput.setSelection(originalName.length());
+        nameRow.addView(nameInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         body.addView(nameRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        iconTrigger.setOnClickListener(v -> {
-            if (openIconSheet[0] != null && openIconSheet[0].isShowing()) {
-                openIconSheet[0].dismiss();
-                return;
-            }
-            if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            android.view.inputmethod.InputMethodManager imm =
-                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.hideSoftInputFromWindow(nameInput.getWindowToken(), 0);
-            Dialog sheet = showCategoryIconSheet(ctx, host, selectedIcon[0], chosen -> {
-                selectedIcon[0] = chosen;
-                userPickedIcon[0] = true;
-                styleIconTrigger.run();
-            }, () -> {
-                openIconSheet[0] = null;
-                styleIconTrigger.run();
-            });
-            openIconSheet[0] = sheet;
-            styleIconTrigger.run();
-        });
 
         if (isEdit && BuildConfig.AUTHENTICATED && host.isSignedIn()) {
             boolean isSharedCat = !existing.optString("sharedCategoryId").isEmpty();
             LinearLayout shareRow = new LinearLayout(ctx);
             shareRow.setOrientation(LinearLayout.HORIZONTAL);
-            shareRow.setPadding(0, UiStyle.dp(ctx, 14), 0, 0);
+            shareRow.setPadding(0, UiStyle.dp(ctx, 10), 0, 0);
 
             Button shareBtn = new Button(ctx);
             shareBtn.setText(isSharedCat ? "Shared category…" : "Share category…");
             UiStyle.styleSecondaryButton(shareBtn, ctx, p, fonts);
             shareBtn.setOnClickListener(v -> {
-                d.dismiss();
+                kbs.slideAway();
                 host.openCategorySharing(existing);
             });
             shareRow.addView(shareBtn);
@@ -994,7 +961,7 @@ final class CategoryAndListManagerScreens {
                 deletedBtn.setText("Deleted lists…");
                 UiStyle.styleSecondaryButton(deletedBtn, ctx, p, fonts);
                 deletedBtn.setOnClickListener(v -> {
-                    d.dismiss();
+                    kbs.slideAway();
                     host.openCategoryDeletedLists(existing);
                 });
                 LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
@@ -1004,6 +971,55 @@ final class CategoryAndListManagerScreens {
             }
             body.addView(shareRow);
         }
+        sheet.addView(body);
+
+        // Footer: Create / Save text-only accent action at bottom right, matching NewListScreen.
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.setClipChildren(false);
+        footer.setClipToPadding(false);
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
+
+        Button submitBtn = UiStyle.addSheetPrimaryButton(footer, isEdit ? "Save" : "Create", p, fonts);
+        Runnable syncSubmit = () -> {
+            String trimmed = nameInput.getText().toString().trim();
+            boolean changed = !isEdit || !trimmed.equals(originalName) || !selectedIcon[0].equals(initialIcon);
+            boolean ok = !trimmed.isEmpty() && changed;
+            submitBtn.setEnabled(ok);
+            submitBtn.setAlpha(ok ? 1f : .4f);
+        };
+        syncSubmit.run();
+        sheet.addView(footer);
+
+        iconTrigger.setOnClickListener(v -> {
+            if (openIconSheet[0] != null && openIconSheet[0].isShowing()) {
+                openIconSheet[0].dismiss();
+                return;
+            }
+            if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            Dialog iconSheet = showCategoryIconSheet(ctx, host, selectedIcon[0], chosen -> {
+                selectedIcon[0] = chosen;
+                userPickedIcon[0] = true;
+                styleIconTrigger.run();
+                syncSubmit.run();
+            }, () -> {
+                openIconSheet[0] = null;
+                styleIconTrigger.run();
+                if (kbs.dialog.isShowing()) {
+                    nameInput.post(() -> {
+                        if (!kbs.dialog.isShowing()) return;
+                        nameInput.requestFocus();
+                        nameInput.setSelection(nameInput.getText().length());
+                        android.view.inputmethod.InputMethodManager imm =
+                                (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) imm.showSoftInput(nameInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    });
+                }
+            });
+            openIconSheet[0] = iconSheet;
+            styleIconTrigger.run();
+        });
 
         nameInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -1014,40 +1030,15 @@ final class CategoryAndListManagerScreens {
                     selectedIcon[0] = NoticasIcons.suggestCategoryIcon(s.toString());
                     styleIconTrigger.run();
                 }
+                syncSubmit.run();
             }
         });
 
-        // The body alone gives way when the room is short, so the heading and the actions always show in full.
-        root.addView(bodyScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(UiStyle.lineView(ctx, p.selection), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
-
-        LinearLayout actions = new LinearLayout(ctx);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        actions.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
-
-        Button cancel = new Button(ctx);
-        cancel.setText("Cancel");
-        UiStyle.styleTextButton(cancel, ctx, p, p.foreground, fonts);
-        cancel.setTypeface(fonts.regular);
-        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        cancel.setOnClickListener(v -> d.cancel());
-        actions.addView(cancel, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 88), UiStyle.dp(ctx, 44)));
-
-        // .primary-button in a compact dialog: 8% accent, a 1px accent border, bold ink.
-        Button save = new Button(ctx);
-        save.setText(isEdit ? "Save changes" : "Create");
-        UiStyle.stylePrimaryButton(save, ctx, p, fonts);
-        save.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
-        save.setMinWidth(UiStyle.dp(ctx, 88));
-        save.setMinimumWidth(UiStyle.dp(ctx, 88));
-        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
-        svlp.leftMargin = UiStyle.dp(ctx, 8);
-        save.setOnClickListener(v -> {
+        Runnable submit = () -> {
             String name = nameInput.getText().toString().trim();
-            if (name.isEmpty()) {
-                nameInput.setError("Please enter a name.");
-                nameInput.requestFocus();
+            if (name.isEmpty()) return;
+            if (isEdit && name.equals(originalName) && selectedIcon[0].equals(initialIcon)) {
+                kbs.slideAway();
                 return;
             }
             try {
@@ -1062,88 +1053,39 @@ final class CategoryAndListManagerScreens {
                             .put("name", name)
                             .put("icon", selectedIcon[0]));
                 }
+                if (onSaved != null) onSaved.run();
             } catch (JSONException ignored) {}
-            d.dismiss();
-            if (onSaved != null) onSaved.run();
-        });
-        actions.addView(save, svlp);
-        root.addView(actions);
+            kbs.slideAway();
+        };
+        submitBtn.setOnClickListener(v -> submit.run());
         nameInput.setOnEditorActionListener((v, actionId, ev) -> {
-            save.performClick();
+            submit.run();
             return true;
         });
 
-        // The window fills the screen and the box sits at its top, within the room the status bar and the keyboard
-        // leave (applied as padding below), so Cancel and Create stay in view whatever the keyboard's height.
-        FrameLayout frame = new FrameLayout(ctx);
-        root.setClickable(true);
-        frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-        final int edgeGap = UiStyle.dp(ctx, 13);
-        frame.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
-                    | android.view.WindowInsets.Type.displayCutout());
-            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
-            v.setPadding(0, bars.top + edgeGap, 0, Math.max(bars.bottom, ime.bottom) + edgeGap);
-            return android.view.WindowInsets.CONSUMED;
+        kbs.setOnCloseRequest(() -> {
+            if (openIconSheet[0] != null && openIconSheet[0].isShowing()) return;
+            String trimmed = nameInput.getText().toString().trim();
+            boolean dirty = isEdit
+                    ? (!trimmed.equals(originalName) || !selectedIcon[0].equals(initialIcon))
+                    : !trimmed.isEmpty();
+            if (dirty) {
+                UiStyle.showDiscardDialog(ctx, p, fonts,
+                        "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard",
+                        kbs::slideAway);
+            } else {
+                kbs.slideAway();
+            }
         });
-        d.setContentView(frame);
-        d.setCanceledOnTouchOutside(false);
-        Window w = d.getWindow();
-        if (w != null) {
-            // It sits near the top so the keyboard never covers it (--category-dialog-top).
-            w.setLayout(dialogW, ViewGroup.LayoutParams.MATCH_PARENT);
-            w.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            w.setDecorFitsSystemWindows(false);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.44f);
-            UiStyle.applyWindowBlur(w, ctx, p);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-        // Cancel, Back or a tap outside closes it, asking first when a new category's name was typed.
-        final boolean[] confirming = {false};
-        Runnable tryClose = () -> {
-            boolean dirty = !isEdit && !nameInput.getText().toString().equals(originalName);
-            if (!dirty) { d.dismiss(); return; }
-            if (confirming[0]) return;
-            confirming[0] = true;
-            Dialog c = UiStyle.showDiscardDialog(ctx, p, fonts, "Discard these changes?",
-                    "Your unsaved edits will be lost.", "Keep editing", "Discard", d::dismiss);
-            c.setOnDismissListener(x -> confirming[0] = false);
-        };
-        closeRef[0] = tryClose;
-        d.setOnKeyListener((dd, keyCode, ev) -> {
-            if (keyCode != android.view.KeyEvent.KEYCODE_BACK) return false;
-            if (ev.getAction() == android.view.KeyEvent.ACTION_UP) tryClose.run();
-            return true;
-        });
-        cancel.setOnClickListener(v -> tryClose.run());
-        // The window is the screen's height: a tap in it but off the box is a tap outside.
-        frame.setOnClickListener(v -> tryClose.run());
-        if (w != null) {
-            w.getDecorView().setOnTouchListener((v, ev) -> {
-                if (ev.getAction() == android.view.MotionEvent.ACTION_OUTSIDE
-                        || (ev.getAction() == android.view.MotionEvent.ACTION_DOWN
-                        && (ev.getY() < 0 || ev.getY() > v.getHeight() || ev.getX() < 0 || ev.getX() > v.getWidth()))) {
-                    tryClose.run();
-                    return true;
-                }
-                return false;
-            });
-            w.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
-            w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
-        }
-        d.setOnDismissListener(dd -> {
+        kbs.onDismiss(() -> {
             if (openIconSheet[0] != null && openIconSheet[0].isShowing()) {
                 openIconSheet[0].dismiss();
             }
         });
-        UiStyle.dialogIn(d, root);
-        UiStyle.show(d);
-        nameInput.requestFocus();
+        kbs.onKeyboardOverlay(host::setKeyboardOverlay).show(nameInput);
     }
 
-    /** Full-height rounded-top bottom sheet for picking a category icon (header + pill search + circular icon grid). */
+    /** Fullscreen icon picker dialog (header + search + square icon grid). */
     private static Dialog showCategoryIconSheet(
             Context ctx, Host host, String selectedIcon,
             Consumer<String> onPick, Runnable onDismiss) {
@@ -1156,7 +1098,7 @@ final class CategoryAndListManagerScreens {
         Dialog sheetDialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        UiStyle.applyTopSheetBackground(ctx, sheet, p);
+        sheet.setBackgroundColor(p.background);
 
         // Header: back arrow on left, centered bold title, balanced right spacer.
         LinearLayout header = new LinearLayout(ctx);
@@ -1300,24 +1242,26 @@ final class CategoryAndListManagerScreens {
         });
 
         sheet.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
             android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            header.setPadding(UiStyle.dp(ctx, 8), bars.top + UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 10));
             int bottomPad = Math.max(bars.bottom, ime.bottom) + UiStyle.dp(ctx, 20);
             scroll.setPadding(sidePad, UiStyle.dp(ctx, 2), sidePad, bottomPad);
             return android.view.WindowInsets.CONSUMED;
         });
 
         sheetDialog.setContentView(sheet);
-        sheetDialog.setCanceledOnTouchOutside(true);
+        sheetDialog.setCanceledOnTouchOutside(false);
         sheetDialog.setOnDismissListener(dd -> onDismiss.run());
 
         Window w = sheetDialog.getWindow();
         if (w != null) {
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (int) (screenH * 0.90f));
+            w.setGravity(Gravity.TOP | Gravity.START);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setDecorFitsSystemWindows(false);
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.55f);
+            w.setDimAmount(0f);
             w.setWindowAnimations(0);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);

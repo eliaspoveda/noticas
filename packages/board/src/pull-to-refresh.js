@@ -13,9 +13,9 @@ function createIndicator(doc) {
   host.id = 'pull-refresh';
   host.className = 'pull-refresh';
   host.setAttribute('aria-hidden', 'true');
-  host.innerHTML = '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
+  host.innerHTML = '<span class="pull-refresh-badge"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
     + '<circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></circle>'
-    + '</svg>';
+    + '</svg></span>';
   return host;
 }
 
@@ -38,6 +38,7 @@ function hasScrolledAncestor(target, boundary, win) {
  * @param {HTMLElement} root
  * @param {{
  *   canStart: (target: EventTarget | null) => boolean,
+ *   originTop?: () => number,
  *   onThreshold?: () => void,
  *   onRefresh: () => Promise<unknown> | void,
  *   doc?: Document,
@@ -47,6 +48,7 @@ function hasScrolledAncestor(target, boundary, win) {
  */
 export function attachPullToRefresh(root, {
   canStart,
+  originTop,
   onThreshold,
   onRefresh,
   doc = document,
@@ -100,6 +102,7 @@ export function attachPullToRefresh(root, {
       }
       pull.active = true;
       pull.startY = touch.clientY;
+      if (originTop) indicator.style.setProperty('--pull-origin', `${Math.max(0, Math.round(originTop()))}px`);
       indicator.classList.add('is-pulling');
     } else if (!canStart(event.target)) {
       cancelPull();

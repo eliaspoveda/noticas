@@ -25,7 +25,7 @@
   :root { --sync-change-cue-fill:transparent }
   .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
   #sync-progress::before,.overdue-dot,.update-dot { forced-color-adjust:none; background:Highlight }
-  .pull-refresh { forced-color-adjust:none; background:Canvas; color:Highlight; border:1px solid CanvasText; box-shadow:none }
+  .pull-refresh-badge { forced-color-adjust:none; background:Canvas; color:Highlight; border:1px solid CanvasText; box-shadow:none }
   :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content {
     outline-color:Highlight; outline-offset:2px
   }

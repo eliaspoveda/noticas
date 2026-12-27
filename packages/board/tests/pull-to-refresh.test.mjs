@@ -105,6 +105,7 @@ test('pulling down past threshold at the top of a list triggers refresh and clea
     let finishRefresh;
     const dispose = attachPullToRefresh(root, {
       canStart: () => true,
+      originTop: () => 112.4,
       onThreshold: () => { thresholdCount++; },
       onRefresh: () => {
         refreshCount++;
@@ -122,6 +123,7 @@ test('pulling down past threshold at the top of a list triggers refresh and clea
     const move1 = touchEvent('touchmove', { y: 120, target: card });
     root.dispatch('touchmove', move1);
     assert.equal(move1.defaultPrevented, true);
+    assert.equal(indicator.style.getPropertyValue('--pull-origin'), '112px');
     assert.equal(indicator.classList.contains('is-pulling'), true);
     assert.equal(indicator.classList.contains('is-ready'), false);
     assert.equal(thresholdCount, 0);

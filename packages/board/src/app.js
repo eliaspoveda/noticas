@@ -939,6 +939,7 @@ if (sync) {
   if (!isAndroid) {
     disposePullToRefresh = attachPullToRefresh(app, {
       canStart: canRefreshTarget,
+      originTop: () => app.querySelector('#board')?.getBoundingClientRect?.().top ?? 0,
       onThreshold: () => pulse('threshold'),
       onRefresh: () => refreshWorkspace(),
       reducedMotion: () => reduce.matches,

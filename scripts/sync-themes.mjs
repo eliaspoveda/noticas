@@ -93,9 +93,9 @@ function renderCssThemes() {
       surfaceExtras.push(`--theme-scroll-shadow-color:${theme.mode === 'dark' ? 'rgb(0 0 0 / 50%)' : 'rgb(0 0 0 / 14%)'}`);
     }
     if (sf.font === 'sans') {
-      surfaceExtras.push('--theme-font:var(--font-sans)', '--theme-font-scale:1px', '--theme-font-optical-offset:0px');
+      surfaceExtras.push('--theme-font:var(--font-sans)', '--theme-font-scale:1px');
     } else if (sf.font === 'mono') {
-      surfaceExtras.push('--theme-font:var(--font-mono)', '--theme-font-scale:0px', '--theme-font-optical-offset:1px');
+      surfaceExtras.push('--theme-font:var(--font-mono)', '--theme-font-scale:0px');
     }
     if (surfaceExtras.length) lines.push(`  ${surfaceExtras.join('; ')};`);
 

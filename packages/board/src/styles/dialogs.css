@@ -1282,14 +1282,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   position:absolute; inset-inline-start:var(--space-2-5); width:16px; height:16px;
   color:var(--muted); pointer-events:none
 }
-.category-icon-search-input {
+.category-icon-search .category-icon-search-input {
   width:100%; min-height:36px; padding-block:var(--space-1-5);
   padding-inline:calc(var(--space-2-5) + 22px) var(--space-2-5);
   border:1px solid var(--line); border-radius:var(--radius-control);
-  background:var(--panel); color:var(--ink); font-size:var(--text-md)
+  background:var(--panel); color:var(--ink); font-size:var(--text-md); line-height:1.4
 }
-.category-icon-search-input::placeholder { color:var(--subtle) }
-.category-icon-search-input:focus-visible { outline-offset:-1px }
+.category-icon-search .category-icon-search-input::placeholder { color:var(--subtle) }
+.category-icon-search .category-icon-search-input:focus-visible { outline-offset:-1px }
 .category-icon-grid {
   display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); align-content:start; gap:var(--space-0-5);
   flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
@@ -1337,7 +1337,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     margin:0; text-align:center; font-size:var(--text-lg); font-weight:700; color:var(--ink)
   }
   .category-icon-search>svg { inset-inline-start:var(--space-3-5,14px); width:18px; height:18px }
-  .category-icon-search-input {
+  .category-icon-search .category-icon-search-input {
     min-height:44px; border-radius:var(--radius-control);
     padding-inline:calc(var(--space-3-5,14px) + 26px) var(--space-4);
     background:var(--surface); border-color:transparent

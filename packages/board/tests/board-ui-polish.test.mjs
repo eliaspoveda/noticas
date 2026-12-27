@@ -209,8 +209,12 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.match(allCss, /\.sidebar\s*\{[^}]*overflow:clip;/s);
   assert.doesNotMatch(allCss, /\.sidebar\s*\{[^}]*container-type:/s);
   assert.match(allCss, /\.sidebar-resize\s*\{[^}]*inset-inline-end:0;/s);
-  // Sidebar keeps its hairline divider and casts the same drop shadow as list headers while the board scrolls sideways.
-  assert.match(allCss, /--scroll-shadow-color:light-dark\(rgb\(0 0 0 \/ 14%\),rgb\(0 0 0 \/ 50%\)\);/);
+  // Sidebar keeps its hairline divider and casts the same drop shadow as list headers while the board scrolls sideways,
+  // disabled on Omarchy themes (default transparent) and enabled on Noticas's own themes.
+  assert.match(allCss, /--scroll-shadow-color:var\(--theme-scroll-shadow-color,transparent\);/);
+  assert.match(allCss, /\[data-palette="noticas-light"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 14%\)/s);
+  assert.match(allCss, /\[data-palette="noticas-dark"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 50%\)/s);
+  assert.doesNotMatch(allCss, /\[data-palette="tokyo-night"\][^}]*--theme-scroll-shadow-color:/s);
   assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 2px 5px var\(--scroll-shadow-color\);/s);
   assert.match(
     allCss,

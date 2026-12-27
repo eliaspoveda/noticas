@@ -3432,7 +3432,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         @Override
         public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.State state) {
-            if (!tabletMode) return;
+            if (!tabletMode || ThemePalette.isOmarchy(palette.id)) return;
             int offset = rv.computeVerticalScrollOffset();
             if (offset <= 0) return;
             // It comes in with the scroll, and is whole once the first card reaches the header.

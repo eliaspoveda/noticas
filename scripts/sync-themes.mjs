@@ -89,6 +89,9 @@ function renderCssThemes() {
     if (sf.chosenEdge === false) {
       surfaceExtras.push('--theme-chosen-line:transparent', '--theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent)');
     }
+    if (theme.noticas) {
+      surfaceExtras.push(`--theme-scroll-shadow-color:${theme.mode === 'dark' ? 'rgb(0 0 0 / 50%)' : 'rgb(0 0 0 / 14%)'}`);
+    }
     if (sf.font === 'sans') {
       surfaceExtras.push('--theme-font:var(--font-sans)', '--theme-font-scale:1px', '--theme-font-optical-offset:0px');
     } else if (sf.font === 'mono') {

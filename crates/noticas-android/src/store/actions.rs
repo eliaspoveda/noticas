@@ -460,6 +460,10 @@ struct SearchResultItem<'a> {
     list_name: &'a str,
     #[serde(rename = "categoryName")]
     category_name: &'a str,
+    #[serde(rename = "titleMatches")]
+    title_matches: Vec<(usize, usize)>,
+    #[serde(rename = "excerptMatches")]
+    excerpt_matches: Vec<(usize, usize)>,
 }
 
 #[derive(Serialize)]
@@ -499,6 +503,8 @@ pub(crate) fn search_impl(storage_dir: &str, query: &str) -> String {
                             is_note: is_note(task),
                             list_name: &list.name,
                             category_name: &cat.name,
+                            title_matches: h.title_matches,
+                            excerpt_matches: h.excerpt_matches,
                         });
                     }
                 }
@@ -538,6 +544,8 @@ pub(crate) fn search_impl(storage_dir: &str, query: &str) -> String {
                     is_note,
                     list_name: &list.name,
                     category_name: &cat.name,
+                    title_matches: h.title_matches,
+                    excerpt_matches: h.excerpt_matches,
                 });
             }
         }

@@ -1868,6 +1868,43 @@ fn differential_shared_list_overflow_shedding_category_reminders_and_search() {
                         edited: Some(1000),
                         ..Default::default()
                     },
+                    // Whole-word ranking & quoted exact-word search corpus
+                    Item {
+                        id: "star-start".to_string(),
+                        title: "Start blog".to_string(),
+                        details: String::new(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "star-rock".to_string(),
+                        title: "Paternity leave rockstar".to_string(),
+                        details: String::new(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "star-both".to_string(),
+                        title: "Start the star project".to_string(),
+                        details: "Start early, then find the star at night".to_string(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "star-phrase".to_string(),
+                        title: "Watch Star Wars".to_string(),
+                        details: String::new(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "star-warship".to_string(),
+                        title: "Star warship".to_string(),
+                        details: String::new(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "star-exact".to_string(),
+                        title: "Star".to_string(),
+                        details: String::new(),
+                        ..Default::default()
+                    },
                 ],
                 ..Default::default()
             }],
@@ -1881,6 +1918,7 @@ fn differential_shared_list_overflow_shedding_category_reminders_and_search() {
     let search_queries = vec![
         "café",
         "cafe\u{0301}",
+        "\"cafe\"",
         "résumé",
         "re\u{0301}sume\u{0301} naif",
         "naif retro",
@@ -1891,6 +1929,13 @@ fn differential_shared_list_overflow_shedding_category_reminders_and_search() {
         "creme brulee",
         "fireworks family",
         "🇺🇸 🚀",
+        "star",
+        "\"star\"",
+        "\u{201C}star\u{201D}",
+        "\"star wars\"",
+        "\"star\" wars",
+        "\"\"",
+        "\"   \"",
     ];
     let js_search = js.call(json!({
         "op": "search_tasks_batch",

@@ -1,4 +1,4 @@
-use super::text::{normalize_search_query, utf16_len};
+use super::text::normalize_search_query;
 use super::types::Workspace;
 use crate::unicode_tables::is_js_whitespace;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,20 @@ fn is_combining_diacritic(c: char) -> bool {
     )
 }
 
+#[inline]
+fn is_word_char(c: char) -> bool {
+    if c.is_ascii() {
+        c.is_ascii_alphanumeric() || c == '_'
+    } else {
+        c.is_alphanumeric() || c == '_'
+    }
+}
+
+#[inline]
+fn is_quote_char(c: char) -> bool {
+    matches!(c, '"' | '\u{201C}' | '\u{201D}')
+}
+
 fn fold_accents_lower(s: &str) -> String {
     if s.is_ascii() {
         return s.to_ascii_lowercase();
@@ -39,8 +53,72 @@ fn fold_accents_lower(s: &str) -> String {
     out
 }
 
+struct SearchTerm {
+    exact: bool,
+    words: Vec<Vec<char>>,
+}
+
+fn parse_search_terms(folded_query: &str) -> Vec<SearchTerm> {
+    let chars: Vec<char> = folded_query.chars().collect();
+    let len = chars.len();
+    let mut terms = Vec::new();
+    let mut i = 0;
+    while i < len {
+        while i < len && is_js_whitespace(chars[i]) {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        if is_quote_char(chars[i]) {
+            let mut close = None;
+            for j in (i + 1)..len {
+                if is_quote_char(chars[j]) {
+                    close = Some(j);
+                    break;
+                }
+            }
+            if let Some(c) = close {
+                let mut inner_words: Vec<Vec<char>> = Vec::new();
+                let mut cur: Vec<char> = Vec::new();
+                for &ch in &chars[(i + 1)..c] {
+                    if is_js_whitespace(ch) {
+                        if !cur.is_empty() {
+                            inner_words.push(std::mem::take(&mut cur));
+                        }
+                    } else {
+                        cur.push(ch);
+                    }
+                }
+                if !cur.is_empty() {
+                    inner_words.push(cur);
+                }
+                if !inner_words.is_empty() {
+                    terms.push(SearchTerm {
+                        exact: true,
+                        words: inner_words,
+                    });
+                }
+                i = c + 1;
+                continue;
+            }
+        }
+        let mut end = i;
+        while end < len && !is_js_whitespace(chars[end]) {
+            end += 1;
+        }
+        if end > i {
+            terms.push(SearchTerm {
+                exact: false,
+                words: vec![chars[i..end].to_vec()],
+            });
+        }
+        i = end;
+    }
+    terms
+}
+
 struct FoldedSearchText {
-    lower: String,
     chars: Vec<char>,
     orig_starts: Vec<usize>,
     orig_ends: Vec<usize>,
@@ -48,18 +126,15 @@ struct FoldedSearchText {
 
 fn fold_search_text(nfc: &str) -> FoldedSearchText {
     if nfc.is_ascii() {
-        let lower = nfc.to_ascii_lowercase();
-        let chars: Vec<char> = lower.chars().collect();
+        let chars: Vec<char> = nfc.bytes().map(|b| b.to_ascii_lowercase() as char).collect();
         let orig_starts: Vec<usize> = (0..chars.len()).collect();
         let orig_ends: Vec<usize> = (1..=chars.len()).collect();
         return FoldedSearchText {
-            lower,
             chars,
             orig_starts,
             orig_ends,
         };
     }
-    let mut lower = String::with_capacity(nfc.len());
     let mut chars = Vec::with_capacity(nfc.len());
     let mut orig_starts = Vec::with_capacity(nfc.len());
     let mut orig_ends = Vec::with_capacity(nfc.len());
@@ -74,7 +149,6 @@ fn fold_search_text(nfc: &str) -> FoldedSearchText {
                 continue;
             }
             for lc in dc.to_lowercase() {
-                lower.push(lc);
                 chars.push(lc);
                 orig_starts.push(start);
                 orig_ends.push(end);
@@ -88,28 +162,76 @@ fn fold_search_text(nfc: &str) -> FoldedSearchText {
         }
     }
     FoldedSearchText {
-        lower,
         chars,
         orig_starts,
         orig_ends,
     }
 }
 
-fn find_word_matches_folded(folded: &FoldedSearchText, word_vecs: &[Vec<char>]) -> Vec<(usize, usize)> {
-    let lower_chars = &folded.chars;
+fn find_phrase_folded(
+    folded: &FoldedSearchText,
+    word_vecs: &[Vec<char>],
+    require_left: bool,
+    require_right: bool,
+    from_index: usize,
+) -> Option<(usize, usize)> {
+    if word_vecs.is_empty() || folded.chars.is_empty() {
+        return None;
+    }
+    let chars = &folded.chars;
+    let first = &word_vecs[0];
+    if first.is_empty() || first.len() > chars.len() {
+        return None;
+    }
+    let last = word_vecs.last().unwrap();
+    let check_left = require_left && first.first().is_some_and(|&c| is_word_char(c));
+    let check_right = require_right && last.last().is_some_and(|&c| is_word_char(c));
 
-    let mut ranges = Vec::new();
-    for w_chars in word_vecs {
-        if w_chars.is_empty() || w_chars.len() > lower_chars.len() {
+    let max_start = chars.len() - first.len();
+    let mut start = from_index;
+    while start <= max_start {
+        if chars[start..start + first.len()] != first[..] {
+            start += 1;
             continue;
         }
-        let mut i = 0;
-        while i + w_chars.len() <= lower_chars.len() {
-            if lower_chars[i..i + w_chars.len()] == w_chars[..] {
-                ranges.push((folded.orig_starts[i], folded.orig_ends[i + w_chars.len() - 1]));
-                i += w_chars.len();
+        if check_left && start > 0 && is_word_char(chars[start - 1]) {
+            start += 1;
+            continue;
+        }
+        let mut pos = start + first.len();
+        let mut ok = true;
+        for wv in &word_vecs[1..] {
+            let ws_start = pos;
+            while pos < chars.len() && is_js_whitespace(chars[pos]) {
+                pos += 1;
+            }
+            if pos == ws_start || pos + wv.len() > chars.len() || chars[pos..pos + wv.len()] != wv[..] {
+                ok = false;
+                break;
+            }
+            pos += wv.len();
+        }
+        if ok && (!check_right || pos == chars.len() || !is_word_char(chars[pos])) {
+            return Some((start, pos));
+        }
+        start += 1;
+    }
+    None
+}
+
+fn find_term_matches_folded(folded: &FoldedSearchText, terms: &[SearchTerm]) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    for term in terms {
+        let mut pos = 0;
+        while pos < folded.chars.len() {
+            let Some((m_start, m_end)) = find_phrase_folded(folded, &term.words, term.exact, term.exact, pos) else {
+                break;
+            };
+            if m_end > m_start {
+                ranges.push((folded.orig_starts[m_start], folded.orig_ends[m_end - 1]));
+                pos = m_end;
             } else {
-                i += 1;
+                pos = m_start + 1;
             }
         }
     }
@@ -127,39 +249,6 @@ fn find_word_matches_folded(folded: &FoldedSearchText, word_vecs: &[Vec<char>]) 
         merged.push((s, e));
     }
     merged
-}
-
-fn find_phrase_folded(folded: &FoldedSearchText, word_vecs: &[Vec<char>]) -> Option<(usize, usize)> {
-    if word_vecs.is_empty() {
-        return None;
-    }
-    let chars = &folded.chars;
-
-    for start in 0..chars.len() {
-        let mut pos = start;
-        let mut ok = true;
-        for (wi, wv) in word_vecs.iter().enumerate() {
-            if wi > 0 {
-                let ws_start = pos;
-                while pos < chars.len() && is_js_whitespace(chars[pos]) {
-                    pos += 1;
-                }
-                if pos == ws_start {
-                    ok = false;
-                    break;
-                }
-            }
-            if pos + wv.len() > chars.len() || chars[pos..pos + wv.len()] != wv[..] {
-                ok = false;
-                break;
-            }
-            pos += wv.len();
-        }
-        if ok && pos > start {
-            return Some((folded.orig_starts[start], folded.orig_ends[pos - 1]));
-        }
-    }
-    None
 }
 
 fn nfc_cow(s: &str) -> std::borrow::Cow<'_, str> {
@@ -210,23 +299,24 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
         return Vec::new();
     }
     let folded_term = fold_accents_lower(&term);
-    let raw_words: Vec<String> = folded_term
-        .split(is_js_whitespace)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect();
-    if raw_words.is_empty() {
+    let terms = parse_search_terms(&folded_term);
+    if terms.is_empty() {
         return Vec::new();
     }
-    let mut unique_words: Vec<String> = Vec::new();
-    for w in &raw_words {
-        if !unique_words.contains(w) {
-            unique_words.push(w.clone());
+    let all_word_vecs: Vec<Vec<char>> = terms
+        .iter()
+        .flat_map(|t| t.words.iter().cloned())
+        .collect();
+    let mut unique_words_str: Vec<String> = Vec::new();
+    for w in &all_word_vecs {
+        let s: String = w.iter().collect();
+        if !unique_words_str.contains(&s) {
+            unique_words_str.push(s);
         }
     }
-    let all_words_ascii = unique_words.iter().all(|w| w.is_ascii());
-    let raw_word_vecs: Vec<Vec<char>> = raw_words.iter().map(|w| w.chars().collect()).collect();
-    let unique_word_vecs: Vec<Vec<char>> = unique_words.iter().map(|w| w.chars().collect()).collect();
+    let all_words_ascii = unique_words_str.iter().all(|w| w.is_ascii());
+    let first_exact = terms[0].exact;
+    let last_exact = terms.last().unwrap().exact;
 
     let mut hits = Vec::new();
     for cat in &workspace.categories {
@@ -234,14 +324,14 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
             for task in &list.tasks {
                 // Zero-allocation fast reject for ASCII tasks + ASCII queries.
                 if all_words_ascii && task.title.is_ascii() && task.details.is_ascii() {
-                    let all_in_title = unique_words
+                    let all_in_title = unique_words_str
                         .iter()
                         .all(|w| contains_ascii_ignore_case(&task.title, w));
                     if !all_in_title {
                         if task.details.is_empty() {
                             continue;
                         }
-                        let all_anywhere = unique_words.iter().all(|w| {
+                        let all_anywhere = unique_words_str.iter().all(|w| {
                             contains_ascii_ignore_case(&task.title, w)
                                 || contains_ascii_ignore_case(&task.details, w)
                         });
@@ -253,14 +343,11 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
 
                 let title_nfc = nfc_cow(&task.title);
                 let title_folded = fold_search_text(&title_nfc);
-                let all_in_title = unique_words.iter().all(|w| title_folded.lower.contains(w.as_str()));
-
                 let details_empty = task.details.is_empty();
                 let (details_nfc, details_folded) = if details_empty {
                     (
                         std::borrow::Cow::Borrowed(""),
                         FoldedSearchText {
-                            lower: String::new(),
                             chars: Vec::new(),
                             orig_starts: Vec::new(),
                             orig_ends: Vec::new(),
@@ -271,76 +358,121 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     let df = fold_search_text(&dn);
                     (dn, df)
                 };
-                let all_anywhere = all_in_title
-                    || (!details_empty
-                        && unique_words.iter().all(|w| {
-                            title_folded.lower.contains(w.as_str())
-                                || details_folded.lower.contains(w.as_str())
-                        }));
+
+                let mut all_in_title = true;
+                let mut all_anywhere = true;
+                for t in &terms {
+                    if find_phrase_folded(&title_folded, &t.words, t.exact, t.exact, 0).is_some() {
+                        continue;
+                    }
+                    all_in_title = false;
+                    if details_empty
+                        || find_phrase_folded(&details_folded, &t.words, t.exact, t.exact, 0).is_none()
+                    {
+                        all_anywhere = false;
+                        break;
+                    }
+                }
                 if !all_anywhere {
                     continue;
                 }
 
-                let title_phrase = if all_in_title {
-                    find_phrase_folded(&title_folded, &raw_word_vecs)
+                let title_whole_phrase = if all_in_title {
+                    find_phrase_folded(&title_folded, &all_word_vecs, true, true, 0)
                 } else {
                     None
                 };
-                let all_in_details = !details_empty
-                    && unique_words.iter().all(|w| details_folded.lower.contains(w.as_str()));
-                let details_phrase = if all_in_details {
-                    find_phrase_folded(&details_folded, &raw_word_vecs)
+                let all_whole_in_title = title_whole_phrase.is_some()
+                    || (all_in_title
+                        && terms.iter().all(|t| {
+                            find_phrase_folded(&title_folded, &t.words, true, true, 0).is_some()
+                        }));
+                let details_whole_phrase = if !details_empty {
+                    find_phrase_folded(&details_folded, &all_word_vecs, true, true, 0)
+                } else {
+                    None
+                };
+                let all_whole_anywhere = all_whole_in_title
+                    || details_whole_phrase.is_some()
+                    || terms.iter().all(|t| {
+                        find_phrase_folded(&title_folded, &t.words, true, true, 0).is_some()
+                            || (!details_empty
+                                && find_phrase_folded(&details_folded, &t.words, true, true, 0).is_some())
+                    });
+
+                let title_prefix_phrase = if all_in_title && title_whole_phrase.is_none() {
+                    find_phrase_folded(&title_folded, &all_word_vecs, true, last_exact, 0)
+                } else {
+                    None
+                };
+                let title_phrase = if all_in_title && title_whole_phrase.is_none() && title_prefix_phrase.is_none() {
+                    find_phrase_folded(&title_folded, &all_word_vecs, first_exact, last_exact, 0)
+                } else {
+                    None
+                };
+                let details_phrase = if !details_empty {
+                    details_whole_phrase.or_else(|| {
+                        find_phrase_folded(&details_folded, &all_word_vecs, first_exact, last_exact, 0)
+                    })
                 } else {
                     None
                 };
 
-                let title_u16_len = if title_nfc.is_ascii() {
-                    title_nfc.len()
-                } else {
-                    utf16_len(&title_nfc)
-                };
-                let rank = if title_phrase == Some((0, title_u16_len)) && title_u16_len > 0 {
+                let rank = if title_whole_phrase == Some((0, title_folded.chars.len()))
+                    && !title_folded.chars.is_empty()
+                {
                     0
-                } else if title_phrase.is_some_and(|(s, _)| s == 0) {
+                } else if title_whole_phrase.is_some_and(|(s, _)| s == 0) {
                     1
-                } else if title_phrase.is_some() {
+                } else if title_whole_phrase.is_some() {
                     2
-                } else if all_in_title {
+                } else if all_whole_in_title {
                     3
-                } else if details_phrase.is_some() {
+                } else if details_whole_phrase.is_some() {
                     4
-                } else {
+                } else if all_whole_anywhere {
                     5
+                } else if title_prefix_phrase.is_some_and(|(s, _)| s == 0) {
+                    6
+                } else if title_prefix_phrase.is_some() {
+                    7
+                } else if title_phrase.is_some() {
+                    8
+                } else if all_in_title {
+                    9
+                } else if details_phrase.is_some() {
+                    10
+                } else {
+                    11
                 };
 
-                let title_matches = find_word_matches_folded(&title_folded, &unique_word_vecs);
-                let first_unmerged_match = if details_empty {
-                    None
-                } else {
-                    let lower_chars = &details_folded.chars;
-                    let mut best: Option<(usize, usize, usize)> = None;
-                    for (wi, w_chars) in raw_word_vecs.iter().enumerate() {
-                        if w_chars.is_empty() || w_chars.len() > lower_chars.len() {
-                            continue;
+                let title_matches = find_term_matches_folded(&title_folded, &terms);
+                let mut details_match = details_phrase;
+                if details_match.is_none() && !details_empty {
+                    let mut best_whole: Option<(usize, usize)> = None;
+                    let mut best_any: Option<(usize, usize)> = None;
+                    for t in &terms {
+                        if let Some(wm) = find_phrase_folded(&details_folded, &t.words, true, true, 0) {
+                            if best_whole.is_none_or(|(bs, _)| wm.0 < bs) {
+                                best_whole = Some(wm);
+                            }
                         }
-                        for i in 0..=(lower_chars.len() - w_chars.len()) {
-                            if lower_chars[i..i + w_chars.len()] == w_chars[..] {
-                                let cand = (i, wi);
-                                if best.is_none_or(|(bi, bwi, _)| cand < (bi, bwi)) {
-                                    best = Some((i, wi, i + w_chars.len() - 1));
+                        if best_whole.is_none() && !t.exact {
+                            if let Some(am) = find_phrase_folded(&details_folded, &t.words, false, false, 0) {
+                                if best_any.is_none_or(|(bs, _)| am.0 < bs) {
+                                    best_any = Some(am);
                                 }
-                                break;
                             }
                         }
                     }
-                    best.map(|(start_idx, _, end_idx)| {
-                        (
-                            details_folded.orig_starts[start_idx],
-                            details_folded.orig_ends[end_idx],
-                        )
-                    })
-                };
-                let first_match = details_phrase.or(first_unmerged_match);
+                    details_match = best_whole.or(best_any);
+                }
+                let first_match = details_match.map(|(m_start, m_end)| {
+                    (
+                        details_folded.orig_starts[m_start],
+                        details_folded.orig_ends[m_end - 1],
+                    )
+                });
 
                 let (excerpt, excerpt_matches) = if details_nfc.is_empty() {
                     (String::new(), Vec::new())
@@ -390,7 +522,7 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     }
                     let preview = String::from_utf16_lossy(&details_u16[start..end]);
                     let preview_folded = fold_search_text(&preview);
-                    let mut em = find_word_matches_folded(&preview_folded, &unique_word_vecs);
+                    let mut em = find_term_matches_folded(&preview_folded, &terms);
                     let lead = if start > 0 { "…" } else { "" };
                     let trail = if end < dlen { "…" } else { "" };
                     if start > 0 {

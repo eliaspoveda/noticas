@@ -133,6 +133,7 @@ public final class MainActivity extends Activity
     private final Runnable reminderListener = this::drainReminderActions;
     private final Map<String, String> activeListByCategory = new HashMap<>();
     private final LinkedHashMap<Dialog, Runnable> openDialogs = new LinkedHashMap<>();
+    private final Map<Dialog, Runnable> openPageKindSyncs = new HashMap<>();
 
     private FrameLayout rootContainer;
     private FrameLayout boardOverlay;
@@ -550,6 +551,7 @@ public final class MainActivity extends Activity
             } catch (Exception ignored) {}
         }
         openDialogs.clear();
+        openPageKindSyncs.clear();
         drainAndShutdown(ioPool, 1500L);
         netPool.shutdownNow();
         imageRepo.shutdown();
@@ -564,9 +566,17 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void registerPageKindSync(Dialog dialog, Runnable onKindChanged) {
+        if (dialog != null && onKindChanged != null) {
+            openPageKindSyncs.put(dialog, onKindChanged);
+        }
+    }
+
+    @Override
     public void unregisterOpenDialog(Dialog dialog) {
         if (dialog != null) {
             openDialogs.remove(dialog);
+            openPageKindSyncs.remove(dialog);
             // Toasts shown over the page go on over what it uncovers.
             if (dialog == toastPage) showToastsOverPage();
         }
@@ -3019,11 +3029,7 @@ public final class MainActivity extends Activity
                 for (int k = 0; k < tasks.length(); k++) {
                     JSONObject t = tasks.optJSONObject(k);
                     if (t != null && taskId.equals(t.optString("id"))) {
-                        if (TaskOrder.isNote(t)) {
-                            TaskAndNoteScreens.showNoteScreen(this, catName, l, t, this);
-                        } else {
-                            TaskAndNoteScreens.showTaskScreen(this, catName, l, t, this);
-                        }
+                        TaskAndNoteScreens.showTaskScreen(this, catName, l, t, this);
                         return;
                     }
                 }
@@ -4067,30 +4073,25 @@ public final class MainActivity extends Activity
         for (int i = 1; i < restore.size(); i++) dispatchQuietly(restore.get(i), i == restore.size() - 1 ? then : null);
     }
 
-    // Undo of a turn puts the item back as it was, and an open page of it back to its old kind's page (app.js undoConversion).
+    // Undo of a turn puts the item back as it was, and updates an open page of it in place (app.js undoConversion).
     private void undoKind(String id, List<JSONObject> restore) {
         Dialog page = UiStyle.openPageOf(id);
         Runnable flush = page != null ? openDialogs.get(page) : null;
         if (flush != null) flush.run();
-        undoWithAll(restore, page == null ? null : () -> swapPage(id, page));
-    }
-
-    // Shows the page of the kind an item has become in place of its other page, which stays behind it until the new
-    // page has committed its first frame so the content never disappears between windows.
-    private void swapPage(String taskId, Dialog page) {
-        UiStyle.passPageOn(page);
-        openTaskById(taskId);
-        UiStyle.finishSwap(page);
-        showToastsOverPage();
+        undoWithAll(restore, page == null ? null : () -> {
+            Runnable sync = openPageKindSyncs.get(page);
+            if (sync != null) sync.run();
+            showToastsOverPage();
+        });
     }
 
     @Override
-    public void turnItemInto(String taskId, String kind, Dialog page, Runnable stop) {
+    public void turnItemInto(String taskId, String kind, Dialog page, Runnable onTurned) {
         // Once the edits the screen has just saved are on the board, so the question and Undo see them.
-        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, page, stop)));
+        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, page, onTurned)));
     }
 
-    private void turnItemIntoNow(String taskId, String kind, Dialog page, Runnable stop) {
+    private void turnItemIntoNow(String taskId, String kind, Dialog page, Runnable onTurned) {
         JSONObject item = findTaskObj(taskId, null);
         if (item == null) return;
         boolean toNote = "note".equals(kind);
@@ -4098,8 +4099,8 @@ public final class MainActivity extends Activity
         // (app.js turnItemKind, text.js removeCheckboxBody).
         int subtasks = toNote ? subtaskCount(taskId) : 0;
         Runnable afterTurn = page == null ? null : () -> {
-            if (stop != null) stop.run();
-            swapPage(taskId, page);
+            if (onTurned != null) onTurned.run();
+            showToastsOverPage();
         };
         // The card changes form where it is, and the other kind's page takes the place of this one, as on the web.
         // Toggling on the page without detaching subtasks is directly reversible, so skip the Undo toast.

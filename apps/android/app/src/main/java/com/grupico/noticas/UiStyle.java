@@ -345,11 +345,6 @@ final class UiStyle {
         d.show();
         Window w = d.getWindow();
         if (w != null) exactText(w.getDecorView());
-        if (pendingSwapOut != null && pendingSwapOut != d) {
-            Dialog outgoing = pendingSwapOut;
-            pendingSwapOut = null;
-            dismissAfterFirstFrame(d, outgoing);
-        }
     }
 
     /** Thin bordered modal dialog shell (2dp accent frame, 0.44f dim, width clamp, dialogIn). */
@@ -604,73 +599,9 @@ final class UiStyle {
         }
     }
 
-    // Where the title and text of a page giving way to the other kind's page were on screen, or null if none is.
-    private static float[][] pendingSwapFrom;
-    // The page giving way to the other kind's page, kept on screen until the replacement has committed its first frame.
-    private static Dialog pendingSwapOut;
-
-    /**
-     * Readies the item's page that is about to give way to the other kind's page: that one, shown next, takes over its
-     * card, appears at once, and slides its title and text over from where these were.
-     */
-    static void passPageOn(Dialog from) {
-        pendingSwapOut = from;
-        pendingCard = pageCards.remove(from);
-        pendingTaskId = pageTaskIds.remove(from);
-        pendingCardView = pageCardViews.remove(from);
-        java.util.Map<String, float[]> onCard = cardParts.remove(from);
-        pendingParts = onCard != null ? onCard : new java.util.HashMap<>();
-        View[] parts = pageParts.get(from);
-        pendingSwapFrom = new float[][]{screenAt(parts != null ? parts[1] : null), screenAt(parts != null ? parts[2] : null)};
-    }
-
-    /** Dismisses the outgoing page immediately if no replacement page was shown after {@link #passPageOn(Dialog)}. */
-    static void finishSwap(Dialog page) {
-        if (pendingSwapOut == page) {
-            pendingSwapOut = null;
-            dismissAtOnce(page);
-        }
-    }
-
     /** Whether {@code d} is already on its way out. */
     static boolean isClosing(Dialog d) {
         return Boolean.TRUE.equals(closingDialogs.get(d));
-    }
-
-    /**
-     * Dismisses {@code outgoing} once {@code incoming} has drawn and committed its first frame to the compositor, so
-     * swapping between a task's and a note's full-screen pages never drops the content for a few frames.
-     */
-    private static void dismissAfterFirstFrame(Dialog incoming, Dialog outgoing) {
-        closingDialogs.put(outgoing, Boolean.TRUE);
-        Runnable dismiss = new Runnable() {
-            private boolean done;
-            @Override
-            public void run() {
-                if (done) return;
-                done = true;
-                if (outgoing.isShowing()) dismissAtOnce(outgoing);
-            }
-        };
-        Window w = incoming.getWindow();
-        if (w == null) {
-            dismiss.run();
-            return;
-        }
-        View decor = w.getDecorView();
-        // Safety net if the incoming dialog is dismissed or detached before a frame commits.
-        decor.postDelayed(dismiss, 150);
-        decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                decor.getViewTreeObserver().removeOnPreDrawListener(this);
-                decor.getViewTreeObserver().registerFrameCommitCallback(() -> {
-                    decor.removeCallbacks(dismiss);
-                    dismiss.run();
-                });
-                return true;
-            }
-        });
     }
 
     /** Drops the card a page was to grow out of, for a page that shows without one. */
@@ -678,15 +609,6 @@ final class UiStyle {
         pendingCard = null;
         pendingTaskId = null;
         pendingCardView = null;
-        pendingSwapFrom = null;
-    }
-
-    /** Takes a page off the screen at once, without its closing motion. */
-    static void dismissAtOnce(Dialog d) {
-        closingDialogs.put(d, Boolean.TRUE);
-        Window w = d.getWindow();
-        if (w != null) w.setWindowAnimations(0);
-        d.dismiss();
     }
 
     /** The showing item's page that a card's item is open on, or null. */
@@ -698,25 +620,16 @@ final class UiStyle {
         return null;
     }
 
-    private static float[] screenAt(View v) {
-        if (v == null || !v.isShown()) return null;
-        int[] loc = new int[2];
-        v.getLocationOnScreen(loc);
-        return new float[]{loc[0], loc[1]};
-    }
-
     /** Call before show(): the page grows out of the card noted last, or rises into place if none was. */
     static void growFromCard(Dialog d) {
         android.graphics.Rect card = pendingCard;
         String taskId = pendingTaskId;
         java.lang.ref.WeakReference<View> cardViewRef = pendingCardView;
         java.util.Map<String, float[]> parts = pendingParts;
-        float[][] swapFrom = pendingSwapFrom;
         pendingCard = null;
         pendingTaskId = null;
         pendingCardView = null;
         pendingParts = new java.util.HashMap<>();
-        pendingSwapFrom = null;
         Window w = d.getWindow();
         if (w == null) return;
         // Disable default dialog window animations and use a translucent surface before show() even when opening
@@ -726,10 +639,6 @@ final class UiStyle {
         View decor = w.getDecorView();
         if (card == null) {
             if (taskId != null) pageTaskIds.put(d, taskId);
-            if (swapFrom != null) {
-                slideInPlace(d, decor, swapFrom);
-                return;
-            }
             if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 decor.setAlpha(0f);
                 decor.setTranslationY(dp(d.getContext(), 32));
@@ -754,11 +663,6 @@ final class UiStyle {
         if (taskId != null) pageTaskIds.put(d, taskId);
         if (cardViewRef != null) pageCardViews.put(d, cardViewRef);
         cardParts.put(d, parts);
-        if (swapFrom != null) {
-            hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
-            slideInPlace(d, decor, swapFrom);
-            return;
-        }
         decor.setAlpha(0f);
         hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
         decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -770,37 +674,6 @@ final class UiStyle {
             }
         });
     }
-
-    // The title and text of a page that took the other kind's place slide over from where they were there, and its
-    // checkbox fades in (app.js openTurnedPage).
-    private static void slideInPlace(Dialog d, View decor, float[][] from) {
-        decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                decor.getViewTreeObserver().removeOnPreDrawListener(this);
-                View[] parts = pageParts.get(d);
-                if (parts == null || !android.animation.ValueAnimator.areAnimatorsEnabled()) return true;
-                for (int i = 0; i < 2; i++) {
-                    View part = parts[i + 1];
-                    float[] at = screenAt(part);
-                    if (at == null || from[i] == null) continue;
-                    part.setTranslationX(from[i][0] - at[0]);
-                    part.setTranslationY(from[i][1] - at[1]);
-                    part.animate().translationX(0).translationY(0).setDuration(200).setInterpolator(TURN_EASE).start();
-                }
-                if (parts[0] != null) {
-                    parts[0].setAlpha(0f);
-                    parts[0].setScaleX(.6f);
-                    parts[0].setScaleY(.6f);
-                    parts[0].animate().alpha(1f).scaleX(1f).scaleY(1f)
-                            .setStartDelay(75).setDuration(160).setInterpolator(TURN_EASE).start();
-                }
-                return true;
-            }
-        });
-    }
-    private static final android.view.animation.Interpolator TURN_EASE =
-            new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
 
     private static void prepareDialogClose(Dialog d, Window w) {
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);

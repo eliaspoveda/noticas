@@ -1,6 +1,6 @@
 // Task and note operations: drag/drop & batch moves, completion cascade & cleared-list celebration,
 // task <-> note conversion & morphing, task/note deletion, inline editing/draft/image wiring,
-// and opening #task-screen & #note-screen.
+// and opening #task-screen.
 import {
   MAX_IMAGES_PER_ITEM, WorkspaceLimitError, completedTasks, groupTasks, isNote, isSortedList,
   itemName, previewTaskGroupMove, sortOrderOf, sortedTaskGroups, taskChildren, uid,
@@ -9,7 +9,6 @@ import { copy as t, phrases as p } from './text.js';
 import { insertBeforeItem, syncListCards, taskToggleLabel } from './view.js';
 import { limitMessage, partialMoveMessage } from './limit-messages.js';
 import { showTaskScreen } from './task-screen.js';
-import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
 import { dismissOnBackdrop, positionFullScreenDialog } from './dialogs.js';
 import { createInlineEditing, updateTaskLabels } from './inline-edit.js';
@@ -24,9 +23,8 @@ import {
   slideTaskRows, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide,
 } from './board-motion.js';
 import {
-  animateTurnedPage, captureConvertingCard, conversionTiming, morphConvertedCard, turnedPagePlaces,
+  captureConvertingCard, conversionTiming, morphConvertedCard,
 } from './conversion-motion.js';
-import { showReminderPicker } from './reminder-picker.js';
 import { choosingImages, pickImages } from './image-views.js';
 import { findTaskIn } from './board-store.js';
 
@@ -37,7 +35,7 @@ const CASCADE_MAX = 400;
 
 export function createTaskAndNoteOps(deps) {
   const {
-    doc = document, win = window, app, taskScreen, noteScreen, isAndroid, android, narrow,
+    doc = document, win = window, app, taskScreen, isAndroid, android, narrow,
     store, undoHistory, images, toasts, selection, overlayHistory,
     dispatch, undo, showActionError, showMoreCompleted, settleCompleted, revealTask,
     closeMenu, taskMenuCard, canTurnItems, getDragController,
@@ -545,32 +543,31 @@ export function createTaskAndNoteOps(deps) {
     return place?.category.id === store.state.selectedId && canTurnItems(place.list);
   };
 
-  function openPageOf(id) {
+  function isItemOpenOnScreen(id) {
     const { activeTaskScreen } = store;
-    if (activeTaskScreen && !activeTaskScreen.isDraft && activeTaskScreen.taskId === id) return taskScreen;
-    return store.activeNote && store.activeNoteId === id ? noteScreen : null;
+    return Boolean(activeTaskScreen && !activeTaskScreen.isDraft && activeTaskScreen.taskId === id);
   }
 
-  const closePageForTurn = page => page === taskScreen
-    ? Boolean(store.activeTaskScreen?.close('kind', { swap: true }))
-    : Boolean(store.activeNote?.close({ swap: true }));
-
-  function openTurnedPage(id, kind, places) {
-    const card = app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
-    if (!card) return null;
-    const page = kind === 'note' ? noteScreen : taskScreen;
-    if (!(kind === 'note' ? openNoteScreen({ card, swap: true }) : openTaskScreen(card, { swap: true }))) return null;
-    return animateTurnedPage(page, places);
+  function syncOpenItemKind(id) {
+    if (!isItemOpenOnScreen(id)) return;
+    const found = store.locateTask(id);
+    if (!found) return;
+    store.activeTaskScreen.setKind(
+      isNote(found.task) ? 'note' : 'task',
+      found.task,
+      taskChildren(found.list.tasks, id),
+    );
   }
 
   function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet = false, morph = true } = {}) {
-    const { listId, task: itemId } = card.dataset;
+    const itemId = card.dataset.task;
     const find = () => {
-      const list = store.current()?.lists.find(each => each.id === listId);
-      return { list, item: list?.tasks.find(each => each.id === itemId) };
+      const found = store.locateTask(itemId);
+      if (!found || found.category.id !== store.state.selectedId) return { list: null, item: null };
+      return { list: found.list, item: found.task };
     };
     let { list, item } = find();
-    if (!item) return;
+    if (!item || !list) return;
     const kind = isNote(item) ? 'task' : 'note';
     const subtasks = kind === 'note' ? taskChildren(list.tasks, item.id).length : 0;
     if (kind === 'note' && !confirmed && subtasks) {
@@ -583,7 +580,8 @@ export function createTaskAndNoteOps(deps) {
     }
     if (before && !before()) return;
     ({ list, item } = find());
-    if (!item) return;
+    if (!item || !list) return;
+    const listId = list.id;
     const name = itemName(item);
     const message = kind === 'note' ? p.checkboxRemoved(name) : p.checkboxAdded(name);
     const banner = quiet && !subtasks ? null : {
@@ -651,9 +649,8 @@ export function createTaskAndNoteOps(deps) {
     const restores = banner?.restores ?? (banner?.restore ? [banner.restore] : null);
     if (!restores?.length) return;
     const id = !banner.restores ? restores[0].items?.[0]?.id : null;
-    const page = id ? openPageOf(id) : null;
-    const places = page ? turnedPagePlaces(page, doc) : null;
-    if (page && !closePageForTurn(page)) return;
+    const openOnScreen = Boolean(id && isItemOpenOnScreen(id));
+    if (openOnScreen && !store.activeTaskScreen?.save()) return;
     if (banner.restores) {
       let restored = 0;
       undoHistory.withoutRecording(() => {
@@ -673,23 +670,23 @@ export function createTaskAndNoteOps(deps) {
       if (!restored) return;
       undoHistory.reconcileToastUndo(banner.historyToken);
     }
-    if (page && places) openTurnedPage(id, page === taskScreen ? 'note' : 'task', places);
+    if (openOnScreen && id) syncOpenItemKind(id);
     pulse('confirm');
     playSound('undo');
   }
 
   function turnOpenItem(id) {
-    const page = openPageOf(id);
+    if (!isItemOpenOnScreen(id)) return;
     const card = app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
-    if (!page || !card) return;
-    let places = null;
-    turnItemKind(card, page.querySelector('.checkbox-tool') ?? card, {
+    if (!card) return;
+    turnItemKind(card, taskScreen.querySelector('.checkbox-tool') ?? card, {
       quiet: true,
-      before() { places = turnedPagePlaces(page, doc); return closePageForTurn(page); },
-      after(kind, banner) {
-        const opened = openTurnedPage(id, kind, places);
-        if (!opened || !banner) return;
-        banner.host = opened;
+      morph: false,
+      before() { return Boolean(store.activeTaskScreen?.save()); },
+      after(_kind, banner) {
+        syncOpenItemKind(id);
+        if (!banner) return;
+        banner.host = taskScreen;
         toasts.render();
       },
     });
@@ -738,7 +735,7 @@ export function createTaskAndNoteOps(deps) {
     return { target, elsewhere, message };
   }
 
-  function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false, swap = false } = {}) {
+  function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false } = {}) {
     if ((!card && !addButton && !prefill) || taskScreen.open || store.activeTaskScreen) return false;
     store.activeInlineEdit?.();
     closeMenu(false);
@@ -748,14 +745,13 @@ export function createTaskAndNoteOps(deps) {
     const isNew = Boolean(addButton || prefill);
     let list = category?.lists.find(entry => entry.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
     let pendingList = null;
-    if (card && isNote(list?.tasks.find(item => item.id === card.dataset.task))) return false;
     if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
     if (!list) return false;
     const listId = list.id;
-    const noteDraft = isNew && (prefill ? prefill.kind : reminders.lastKind(reminders.addKindKey(listId))) === 'note';
     const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
       : list.tasks.find(item => item.id === card.dataset.task);
     if (!task) return false;
+    const noteMode = isNew ? (prefill ? prefill.kind : reminders.lastKind(reminders.addKindKey(listId))) === 'note' : isNote(task);
     const taskId = task.id;
     let categoryId = category?.id ?? uid(), activeListId = listId, addedId = null, addedElsewhere = 0, addedNote = false;
     const keyboardRide = android && addButton ? new AbortController() : null;
@@ -770,9 +766,9 @@ export function createTaskAndNoteOps(deps) {
     const screen = showTaskScreen({
       dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
       listGroups: !pendingList ? store.destinationListGroups(categoryId, activeListId) : null,
-      reminderHint: reminders.reminderHint(), onReminderSet: reminders.reminderSaved, note: noteDraft,
+      reminderHint: reminders.reminderHint(), onReminderSet: reminders.reminderSaved, note: noteMode,
       defaultNoteForList: isNew && !prefill ? id => reminders.lastKind(reminders.addKindKey(id)) === 'note' : null,
-      canTurn: () => canTurnOnScreen(taskId), turn: () => turnOpenItem(taskId), swap, library: images, addImages: prefill?.images,
+      canTurn: () => canTurnOnScreen(taskId), turn: () => turnOpenItem(taskId), library: images, addImages: prefill?.images,
       card: () => (categoryId === store.state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
       place: () => positionFullScreenDialog(taskScreen),
       create: isNew && ((destination, fields) => {
@@ -811,7 +807,8 @@ export function createTaskAndNoteOps(deps) {
         }, { render: false, message: t.subtaskMoved });
       },
       move(destination) {
-        const moved = moveScreenItem({ categoryId, listId: activeListId, itemId: taskId, destination, withSubtasks: true });
+        const current = store.locateTask(taskId)?.task;
+        const moved = moveScreenItem({ categoryId, listId: activeListId, itemId: taskId, destination, withSubtasks: !isNote(current) });
         if (!moved) return false;
         if (moved.elsewhere) categoryId = moved.target.id;
         activeListId = destination.id;
@@ -846,19 +843,14 @@ export function createTaskAndNoteOps(deps) {
             playSound(moved.done ? 'reopen' : 'complete');
           }
         } else if (action === 'delete') afterCardPage(() => deleteTask(restored));
-        else if (action === 'kind') { /* The note's page takes this one's place. */ }
         else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
         else if (parentId) { /* The parent opens below. */ }
         else if (isNew) {
           if (action === 'save' && restored && addedId) { revealTask(restored); markAddedTasks([addedId], { saved: true }); }
           (addButton?.isConnected ? addButton : app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId)))?.focus({ preventScroll: true });
-        } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
+        } else restored?.querySelector(`[data-action="note.open"], ${taskOpenSelector()}`)?.focus({ preventScroll: true });
         if (!android && !overlayHistory.isHistoryBackPending()) {
-          if (action === 'kind' && win.history.state?.noticasTask === taskId) {
-            const { noticasTask: _turned, ...entry } = win.history.state;
-            win.history.replaceState({ ...entry, noticasOverlay: true }, '');
-            overlayHistory.releaseOverlayHistory();
-          } else if (!closedFromHistory && win.history.state?.noticasTask === taskId) overlayHistory.backFromScreen();
+          if (!closedFromHistory && win.history.state?.noticasTask === taskId) overlayHistory.backFromScreen();
           else overlayHistory.restoreTaskScreen();
         }
         if (parentId) {
@@ -894,72 +886,7 @@ export function createTaskAndNoteOps(deps) {
     return true;
   }
 
-  const openNote = options => (!isAndroid && !narrow.matches ? editNoteInline(options) : openNoteScreen(options));
-
-  function openNoteScreen({ card, listId: newListId, swap = false }) {
-    if (store.activeNote || taskScreen.open) return false;
-    store.activeInlineEdit?.();
-    if (store.activeInlineEdit) return false;
-    closeMenu(false);
-    const reminders = getRemindersBridge();
-    let categoryId = store.state.selectedId, listId = card?.dataset.listId ?? newListId;
-    const list = store.current()?.lists.find(item => item.id === listId);
-    const existing = card ? list?.tasks.find(item => item.id === card.dataset.task) : null;
-    if (!list || (card && !existing)) return false;
-    const id = existing?.id ?? uid(), homeListId = listId;
-    let movedNotice = '';
-    store.activeNoteId = existing?.id ?? null;
-    store.activeNote = showNoteScreen({
-      listId,
-      listGroups: () => store.destinationListGroups(categoryId, listId).map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
-      move(destination) {
-        const moved = moveScreenItem({ categoryId, listId, itemId: id, destination });
-        if (!moved) return false;
-        movedNotice = moved.elsewhere ? moved.message : '';
-        categoryId = moved.target.id;
-        listId = destination.id;
-        return true;
-      },
-      dialog: noteScreen, categoryName: store.current()?.name, listName: list.name, note: existing ?? { title: '', details: '' }, isNew: !existing,
-      focusText: !existing || !(isAndroid || narrow.matches), library: images,
-      place: () => positionFullScreenDialog(noteScreen),
-      card: () => (categoryId === store.state.selectedId ? app.querySelector(`[data-task="${CSS.escape(id)}"]`) : null),
-      save: (fields, { create }) => dispatch(create ? { type: 'task.add', kind: 'note', categoryId, listId, id, ...fields }
-        : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
-      saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),
-      saveReminder: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder },
-        reminders.reminderOptions(id, reminder, { render: false, host: noteScreen })),
-      pickReminder: ({ save, ...options }) => showReminderPicker({
-        ...options, hint: reminders.reminderHint(),
-        repeats: !store.state.categories.find(cat => cat.id === categoryId)?.lists.find(item => item.id === listId)?.sharedId,
-        save(next) { if (!save(next)) return false; reminders.reminderSaved(next); return true; },
-      }),
-      canTurn: () => canTurnOnScreen(id), turn: () => turnOpenItem(id), swap,
-      closing({ saved, remove }) { if (saved && !remove && !existing) { pulse('confirm'); playSound('add'); } },
-      onClose({ saved, edited, remove, swap: swapping }) {
-        store.activeNote = null;
-        store.activeNoteId = null;
-        const { selectedId } = store.state;
-        const moved = listId !== homeListId;
-        if (moved) renderApp();
-        else if (edited && categoryId === selectedId) renderApp(null, { listIds: [listId] });
-        const restored = categoryId === selectedId ? app.querySelector(`[data-task="${CSS.escape(id)}"]`) : null;
-        if (moved && restored) revealTask(restored);
-        if (movedNotice) toasts.show({ message: movedNotice, timed: true, wrap: true });
-        if (remove) afterCardPage(() => deleteTask(restored));
-        else if (restored && !existing) { revealTask(restored); markAddedTasks([id], { saved: true }); }
-        else if (!saved && !existing) announce(t.noteDiscarded);
-        const focus = remove || swapping ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId));
-        focus?.focus({ preventScroll: true });
-        overlayHistory.releaseOverlayHistory();
-        getSync()?.wake();
-      },
-    });
-    overlayHistory.trackOverlayHistory();
-    return true;
-  }
-
-  dismissOnBackdrop(noteScreen, () => store.activeNote?.close(), () => true);
+  const openNote = options => (!isAndroid && !narrow.matches ? editNoteInline(options) : openTaskScreen(options.card));
 
   // ---- Task deletion ----
 
@@ -1063,7 +990,7 @@ export function createTaskAndNoteOps(deps) {
     pickImagesFor: async (card, btn) => addImagesTo(store.state.selectedId, card.dataset.listId, card.dataset.task, await pickImages(btn)),
     removeEditedCardImage: (...args) => removeEditedCardImage(...args), refreshCardImages: (...args) => refreshCardImages(...args),
     deleteTask, clampNotes: list => { const body = list?.querySelector?.('.list-body'); if (body) updateNoteClamps([body]); },
-    revealTask, hasActiveOverlay: () => Boolean(store.activeNote || taskScreen.open),
+    revealTask, hasActiveOverlay: () => Boolean(taskScreen.open),
     wakeSync: () => getSync()?.wake(), addTaskSelector,
   });
 
@@ -1103,7 +1030,6 @@ export function createTaskAndNoteOps(deps) {
         return true;
       case 'task.delete':
         if (activeMenu?.trigger.closest('#task-screen')) { closeMenu(); store.activeTaskScreen?.close('delete'); }
-        else if (activeMenu?.trigger.closest('#note-screen')) { closeMenu(false); store.activeNote?.close({ remove: true }); }
         else if (activeMenu?.batch) deleteTasks(activeMenu.batch);
         else deleteTask(activeMenu?.trigger.closest('[data-task]'));
         return true;

@@ -34,7 +34,7 @@ import { showSyncDialog } from './sync-dialog.js';
 
 export function createSettingsController(deps) {
   const {
-    doc = document, app, dialog, categoryManager, taskScreen, noteScreen, searchScreen,
+    doc = document, app, dialog, categoryManager, taskScreen, searchScreen,
     isAndroid, android, narrow, account, store, undoHistory, images, imageViews,
     getToasts, getTaskSearch, getSync, getLoaded, getShared, getCategoryManager,
     getOwnedSharedLists, getRecoveryCopies, getRequestClearSharedImages, getTakeSharedLists,
@@ -71,7 +71,6 @@ export function createSettingsController(deps) {
   function positionFullScreenDialogs() {
     positionFullScreenDialog(searchScreen);
     if (store.activeTaskScreen) positionFullScreenDialog(taskScreen);
-    if (store.activeNote) positionFullScreenDialog(noteScreen);
     syncDialogViewport();
   }
 

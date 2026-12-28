@@ -69,7 +69,6 @@ const notification = document.querySelector('#toast');
 const dialog = document.querySelector('#editor');
 const categoryManager = document.querySelector('#category-manager');
 const taskScreen = document.querySelector('#task-screen');
-const noteScreen = document.querySelector('#note-screen');
 const searchScreen = document.querySelector('#task-search-screen');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
@@ -212,7 +211,7 @@ const { dispatch, showActionError, showLimitError } = dispatcher;
 
 const overlayHistory = createOverlayHistory({
   win: window, isAndroid: Boolean(android),
-  hasBoardOverlay: () => dialog.open || categoryManager.open || Boolean(store.menu) || taskSearch.active() || Boolean(store.activeNote),
+  hasBoardOverlay: () => dialog.open || categoryManager.open || Boolean(store.menu) || taskSearch.active(),
   getActiveTaskScreen: () => store.activeTaskScreen,
   canRestoreTaskScreen: () => !dialog.open && !categoryManager.open,
   findTaskCategory: taskId => store.state.categories.find(cat => cat.lists.some(list => list.tasks.some(task => task.id === taskId))),
@@ -227,8 +226,7 @@ const overlayHistory = createOverlayHistory({
   closeOverlaysOnHistoryBack() {
     boardMenus.closeMenu(false);
     taskSearch.close();
-    if (store.activeNote) store.activeNote.close();
-    else if (dialog.open && (!dialog.classList.contains('account-panel-dialog') || !settingsController.goBackInDialog())) settingsController.closeDialog();
+    if (dialog.open && (!dialog.classList.contains('account-panel-dialog') || !settingsController.goBackInDialog())) settingsController.closeDialog();
     else if (categoryManager.open) {
       if (categoryManagerController.categoryManagerFromSettings()) categoryManagerController.returnToSettingsFromCategoryManager();
       else categoryManagerController.closeCategoryManager({ animate: false });
@@ -244,7 +242,6 @@ const overlayHistory = createOverlayHistory({
       if (categoryManagerController.categoryManagerFromSettings()) categoryManagerController.returnToSettingsFromCategoryManager();
       else categoryManagerController.closeCategoryManager();
     } else if (store.menu) boardMenus.closeMenu();
-    else if (store.activeNote) store.activeNote.close();
     else if (store.activeTaskScreen) store.activeTaskScreen.back();
     else if (store.activeInlineEdit) store.activeInlineEdit({ focus: true });
     else return taskSearch.close();
@@ -271,7 +268,7 @@ boardMenus = createBoardMenus({
 
 store.addSyncBlocker(() => Boolean(
   taskSearch.active() || taskSearch.closing() || searchScreen.open || dialog.open || categoryManager.open
-  || taskScreen?.open || noteScreen?.open || dispatcher.getDragController()?.isDragging() || reminderPickerOpen(),
+  || taskScreen?.open || dispatcher.getDragController()?.isDragging() || reminderPickerOpen(),
 ));
 
 const tabIsStale = () => store.tabIsStale(sync?.error);
@@ -286,7 +283,7 @@ banners = createBoardBanners({
 });
 
 settingsController = createSettingsController({
-  doc: document, app, dialog, categoryManager, taskScreen, noteScreen, searchScreen,
+  doc: document, app, dialog, categoryManager, taskScreen, searchScreen,
   isAndroid, android, narrow, account, store, undoHistory, images, imageViews,
   getToasts: () => toasts, getTaskSearch: () => taskSearch, getSync: () => sync, getLoaded: () => loaded, getShared: () => shared,
   getCategoryManager: () => categoryManagerController,
@@ -351,7 +348,7 @@ categoryListOps = createCategoryAndListOps({
 });
 
 taskNoteOps = createTaskAndNoteOps({
-  doc: document, win: window, app, taskScreen, noteScreen, isAndroid, android, narrow,
+  doc: document, win: window, app, taskScreen, isAndroid, android, narrow,
   store, undoHistory, images, toasts, selection, overlayHistory,
   dispatch, undo: dispatcher.undo, showActionError,
   showMoreCompleted: dispatcher.showMoreCompleted, settleCompleted: dispatcher.settleCompleted, revealTask: dispatcher.revealTask,
@@ -366,7 +363,7 @@ taskNoteOps = createTaskAndNoteOps({
 
 remindersBridge = createRemindersAndSharesBridge({
   doc: document, win: window, app, storage, android, account, toasts, undoHistory, store, reminderPush,
-  blockingDialogs: () => [dialog, categoryManager, taskScreen, noteScreen, searchScreen],
+  blockingDialogs: () => [dialog, categoryManager, taskScreen, searchScreen],
   announce, playSound, dispatch, selectCategory, goToTask: dispatcher.goToTask, openTaskScreen: taskNoteOps.openTaskScreen,
   getCategoryBar: () => categoryBar, refreshNotificationPrompt: banners.refreshNotificationPrompt,
   scheduleCatchUp: persistence.scheduleCatchUp,
@@ -501,7 +498,7 @@ const categoryFade = createCategoryFade({
 });
 
 const canUseBoardArrowKeys = () => !narrow.matches && !store.menu && !dialog.open && !categoryManager.open
-  && !taskScreen.open && !noteScreen.open && !searchScreen.open && !dispatcher.getDragController()?.isDragging()
+  && !taskScreen.open && !searchScreen.open && !dispatcher.getDragController()?.isDragging()
   && !document.activeElement?.matches(`.category-tab:is(${keyboardFocus})`);
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
@@ -743,7 +740,7 @@ document.addEventListener('keydown', event => {
   if (dialog.open) overlayHistory.trackOverlayHistory();
   const { menu } = store, isDragging = Boolean(dispatcher.getDragController()?.isDragging());
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey)
-      && !dialog.open && !categoryManager.open && !taskScreen.open && !noteScreen.open && !searchScreen.open
+      && !dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open
       && !menu && !isDragging && !isEditableTarget(event.target) && !isEditableTarget(document.activeElement)) {
     const key = event.key.toLowerCase();
     if (key === 'z') { event.preventDefault(); dispatcher.runKeyboardUndo(event.shiftKey); return; }
@@ -751,7 +748,7 @@ document.addEventListener('keydown', event => {
   }
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
       && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
-      && !dialog.open && !categoryManager.open && !taskScreen.open && !noteScreen.open && !isDragging) {
+      && !dialog.open && !categoryManager.open && !taskScreen.open && !isDragging) {
     const trigger = settingsController.searchTrigger();
     if (!trigger || trigger.inert) return;
     event.preventDefault();
@@ -796,8 +793,7 @@ document.addEventListener('keydown', event => {
 function saveOpenEdits({ flush = false } = {}) {
   store.activeInlineEdit?.({ flush });
   const taskSaved = store.activeTaskScreen?.save() ?? true;
-  const noteSaved = store.activeNote?.save() ?? true;
-  return !store.activeInlineEdit && taskSaved && noteSaved;
+  return !store.activeInlineEdit && taskSaved;
 }
 
 function resetViewportScroll() {
@@ -811,7 +807,7 @@ window.addEventListener('pageshow', resetViewportScroll);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { resetViewportScroll(); return; }
   if (android || narrow.matches) saveOpenEdits({ flush: true });
-  else { store.activeTaskScreen?.save(); store.activeNote?.save(); }
+  else store.activeTaskScreen?.save();
 });
 
 window.addEventListener('resize', () => {

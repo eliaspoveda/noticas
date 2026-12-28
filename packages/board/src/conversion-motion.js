@@ -1,7 +1,7 @@
 // A task dropped among notes, or a note among tasks, is drawn again in its new form. Measure the old card so the
 // new one can change into it in place: the text glides to its new indent while the checkbox fades away or in.
 // Callers skip this when motion is reduced.
-import { ease, easeExit, prefersReducedMotion } from './motion.js';
+import { ease, easeExit } from './motion.js';
 
 export const conversionTiming = { duration: 280, easing: ease };
 export function captureConvertingCard(card) {
@@ -57,63 +57,4 @@ export function morphConvertedCard(card, before, timing = conversionTiming) {
     const remove = () => ghost.remove();
     void fade.finished.then(remove, remove);
   }
-}
-
-const TURNED_PAGE_PARTS = ['textarea[name="title"]', 'textarea[name="details"]', '.task-sheet-tools'];
-
-export function turnedPagePlaces(page, doc = document) {
-  const focused = page.contains(doc.activeElement) && doc.activeElement instanceof HTMLTextAreaElement
-    ? doc.activeElement.name : '';
-  const checkEl = page.querySelector('.task-screen-title .task-check');
-  const checkRect = checkEl?.getBoundingClientRect();
-  return {
-    focused,
-    rects: TURNED_PAGE_PARTS.map(selector => page.querySelector(selector)?.getBoundingClientRect() ?? null),
-    check: checkEl && checkRect?.width ? { element: checkEl.cloneNode(true), rect: checkRect } : null,
-  };
-}
-
-/**
- * @param {HTMLElement} page
- * @param {{ focused: string, rects: (DOMRect | null)[], check?: { element: Node, rect: DOMRect } | null }} places
- */
-export function animateTurnedPage(page, { focused, rects, check = null }) {
-  const field = focused && page.querySelector(`textarea[name="${CSS.escape(focused)}"]`);
-  /** @type {HTMLElement | null} */ (field || page.querySelector('.checkbox-tool'))?.focus({ preventScroll: true });
-  if (prefersReducedMotion()) return page;
-  const liveCheck = page.querySelector('.task-screen-title .task-check');
-  const losesCheck = !liveCheck && Boolean(check);
-  TURNED_PAGE_PARTS.forEach((selector, index) => {
-    const part = page.querySelector(selector);
-    const from = rects[index];
-    if (!part || !from) return;
-    const to = part.getBoundingClientRect();
-    const dx = from.left - to.left;
-    const dy = from.top - to.top;
-    if (Math.abs(dy) >= .5) {
-      part.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: 200, easing: ease });
-    }
-    if (Math.abs(dx) >= .5) {
-      part.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], {
-        duration: 200, delay: losesCheck && index === 0 ? 70 : 0, easing: ease, fill: 'backwards',
-      });
-    }
-  });
-  if (liveCheck && !check) {
-    liveCheck.animate({ opacity: [0, 1], scale: [.6, 1] }, { duration: 160, delay: 75, easing: ease, fill: 'backwards' });
-  } else if (losesCheck && check) {
-    const ghost = /** @type {HTMLElement} */ (check.element);
-    ghost.querySelector('input')?.remove();
-    ghost.setAttribute('aria-hidden', 'true');
-    Object.assign(ghost.style, {
-      position: 'fixed', zIndex: '2', margin: '0', pointerEvents: 'none',
-      left: `${check.rect.left}px`, top: `${check.rect.top}px`,
-      width: `${check.rect.width}px`, height: `${check.rect.height}px`,
-    });
-    page.append(ghost);
-    const fade = ghost.animate({ opacity: [1, 0], scale: [1, .6] }, checkOut);
-    const remove = () => ghost.remove();
-    void fade.finished.then(remove, remove);
-  }
-  return page;
 }

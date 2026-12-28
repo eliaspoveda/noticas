@@ -177,7 +177,7 @@ export function createBoardMenus(deps) {
         + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
     } else if (kind === 'task') {
       const card = taskMenuCard(trigger);
-      const note = trigger.closest('.note, #note-screen');
+      const note = trigger.closest('.note, #task-screen.task-sheet-note');
       const item = card && card.dataset.listId && card.dataset.task
         ? store.findTask(card.dataset.listId, card.dataset.task) : null;
       const movable = item && !item.parentId && !trigger.closest('dialog') && card?.dataset.listId
@@ -323,8 +323,7 @@ export function createBoardMenus(deps) {
       case 'list.menu': if (target.dataset.id) showMenu('list', target.dataset.id, target); return true;
       case 'list.move-picker': if (activeMenu && id) showMenu('category-picker', id, activeMenu.trigger); return true;
       case 'task.menu':
-      case 'task.screen-menu':
-      case 'note.screen-menu': showMenu('task', null, target); return true;
+      case 'task.screen-menu': showMenu('task', null, target); return true;
       case 'task.menu-move': if (activeMenu) showMenu('task-move', null, activeMenu.trigger, activeMenu.point); return true;
       default: return false;
     }

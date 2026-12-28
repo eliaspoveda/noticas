@@ -91,13 +91,14 @@ final class TaskAndNoteScreens {
         void openTaskById(String taskId);
         /**
          * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose its
-         * subtasks (app.js turnItemKind, turnOpenItem). Once it has turned, {@code stop} winds down the item's
-         * {@code page}, and the other kind's page takes its place, with Undo on it; the card changes form on the board.
+         * subtasks (app.js turnItemKind, turnOpenItem). Once it has turned, {@code onTurned} updates the open
+         * {@code page} in place while the card changes form on the board.
          */
-        default void turnItemInto(String taskId, String kind, Dialog page, Runnable stop) {}
+        default void turnItemInto(String taskId, String kind, Dialog page, Runnable onTurned) {}
         /** Keeps an edited picture on this device as a new image and hands back its reference, or null if it couldn't. */
         void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored);
         default void registerOpenDialog(Dialog dialog, Runnable flushBeforeClose) {}
+        default void registerPageKindSync(Dialog dialog, Runnable onKindChanged) {}
         default void unregisterOpenDialog(Dialog dialog) {}
     }
 
@@ -504,10 +505,13 @@ final class TaskAndNoteScreens {
         final String taskId = taskObj.optString("id");
         final String parentId = taskObj.optString("parentId", "");
         final boolean isSubtask = !parentId.isEmpty();
+        final boolean[] asNote = {TaskOrder.isNote(taskObj)};
         final String[] curCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
         final JSONObject[] curList = {initialList};
         final String[] savedTitle = {taskObj.optString("title", "")};
-        final String[] savedDetails = {taskObj.optString("details", "")};
+        final String[] savedDetails = {asNote[0]
+                ? normalizeBulletsForDisplay(taskObj.optString("details", ""))
+                : taskObj.optString("details", "")};
         final JSONObject[] curReminder = {taskObj.optJSONObject("reminder")};
         final JSONArray[] curImages = {copyJsonArray(taskObj.optJSONArray("images"))};
         final int[] preparing = {0};
@@ -529,7 +533,8 @@ final class TaskAndNoteScreens {
 
         // Sticky Header
         ItemHeader itemHeader = buildItemHeader(
-                ctx, p, fonts, curCatName[0], curList[0].optString("name", "List"), "Task options", isSubtask);
+                ctx, p, fonts, curCatName[0], curList[0].optString("name", "List"),
+                asNote[0] ? "Note options" : "Task options", isSubtask);
         View backBtn = itemHeader.backBtn;
         View placeBtn = itemHeader.placeBtn;
         TextView placeText = itemHeader.placeText;
@@ -538,6 +543,7 @@ final class TaskAndNoteScreens {
 
         // Scrollable Body
         ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
+        scroll.setFillViewport(true);
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
@@ -587,7 +593,6 @@ final class TaskAndNoteScreens {
         LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cblp.leftMargin = -UiStyle.dp(ctx, 10);
-        cblp.topMargin = UiStyle.dp(ctx, 2f);
         cblp.rightMargin = UiStyle.dp(ctx, 8);
         titleRow.addView(cb, cblp);
 
@@ -618,6 +623,23 @@ final class TaskAndNoteScreens {
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
+        panel.setOnClickListener(v -> {
+            if (!asNote[0]) return;
+            detailsInput.requestFocus();
+            detailsInput.setSelection(detailsInput.getText().length());
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(detailsInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+        titleInput.setOnEditorActionListener((v, actionId, ev) -> {
+            if (!asNote[0]) return false;
+            boolean isEnter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_NEXT || isEnter) {
+                detailsInput.requestFocus();
+                return true;
+            }
+            return false;
+        });
 
         // URL links row
         Runnable refreshLinks = addLinksRow(ctx, panel, p, fonts, titleInput, detailsInput);
@@ -634,19 +656,57 @@ final class TaskAndNoteScreens {
         irlp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgRow, irlp);
 
+        final Handler autoSaveHandler = new Handler(Looper.getMainLooper());
+        final Runnable[] saveFieldsRef = {null};
+        final java.util.Set<String> removedNoteImageIds = new java.util.HashSet<>();
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
             populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 88, p, host, (idx, onRestored) -> {
+                JSONObject removeAction = null;
                 try {
-                    host.removeImage(buildImageRemoveAction(taskId, curImages[0], idx), restored -> {
+                    removeAction = buildImageRemoveAction(taskId, curImages[0], idx);
+                    if (asNote[0]) {
+                        String rid = removeAction.optString("removeId", "");
+                        if (!rid.isEmpty()) removedNoteImageIds.add(rid);
+                    }
+                } catch (JSONException ignored) {}
+                curImages[0] = removeAtIndex(curImages[0], idx);
+                if (asNote[0]) {
+                    int remainingImages = countRemainingNoteImages(
+                            findTaskInBoard(host.currentBoard(), taskId),
+                            curImages[0],
+                            removedNoteImageIds);
+                    ImageRemoveAction act = decideNoteAfterImageRemoval(
+                            remainingImages + preparing[0],
+                            titleInput.getText().toString(),
+                            detailsInput.getText().toString(),
+                            savedTitle[0],
+                            savedDetails[0]);
+                    if (act == ImageRemoveAction.DELETE_NOTE) {
+                        autoSaveHandler.removeCallbacksAndMessages(null);
+                        deletedOrClosed[0] = true;
+                        dialog.dismiss();
+                        try {
+                            host.dispatch(new JSONObject().put("type", "task.delete").put("id", taskId));
+                        } catch (JSONException ignored) {}
+                        return;
+                    }
+                    if (act == ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES && saveFieldsRef[0] != null) {
+                        autoSaveHandler.removeCallbacks(saveFieldsRef[0]);
+                        saveFieldsRef[0].run();
+                    }
+                }
+                if (removeAction != null) {
+                    String rid = removeAction.optString("removeId", "");
+                    host.removeImage(removeAction, restored -> {
+                        removedNoteImageIds.remove(rid);
                         if (!dialog.isShowing()) return;
                         curImages[0] = copyJsonArray(restored);
                         refreshImages[0].run();
                         if (onRestored != null) onRestored.accept(restored);
                     });
-                } catch (JSONException ignored) {}
-                curImages[0] = removeAtIndex(curImages[0], idx);
+                }
                 refreshImages[0].run();
             }, (idx, edited) -> {
                 curImages[0] = replaceAtIndex(curImages[0], idx, edited);
@@ -662,7 +722,7 @@ final class TaskAndNoteScreens {
         };
         refreshImages[0].run();
 
-        // Tools row, as on a new item's sheet: the task's checkbox, Add image, then the
+        // Tools row, as on a new item's sheet: the item's checkbox, Add image, then the
         // reminder, its bell icon-only until one is set.
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
@@ -671,13 +731,12 @@ final class TaskAndNoteScreens {
         trToolsLp.leftMargin = -UiStyle.dp(ctx, 12);
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 
-        NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, true, p);
+        NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, !asNote[0], p);
         checkboxBtn.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
         LinearLayout remRow = addReminderTool(toolsRow);
         panel.addView(toolsRow, trToolsLp);
 
         // The subtask being typed in Add subtask, saved when the page closes as when the field loses focus.
-        final Handler autoSaveHandler = new Handler(Looper.getMainLooper());
         final List<Runnable> activeSubtaskFlushes = new ArrayList<>();
         final Runnable[] commitSubDraft = {null};
         final Runnable[] refreshReminder = new Runnable[1];
@@ -710,10 +769,12 @@ final class TaskAndNoteScreens {
         };
         refreshReminder[0].run();
 
-        // Inline Subtasks section (for top-level tasks)
+        // Inline Subtasks section (for top-level tasks; hidden when shown as a note)
         final Runnable[] renderSubtasks = new Runnable[1];
+        final LinearLayout[] subtasksColRef = {null};
         if (!isSubtask) {
             LinearLayout subtasksCol = new LinearLayout(ctx);
+            subtasksColRef[0] = subtasksCol;
             subtasksCol.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -724,6 +785,7 @@ final class TaskAndNoteScreens {
             subtasksCol.setClipChildren(false);
             panel.setClipChildren(false);
             panel.setClipToPadding(false);
+            subtasksCol.setVisibility(asNote[0] ? View.GONE : View.VISIBLE);
             panel.addView(subtasksCol, sclp);
 
             final boolean[] refocusAddSubtask = {false};
@@ -972,9 +1034,11 @@ final class TaskAndNoteScreens {
         }
 
         // Auto-save helper (flushes active subtasks, draft subtask, title, and details)
-        Runnable saveTaskFields = () -> {
+        Runnable saveFields = () -> {
             if (deletedOrClosed[0]) return;
-            String nt = flushTaskEditTitle(titleInput.getText().toString(), savedTitle[0]);
+            String nt = asNote[0]
+                    ? titleInput.getText().toString().trim()
+                    : flushTaskEditTitle(titleInput.getText().toString(), savedTitle[0]);
             String nd = detailsInput.getText().toString();
             if (!nt.equals(savedTitle[0]) || !nd.equals(savedDetails[0])) {
                 savedTitle[0] = nt;
@@ -988,9 +1052,28 @@ final class TaskAndNoteScreens {
                 } catch (JSONException ignored) {}
             }
         };
+        saveFieldsRef[0] = saveFields;
+        Runnable debouncedSave = () -> {
+            if (deletedOrClosed[0]) return;
+            if (asNote[0] && !shouldAutoSaveNote(titleInput.getText().toString(), detailsInput.getText().toString())) return;
+            saveFields.run();
+        };
         Runnable flushEdits = () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             if (deletedOrClosed[0]) return;
+            if (asNote[0]) {
+                String nt = titleInput.getText().toString().trim();
+                String nd = detailsInput.getText().toString();
+                if (nt.isEmpty() && nd.trim().isEmpty() && curImages[0].length() == 0 && preparing[0] == 0) {
+                    deletedOrClosed[0] = true;
+                    try {
+                        host.dispatch(new JSONObject().put("type", "task.delete").put("id", taskId));
+                    } catch (JSONException ignored) {}
+                    return;
+                }
+                saveFields.run();
+                return;
+            }
             for (Runnable flushSub : new ArrayList<>(activeSubtaskFlushes)) {
                 flushSub.run();
             }
@@ -998,7 +1081,7 @@ final class TaskAndNoteScreens {
             if (titleInput.getText().toString().trim().isEmpty()) {
                 titleInput.setText(savedTitle[0]);
             }
-            saveTaskFields.run();
+            saveFields.run();
         };
 
         TextWatcher linkWatcher = new TextWatcher() {
@@ -1007,13 +1090,55 @@ final class TaskAndNoteScreens {
             @Override public void afterTextChanged(Editable s) {
                 refreshLinks.run();
                 if (!deletedOrClosed[0]) {
-                    autoSaveHandler.removeCallbacks(saveTaskFields);
-                    autoSaveHandler.postDelayed(saveTaskFields, EDIT_AUTOSAVE_DEBOUNCE_MS);
+                    autoSaveHandler.removeCallbacks(debouncedSave);
+                    autoSaveHandler.postDelayed(debouncedSave, EDIT_AUTOSAVE_DEBOUNCE_MS);
                 }
             }
         };
         titleInput.addTextChangedListener(linkWatcher);
         detailsInput.addTextChangedListener(linkWatcher);
+
+        Runnable syncKind = () -> {
+            boolean isNote = asNote[0];
+            titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
+            titleInput.setHint(isNote ? italicHint("Title (optional)") : "Title");
+            detailsInput.setHint(italicHint(isNote ? "Write a note…" : "Add description"));
+            int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
+            if (titleInput.getImeOptions() != ime) {
+                titleInput.setImeOptions(ime);
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                        ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null && titleInput.hasFocus()) imm.restartInput(titleInput);
+            }
+            menuBtn.setContentDescription(isNote ? "Note options" : "Task options");
+            slideTitleCheck(cb, !isNote);
+            showCheckboxTool(checkboxBtn, !isNote, p);
+            if (!host.isTabletMode()) {
+                UiStyle.cardPageParts(dialog, isNote ? null : cb, titleInput, detailsInput);
+            }
+            if (subtasksColRef[0] != null) {
+                subtasksColRef[0].setVisibility(isNote ? View.GONE : View.VISIBLE);
+                if (!isNote && renderSubtasks[0] != null) renderSubtasks[0].run();
+            }
+        };
+        syncKind.run();
+
+        Runnable syncFromBoard = () -> {
+            if (deletedOrClosed[0]) return;
+            JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
+            if (fresh == null) return;
+            asNote[0] = TaskOrder.isNote(fresh);
+            String nextTitle = fresh.optString("title", "");
+            String nextDetails = asNote[0]
+                    ? normalizeBulletsForDisplay(fresh.optString("details", ""))
+                    : fresh.optString("details", "");
+            if (!titleInput.getText().toString().equals(nextTitle)) titleInput.setText(nextTitle);
+            if (!detailsInput.getText().toString().equals(nextDetails)) detailsInput.setText(nextDetails);
+            savedTitle[0] = nextTitle;
+            savedDetails[0] = nextDetails;
+            cb.bind(fresh.optBoolean("done"), p, false, host.hapticsEnabled());
+            syncKind.run();
+        };
 
         cb.setOnClickListener(v -> {
             flushEdits.run();
@@ -1029,7 +1154,7 @@ final class TaskAndNoteScreens {
         bindMoveToList(ctx, host, placeBtn, placeText, p, fonts, taskId, curCatName, curList, curReminder,
                 flushEdits, () -> {
                     refreshReminder[0].run();
-                    if (renderSubtasks[0] != null) renderSubtasks[0].run();
+                    if (!asNote[0] && renderSubtasks[0] != null) renderSubtasks[0].run();
                 });
 
         final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
@@ -1042,362 +1167,55 @@ final class TaskAndNoteScreens {
                 () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
                 () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
-        Runnable turnTask = () -> {
-            // The note's page takes this one's place, its title and text sliding over from here (app.js turnOpenItem).
-            flushEdits.run();
-            host.turnItemInto(taskId, "note", dialog, () -> {
-                autoSaveHandler.removeCallbacksAndMessages(null);
-                deletedOrClosed[0] = true;
-            });
-        };
-        checkboxBtn.setOnClickListener(v -> turnTask.run());
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts,
-                () -> deleteAndSinkAway(host, dialog, autoSaveHandler, deletedOrClosed, taskId)));
-
-        backBtn.setOnClickListener(v -> {
-            flushEdits.run();
-            deletedOrClosed[0] = true;
-            UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
-        });
-        host.registerOpenDialog(dialog, flushEdits);
-        dialog.setOnDismissListener(d -> {
-            autoSaveHandler.removeCallbacksAndMessages(null);
-            host.unregisterOpenDialog(dialog);
-            UiStyle.revealHiddenCard();
-            flushEdits.run();
-        });
-        if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
-
-        dialog.setContentView(root);
-        if (host.isTabletMode() && dialog.getWindow() != null) {
-            Window w = dialog.getWindow();
-            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 600));
-            int maxH = ctx.getResources().getDisplayMetrics().heightPixels - UiStyle.dp(ctx, 64);
-            w.setLayout(maxW, maxH);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.44f);
-            UiStyle.applyWindowBlur(w, ctx, p);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-        }
-        if (!host.isTabletMode()) {
-            UiStyle.cardPageParts(dialog, cb, titleInput, detailsInput);
-            UiStyle.growFromCard(dialog);
-        } else {
-            UiStyle.forgetPendingCard();
-            UiStyle.dialogIn(dialog, root);
-        }
-        UiStyle.show(dialog);
-    }
-
-    // =========================================================================
-    // 3. FULL-SCREEN NOTE EDITOR (`#note-screen`, Section 3)
-    // =========================================================================
-    static void showNoteScreen(
-            Context ctx, String initialCategoryName, JSONObject initialList, JSONObject noteObj, Host host) {
-        if (initialList == null || noteObj == null) return;
-        ThemePalette p = host.palette();
-        UiStyle.Fonts fonts = host.fonts();
-
-        final String noteId = noteObj.optString("id");
-        final String[] curCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
-        final JSONObject[] curList = {initialList};
-        final String[] savedTitle = {noteObj.optString("title", "")};
-        final String[] savedDetails = {noteObj.optString("details", "")};
-        final JSONArray[] curImages = {copyJsonArray(noteObj.optJSONArray("images"))};
-        final int[] preparing = {0};
-        final boolean[] deletedOrClosed = {false};
-
-        Dialog dialog = host.isTabletMode()
-                ? new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
-                : UiStyle.createFullScreenDialog(ctx, p.surface,
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        if (host.isTabletMode()) {
-            UiStyle.stylePanel(ctx, root, p, p.surface, p.surfaceStyle.surfaceGradientEnd, false);
-        } else {
-            root.setBackground(new ColorDrawable(p.surface));
-        }
-
-        // Sticky Header (matches showTaskScreen so turning the checkbox on or off keeps every row in place)
-        ItemHeader itemHeader = buildItemHeader(
-                ctx, p, fonts, curCatName[0], curList[0].optString("name", "List"), "Note options", false);
-        View backBtn = itemHeader.backBtn;
-        View placeBtn = itemHeader.placeBtn;
-        TextView placeText = itemHeader.placeText;
-        View menuBtn = itemHeader.menuBtn;
-        root.addView(itemHeader.bar);
-
-        // Scrollable Body: shares bands and spacing with showTaskScreen so only the title moves for the checkbox.
-        ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
-        scroll.setFillViewport(true);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        EditText titleInput = borderlessInput(ctx, p, fonts, italicHint("Title (optional)"), 17, true);
-        titleInput.setTypeface(fonts.bold);
-        titleInput.setHintTextColor(p.muted);
-        titleInput.setText(savedTitle[0]);
-        fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
-        titleInput.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = UiStyle.dp(ctx, 4);
-        body.addView(titleInput, tlp);
-
-        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint("Write a note…"), 15, false);
-        savedDetails[0] = normalizeBulletsForDisplay(savedDetails[0]);
-        detailsInput.setText(savedDetails[0]);
-        detailsInput.setMinLines(1);
-        fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
-        attachBulletContinuation(detailsInput);
-        LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        drlp.topMargin = UiStyle.dp(ctx, 12);
-        body.addView(detailsInput, drlp);
-        body.setOnClickListener(v -> {
-            detailsInput.requestFocus();
-            detailsInput.setSelection(detailsInput.getText().length());
-            android.view.inputmethod.InputMethodManager imm =
-                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showSoftInput(detailsInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-        });
-
-        // URL links row
-        Runnable refreshLinks = addLinksRow(ctx, body, p, fonts, titleInput, detailsInput);
-
-        // .image-field-images: wraps with an 8px gap.
-        LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
-        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        irlp.topMargin = UiStyle.dp(ctx, 8);
-        body.addView(imgRow, irlp);
-
-        // Tools row, as on a task's page. The first icon's own room starts 12px in, so it lines up with the text.
-        final JSONObject[] curReminder = {noteObj.optJSONObject("reminder")};
-        LinearLayout toolsRow = toolsRow(ctx);
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
-        addImgBtn.setContentDescription("Add image");
-        addImgBtn.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
-        toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
-        NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, false, p);
-        checkboxBtn.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
-        LinearLayout remRow = addReminderTool(toolsRow);
-        LinearLayout.LayoutParams ntlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ntlp.topMargin = UiStyle.dp(ctx, 10);
-        ntlp.leftMargin = -UiStyle.dp(ctx, 12);
-        body.addView(toolsRow, ntlp);
-        final Runnable[] refreshReminder = new Runnable[1];
-        Consumer<JSONObject> setReminder = chosen -> {
-            curReminder[0] = chosen;
-            try {
-                host.dispatch(new JSONObject()
-                        .put("type", "task.reminder")
-                        .put("id", noteId)
-                        .put("reminder", chosen != null ? chosen : JSONObject.NULL));
-            } catch (JSONException ignored) {}
-            refreshReminder[0].run();
-        };
-        Runnable pickReminder = () -> ReminderPickerDialog.show(ctx, curReminder[0],
-                !curList[0].optString("sharedId").isEmpty(), host.weekStartsMonday(), host.is24Hour(),
-                host.hapticsEnabled(), p, fonts, setReminder::accept);
-        refreshReminder[0] = () -> {
-            remRow.removeAllViews();
-            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], false, host.is24Hour(), true,
-                    pickReminder, () -> setReminder.accept(null));
-        };
-        refreshReminder[0].run();
-
-        final Handler autoSaveHandler = new Handler(Looper.getMainLooper());
-        Runnable dispatchNoteTextEdit = () -> {
-            String nt = titleInput.getText().toString().trim();
-            String nd = detailsInput.getText().toString();
-            if (!nt.equals(savedTitle[0]) || !nd.equals(savedDetails[0])) {
-                savedTitle[0] = nt;
-                savedDetails[0] = nd;
-                try {
-                    host.dispatch(new JSONObject()
-                            .put("type", "task.edit")
-                            .put("id", noteId)
-                            .put("title", nt)
-                            .put("details", nd));
-                } catch (JSONException ignored) {}
-            }
-        };
-        Runnable debouncedNoteSave = () -> {
-            if (deletedOrClosed[0]) return;
-            if (!shouldAutoSaveNote(titleInput.getText().toString(), detailsInput.getText().toString())) return;
-            dispatchNoteTextEdit.run();
-        };
-
-        TextWatcher watcher = new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
-                refreshLinks.run();
-                if (!deletedOrClosed[0]) {
-                    autoSaveHandler.removeCallbacks(debouncedNoteSave);
-                    autoSaveHandler.postDelayed(debouncedNoteSave, EDIT_AUTOSAVE_DEBOUNCE_MS);
-                }
-            }
-        };
-        titleInput.addTextChangedListener(watcher);
-        detailsInput.addTextChangedListener(watcher);
-
-        titleInput.setOnEditorActionListener((v, actionId, ev) -> {
-            boolean isEnter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
-            if (actionId == EditorInfo.IME_ACTION_NEXT || isEnter) {
-                detailsInput.requestFocus();
-                return true;
-            }
-            return false;
-        });
-
-        final java.util.Set<String> removedNoteImageIds = new java.util.HashSet<>();
-        final Runnable[] refreshImages = new Runnable[1];
-        refreshImages[0] = () -> {
-            String shId = curList[0].optString("sharedId", "");
-            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 88, p, host, (idx, onRestored) -> {
-                JSONObject removeAction = null;
-                try {
-                    removeAction = buildImageRemoveAction(noteId, curImages[0], idx);
-                    String rid = removeAction.optString("removeId", "");
-                    if (!rid.isEmpty()) removedNoteImageIds.add(rid);
-                } catch (JSONException ignored) {}
-                curImages[0] = removeAtIndex(curImages[0], idx);
-                int remainingImages = countRemainingNoteImages(
-                        findTaskInBoard(host.currentBoard(), noteId),
-                        curImages[0],
-                        removedNoteImageIds);
-                ImageRemoveAction act = decideNoteAfterImageRemoval(
-                        remainingImages + preparing[0],
-                        titleInput.getText().toString(),
-                        detailsInput.getText().toString(),
-                        savedTitle[0],
-                        savedDetails[0]);
-                if (act == ImageRemoveAction.DELETE_NOTE) {
-                    autoSaveHandler.removeCallbacksAndMessages(null);
-                    deletedOrClosed[0] = true;
-                    dialog.dismiss();
-                    try {
-                        host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
-                    } catch (JSONException ignored) {}
-                    return;
-                }
-                if (act == ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES) {
-                    autoSaveHandler.removeCallbacks(debouncedNoteSave);
-                    dispatchNoteTextEdit.run();
-                }
-                if (removeAction != null) {
-                    String rid = removeAction.optString("removeId", "");
-                    host.removeImage(removeAction, restored -> {
-                        removedNoteImageIds.remove(rid);
-                        if (!dialog.isShowing()) return;
-                        curImages[0] = copyJsonArray(restored);
-                        refreshImages[0].run();
-                        if (onRestored != null) onRestored.accept(restored);
-                    });
-                }
-                refreshImages[0].run();
-            }, (idx, edited) -> {
-                curImages[0] = replaceAtIndex(curImages[0], idx, edited);
-                try {
-                    host.dispatch(new JSONObject()
-                            .put("type", "task.images")
-                            .put("id", noteId)
-                            .put("images", curImages[0]));
-                } catch (JSONException ignored) {}
-                refreshImages[0].run();
-            });
-            addImgBtn.setVisibility(curImages[0].length() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
-        };
-        refreshImages[0].run();
-
-        Runnable flushOrDelete = () -> {
-            autoSaveHandler.removeCallbacksAndMessages(null);
-            if (deletedOrClosed[0]) return;
-            String nt = titleInput.getText().toString().trim();
-            String nd = detailsInput.getText().toString();
-            if (nt.isEmpty() && nd.trim().isEmpty() && curImages[0].length() == 0 && preparing[0] == 0) {
-                deletedOrClosed[0] = true;
-                try {
-                    host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
-                } catch (JSONException ignored) {}
-                return;
-            }
-            dispatchNoteTextEdit.run();
-        };
-
-        bindMoveToList(ctx, host, placeBtn, placeText, p, fonts, noteId, curCatName, curList, curReminder,
-                flushOrDelete, () -> refreshReminder[0].run());
-
-        final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
-                host.attachStagedImages(noteId, picked, () -> {
-                    JSONObject fresh = findTaskInBoard(host.currentBoard(), noteId);
-                    if (fresh != null) curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
-                    done.run();
-                });
-        addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
-                () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
-                () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
-
         // A due reminder on a note is marked done here, or from its notification. The page closes into its card,
         // where the change shows.
         Runnable reminderDone = () -> {
-            flushOrDelete.run();
+            flushEdits.run();
             boolean deleted = deletedOrClosed[0];
             deletedOrClosed[0] = true;
             Runnable finish = () -> {
                 dialog.dismiss();
-                // Done on its notification may have moved it on already.
-                JSONObject live = findTaskInBoard(host.currentBoard(), noteId);
+                JSONObject live = findTaskInBoard(host.currentBoard(), taskId);
                 JSONObject now = live != null ? live.optJSONObject("reminder") : null;
-                if (deleted || now == null || !now.optString("date").equals(curReminder[0].optString("date"))
+                if (deleted || now == null || curReminder[0] == null
+                        || !now.optString("date").equals(curReminder[0].optString("date"))
                         || !now.optString("time").equals(curReminder[0].optString("time"))) return;
                 try {
-                    host.dispatch(new JSONObject().put("type", "task.reminder-done").put("id", noteId));
+                    host.dispatch(new JSONObject().put("type", "task.reminder-done").put("id", taskId));
                 } catch (JSONException ignored) {}
             };
             if (deleted) finish.run();
             else UiStyle.shrinkIntoCard(dialog, finish);
         };
-        Runnable turnNote = () -> {
-            // The task's page takes this one's place, its title and text sliding over from here. A note left empty
-            // is simply deleted.
-            flushOrDelete.run();
+
+        Runnable turnItem = () -> {
+            // Toggles the checkbox in place without closing or swapping dialogs.
+            flushEdits.run();
             if (deletedOrClosed[0]) {
                 dialog.dismiss();
                 return;
             }
-            host.turnItemInto(noteId, "task", dialog, () -> {
-                autoSaveHandler.removeCallbacksAndMessages(null);
-                deletedOrClosed[0] = true;
-            });
+            host.turnItemInto(taskId, asNote[0] ? "task" : "note", dialog, syncFromBoard);
         };
-        checkboxBtn.setOnClickListener(v -> turnNote.run());
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true,
-                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts,
-                () -> deleteAndSinkAway(host, dialog, autoSaveHandler, deletedOrClosed, noteId)));
+        checkboxBtn.setOnClickListener(v -> turnItem.run());
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, asNote[0],
+                asNote[0] && ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null,
+                p, fonts, () -> deleteAndSinkAway(host, dialog, autoSaveHandler, deletedOrClosed, taskId)));
 
         backBtn.setOnClickListener(v -> {
-            flushOrDelete.run();
+            flushEdits.run();
             boolean deleted = deletedOrClosed[0];
             deletedOrClosed[0] = true;
             if (deleted) UiStyle.sinkAway(dialog, dialog::dismiss);
             else UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
         });
-        host.registerOpenDialog(dialog, flushOrDelete);
+        host.registerOpenDialog(dialog, flushEdits);
+        host.registerPageKindSync(dialog, syncFromBoard);
         dialog.setOnDismissListener(d -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             host.unregisterOpenDialog(dialog);
             UiStyle.revealHiddenCard();
-            flushOrDelete.run();
+            flushEdits.run();
         });
         if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
@@ -1413,7 +1231,6 @@ final class TaskAndNoteScreens {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
         if (!host.isTabletMode()) {
-            UiStyle.cardPageParts(dialog, null, titleInput, detailsInput);
             UiStyle.growFromCard(dialog);
         } else {
             UiStyle.forgetPendingCard();
@@ -2145,6 +1962,51 @@ final class TaskAndNoteScreens {
         anim.setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f));
         anim.addUpdateListener(a -> set.accept((float) a.getAnimatedValue()));
         box.setTag(anim);
+        anim.start();
+    }
+
+    /** Slides a saved item's interactive checkbox in or out beside the title without changing the row's 44dp height. */
+    private static void slideTitleCheck(TaskCheckboxView cb, boolean show) {
+        Context ctx = cb.getContext();
+        int fullW = UiStyle.dp(ctx, 40);
+        int fullLeft = -UiStyle.dp(ctx, 10);
+        int fullRight = UiStyle.dp(ctx, 8);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) cb.getLayoutParams();
+        float from = cb.getVisibility() == View.GONE ? 0f : (lp.width > 0 ? lp.width / (float) fullW : 1f);
+        float to = show ? 1f : 0f;
+        if (cb.getTag() instanceof android.animation.ValueAnimator running) running.cancel();
+        java.util.function.Consumer<Float> set = f -> {
+            lp.width = f <= 0f ? 0 : Math.round(fullW * f);
+            lp.leftMargin = Math.round(fullLeft * f);
+            lp.rightMargin = Math.round(fullRight * f);
+            cb.setAlpha(f);
+            float s = 0.6f + 0.4f * f;
+            cb.setScaleX(s);
+            cb.setScaleY(s);
+            cb.setLayoutParams(lp);
+        };
+        cb.setClickable(show);
+        cb.setFocusable(show);
+        if (from == to || !cb.isLaidOut() || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            cb.setVisibility(show ? View.VISIBLE : View.GONE);
+            set.accept(to);
+            return;
+        }
+        cb.setVisibility(View.VISIBLE);
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(from, to);
+        anim.setDuration(200);
+        anim.setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f));
+        anim.addUpdateListener(a -> set.accept((float) a.getAnimatedValue()));
+        final boolean[] cancelled = {false};
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (!cancelled[0] && !show) cb.setVisibility(View.GONE);
+            }
+        });
+        cb.setTag(anim);
         anim.start();
     }
 

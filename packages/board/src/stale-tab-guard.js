@@ -9,7 +9,7 @@ const staleEditActions = new Set([
   'list.add', 'list.rename', 'list.rename-dialog', 'list.menu', 'list.manage', 'list.set-sort', 'list.move-picker',
   'list.move-to-category', 'list.archive', 'list.unarchive', 'list.undo-archive', 'list.share', 'list.leave',
   'list.delete', 'list.delete-completed', 'list.undo-delete-completed', 'storage.deleteCompleted', 'storage.emptyTrash', 'list.undo-move', 'task.undo-move',
-  'task.add', 'task.menu', 'task.screen-menu', 'task.move-to', 'note.open', 'note.screen-menu', 'note.undo-convert',
+  'task.add', 'task.menu', 'task.screen-menu', 'task.move-to', 'note.open', 'note.undo-convert',
   'image.undo-remove', 'image.undo-move', 'task.delete', 'task.open', 'task.reminder',
   'task.reminder-clear', 'task.undo-reminder',
   'task.inline', 'task.toggle', 'task.subtask.add',

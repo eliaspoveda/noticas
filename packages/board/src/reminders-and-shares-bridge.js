@@ -356,8 +356,8 @@ export function createRemindersAndSharesBridge(deps) {
       return;
     }
     store.activeInlineEdit?.();
-    const { activeTaskScreen, activeNote } = store;
-    const render = !activeTaskScreen && !activeNote;
+    const { activeTaskScreen } = store;
+    const render = !activeTaskScreen;
     const applied = undoHistory.withoutRecording(() => dispatch(
       { type: 'task.reminder', categoryId: found.category.id, listId: found.list.id, taskId: restore.taskId, reminder: restore.reminder },
       { render, recordHistory: false, message: 'Reminder put back.', dismissBanner: banner },
@@ -366,7 +366,6 @@ export function createRemindersAndSharesBridge(deps) {
     undoHistory.reconcileToastUndo(banner.historyToken);
     if (!render) {
       if (activeTaskScreen?.taskId === restore.taskId) activeTaskScreen.showReminder(restore.reminder);
-      else if (store.activeNoteId === restore.taskId) activeNote?.showReminder(restore.reminder);
       store.boardBehind = true;
       scheduleCatchUp();
     } else {
@@ -375,7 +374,7 @@ export function createRemindersAndSharesBridge(deps) {
     playSound('undo');
   }
 
-  // Deduplicated overlay-close deferral for notified tasks (#note-screen and #search-screen included).
+  // Deduplicated overlay-close deferral for notified tasks (#task-screen and #search-screen included).
   /** @type {string | null} */
   let deferredNotifiedTaskId = null;
   /** @type {HTMLDialogElement | null} */
@@ -415,7 +414,7 @@ export function createRemindersAndSharesBridge(deps) {
     goToTask(found.category.id, taskId);
   }
 
-  // Deduplicated overlay-close deferral for incoming shares (#note-screen and #search-screen included).
+  // Deduplicated overlay-close deferral for incoming shares (#task-screen and #search-screen included).
   /** @type {{ text: string, finishShare: (added: any) => void, options: { listId?: string, images?: File[] } } | null} */
   let deferredShare = null;
   /** @type {HTMLDialogElement | null} */

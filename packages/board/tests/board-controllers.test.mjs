@@ -201,11 +201,10 @@ test('shareDialogsController stamps data-share-entity so stale async resolves do
   }
 });
 
-test('remindersAndSharesBridge defers notified tasks and incoming shares while #note-screen or #search-screen is open without stacking duplicate close listeners', () => {
+test('remindersAndSharesBridge defers notified tasks and incoming shares while #task-screen or #search-screen is open without stacking duplicate close listeners', () => {
   const editor = createMockDialog();
   const categoryManager = createMockDialog();
   const taskScreen = createMockDialog();
-  const noteScreen = createMockDialog();
   const searchScreen = createMockDialog();
 
   const state = {
@@ -245,12 +244,10 @@ test('remindersAndSharesBridge defers notified tasks and incoming shares while #
       findTask: (_listId, taskId) => state.categories[0].lists[0].tasks.find(item => item.id === taskId) ?? null,
       activeInlineEdit: null,
       activeTaskScreen: null,
-      activeNote: null,
-      activeNoteId: null,
       boardBehind: false,
     },
     reminderPush: null,
-    blockingDialogs: () => [editor, categoryManager, taskScreen, noteScreen, searchScreen],
+    blockingDialogs: () => [editor, categoryManager, taskScreen, searchScreen],
     announce() {},
     playSound() {},
     dispatch: () => true,
@@ -266,16 +263,16 @@ test('remindersAndSharesBridge defers notified tasks and incoming shares while #
     scheduleCatchUp() {},
   });
 
-  // 1. Multiple notified tasks arriving while #note-screen is open defer with a single close listener and open latest.
-  noteScreen.open = true;
+  // 1. Multiple notified tasks arriving while #task-screen is open defer with a single close listener and open latest.
+  taskScreen.open = true;
   bridge.showNotifiedTask('task-1');
   bridge.showNotifiedTask('task-2');
   assert.equal(navigated.length, 0);
-  assert.equal(noteScreen.listenerCount('close'), 1, 'must not stack duplicate close listeners on #note-screen');
+  assert.equal(taskScreen.listenerCount('close'), 1, 'must not stack duplicate close listeners on #task-screen');
 
-  noteScreen.close();
+  taskScreen.close();
   assert.deepEqual(navigated, [{ categoryId: 'cat-1', taskId: 'task-2' }]);
-  assert.equal(noteScreen.listenerCount('close'), 0);
+  assert.equal(taskScreen.listenerCount('close'), 0);
 
   // 2. Multiple incoming shares arriving while #search-screen is open defer with one listener and settle superseded finishShare(null).
   searchScreen.open = true;

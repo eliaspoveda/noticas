@@ -795,3 +795,59 @@ test('closing a new task or note sheet auto-saves valid drafts without a discard
     }
   } finally { dom.cleanup(); }
 });
+
+test('a saved note opens in #task-screen, toggles checkbox in place via setKind, and deletes when emptied', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const note = { id: 'n1', kind: 'note', title: 'Ideas', details: '- First point', done: false };
+    const list = { id: 'ideas', name: 'Ideas', tasks: [note] };
+    const updates = [];
+    let closedWith = null;
+    let turned = 0;
+
+    const screen = showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog),
+      list,
+      task: note,
+      lists: [list],
+      note: true,
+      canTurn: () => true,
+      turn() { turned++; },
+      update(action) { updates.push(action); return true; },
+      move: () => true,
+      restoreBoard: () => null,
+      onClose: res => { closedWith = res; },
+      dismissOnBackdrop: () => {},
+      library: { url: async () => null },
+    });
+
+    const title = dom.dialog.querySelector('[name="title"]');
+    const details = dom.dialog.querySelector('[name="details"]');
+    const subtaskGroup = dom.dialog.querySelector('.task-screen-subtask-group');
+    const checkboxTool = dom.dialog.querySelector('.checkbox-tool');
+
+    assert.equal(dom.dialog.classList.contains('task-sheet-note'), true);
+    assert.equal(subtaskGroup.hidden, true);
+    assert.equal(checkboxTool.attributes.get('aria-pressed'), 'false');
+    assert.equal(details.value, '• First point');
+
+    // Toggle checkbox in place to task.
+    checkboxTool.emit('click');
+    assert.equal(turned, 1);
+    screen.setKind('task', { ...note, kind: undefined, title: 'Ideas', details: '• First point' }, []);
+    assert.equal(dom.dialog.classList.contains('task-sheet-note'), false);
+    assert.equal(subtaskGroup.hidden, false);
+    assert.equal(checkboxTool.attributes.get('aria-pressed'), 'true');
+
+    // Toggle back to note in place, clear all text, and close -> deletes the emptied note.
+    screen.setKind('note', { ...note, title: 'Ideas', details: '• First point' }, []);
+    assert.equal(dom.dialog.classList.contains('task-sheet-note'), true);
+    assert.equal(subtaskGroup.hidden, true);
+    title.value = '   ';
+    details.value = '';
+    screen.close();
+    assert.equal(closedWith?.action, 'delete');
+    assert.equal(updates.some(a => a.type === 'task.edit' && !a.title && !a.details), false);
+  } finally { dom.cleanup(); }
+});

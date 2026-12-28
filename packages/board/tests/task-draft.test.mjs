@@ -312,7 +312,7 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
     return doc.querySelector(selector);
   };
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
-    ...['toast', 'category-manager', 'task-screen', 'note-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer', 'sync-announcer'].map(id => [`#${id}`, node()])]);
+    ...['toast', 'category-manager', 'task-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer', 'sync-announcer'].map(id => [`#${id}`, node()])]);
   doc.createElement = tag => {
     const element = Object.assign(node(), { tagName: String(tag).toUpperCase() });
     if (element.tagName === 'CANVAS') {
@@ -872,20 +872,20 @@ test('editing a task with saved details opens both fields in one edit', async ()
   } finally { f.cleanup(); }
 });
 
-test('a change from outside waits while a note is open in its editor, and shows once it closes', async () => {
+test('a change from outside waits while an item is open in #task-screen, and shows once it closes', async () => {
   const f = await fixture();
   try {
-    const noteScreen = f.doc.querySelector('#note-screen');
+    const taskScreen = f.doc.querySelector('#task-screen');
     const changed = structuredClone(f.original);
     changed.categories[0].lists[0].tasks[0].title = 'Changed in another tab';
-    noteScreen.open = true;
+    taskScreen.open = true;
     const before = f.renders();
     f.otherTabSaves(changed);
     await delay(60);
-    assert.equal(f.renders(), before, 'the board under the open note is left as it is');
-    noteScreen.open = false;
+    assert.equal(f.renders(), before, 'the board under the open screen is left as it is');
+    taskScreen.open = false;
     await delay(500);
-    assert.ok(f.renders() > before, 'the change shows once the note is closed');
+    assert.ok(f.renders() > before, 'the change shows once the screen is closed');
   } finally { f.cleanup(); }
 });
 

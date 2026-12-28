@@ -336,8 +336,9 @@ public final class ThemePaletteTest {
         for (String id : NoticasIcons.CATEGORY_ICONS) {
             assertTrue("Expected valid category icon: " + id, NoticasIcons.isValidCategoryIcon(id));
         }
-        assertTrue(NoticasIcons.isValidCategoryIcon("check"));
-        assertEquals("check", NoticasIcons.suggestCategoryIcon("Done"));
+        assertEquals("tick", NoticasIcons.CATEGORY_ICONS[1]);
+        assertEquals("idea", NoticasIcons.CATEGORY_ICONS[2]);
+        assertEquals("tick", NoticasIcons.suggestCategoryIcon("Done"));
         assertEquals("inbox", NoticasIcons.suggestCategoryIcon("Inbox"));
         assertEquals("home", NoticasIcons.suggestCategoryIcon("Personal"));
         assertEquals("briefcase", NoticasIcons.suggestCategoryIcon("Work"));

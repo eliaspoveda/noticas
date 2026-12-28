@@ -51,7 +51,7 @@ test('a name suggests its icon, and a category without one shows the suggestion'
   assert.equal(suggestCategoryIcon('Work'), 'briefcase');
   assert.equal(suggestCategoryIcon('Weekly groceries'), 'cart');
   assert.equal(suggestCategoryIcon('Taxes'), 'money');
-  assert.equal(suggestCategoryIcon('Done'), 'check');
+  assert.equal(suggestCategoryIcon('Done'), 'tick');
   assert.equal(suggestCategoryIcon('Inbox'), 'inbox');
   assert.equal(suggestCategoryIcon('Cartoons'), DEFAULT_CATEGORY_ICON);
   assert.equal(suggestCategoryIcon(''), DEFAULT_CATEGORY_ICON);
@@ -59,7 +59,8 @@ test('a name suggests its icon, and a category without one shows the suggestion'
 });
 
 test('every icon in the set has a drawing, including the tick', () => {
-  assert.ok(CATEGORY_ICONS.includes('check'));
+  assert.equal(CATEGORY_ICONS[1], 'tick');
+  assert.equal(CATEGORY_ICONS[2], 'idea');
   for (const name of CATEGORY_ICONS) assert.match(icon(name), /<(path|circle)/, name);
 });
 

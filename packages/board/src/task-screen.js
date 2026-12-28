@@ -62,10 +62,10 @@ export function showTaskScreen({
     : ''}
         <div class="task-screen-title">
           ${isDraft ? taskCheckHTML() : taskCheckHTML(task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'}${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
+          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'} placeholder="${t.titlePlaceholder}"${isDraft ? ' autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          <textarea name="details" aria-label="${t.description}" placeholder="${asNote ? t.writeNote : t.addDescription}" rows="1" maxlength="10000"></textarea>
+          <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"></textarea>
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
@@ -125,8 +125,6 @@ export function showTaskScreen({
     dialog.setAttribute('aria-label', asNote
       ? (isDraft ? t.newNote : saved.title || t.noteText)
       : (isDraft ? t.newTask : saved.title || task.title));
-    title.placeholder = asNote ? t.noteTitlePlaceholder : t.titlePlaceholder;
-    details.placeholder = asNote ? t.writeNote : t.addDescription;
     title.enterKeyHint = asNote ? 'next' : 'done';
     title.required = !asNote;
     showCheckboxTool(checkboxTool, !asNote, isDraft && draftSaved);

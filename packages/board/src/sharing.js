@@ -67,11 +67,13 @@ function shareEntityDialogHTML({
  * whose row stands out so the person sees where it went.
  */
 export function shareDialogHTML({ list, shared, owner, people, from, handedOver = false, askName = false, notice = '', highlight = '', removing = false }) {
+  const repeatCaveat = !shared && listHasRepeatingReminder(list) ? `<p class="share-caveat" role="note">${t.shareCategoryRepeatCaveat}</p>` : '';
   return shareEntityDialogHTML({
     title: shared ? p.shareTitleShared(list.name) : p.shareTitle(list.name),
     shared, owner, people, labels: stateLabels, peopleAriaLabel: t.sharePeople,
     nonOwnerIntro: `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p><p class="dialog-description">${t.shareOwnerOnly}</p>`,
     ownerIntro: shared ? t.shareMoreIntro : t.shareIntro,
+    extraBeforePeople: repeatCaveat,
     leaveLabel: t.listLeaveMenu, askName, notice, highlight, removing,
   });
 }
@@ -285,8 +287,10 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
   return compactDialogHTML(p.deleteTitle('category', category.name), body, actions);
 }
 
+/** Whether any open item in a list has a repeating reminder that sharing will stop. */
+const listHasRepeatingReminder = list => (list?.tasks ?? []).some(task => !task.done && task.reminder?.repeat);
 /** Whether any open item in a category has a repeating reminder that sharing will stop. */
-const hasRepeatingReminder = category => (category?.lists ?? []).some(list => (list.tasks ?? []).some(task => !task.done && task.reminder?.repeat));
+const hasRepeatingReminder = category => (category?.lists ?? []).some(listHasRepeatingReminder);
 
 /**
  * The Share category page: sharing a category of the person's own, inviting someone to one they own and seeing who

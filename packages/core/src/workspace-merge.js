@@ -437,7 +437,28 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const deviceCopy = copyOf(local, fromDevice, mine, cloudCopyRem);
     const cloudCopy = copyOf(remote, fromCloud, theirs, devCopyRem);
     if (!deviceCopy || !cloudCopy || local.records.has(theirs) || remote.records.has(mine)) continue;
-    const dropped = cloudCopy.untouched ? cloudCopy : deviceCopy.untouched ? deviceCopy : null;
+    const taskEditedFromBase = (index, task) => {
+      const beforeTask = original.records.get(id);
+      if (!beforeTask) return false;
+      if (task.fields.title !== beforeTask.fields.title
+        || task.fields.details !== beforeTask.fields.details
+        || !same(task.fields.images ?? null, beforeTask.fields.images ?? null)) return true;
+      const beforeKids = (original.orders.get(beforeTask.parent) ?? []).filter(c => original.records.get(c)?.fields.parentId === id);
+      const nowKids = (index.orders.get(task.parent) ?? []).filter(c => index.records.get(c)?.fields.parentId === id);
+      if (beforeKids.length !== nowKids.length) return true;
+      return nowKids.some((cid, i) => {
+        if (cid !== beforeKids[i]) return true;
+        const bc = original.records.get(cid), nc = index.records.get(cid);
+        return !bc || !nc || bc.fields.title !== nc.fields.title || bc.fields.details !== nc.fields.details
+          || !same(bc.fields.images ?? null, nc.fields.images ?? null);
+      });
+    };
+    const dropped = cloudCopy.untouched && deviceCopy.untouched
+      ? (taskEditedFromBase(local, fromDevice) && taskEditedFromBase(remote, fromCloud) ? null
+        : taskEditedFromBase(remote, fromCloud) && !taskEditedFromBase(local, fromDevice) ? deviceCopy : cloudCopy)
+      : cloudCopy.untouched ? cloudCopy
+      : deviceCopy.untouched ? deviceCopy
+      : null;
     if (dropped) for (const copyId of dropped.ids) duplicates.add(copyId);
     nextCopies.set(id, dropped === deviceCopy ? theirs : mine);
   }
@@ -483,6 +504,22 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     if (item) records.set(id, item);
   }
   if (issues.length) return { issues };
+
+  // A subtask added on one device while another device moved its parent follows the parent to the new list.
+  for (let changed = true, pass = 0; changed && pass < 8; pass++) {
+    changed = false;
+    for (const [id, item] of records) {
+      if (item.kind === 'task' && !original.records.has(id) && item.fields.parentId) {
+        const creator = local.records.has(id) ? local : remote;
+        if (creator.records.get(item.fields.parentId)?.parent !== creator.records.get(id)?.parent) continue;
+        const parentTask = records.get(item.fields.parentId);
+        if (parentTask?.kind === 'task' && parentTask.parent !== item.parent) {
+          records.set(id, { ...item, parent: parentTask.parent });
+          changed = true;
+        }
+      }
+    }
+  }
 
   /** @type {Map<string | null, string[]>} */
   const groups = new Map([[null, []]]);

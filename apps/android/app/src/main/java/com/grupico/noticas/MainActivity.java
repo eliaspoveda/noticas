@@ -3790,8 +3790,8 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void addItem(JSONObject add, List<ImageShrinker.Shrunk> images) {
-        dispatch(add, images, null, null);
+    public void addItem(JSONObject add, List<ImageShrinker.Shrunk> images, Consumer<Boolean> onResult) {
+        dispatch(add, images, null, null, onResult);
     }
 
     @Override
@@ -3813,8 +3813,12 @@ public final class MainActivity extends Activity
         return images.size() - refs.length();
     }
 
-    // {@code then}, which may be null, runs once the change is on the board.
     private void dispatch(JSONObject action, List<ImageShrinker.Shrunk> newImages, Consumer<JSONArray> onImageRestored, Runnable then) {
+        dispatch(action, newImages, onImageRestored, then, null);
+    }
+
+    // {@code then}, which may be null, runs once the change is on the board.
+    private void dispatch(JSONObject action, List<ImageShrinker.Shrunk> newImages, Consumer<JSONArray> onImageRestored, Runnable then, Consumer<Boolean> onOutcome) {
         playActionSound(action);
         requestNotificationsForReminder(action);
         Runnable toast = undoToastFor(action, onImageRestored);
@@ -3825,11 +3829,13 @@ public final class MainActivity extends Activity
             final int lost = withImages ? storeNewImages(action, newImages) : 0;
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
-                if (toast != null && (obj == null || !obj.optBoolean("ok"))) {
+                boolean ok = obj != null && obj.optBoolean("ok");
+                if (toast != null && !ok) {
                     mainHandler.removeCallbacks(toast);
                 }
                 noteMovedListToShow(action, obj);
                 applyCoreResponse(obj);
+                if (onOutcome != null) onOutcome.accept(ok);
                 if (then != null) then.run();
                 if (lost > 0 && obj != null && obj.optBoolean("ok") && toasts != null) {
                     toasts.showError(lost == 1 ? "An image couldn’t be saved." : lost + " images couldn’t be saved.");

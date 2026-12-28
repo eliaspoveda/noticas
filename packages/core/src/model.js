@@ -1481,12 +1481,17 @@ export function transition(current, action, report) {
     case 'task.subtask.add': if (item && !isNote(item)) addSubtasks(list.tasks, item, [action]); break;
     case 'task.edit': {
       if (!item) break;
+      const mergedAction = {
+        ...action,
+        title: action.title === undefined ? item.title : action.title,
+        details: action.details === undefined ? item.details : action.details,
+      };
       if (isNote(item)) {
-        const note = noteValue(action, Boolean(item.images?.length));
+        const note = noteValue(mergedAction, Boolean(item.images?.length));
         if (note.title !== item.title || note.details !== item.details) Object.assign(item, note, { edited: now });
         break;
       }
-      Object.assign(item, taskValue(action));
+      Object.assign(item, taskValue(mergedAction));
       if (action.subtasks?.length) {
         const parent = action.subtaskParentId ? parentForNewSubtasks(item, list.tasks) : item;
         if (parent && (!action.subtaskParentId || parent.id === action.subtaskParentId)) {

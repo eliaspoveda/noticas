@@ -1027,8 +1027,26 @@ final class AccountSettingsScreens {
 
     /** showRecoveryCodeSettings: the code is made and shown here, and saved once the person says they kept it. */
     static View buildRecoveryCodePage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        final String[] envelope = {null};
+        final AccountForm[] formRef = {null};
+        Consumer<Runnable> confirmLeave = proceed -> {
+            if (envelope[0] != null && formRef[0] != null) {
+                UiStyle.showConfirmDialog(ctx, formRef[0].p, formRef[0].fonts,
+                        "Recovery code isn’t active yet",
+                        "This code won’t work until you choose Save recovery code. Leave without activating it?",
+                        "Stay", "Leave without saving", true, () -> {
+                            envelope[0] = null;
+                            proceed.run();
+                        });
+                return;
+            }
+            proceed.run();
+        };
+        SettingsAndScreens.leaveGuards.put(dlg, confirmLeave);
         AccountForm f = new AccountForm(ctx, host, "Recovery code", "Save recovery code", false,
-                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+                () -> confirmLeave.accept(() -> popPage(ctx, host, container, stack, dlg)),
+                () -> confirmLeave.accept(dlg::dismiss));
+        formRef[0] = f;
         ThemePalette p = f.p;
         int dp12 = f.dp(12);
         // .recovery-saved: a success card in place of the intro once a code is set up.
@@ -1126,7 +1144,6 @@ final class AccountSettingsScreens {
         // The bar's button shows only while a new code waits to be saved.
         View bar = (View) f.submit.getParent();
         bar.setVisibility(View.GONE);
-        final String[] envelope = {null};
         Consumer<String[]> showSaved = t -> {
             savedTitle.setText(t[0]);
             savedText.setText(t[1]);

@@ -111,8 +111,9 @@ final class ShareListDialog {
         cd.prepare(holder, 350, 24, android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
-    static void show(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner, Runnable onLeave) {
-        open(new ShareListDialog(ctx, host, listId, listName, sharedId, owner, false, false, onLeave));
+    static void show(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner,
+                     boolean hasRepeatingReminder, Runnable onLeave) {
+        open(new ShareListDialog(ctx, host, listId, listName, sharedId, owner, false, hasRepeatingReminder, onLeave));
     }
 
     /** The web's Share category page (shareCategoryDialogHTML): the same page, said of a category. */
@@ -199,6 +200,7 @@ final class ShareListDialog {
         } else {
             addText(shared() ? "Everyone on this list can see and change everything in it."
                     : "You can both see and change everything in it.", 0);
+            if (!shared() && hasRepeatingReminder) addCaveatBox();
         }
         if (shared() && !owner) {
             addText("Only the owner can add or remove people.", 8);

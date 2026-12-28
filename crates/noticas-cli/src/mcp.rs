@@ -154,7 +154,10 @@ fn run_mcp_commands(
         Ok(l) => l,
         Err(e) => return McpCommandOutput::error(e),
     };
-    let mut scope_cfg = read_scope_config(folder);
+    let mut scope_cfg = match read_scope_config(folder) {
+        Ok(c) => c,
+        Err(e) => return McpCommandOutput::error(e),
+    };
     let mut opened = match open_workspace_with_options(
         folder,
         &config,
@@ -186,7 +189,10 @@ fn run_mcp_commands(
         names: HashMap::new(),
         about: opened.format_about(),
     };
-    let mut state = opened.visible_workspace(folder);
+    let mut state = match opened.visible_workspace(folder) {
+        Ok(ws) => ws,
+        Err(e) => return McpCommandOutput::error(e),
+    };
     let mut results = Vec::new();
     let mut any_changed = false;
 

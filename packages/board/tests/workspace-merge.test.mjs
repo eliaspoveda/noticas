@@ -460,3 +460,44 @@ test('each item takes the form of its own kind when turning it into a note or a 
   assert.equal(task.created, undefined);
   assert.equal(task.edited, undefined);
 });
+
+test('a subtask added while another device moves its parent follows the parent to the new list', () => {
+  const base = exampleWorkspace();
+  const addedSubtask = act(base, 'task.subtask.add', { listId: 'today', taskId: 'draft', id: 'sub-new', title: 'New subtask' });
+  const movedParent = act(base, 'task.move', { listId: 'today', taskId: 'draft', toListId: 'ideas', index: 0, withSubtasks: true });
+  const merged = mergeWorkspace(base, addedSubtask, movedParent);
+  assert.equal(merged.issues, undefined);
+  assert.ok(merged.workspace);
+  const today = merged.workspace.categories[0].lists.find(l => l.id === 'today');
+  const ideas = merged.workspace.categories[0].lists.find(l => l.id === 'ideas');
+  assert.equal(today.tasks.some(t => t.id === 'sub-new'), false);
+  const sub = ideas.tasks.find(t => t.id === 'sub-new');
+  assert.ok(sub, 'subtask must move to the destination list with its parent');
+  assert.equal(sub.parentId, 'draft');
+});
+
+test('renaming a repeating task before completing it keeps the new title on the next occurrence regardless of merge order', () => {
+  const base = act(exampleWorkspace(), 'task.reminder', {
+    listId: 'today', taskId: 'draft',
+    reminder: { date: '2026-06-01', time: '09:00', repeat: { every: 1, unit: 'month', start: '2026-06-01' } },
+  });
+  const dev1 = act(base, 'task.toggle', { listId: 'today', taskId: 'draft', nextId: 'next-1', now: '2026-06-01T10:00:00Z' });
+  const dev2 = act(
+    act(base, 'task.edit', { listId: 'today', taskId: 'draft', title: 'Pay rent 950' }),
+    'task.toggle', { listId: 'today', taskId: 'draft', nextId: 'next-2', now: '2026-06-01T10:00:00Z' },
+  );
+  // Device 1 merges first (device didn't rename, cloud did)
+  const merged1 = mergeWorkspace(base, dev1, dev2);
+  assert.equal(merged1.issues, undefined);
+  const tasks1 = merged1.workspace.categories[0].lists.find(l => l.id === 'today').tasks;
+  const open1 = tasks1.filter(t => !t.done && t.reminder?.repeat);
+  assert.equal(open1.length, 1);
+  assert.equal(open1[0].title, 'Pay rent 950');
+  // Device 2 merges first (device renamed, cloud didn't)
+  const merged2 = mergeWorkspace(base, dev2, dev1);
+  assert.equal(merged2.issues, undefined);
+  const tasks2 = merged2.workspace.categories[0].lists.find(l => l.id === 'today').tasks;
+  const open2 = tasks2.filter(t => !t.done && t.reminder?.repeat);
+  assert.equal(open2.length, 1);
+  assert.equal(open2[0].title, 'Pay rent 950');
+});

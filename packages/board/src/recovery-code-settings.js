@@ -4,7 +4,7 @@ import { copy as t } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
-export async function showRecoveryCodeSettings({ dialog, open, client, owner, onSaved }) {
+export async function showRecoveryCodeSettings({ dialog, open, client, owner, onSaved, setDirty }) {
   const content = `
     <div role="status">
       <div id="recovery-code-saved" class="recovery-saved" hidden>
@@ -71,6 +71,12 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     alert.textContent = message;
   };
   let previous, envelope;
+  setDirty?.(() => (envelope ? {
+    title: 'Recovery code isn’t active yet',
+    body: 'This code won’t work until you choose Save recovery code. Leave without activating it?',
+    confirmLabel: 'Leave without saving',
+    cancelLabel: 'Stay',
+  } : false));
 
   try { previous = await readRecoveryEnvelope(client, owner); }
   catch {

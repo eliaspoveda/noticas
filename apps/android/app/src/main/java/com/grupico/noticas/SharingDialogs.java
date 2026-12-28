@@ -326,7 +326,7 @@ final class SharingDialogs {
 
         boolean isOwner = sharedId.isEmpty() || (shared != null && host.accountId().equals(shared.optString("owner")));
         Runnable onLeave = !sharedId.isEmpty() && !isOwner ? () -> SharedListDelete.leave(ctx, host, listName, sharedId) : null;
-        ShareListDialog.show(ctx, host, listId, listName, sharedId, isOwner, onLeave);
+        ShareListDialog.show(ctx, host, listId, listName, sharedId, isOwner, listHasRepeatingReminder(listObj), onLeave);
     }
 
     static void showCategorySharingDialog(Context ctx, JSONObject catObj, Host host) {
@@ -339,19 +339,23 @@ final class SharingDialogs {
                 sharedCatId, owner, hasRepeatingReminder(catObj), onLeave);
     }
 
+    private static boolean listHasRepeatingReminder(JSONObject list) {
+        JSONArray tasks = list == null ? null : list.optJSONArray("tasks");
+        if (tasks == null) return false;
+        for (int j = 0; j < tasks.length(); j++) {
+            JSONObject task = tasks.optJSONObject(j);
+            if (task == null || task.optBoolean("done")) continue;
+            JSONObject reminder = task.optJSONObject("reminder");
+            if (reminder != null && reminder.optJSONObject("repeat") != null) return true;
+        }
+        return false;
+    }
+
     private static boolean hasRepeatingReminder(JSONObject catObj) {
         JSONArray lists = catObj.optJSONArray("lists");
         if (lists == null) return false;
         for (int i = 0; i < lists.length(); i++) {
-            JSONObject list = lists.optJSONObject(i);
-            JSONArray tasks = list == null ? null : list.optJSONArray("tasks");
-            if (tasks == null) continue;
-            for (int j = 0; j < tasks.length(); j++) {
-                JSONObject task = tasks.optJSONObject(j);
-                if (task == null || task.optBoolean("done")) continue;
-                JSONObject reminder = task.optJSONObject("reminder");
-                if (reminder != null && reminder.optJSONObject("repeat") != null) return true;
-            }
+            if (listHasRepeatingReminder(lists.optJSONObject(i))) return true;
         }
         return false;
     }

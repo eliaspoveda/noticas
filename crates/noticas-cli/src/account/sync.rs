@@ -236,7 +236,7 @@ pub fn open_workspace_with_options(
                                 cloud_rev,
                                 rec.generation.max(cloud_gen),
                                 &mut notices,
-                            );
+                            )?;
                             save_sync_record(folder, &account.id, &next_rec)?;
                             next_rec
                         } else {
@@ -282,7 +282,7 @@ pub fn open_workspace_with_options(
                                         cloud_rev,
                                         rec.generation.max(cloud_gen),
                                         &mut notices,
-                                    );
+                                    )?;
                                     save_sync_record(folder, &account.id, &next_rec)?;
                                     next_rec
                                 }
@@ -479,8 +479,13 @@ enum WorkspaceUploadError {
     Local(String),
 }
 
-fn save_rollback_backup(folder: &Path, local_ws: &Workspace, reuse_identical: bool) -> String {
-    let backup_json = serialize_backup(&own_workspace(local_ws)).unwrap_or_default();
+fn save_rollback_backup(
+    folder: &Path,
+    local_ws: &Workspace,
+    reuse_identical: bool,
+) -> Result<String, String> {
+    let backup_json = serialize_backup(&own_workspace(local_ws))
+        .map_err(|e| format!("Could not serialize local backup: {e}"))?;
     if reuse_identical {
         let dir = folder.join("backups");
         if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -500,7 +505,7 @@ fn save_rollback_backup(folder: &Path, local_ws: &Workspace, reuse_identical: bo
                 let candidate = dir.join(latest);
                 if std::fs::read_to_string(&candidate).ok().as_deref() == Some(backup_json.as_str())
                 {
-                    return candidate.to_string_lossy().into_owned();
+                    return Ok(candidate.to_string_lossy().into_owned());
                 }
             }
         }
@@ -512,7 +517,6 @@ fn save_rollback_backup(folder: &Path, local_ws: &Workspace, reuse_identical: bo
         trusted_stamp(now_unix_ms()),
     )
     .map(|p| p.to_string_lossy().into_owned())
-    .unwrap_or_default()
 }
 
 fn adopt_cloud_rollback_with_notice(
@@ -524,7 +528,7 @@ fn adopt_cloud_rollback_with_notice(
 ) -> Result<SyncRecord, String> {
     let (cloud_ws, cloud_rev, cloud_gen) = cloud;
     let local_gen = rec.generation;
-    let backup_path = save_rollback_backup(folder, &rec.workspace, false);
+    let backup_path = save_rollback_backup(folder, &rec.workspace, false)?;
     remove_workspace_kv_prefix(folder, &format!("{}.recovery.", sync_kv_key(owner)));
     notices.push(format!(
         "The cloud had an older snapshot of the workspace (generation {cloud_gen}, local was {local_gen}). This computer's newer copy was saved in {backup_path} before adopting the cloud copy."
@@ -542,10 +546,14 @@ fn adopt_cloud_rollback_with_notice(
 }
 
 fn missing_cloud_workspace_error(folder: &Path, local_ws: &Workspace, local_gen: u64) -> String {
-    let backup_path = save_rollback_backup(folder, local_ws, true);
-    format!(
-        "The synced workspace is missing from the server (this computer holds generation {local_gen}). Syncing was stopped so newer tasks and notes are not lost. This computer's copy is saved in {backup_path}."
-    )
+    match save_rollback_backup(folder, local_ws, true) {
+        Ok(backup_path) => format!(
+            "The synced workspace is missing from the server (this computer holds generation {local_gen}). Syncing was stopped so newer tasks and notes are not lost. This computer's copy is saved in {backup_path}."
+        ),
+        Err(e) => format!(
+            "The synced workspace is missing from the server (this computer holds generation {local_gen}). Syncing was stopped so newer tasks and notes are not lost. (Could not also write a backup file: {e})"
+        ),
+    }
 }
 
 fn adopt_cloud_after_conflict(
@@ -556,29 +564,31 @@ fn adopt_cloud_after_conflict(
     cloud_rev: String,
     generation: u64,
     notices: &mut Vec<String>,
-) -> SyncRecord {
+) -> Result<SyncRecord, String> {
     let kv_key = sync_kv_key(owner);
-    let backup_json = serialize_backup(&own_workspace(local_ws)).unwrap_or_default();
+    let backup_json = serialize_backup(&own_workspace(local_ws))
+        .map_err(|e| format!("Could not save a safety copy of this computer’s version before adopting the cloud copy: {e}"))?;
     let backup_path = save_rolling_backup(
         folder,
         Some("not-uploaded"),
         &backup_json,
         trusted_stamp(now_unix_ms()),
     )
-    .map(|p| p.to_string_lossy().into_owned())
-    .unwrap_or_default();
+    .map_err(|e| format!("Could not save a safety copy of this computer’s version before adopting the cloud copy: {e}"))?
+    .to_string_lossy()
+    .into_owned();
     notices.push(format!(
         "A change that an earlier command left waiting on this computer could not be combined with changes made on another device since, so it was not kept. Run that command again. This computer’s copy from before is in {backup_path}."
     ));
     remove_workspace_kv_prefix(folder, &format!("{kv_key}.recovery."));
-    SyncRecord {
+    Ok(SyncRecord {
         workspace: cloud_ws,
         revision: Some(cloud_rev),
         generation,
         pending: None,
         sent: None,
         base: None,
-    }
+    })
 }
 
 fn upload_workspace_change(
@@ -666,7 +676,7 @@ fn upload_workspace_with_retry(
                             crev,
                             rec.generation.max(cgen),
                             notices,
-                        );
+                        )?;
                         save_sync_record(folder, owner, rec)?;
                         return Ok(true);
                     }
@@ -731,7 +741,7 @@ fn upload_workspace_with_retry(
                                 crev,
                                 rec.generation.max(cgen),
                                 notices,
-                            );
+                            )?;
                             save_sync_record(folder, owner, rec)?;
                             Ok(true)
                         }
@@ -964,12 +974,12 @@ impl OpenWorkspace {
             .count()
     }
 
-    pub fn visible_workspace(&self, folder: &Path) -> Workspace {
-        let scope = read_scope_config(folder);
+    pub fn visible_workspace(&self, folder: &Path) -> Result<Workspace, String> {
+        let scope = read_scope_config(folder)?;
         if scope.shared_lists {
-            self.sync_record.workspace.clone()
+            Ok(self.sync_record.workspace.clone())
         } else {
-            without_shared_lists(&self.sync_record.workspace)
+            Ok(without_shared_lists(&self.sync_record.workspace))
         }
     }
 
@@ -1194,7 +1204,7 @@ impl OpenWorkspace {
                             if cgen < saved_rec.generation {
                                 let local_gen = saved_rec.generation;
                                 let backup_path =
-                                    save_rollback_backup(target.folder, &saved_rec.workspace, false);
+                                    save_rollback_backup(target.folder, &saved_rec.workspace, false)?;
                                 remove_workspace_kv_prefix(
                                     target.folder,
                                     &format!("{}.recovery.", sync_kv_key(&self.account.id)),
@@ -1355,7 +1365,7 @@ impl OpenWorkspace {
         if !self.synced {
             return Err("Noticas could not be reached. Nothing was changed.".to_string());
         }
-        let scope = read_scope_config(folder);
+        let scope = read_scope_config(folder)?;
         let prev_board = self.sync_record.workspace.clone();
         let prev_rems = pending_reminder_signature(&prev_board);
 

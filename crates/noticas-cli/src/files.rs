@@ -118,12 +118,15 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-pub fn read_scope_config(folder: &Path) -> ScopeConfig {
+pub fn read_scope_config(folder: &Path) -> Result<ScopeConfig, String> {
     let path = folder.join("scope.json");
-    let Ok(text) = fs::read_to_string(&path) else {
-        return ScopeConfig::default();
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ScopeConfig::default()),
+        Err(e) => return Err(format!("Could not read {}: {e}", path.display())),
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    serde_json::from_str(&text)
+        .map_err(|e| format!("Could not read {}: {e}. Fix or remove it before running Noticas.", path.display()))
 }
 
 pub fn write_scope_config(folder: &Path, cfg: &ScopeConfig) -> Result<(), String> {
@@ -223,22 +226,42 @@ pub fn save_rolling_backup(folder: &Path, suffix: Option<&str>, content: &str, n
     }
     write_private_file(&path, content)?;
 
-    if let Ok(entries) = fs::read_dir(&dir) {
-        let mut names: Vec<String> = entries
-            .flatten()
-            .filter_map(|e| {
-                let s = e.file_name().to_string_lossy().into_owned();
-                if s.ends_with(".json") { Some(s) } else { None }
-            })
-            .collect();
-        names.sort();
-        if names.len() > BACKUPS_KEPT {
-            for old in &names[..names.len() - BACKUPS_KEPT] {
-                let _ = fs::remove_file(dir.join(old));
+    // Only prune routine pre-change backups; suffixed rescue copies (e.g. -not-uploaded,
+    // -before-cloud-rollback) must stay until the user removes them.
+    if suffix.is_none() {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            let mut names: Vec<String> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let s = e.file_name().to_string_lossy().into_owned();
+                    if is_routine_backup_name(&s) { Some(s) } else { None }
+                })
+                .collect();
+            names.sort();
+            if names.len() > BACKUPS_KEPT {
+                for old in &names[..names.len() - BACKUPS_KEPT] {
+                    let _ = fs::remove_file(dir.join(old));
+                }
             }
         }
     }
     Ok(path)
+}
+
+fn is_routine_backup_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".json") else {
+        return false;
+    };
+    // Routine backups are `YYYY-MM-DDTHH-MM-SS-mmmZ` (24 chars), optionally followed by `-<n>`.
+    if stem.len() < 24 || stem.as_bytes()[23] != b'Z' {
+        return false;
+    }
+    match &stem[24..] {
+        "" => true,
+        rest => rest
+            .strip_prefix('-')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+    }
 }
 
 #[cfg(test)]
@@ -258,6 +281,31 @@ mod tests {
         assert_eq!(fs::read_to_string(&p3).unwrap(), "{\"a\":3}");
         assert!(p2.file_name().unwrap().to_string_lossy().ends_with("-not-uploaded-2.json"));
         assert!(p3.file_name().unwrap().to_string_lossy().ends_with("-not-uploaded-3.json"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn routine_backups_do_not_evict_rescue_copies() {
+        let tmp = std::env::temp_dir().join(format!("noticas-backup-rescue-{}", random_uuid()));
+        let rescue = save_rolling_backup(&tmp, Some("not-uploaded"), "{\"rescue\":true}", 1_700_000_000_000).unwrap();
+        for i in 1..=(BACKUPS_KEPT + 5) {
+            save_rolling_backup(&tmp, None, "{}", 1_700_000_000_000 + (i as i64) * 1000).unwrap();
+        }
+        assert!(rescue.exists(), "rescue copy must survive routine backup pruning");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn read_scope_config_rejects_corrupt_file() {
+        let tmp = std::env::temp_dir().join(format!("noticas-scope-corrupt-{}", random_uuid()));
+        ensure_private_dir(&tmp).unwrap();
+        // Missing file -> unrestricted default
+        let default_cfg = read_scope_config(&tmp).unwrap();
+        assert!(default_cfg.categories.is_none());
+        assert!(!default_cfg.shared_lists);
+        // Truncated/corrupt file -> error
+        fs::write(tmp.join("scope.json"), "{\"categories\": [\"abc\"").unwrap();
+        assert!(read_scope_config(&tmp).is_err());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

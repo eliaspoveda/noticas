@@ -406,7 +406,7 @@ test('titled draft auto-saves on save() without duplicating task on subsequent s
     details.value = 'Whole milk';
     assert.equal(screen.close('save'), true);
     assert.equal(created.length, 1, 'must not call create() a second time after auto-save');
-    assert.deepEqual(updated, [{ type: 'task.edit', taskId: 'draft-1', title: 'Buy milk', details: 'Whole milk' }]);
+    assert.deepEqual(updated, [{ type: 'task.edit', taskId: 'draft-1', details: 'Whole milk' }]);
     assert.equal(closedWith?.action, 'save');
   } finally {
     dom.cleanup();
@@ -593,7 +593,7 @@ test('a saved task\'s page renames and reorders its existing subtasks, and turns
     const field = dom.dialog.querySelector('.task-screen-subtasks textarea');
     field.value = 'Train tickets';
     field.emit('change');
-    assert.deepEqual(actions, [{ type: 'task.edit', taskId: 'a', title: 'Train tickets', details: '' }]);
+    assert.deepEqual(actions, [{ type: 'task.edit', taskId: 'a', title: 'Train tickets' }]);
     const tool = dom.dialog.querySelector('.checkbox-tool');
     assert.equal(tool.hidden, false);
     tool.emit('click');

@@ -135,15 +135,14 @@ fn parse_weekday(part: &str) -> Option<u8> {
         }
     }
     let lower = trimmed.to_ascii_lowercase();
-    let prefix = if lower.len() >= 3 { &lower[..3] } else { &lower };
-    match prefix {
-        "sun" => Some(0),
-        "mon" => Some(1),
-        "tue" => Some(2),
-        "wed" => Some(3),
-        "thu" => Some(4),
-        "fri" => Some(5),
-        "sat" => Some(6),
+    match lower.as_str() {
+        "sun" | "sunday" => Some(0),
+        "mon" | "monday" => Some(1),
+        "tue" | "tues" | "tuesday" => Some(2),
+        "wed" | "wednesday" => Some(3),
+        "thu" | "thur" | "thurs" | "thursday" => Some(4),
+        "fri" | "friday" => Some(5),
+        "sat" | "saturday" => Some(6),
         _ => None,
     }
 }
@@ -219,6 +218,9 @@ pub(super) fn build_reminder_value(
                 return Err("--weekdays takes days such as mon,wed,fri.".to_string());
             }
             rep.insert("weekdays".to_string(), Value::Array(wds.into_iter().map(Value::from).collect()));
+        }
+        if parsed.values.contains_key("until") && parsed.values.contains_key("count") {
+            return Err("Give either --until or --count, not both.".to_string());
         }
         if let Some(until) = parsed.values.get("until") {
             if !is_valid_date(until) {

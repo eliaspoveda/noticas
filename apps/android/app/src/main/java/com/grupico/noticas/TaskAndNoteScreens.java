@@ -74,7 +74,7 @@ final class TaskAndNoteScreens {
         boolean isTabletMode();
         void dispatch(JSONObject action);
         /** Adds a new item together with its images, as one change: a note of only images is never saved without them. */
-        void addItem(JSONObject add, List<ImageShrinker.Shrunk> images);
+        void addItem(JSONObject add, List<ImageShrinker.Shrunk> images, Consumer<Boolean> onResult);
         /**
          * Takes an image off an item, with Undo shown over the open page. {@code onRestored} gets the item's images
          * once Undo has put it back.
@@ -435,9 +435,12 @@ final class TaskAndNoteScreens {
         detailsInput.addTextChangedListener(watcher);
 
         final boolean[] saved = new boolean[1];
+        final boolean[] saving = new boolean[1];
+        final boolean[] refused = new boolean[1];
         Runnable doSave = () -> {
             // The draft is saved once: a hardware Enter, or Save tapped while the page slides away, adds nothing more.
-            if (saved[0]) return;
+            if (saved[0] || saving[0]) return;
+            refused[0] = false;
             String t = titleInput.getText().toString().trim();
             String d = detailsInput.getText().toString();
             // model.js newTaskFields: an untitled task promotes the first line of details, or falls back to image name.
@@ -459,7 +462,7 @@ final class TaskAndNoteScreens {
             }
             if (noteDraft[0] && t.isEmpty() && d.trim().isEmpty() && stagedImages.isEmpty()) return;
 
-            saved[0] = true;
+            saving[0] = true;
             String newId = UUID.randomUUID().toString();
             savedId[0] = newId;
             String listId = destList[0].optString("id");
@@ -474,10 +477,21 @@ final class TaskAndNoteScreens {
                 if (draftReminder[0] != null) {
                     addAct.put("reminder", draftReminder[0]);
                 }
-                host.addItem(addAct, new ArrayList<>(stagedImages));
-            } catch (JSONException ignored) {}
-            if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-            kbs.slideAway();
+                host.addItem(addAct, new ArrayList<>(stagedImages), ok -> {
+                    saving[0] = false;
+                    if (Boolean.TRUE.equals(ok)) {
+                        saved[0] = true;
+                        if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+                        kbs.slideAway();
+                    } else {
+                        savedId[0] = null;
+                        refused[0] = true;
+                    }
+                });
+            } catch (JSONException ignored) {
+                saving[0] = false;
+                savedId[0] = null;
+            }
         };
 
         saveBtn.setOnClickListener(v -> doSave.run());
@@ -494,9 +508,24 @@ final class TaskAndNoteScreens {
         });
 
         Runnable requestClose = () -> {
+            if (saving[0]) return;
+            if (refused[0]) {
+                UiStyle.showConfirmDialog(ctx, p, fonts,
+                        noteDraft[0] ? "Discard current note?" : "Discard current task?",
+                        "It couldn’t be saved, so discarding it loses what you typed.",
+                        "Keep editing", "Discard", true, kbs::slideAway);
+                return;
+            }
             if (canSaveNewItem(titleInput.getText().toString(),
                     detailsInput.getText().toString(), stagedImages.size())) {
                 doSave.run();
+                return;
+            }
+            if (draftReminder[0] != null) {
+                UiStyle.showConfirmDialog(ctx, p, fonts,
+                        noteDraft[0] ? "Discard current note?" : "Discard current task?",
+                        "Are you sure that you want to discard the current draft?",
+                        "Keep editing", "Discard", true, kbs::slideAway);
                 return;
             }
             kbs.slideAway();
@@ -1069,15 +1098,18 @@ final class TaskAndNoteScreens {
                     ? titleInput.getText().toString().trim()
                     : flushTaskEditTitle(titleInput.getText().toString(), savedTitle[0]);
             String nd = detailsInput.getText().toString();
-            if (!nt.equals(savedTitle[0]) || !nd.equals(savedDetails[0])) {
+            boolean titleChanged = !nt.equals(savedTitle[0]);
+            boolean detailsChanged = !nd.equals(savedDetails[0]);
+            if (titleChanged || detailsChanged) {
                 savedTitle[0] = nt;
                 savedDetails[0] = nd;
                 try {
-                    host.dispatch(new JSONObject()
+                    JSONObject edit = new JSONObject()
                             .put("type", "task.edit")
-                            .put("id", taskId)
-                            .put("title", nt)
-                            .put("details", nd));
+                            .put("id", taskId);
+                    if (titleChanged) edit.put("title", nt);
+                    if (detailsChanged) edit.put("details", nd);
+                    host.dispatch(edit);
                 } catch (JSONException ignored) {}
             }
         };

@@ -9,6 +9,7 @@ import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
+import { confirmOver } from './dialogs.js';
 import { isOverdue } from './reminder-format.js';
 import {
   attachCheckboxTool, bindAutoResizeFallback, bindCtrlEnterSubmit, bindLiveLinks, button, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, reorderHandleHTML, resizeTaskInput,
@@ -178,8 +179,12 @@ export function showTaskScreen({
   function commitTask() {
     const next = { title: asNote ? title.value.trim() : title.value.trim() || saved.title, details: details.value.trim() };
     if (asNote && !next.title && !next.details && !imageField.images().length) return true;
-    if (next.title === saved.title && next.details === saved.details) return true;
-    if (!apply({ type: 'task.edit', taskId: task.id, ...next })) return false;
+    const patch = {
+      ...(next.title !== saved.title && { title: next.title }),
+      ...(next.details !== saved.details && { details: next.details }),
+    };
+    if (!Object.keys(patch).length) return true;
+    if (!apply({ type: 'task.edit', taskId: task.id, ...patch })) return false;
     saved = next;
     dialog.setAttribute('aria-label', next.title || (asNote ? t.noteText : task.title));
     completion?.setAttribute('aria-label', taskToggleLabel({ ...task, title: next.title }));
@@ -282,7 +287,7 @@ export function showTaskScreen({
     const commitTitle = () => {
       const title = field.value.trim() || saved.title;
       if (title !== saved.title) {
-        if (!apply({ type: 'task.edit', taskId: saved.id, title, details: saved.details })) return false;
+        if (!apply({ type: 'task.edit', taskId: saved.id, title })) return false;
         saved.title = title;
         check?.setAttribute('aria-label', taskToggleLabel(saved));
       }
@@ -439,14 +444,25 @@ export function showTaskScreen({
       if (action !== 'discard' && canSave()) {
         if (!saveDraft()) return false;
         action = 'save';
+      } else if (action !== 'discard' && !canSave() && reminder) {
+        confirmOver(dialog, {
+          id: 'task-discard-confirmation',
+          title: asNote ? t.discardNoteTitle : t.discardTaskTitle,
+          body: t.discardTaskBody,
+          cancelLabel: t.keepEditing,
+          confirmLabel: t.discardTask,
+          onConfirm: () => close('discard'),
+          onCancel: () => title.focus({ preventScroll: true }),
+        });
+        return false;
       }
     } else if (isDraft && action === 'save' && !canSave()) {
       if (asNote) title.focus({ preventScroll: true });
       else showTitleError();
       return false;
-    } else if (!isDraft && asNote && action !== 'delete' && !title.value.trim() && !details.value.trim() && !imageField.images().length) {
+    } else if (!isDraft && asNote && action !== 'delete' && action !== 'discard' && !title.value.trim() && !details.value.trim() && !imageField.images().length) {
       action = 'delete';
-    } else if (action !== 'delete' && !commit()) return false;
+    } else if (action !== 'delete' && action !== 'discard' && !commit()) return false;
     closing = true;
     updateUnloadGuard?.();
     if (picker.open) picker.close();

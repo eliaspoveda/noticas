@@ -731,9 +731,14 @@ document.addEventListener('click', event => {
   }
 });
 
-const isEditableTarget = target => target instanceof Element
-  && (/** @type {HTMLElement} */ (target).isContentEditable
-    || Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')));
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+const isEditableTarget = target => {
+  if (!(target instanceof Element)) return false;
+  if (/** @type {HTMLElement} */ (target).isContentEditable) return true;
+  const field = target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+  if (!field) return false;
+  return !(field instanceof HTMLInputElement && NON_TEXT_INPUTS.has(field.type));
+};
 
 document.addEventListener('keydown', event => {
   if (dialog.open) overlayHistory.trackOverlayHistory();

@@ -133,14 +133,16 @@ export function createSettingsController(deps) {
     getTrackOverlayHistory()();
   }
 
-  function confirmDiscard() {
+  function confirmDiscard(onConfirm = () => closeDialog(true)) {
+    const dirty = dialogDirty();
+    const copy = dirty && typeof dirty === 'object' ? dirty : {};
     confirmOver(dialog, {
       id: 'discard',
-      title: t.discardTitle,
-      body: t.discardBody,
-      cancelLabel: t.keepEditing,
-      confirmLabel: t.discard,
-      onConfirm: () => closeDialog(true),
+      title: copy.title ?? t.discardTitle,
+      body: copy.body ?? t.discardBody,
+      cancelLabel: copy.cancelLabel ?? t.keepEditing,
+      confirmLabel: copy.confirmLabel ?? t.discard,
+      onConfirm,
       onCancel() {
         if (dialog.open) dialog.querySelector('input:not([type="checkbox"],[type="radio"]),textarea')?.focus({ preventScroll: true });
       },
@@ -230,7 +232,15 @@ export function createSettingsController(deps) {
     openDialog(content, settingsTrigger(), direction, { accountPanel: true, outgoing, navigating, beside });
     if (onBack) {
       const back = dialog.querySelector('[data-action="dialog.back"]');
-      if (back) back.onclick = onBack;
+      if (back) {
+        back.onclick = () => {
+          if (dialogDirty()) {
+            confirmDiscard(() => { dialogDirty = () => false; onBack(); });
+            return;
+          }
+          onBack();
+        };
+      }
     }
     if (focus !== undefined) focusSettingsRow(focus);
   }
@@ -515,6 +525,7 @@ export function createSettingsController(deps) {
       client: account.client,
       owner: account.id,
       open: content => openAccountDetails(action, content),
+      setDirty: fn => { dialogDirty = fn; },
       onSaved: hasCode => { recoveryCodeSetUp = hasCode; },
     });
   }

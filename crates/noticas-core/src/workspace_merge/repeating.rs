@@ -170,16 +170,87 @@ pub(super) fn deduplicate_repeating_occurrences(
         if local.records.contains_key(theirs) || remote.records.contains_key(mine) {
             continue;
         }
-        if cloud_untouched {
-            for cid in cloud_ids {
-                duplicates.insert(cid);
+        let task_edited_from_base = |idx: &WorkspaceIndex, task: &Record| -> bool {
+            let Some(before_task) = original.records.get(id) else {
+                return false;
+            };
+            if task.fields.get("title") != before_task.fields.get("title")
+                || task.fields.get("details") != before_task.fields.get("details")
+                || !json_same(task.fields.get("images"), before_task.fields.get("images"))
+            {
+                return true;
             }
-            next_copies.insert(id.clone(), mine.to_string());
-        } else if dev_untouched {
+            let before_kids: Vec<&String> = original
+                .orders
+                .get(&before_task.parent)
+                .map(|ord| {
+                    ord.iter()
+                        .filter(|c| {
+                            original
+                                .records
+                                .get(c.as_str())
+                                .and_then(|r| r.fields.get("parentId"))
+                                .and_then(|v| v.as_str())
+                                == Some(id.as_str())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let now_kids: Vec<&String> = idx
+                .orders
+                .get(&task.parent)
+                .map(|ord| {
+                    ord.iter()
+                        .filter(|c| {
+                            idx.records
+                                .get(c.as_str())
+                                .and_then(|r| r.fields.get("parentId"))
+                                .and_then(|v| v.as_str())
+                                == Some(id.as_str())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if before_kids.len() != now_kids.len() {
+                return true;
+            }
+            now_kids.iter().zip(before_kids.iter()).any(|(cid, bcid)| {
+                if cid != bcid {
+                    return true;
+                }
+                match (original.records.get(cid.as_str()), idx.records.get(cid.as_str())) {
+                    (Some(bc), Some(nc)) => {
+                        bc.fields.get("title") != nc.fields.get("title")
+                            || bc.fields.get("details") != nc.fields.get("details")
+                            || !json_same(bc.fields.get("images"), nc.fields.get("images"))
+                    }
+                    _ => true,
+                }
+            })
+        };
+        let (drop_dev, drop_cloud) = if cloud_untouched && dev_untouched {
+            let dev_edited = task_edited_from_base(local, from_dev);
+            let cloud_edited = task_edited_from_base(remote, from_cloud);
+            if dev_edited && cloud_edited {
+                (false, false)
+            } else if cloud_edited && !dev_edited {
+                (true, false)
+            } else {
+                (false, true)
+            }
+        } else {
+            (dev_untouched && !cloud_untouched, cloud_untouched)
+        };
+        if drop_dev {
             for cid in dev_ids {
                 duplicates.insert(cid);
             }
             next_copies.insert(id.clone(), theirs.to_string());
+        } else if drop_cloud {
+            for cid in cloud_ids {
+                duplicates.insert(cid);
+            }
+            next_copies.insert(id.clone(), mine.to_string());
         } else {
             next_copies.insert(id.clone(), mine.to_string());
         }

@@ -436,3 +436,30 @@ test('contents saved before lists held both have their items marked as notes, th
   assert.equal(plain.tasks[0].kind, undefined);
   assert.equal(plain.version, 1);
 });
+
+test('subtasks survive when one collaborator deletes a parent task while another edits it', () => {
+  const base = list([
+    task('party', { title: 'Party' }),
+    task('cake', { title: 'Buy cake', parentId: 'party' }),
+    task('invites', { title: 'Send invites', parentId: 'party' }),
+  ]);
+  const edited = edit(base, next => {
+    item(next, 'party').title = 'Birthday party';
+    return next;
+  }, T + 10);
+  const deleted = edit(base, next => {
+    const [parent, ...children] = next.tasks;
+    next.tasks = [];
+    next.trash = [{ kind: 'task', entity: parent, children, index: 0, deleted: T + 20 }];
+    return next;
+  }, T + 20);
+  // Both merge directions preserve the parent and its subtasks.
+  for (const [dev, cloud] of [[edited, deleted], [deleted, edited]]) {
+    const merged = merge(base, dev, cloud);
+    assert.ok(merged.content);
+    assert.deepEqual(merged.content.tasks.map(t => t.id), ['party', 'cake', 'invites']);
+    assert.equal(item(merged.content, 'party').title, 'Birthday party');
+    assert.equal(item(merged.content, 'cake').parentId, 'party');
+    assert.equal(item(merged.content, 'invites').parentId, 'party');
+  }
+});

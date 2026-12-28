@@ -199,6 +199,9 @@ final class SettingsAndScreens {
         showSettingsAt(ctx, host, initialSubpage, false);
     }
 
+    // Optional leave guard for the active settings page (e.g. unsaved recovery code).
+    static final java.util.WeakHashMap<Dialog, java.util.function.Consumer<Runnable>> leaveGuards = new java.util.WeakHashMap<>();
+
     static void showSettingsAt(Context ctx, Host host, String initialSubpage, boolean modal) {
         final List<String> pageStack = new ArrayList<>();
         pageStack.add(initialSubpage != null ? initialSubpage : "root");
@@ -212,6 +215,14 @@ final class SettingsAndScreens {
             @Override
             public void onBackPressed() {
                 if (cancelManagerDrag()) return;
+                java.util.function.Consumer<Runnable> guard = leaveGuards.get(this);
+                if (guard != null) {
+                    guard.accept(() -> {
+                        leaveGuards.remove(this);
+                        onBackPressed();
+                    });
+                    return;
+                }
                 endRunningReveal();
                 if (pageStack.size() > 1) {
                     pageStack.remove(pageStack.size() - 1);
@@ -225,6 +236,7 @@ final class SettingsAndScreens {
             public void dismiss() {
                 if (closing[0]) return;
                 closing[0] = true;
+                leaveGuards.remove(this);
                 endRunningReveal();
                 if (modal) {
                     // dialog-out: a quick fade, a little down.
@@ -351,6 +363,7 @@ final class SettingsAndScreens {
         }
 
         String page = stack.get(stack.size() - 1);
+        leaveGuards.remove(dlg);
         Window dlgWindow = dlg.getWindow();
         if (dlgWindow != null) {
             if ("account.recovery".equals(page)) {

@@ -10,7 +10,7 @@ import { insertBeforeItem, syncListCards, taskToggleLabel } from './view.js';
 import { limitMessage, partialMoveMessage } from './limit-messages.js';
 import { showTaskScreen } from './task-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
-import { dismissOnBackdrop, positionFullScreenDialog } from './dialogs.js';
+import { confirmOver, dismissOnBackdrop, positionFullScreenDialog } from './dialogs.js';
 import { createInlineEditing, updateTaskLabels } from './inline-edit.js';
 import { createInlineDraft } from './inline-draft.js';
 import { createCardImagesController } from './card-images-controller.js';
@@ -829,9 +829,45 @@ export function createTaskAndNoteOps(deps) {
         activeListId = destination.id;
         return true;
       }),
-      update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
-        action.type === 'task.reminder' ? reminders.reminderOptions(action.taskId, action.reminder, { render: false, host: taskScreen })
-          : { render: false, message }),
+      update: (action, message = 'Task updated.') => {
+        const ok = dispatch({ ...action, categoryId, listId: activeListId },
+          action.type === 'task.reminder' ? reminders.reminderOptions(action.taskId, action.reminder, { render: false, host: taskScreen })
+            : { render: false, message });
+        if (!ok) return false;
+        if (action.type === 'task.edit' && !store.locateTask(action.taskId)) {
+          const inTrash = store.state.trash.some(entry => entry.entity?.id === action.taskId);
+          if (inTrash) {
+            confirmOver(taskScreen, {
+              id: 'task-deleted-elsewhere',
+              title: noteMode ? 'This note was deleted in another tab' : 'This task was deleted in another tab',
+              body: 'Restore it and save your changes, or discard what you typed?',
+              confirmLabel: 'Restore and save',
+              cancelLabel: t.discard,
+              danger: false,
+              onConfirm: () => {
+                if (dispatch({ type: 'undo', deletedId: action.taskId }, { render: false })) {
+                  const loc = store.locateTask(action.taskId);
+                  if (loc) {
+                    categoryId = loc.category.id;
+                    activeListId = loc.list.id;
+                    dispatch({ ...action, categoryId, listId: activeListId }, { render: false, message });
+                  }
+                  renderApp();
+                }
+                if (action.taskId === taskId) store.activeTaskScreen?.close('discard');
+              },
+              onCancel: () => {
+                renderApp();
+                if (action.taskId === taskId) store.activeTaskScreen?.close('discard');
+              },
+            });
+          } else {
+            toasts.show({ message: 'This item was deleted in another tab, so your changes couldn’t be saved.', timed: true, wrap: true, host: taskScreen });
+          }
+          return false;
+        }
+        return true;
+      },
       dragFeedback,
       reorderSubtask(subtaskId, beforeId) {
         const tasks = store.state.categories.find(cat => cat.id === categoryId)?.lists.find(item => item.id === activeListId)?.tasks ?? [];

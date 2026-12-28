@@ -515,8 +515,17 @@ export function createInlineEditing({
           if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id: taskId, title: rawTitle, details: rawDetails },
             { render: false, message: t.noteAdded })) { refused = true; return false; }
         } else if (changed) {
-          if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title: rawTitle, details: rawDetails },
+          const patch = {
+            ...(rawTitle !== latest.title && { title: rawTitle }),
+            ...(rawDetails !== latest.details && rawDetails !== showBullets(latest.details) && { details: rawDetails }),
+          };
+          if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, ...patch },
             { render: false, message: t.noteSaved })) { refused = true; return false; }
+          if (!findTask()) {
+            showError('This item was deleted in another tab, so your changes couldn’t be saved.');
+            refused = true;
+            return false;
+          }
         }
         setActiveEdit(null);
         editedField = null;
@@ -600,7 +609,11 @@ export function createInlineEditing({
         const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
         if (title !== latest.title || rawDetails !== latest.details || newSubtasks.length) {
           const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
-          if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details: rawDetails, subtasks: newSubtasks, subtaskParentId },
+          const patch = {
+            ...(title !== latest.title && { title }),
+            ...(rawDetails !== latest.details && rawDetails !== showBullets(latest.details) && { details: rawDetails }),
+          };
+          if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, ...patch, subtasks: newSubtasks, subtaskParentId },
             { render: false, message })) {
             refused = true;
             return false;
@@ -637,8 +650,17 @@ export function createInlineEditing({
           return false;
         }
         const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
-        if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details: rawDetails, subtasks: newSubtasks, subtaskParentId },
+        const patch = {
+          ...(title !== latest.title && { title }),
+          ...(rawDetails !== latest.details && rawDetails !== showBullets(latest.details) && { details: rawDetails }),
+        };
+        if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, ...patch, subtasks: newSubtasks, subtaskParentId },
           { render: false, message })) {
+          refused = true;
+          return false;
+        }
+        if (!findTask()) {
+          showError('This item was deleted in another tab, so your changes couldn’t be saved.');
           refused = true;
           return false;
         }
@@ -749,7 +771,8 @@ export function createInlineEditing({
       canTurn: canTurn(findList()),
       onToggleKind(keyboard) {
         if (activeEdit() !== finish) return;
-        const hasSubtasks = !startedAsNote && taskChildren(findList()?.tasks ?? [], taskId).length > 0;
+        const hasSubtasks = !startedAsNote
+          && (taskChildren(findList()?.tasks ?? [], taskId).length > 0 || (readSubtasks?.() ?? []).length > 0);
         if (!noteMode && hasSubtasks) {
           finish({ submit: true });
           if (activeEdit() !== finish) turnItem(taskId);

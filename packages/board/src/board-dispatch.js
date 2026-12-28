@@ -135,7 +135,11 @@ export function createBoardDispatcher(deps) {
   function changedLists(action) {
     const { selectedId } = store.state;
     if (action.type === 'task.move' && action.toCategoryId) {
-      return action.toCategoryId === selectedId ? [action.toListId] : undefined;
+      if (action.toCategoryId !== selectedId) return undefined;
+      const fromSelected = !action.categoryId || action.categoryId === selectedId;
+      return fromSelected && action.listId && action.listId !== action.toListId
+        ? [action.listId, action.toListId]
+        : [action.toListId];
     }
     if (!LIST_ACTIONS.has(action.type) || (action.categoryId && action.categoryId !== selectedId)) return undefined;
     return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];

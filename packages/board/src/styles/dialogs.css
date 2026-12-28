@@ -1743,7 +1743,7 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
 .task-screen-reminder>.icon-button:active { color:inherit }
 dialog.reminder-picker {
   --reminder-accent:var(--accent-text);
-  width:min(360px,calc(100vw - 24px)); padding:var(--space-5) var(--space-4) var(--space-4); border-radius:var(--radius-panel); overflow:visible;
+  width:min(360px,calc(100vw - 24px)); padding:var(--space-5) var(--space-4) var(--space-4); border-radius:var(--radius-panel); overflow-y:auto; overscroll-behavior:contain;
   max-height:calc(100dvh - 16px); box-shadow:var(--panel-shadow)
 }
 dialog.reminder-picker.is-anchored { position:fixed; margin:0 }

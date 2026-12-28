@@ -243,6 +243,20 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
     else if (mine) { if (!before || edited(mine, before)) merged.set(id, { ...mine }); }
     else if (!before || edited(theirs, before)) merged.set(id, { ...theirs });
   }
+  // If a parent task survived an edit-vs-delete conflict, keep its subtasks from the surviving side
+  // unless they were deleted individually (as their own trash entry) on the other side.
+  const localTrashIds = new Set((device?.trash ?? []).map(entry => entry.entity.id));
+  const remoteTrashIds = new Set((cloud?.trash ?? []).map(entry => entry.entity.id));
+  for (const id of new Set([...remote.keys(), ...local.keys()])) {
+    if (merged.has(id)) continue;
+    const before = original.get(id), mine = local.get(id), theirs = remote.get(id);
+    if (!before) continue;
+    if (mine && !theirs && mine.parentId && merged.has(mine.parentId) && !remote.has(mine.parentId) && !remoteTrashIds.has(id)) {
+      merged.set(id, { ...mine });
+    } else if (theirs && !mine && theirs.parentId && merged.has(theirs.parentId) && !local.has(theirs.parentId) && !localTrashIds.has(id)) {
+      merged.set(id, { ...theirs });
+    }
+  }
 
   const orders = [base, device, cloud].map(content => (content?.tasks ?? []).map(item => item.id).filter(id => merged.has(id)));
   // Where both reordered the list, the order already saved stays; a reorder made on this device alone is kept.
@@ -307,8 +321,13 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
   const seen = new Set(merged.keys());
   const trash = kept.map((entry, index) => ({ entry, index })).sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.index - b.index)
     .flatMap(({ entry }) => {
-      // An item that stays in the list, or is already in an earlier deletion, is not kept twice.
-      if (seen.has(entry.entity.id) || trashExpired(entry, now)) return [];
+      if (trashExpired(entry, now)) return [];
+      // An item that stays in the list, or is already in an earlier deletion, is not kept twice,
+      // but any deleted subtasks it carried are preserved as standalone trash entries.
+      if (seen.has(entry.entity.id)) {
+        const orphaned = entry.children?.filter(child => !seen.has(child.id) && seen.add(child.id)) ?? [];
+        return orphaned.map(child => ({ kind: 'task', entity: child, index: entry.index, deleted: entry.deleted }));
+      }
       seen.add(entry.entity.id);
       const children = entry.children?.filter(child => !seen.has(child.id) && seen.add(child.id));
       const { children: _, ...rest } = entry;

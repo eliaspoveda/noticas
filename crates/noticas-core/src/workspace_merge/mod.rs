@@ -98,7 +98,7 @@ pub fn merge_workspace(
     );
 
     // Phase 3: Record & Field Merging
-    let Some((records, record_keys_order)) = fields::merge_records(
+    let Some((mut records, record_keys_order)) = fields::merge_records(
         &ids,
         &original,
         &local,
@@ -114,6 +114,43 @@ pub fn merge_workspace(
     };
     if !issues.is_empty() {
         return MergeOutcome::Issues(issues);
+    }
+
+    // A subtask added on one device while another device moved its parent follows the parent to the new list.
+    for _ in 0..8 {
+        let reparent_lists: Vec<(String, Option<String>)> = records
+            .iter()
+            .filter_map(|(id, rec)| {
+                if rec.kind != "task" || original.records.contains_key(id) {
+                    return None;
+                }
+                let pid = rec.fields.get("parentId").and_then(|v| v.as_str())?;
+                let creator = if local.records.contains_key(id) {
+                    &local
+                } else {
+                    &remote
+                };
+                if creator.records.get(pid).map(|r| &r.parent)
+                    != creator.records.get(id).map(|r| &r.parent)
+                {
+                    return None;
+                }
+                let parent_task = records.get(pid)?;
+                if parent_task.kind == "task" && parent_task.parent != rec.parent {
+                    Some((id.clone(), parent_task.parent.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if reparent_lists.is_empty() {
+            break;
+        }
+        for (id, new_list) in reparent_lists {
+            if let Some(rec) = records.get_mut(&id) {
+                rec.parent = new_list;
+            }
+        }
     }
 
     // Phase 4: Hierarchy Validation & Relative Order Topological Sort

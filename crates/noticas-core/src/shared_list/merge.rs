@@ -256,6 +256,49 @@ pub fn merge_shared_list(
         }
     }
 
+    // If a parent task survived an edit-vs-delete conflict, keep its subtasks from the surviving side
+    // unless they were deleted individually (as their own trash entry) on the other side.
+    let dev_trash_top_ids: HashSet<String> = extract_trash(device)
+        .iter()
+        .filter_map(|e| e.entity.get("id").and_then(|v| v.as_str()).map(String::from))
+        .collect();
+    let cloud_trash_top_ids: HashSet<String> = extract_trash(cloud)
+        .iter()
+        .filter_map(|e| e.entity.get("id").and_then(|v| v.as_str()).map(String::from))
+        .collect();
+    let rescued: Vec<(String, Item)> = all_ids
+        .iter()
+        .filter(|id| !merged_map.contains_key(id.as_str()) && base_tasks.contains_key(id.as_str()))
+        .filter_map(|id| match (dev_map.get(id), cloud_map.get(id)) {
+            (Some(m), None) => {
+                let pid = m.parent_id.as_deref()?;
+                if merged_map.contains_key(pid)
+                    && !cloud_map.contains_key(pid)
+                    && !cloud_trash_top_ids.contains(id)
+                {
+                    Some((id.clone(), (*m).clone()))
+                } else {
+                    None
+                }
+            }
+            (None, Some(t)) => {
+                let pid = t.parent_id.as_deref()?;
+                if merged_map.contains_key(pid)
+                    && !dev_map.contains_key(pid)
+                    && !dev_trash_top_ids.contains(id)
+                {
+                    Some((id.clone(), (*t).clone()))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    for (id, item) in rescued {
+        merged_map.insert(id, item);
+    }
+
     let dev_order: Vec<String> = dev_list
         .iter()
         .filter(|i| merged_map.contains_key(&i.id))
@@ -441,7 +484,30 @@ pub fn merge_shared_list(
     let mut final_trash: Vec<TrashEntry> = Vec::new();
     for (_, mut entry) in indexed_kept {
         let eid = trash_id(&entry);
-        if eid.is_empty() || seen_trash.contains(&eid) || trash_expired(&entry, now_ms) {
+        if eid.is_empty() || trash_expired(&entry, now_ms) {
+            continue;
+        }
+        if seen_trash.contains(&eid) {
+            if let Some(ch) = entry.children.take() {
+                for child in ch {
+                    if seen_trash.insert(child.id.clone()) {
+                        if let Ok(ent) = serde_json::to_value(&child) {
+                            final_trash.push(TrashEntry {
+                                kind: "task".to_string(),
+                                entity: ent,
+                                index: entry.index,
+                                category_id: None,
+                                list_id: None,
+                                children: None,
+                                deleted: entry.deleted,
+                                shared: None,
+                                replaced: None,
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+            }
             continue;
         }
         seen_trash.insert(eid);

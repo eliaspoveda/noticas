@@ -131,7 +131,7 @@ fn is_read_only_command(argv: &[String]) -> bool {
 }
 
 fn open_for_scope(folder: &Path, config: &ServerConfig) -> Result<account::OpenWorkspace, String> {
-    let scope = read_scope_config(folder);
+    let scope = read_scope_config(folder)?;
     open_workspace_with_options(
         folder,
         config,
@@ -244,7 +244,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                             "Noticas could not be reached. Using the copy saved on this computer.".to_string()
                         }),
                     );
-                    let scope = read_scope_config(&folder);
+                    let scope = read_scope_config(&folder)?;
                     let can_see = match &scope.categories {
                         None => format!("The whole workspace. {LIMIT_HOW}"),
                         Some(allowed) => {
@@ -303,7 +303,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
-            let mut scope = read_scope_config(&folder);
+            let mut scope = read_scope_config(&folder)?;
             let mut scount = opened.shared_lists_count();
 
             if let Some(first) = rest.first().map(|s| s.as_str()) {
@@ -313,7 +313,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                         write_scope_config(&folder, &scope)?;
                     }
                     "set" => {
-                        let vis_ws = opened.visible_workspace(&folder);
+                        let vis_ws = opened.visible_workspace(&folder)?;
                         let cats: Vec<(String, String)> = vis_ws
                             .categories
                             .iter()
@@ -357,7 +357,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                                 return Err("Shared lists stay off.".to_string());
                             }
                             let _reacquired = FolderLock::acquire(&folder, 60_000)?;
-                            scope = read_scope_config(&folder);
+                            scope = read_scope_config(&folder)?;
                             scope.shared_lists = true;
                             write_scope_config(&folder, &scope)?;
                             opened = open_for_scope(&folder, &config)?;
@@ -370,7 +370,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             }
             let _keep_lock = lock;
 
-            let vis_ws = opened.visible_workspace(&folder);
+            let vis_ws = opened.visible_workspace(&folder)?;
             let ids = short_ids(&vis_ws);
             let mut obj = Map::new();
             match &scope.categories {
@@ -420,7 +420,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
-            let scope = read_scope_config(&folder);
+            let scope = read_scope_config(&folder)?;
             if scope.categories.is_some() {
                 return Err("Backups hold every category. Run `noticas scope all` first.".to_string());
             }
@@ -560,8 +560,8 @@ fn run(argv: &[String]) -> Result<(), String> {
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
-            let scope = read_scope_config(&folder);
-            let vis = opened.visible_workspace(&folder);
+            let scope = read_scope_config(&folder)?;
+            let vis = opened.visible_workspace(&folder)?;
             let ids = short_ids(&vis);
             let vis_cats = crate::commands::visible_categories(&vis, &scope.categories);
             type ItemImages = (String, (Option<String>, Vec<noticas_core::seeded::ImageRef>));
@@ -648,13 +648,13 @@ fn run(argv: &[String]) -> Result<(), String> {
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
-            let mut scope = read_scope_config(&folder);
+            let mut scope = read_scope_config(&folder)?;
             let mut ctx = ExecContext {
                 scope: scope.categories.clone(),
                 names: HashMap::new(),
                 about: opened.format_about(),
             };
-            let mut state = opened.visible_workspace(&folder);
+            let mut state = opened.visible_workspace(&folder)?;
             let mut results = Vec::new();
             let mut changed = false;
             for (idx, line) in parsed.iter().enumerate() {
@@ -703,13 +703,13 @@ fn run(argv: &[String]) -> Result<(), String> {
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
-            let mut scope = read_scope_config(&folder);
+            let mut scope = read_scope_config(&folder)?;
             let mut ctx = ExecContext {
                 scope: scope.categories.clone(),
                 names: HashMap::new(),
                 about: opened.format_about(),
             };
-            let state = opened.visible_workspace(&folder);
+            let state = opened.visible_workspace(&folder)?;
             let mut res = execute(&state, argv, &mut ctx)?;
             if res.changed {
                 let sync_note = opened.commit(&folder, res.state, false)?;

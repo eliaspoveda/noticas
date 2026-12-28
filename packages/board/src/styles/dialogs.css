@@ -96,7 +96,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    category, so the title and the subtasks stand out among them. */
 #task-screen textarea:not([name="title"])::placeholder { color:var(--subtle); font-style:italic; opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
-#task-screen.task-sheet-note textarea[name="title"]::placeholder { color:var(--muted); font-style:italic }
+#task-screen.task-sheet-note textarea[name="title"]::placeholder { color:var(--muted) }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
 }

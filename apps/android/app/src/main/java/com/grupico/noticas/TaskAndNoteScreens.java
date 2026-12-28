@@ -359,8 +359,6 @@ final class TaskAndNoteScreens {
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
-            titleInput.setHint(isNote ? italicHint("Title (optional)") : "Title");
-            detailsInput.setHint(italicHint(isNote ? "Write a note…" : "Add description"));
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
                 titleInput.setImeOptions(ime);
@@ -1101,8 +1099,6 @@ final class TaskAndNoteScreens {
         Runnable syncKind = () -> {
             boolean isNote = asNote[0];
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
-            titleInput.setHint(isNote ? italicHint("Title (optional)") : "Title");
-            detailsInput.setHint(italicHint(isNote ? "Write a note…" : "Add description"));
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
                 titleInput.setImeOptions(ime);

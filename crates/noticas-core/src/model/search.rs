@@ -71,13 +71,10 @@ fn parse_search_terms(folded_query: &str) -> Vec<SearchTerm> {
             break;
         }
         if is_quote_char(chars[i]) {
-            let mut close = None;
-            for j in (i + 1)..len {
-                if is_quote_char(chars[j]) {
-                    close = Some(j);
-                    break;
-                }
-            }
+            let close = chars[(i + 1)..]
+                .iter()
+                .position(|&ch| is_quote_char(ch))
+                .map(|offset| i + 1 + offset);
             if let Some(c) = close {
                 let mut inner_words: Vec<Vec<char>> = Vec::new();
                 let mut cur: Vec<char> = Vec::new();

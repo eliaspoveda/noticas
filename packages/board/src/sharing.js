@@ -122,7 +122,7 @@ export function listDeleteOwnedHTML(list, { heirs, request = null, error = '' } 
     // The one longest on the list is picked to start with, as the one most likely to keep it going.
     const options = heirs.map((heir, index) => `<label class="category-shared-option">
         <input type="radio" name="list-heir" value="${e(heir.id)}"${index ? '' : ' checked'}>
-        <span class="category-shared-label">${e(index ? p.person(heir.name, heir.email) : p.listHandOverLongest(p.person(heir.name, heir.email)))}</span>
+        <span class="category-shared-label">${e(heirs.length > 1 && index === 0 ? p.listHandOverLongest(p.person(heir.name, heir.email)) : p.person(heir.name, heir.email))}</span>
       </label>`).join('');
     const body = `<div class="share-option-section">
         <p class="share-option-heading">${t.listHandOverHeading}</p>
@@ -131,11 +131,11 @@ export function listDeleteOwnedHTML(list, { heirs, request = null, error = '' } 
       </div>
       <div class="share-option-section">
         <p class="share-option-heading">${t.listDeleteEveryoneHeading}</p>
-        <p class="dialog-description">${t.listHandOverEveryone}</p>
+        <p class="dialog-description">${t.listHandOverEveryone.replace(/^Or delete /i, 'Delete ')}</p>
       </div>`;
     const actions = `${quiet}${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
       <button type="button" class="primary-button" id="confirm-list-hand-over">${t.listHandOverAsk}</button>`;
-    return compactDialogHTML(p.listDeleteOwnedTitle(list.name), `${body}${alert}`, actions);
+    return compactDialogHTML(p.listDeleteOwnedTitle(list.name), `${body}${alert}`, actions, { wide: true });
   }
   const forEveryone = `<button type="button" class="danger-button" id="list-delete-everyone">${t.shareDeleteForEveryone}</button>`;
   const body = `<p class="dialog-description" id="list-hand-over-scope">${heirs ? t.listHandOverNobody : error ? t.listHandOverUnknown : t.listHandOverLoading}</p>`;

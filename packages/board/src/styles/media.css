@@ -189,7 +189,8 @@
   border:0; border-radius:var(--radius-control); background:transparent; color:#fff; cursor:pointer
 }
 .mouse-hover .image-editor-color-trigger:hover, .image-editor-color-trigger[aria-expanded="true"] { background:rgb(255 255 255 / 12%) }
-.image-editor-color-trigger:focus-visible { outline:2px solid #fff; outline-offset:2px }
+.image-editor-color-trigger:focus-visible,
+.image-editor-crop [data-crop]:focus-visible { outline:2px solid #fff; outline-offset:2px }
 .image-editor-color-trigger>svg { width:14px; height:14px; opacity:.8; transition:transform var(--duration-fast) var(--ease) }
 .image-editor-color-trigger[aria-expanded="true"]>svg { transform:rotate(180deg) }
 .image-editor-color-swatch {

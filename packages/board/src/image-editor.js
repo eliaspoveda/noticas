@@ -45,9 +45,11 @@ export function editImage({ url, returnTo = null }) {
         <div class="image-editor-canvas" hidden>
           <canvas></canvas>
           <div class="image-editor-crop" hidden>
-            <div class="image-editor-crop-box" data-crop="move">
-              ${['n', 's', 'w', 'e'].map(edge => `<span class="image-editor-crop-edge" data-crop="${edge}"></span>`).join('')}
-              ${['nw', 'ne', 'sw', 'se'].map(corner => `<span class="image-editor-crop-handle" data-crop="${corner}"></span>`).join('')}
+            <div class="image-editor-crop-box" data-crop="move" tabindex="0" role="group" aria-label="Move crop area">
+              ${[['n', 'Crop top edge'], ['s', 'Crop bottom edge'], ['w', 'Crop left edge'], ['e', 'Crop right edge']]
+                .map(([edge, label]) => `<span class="image-editor-crop-edge" data-crop="${edge}" tabindex="0" role="slider" aria-label="${label}"></span>`).join('')}
+              ${[['nw', 'Crop top-left corner'], ['ne', 'Crop top-right corner'], ['sw', 'Crop bottom-left corner'], ['se', 'Crop bottom-right corner']]
+                .map(([corner, label]) => `<span class="image-editor-crop-handle" data-crop="${corner}" tabindex="0" role="slider" aria-label="${label}"></span>`).join('')}
             </div>
           </div>
         </div>
@@ -287,6 +289,21 @@ export function editImage({ url, returnTo = null }) {
       canvas.addEventListener('pointercancel', end);
     });
 
+    function adjustCrop(from, part, du, dv) {
+      if (part === 'move') {
+        crop = { ...from, x: Math.max(0, Math.min(1 - from.w, from.x + du)), y: Math.max(0, Math.min(1 - from.h, from.y + dv)) };
+      } else {
+        let left = from.x, top = from.y, right = from.x + from.w, bottom = from.y + from.h;
+        if (part.includes('w')) left = Math.max(0, Math.min(right - MIN_CROP, left + du));
+        if (part.includes('e')) right = Math.min(1, Math.max(left + MIN_CROP, right + du));
+        if (part.includes('n')) top = Math.max(0, Math.min(bottom - MIN_CROP, top + dv));
+        if (part.includes('s')) bottom = Math.min(1, Math.max(top + MIN_CROP, bottom + dv));
+        crop = { x: left, y: top, w: right - left, h: bottom - top };
+      }
+      showCrop();
+      saveButton.disabled = !history.length && !historyEvicted && !cropped();
+    }
+
     // Cropping: the box moves when dragged from inside and is resized from its edges or corners.
     cropLayer.addEventListener('pointerdown', event => {
       const part = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('[data-crop]'))?.dataset.crop;
@@ -298,19 +315,7 @@ export function editImage({ url, returnTo = null }) {
       const move = (/** @type {PointerEvent} */ moved) => {
         if (moved.pointerId !== event.pointerId) return;
         const now = point(moved);
-        const du = now.u - start.u, dv = now.v - start.v;
-        if (part === 'move') {
-          crop = { ...from, x: Math.max(0, Math.min(1 - from.w, from.x + du)), y: Math.max(0, Math.min(1 - from.h, from.y + dv)) };
-        } else {
-          let left = from.x, top = from.y, right = from.x + from.w, bottom = from.y + from.h;
-          if (part.includes('w')) left = Math.max(0, Math.min(right - MIN_CROP, left + du));
-          if (part.includes('e')) right = Math.min(1, Math.max(left + MIN_CROP, right + du));
-          if (part.includes('n')) top = Math.max(0, Math.min(bottom - MIN_CROP, top + dv));
-          if (part.includes('s')) bottom = Math.min(1, Math.max(top + MIN_CROP, bottom + dv));
-          crop = { x: left, y: top, w: right - left, h: bottom - top };
-        }
-        showCrop();
-        saveButton.disabled = !history.length && !cropped();
+        adjustCrop(from, part, now.u - start.u, now.v - start.v);
       };
       const end = (/** @type {PointerEvent} */ ended) => {
         if (ended.pointerId !== event.pointerId) return;
@@ -321,6 +326,21 @@ export function editImage({ url, returnTo = null }) {
       cropLayer.addEventListener('pointermove', move);
       cropLayer.addEventListener('pointerup', end);
       cropLayer.addEventListener('pointercancel', end);
+    });
+    cropLayer.addEventListener('keydown', event => {
+      const part = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('[data-crop]'))?.dataset.crop;
+      if (!part) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        choose('draw');
+        return;
+      }
+      const step = event.shiftKey ? 0.1 : 0.02;
+      const du = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
+      const dv = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
+      if (!du && !dv) return;
+      event.preventDefault();
+      adjustCrop({ ...crop }, part, du, dv);
     });
 
     dialog.addEventListener('click', event => {

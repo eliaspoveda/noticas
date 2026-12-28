@@ -301,7 +301,15 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, buttons: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
     };
-    const settleAnimations = () => new Promise(r => setTimeout(r, 250));
+    const settleAnimations = () => evaluate(`(async () => {
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const finite = document.getAnimations({ subtree: true }).filter(anim => {
+        const timing = anim.effect?.getComputedTiming?.();
+        return anim.playState === 'running' && timing && Number.isFinite(timing.endTime);
+      });
+      await Promise.allSettled(finite.map(anim => anim.finished));
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    })()`);
     const pairCenters = (fromSelector, toSelector) => evaluate(`(() => {
       const from = document.querySelector(${JSON.stringify(fromSelector)});
       const to = document.querySelector(${JSON.stringify(toSelector)});
@@ -485,7 +493,8 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     await waitFor('Boolean(document.querySelector("[data-action=\\"list.undo-move\\"]"))', 'desktop list move Undo toast shown');
     await evaluate(`document.querySelector('[data-action="list.undo-move"]').click()`);
     await waitFor(
-      `JSON.stringify([...document.querySelectorAll('#board > .list')].map(el => el.dataset.list)) === ${JSON.stringify(JSON.stringify(desktopBeforeLists))}`,
+      `JSON.stringify([...document.querySelectorAll('#board > .list')].map(el => el.dataset.list)) === ${JSON.stringify(JSON.stringify(desktopBeforeLists))}`
+      + ` && !document.querySelector('.list-returning, .list-flight-ghost')`,
       'desktop Undo toast restored moved list to index 0',
     );
     await settleAnimations();

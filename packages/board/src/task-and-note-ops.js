@@ -19,6 +19,7 @@ import { updateNoteClamps } from './note-clamp.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { blinkCategory } from './category-carry.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, playSound } from './sounds.js';
+import { pulseElement } from './motion.js';
 import {
   animateTaskStatusTransition, celebrateClearedListOnBoard, createActivePulseTracker, reduce,
   slideTaskRows, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide,
@@ -1094,13 +1095,18 @@ export function createTaskAndNoteOps(deps) {
     switch (action) {
       case 'completed.more': showMoreCompleted(target); return true;
       case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); return true;
-      case 'task.add':
+      case 'task.add': {
         toasts.dismissUndo();
         playSound('addOpen');
         if (target.classList.contains('add-task-fab')) pulseFab(target);
         if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
         else if (id) addTask(id);
+        if (target.classList.contains('task-add-button')) {
+          const addButton = target.isConnected ? target : id ? app.querySelector(addTaskSelector(id)) : null;
+          pulseElement(addButton?.querySelector('svg'));
+        }
         return true;
+      }
       case 'task.delete':
         if (activeMenu?.trigger.closest('#task-screen')) { closeMenu(); store.activeTaskScreen?.close('delete'); }
         else if (activeMenu?.trigger.closest('#note-screen')) { closeMenu(false); store.activeNote?.close({ remove: true }); }

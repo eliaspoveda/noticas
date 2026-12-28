@@ -36,7 +36,7 @@ import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary, recoveryImages } from './image-library.js';
 import { closeImageSourceMenu, closeImageViewer, showImages } from './image-views.js';
 import { closeImageEditor } from './image-editor.js';
-import { easeMove, prefersReducedMotion, revealScreen } from './motion.js';
+import { pulseElement, revealScreen } from './motion.js';
 import { watchPointerTypes } from './mouse-hover.js';
 import { createBoardStore, createWorkspacePersistence } from './board-store.js';
 import { createHapticsAndFab } from './haptics-and-fab.js';
@@ -389,13 +389,7 @@ function focusCategory(id = store.state.selectedId, { quietly = false } = {}) {
 }
 
 function pulseSidebarTab(id) {
-  if (prefersReducedMotion()) return;
-  const tabIcon = app.querySelector(`.topbar .category-tab[data-category="${CSS.escape(id)}"] .category-icon`);
-  tabIcon?.animate?.([
-    { transform: 'scale(1)', easing: 'cubic-bezier(.2,.7,.3,1)' },
-    { transform: 'scale(1.16)', offset: 90 / 340, easing: easeMove },
-    { transform: 'scale(1)' },
-  ], { duration: 340 });
+  pulseElement(app.querySelector(`.topbar .category-tab[data-category="${CSS.escape(id)}"] .category-icon`));
 }
 
 function selectCategory(id, onSelected = () => focusCategory(id), { keepArchivedList = false } = {}) {

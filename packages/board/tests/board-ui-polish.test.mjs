@@ -5,7 +5,7 @@ import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
 import { attachBoardNavigation } from '../src/list-navigation.js';
 import { revealOpenedCompleted } from '../src/list-scroll.js';
-import { ease, easeMove, pressDownDuration, pressElement, pressOvershoot, pressPulseDuration, pressReleaseDuration, pressScale, pulseOut, revealScreen, screenRevealTiming } from '../src/motion.js';
+import { ease, easeMove, pressDownDuration, pressElement, pressOvershoot, pressPulseDuration, pressReleaseDuration, pressScale, pulseDuration, pulseElement, pulseOut, pulsePeak, pulseScale, pulseSettle, revealScreen, screenRevealTiming } from '../src/motion.js';
 import { categoryPanelHTML, listHTML, searchResultsHTML, workspaceHTML } from '../src/view.js';
 
 test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
@@ -476,6 +476,53 @@ test('pressElement dips down quickly, snaps back past rest, and skips animation 
   } finally {
     globalThis.matchMedia = previousMatchMedia;
   }
+});
+
+test('pulseElement swells to pulseScale, settles back to rest, and skips animation under reduced motion', () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  let reduced = false;
+  globalThis.matchMedia = () => ({ matches: reduced });
+  try {
+    const calls = [];
+    const animation = { cancel() {} };
+    const icon = {
+      animate(keyframes, options) {
+        calls.push({ keyframes, options });
+        return animation;
+      },
+    };
+
+    assert.equal(pulseElement(icon), animation);
+    assert.deepEqual(calls, [{
+      keyframes: [
+        { transform: 'scale(1)', easing: pulseOut },
+        { transform: `scale(${pulseScale})`, offset: pulsePeak, easing: pulseSettle },
+        { transform: 'scale(1)' },
+      ],
+      options: { duration: pulseDuration },
+    }]);
+
+    reduced = true;
+    assert.equal(pulseElement(icon), null);
+    assert.equal(calls.length, 1);
+
+    reduced = false;
+    assert.equal(pulseElement(null), null);
+    assert.equal(pulseElement({}), null);
+  } finally {
+    globalThis.matchMedia = previousMatchMedia;
+  }
+});
+
+test('list Add button pulses its plus icon on click using the same pulse as sidebar category icons', () => {
+  const appJs = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const opsJs = readFileSync(new URL('../src/task-and-note-ops.js', import.meta.url), 'utf8');
+  const androidBoard = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/BoardAdapter.java', import.meta.url), 'utf8');
+  const androidStyle = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/UiStyle.java', import.meta.url), 'utf8');
+  assert.match(appJs, /function pulseSidebarTab\(id\)\s*\{\s*pulseElement\(/);
+  assert.match(opsJs, /target\.classList\.contains\('task-add-button'\)[\s\S]*?pulseElement\(addButton\?\.querySelector\('svg'\)\)/);
+  assert.match(androidBoard, /private LinearLayout addButton\([\s\S]*?UiStyle\.pulseIcon\(plus\);/);
+  assert.match(androidStyle, /static void pulseIcon\(View icon\)[\s\S]*?scaleX\(1\.16f\)\.scaleY\(1\.16f\)\.setDuration\(90\)[\s\S]*?setDuration\(250\)/);
 });
 
 test('category switch fade on web and Android shares two-phase timing, curves, FAB exit, and reduced-motion guards', async () => {

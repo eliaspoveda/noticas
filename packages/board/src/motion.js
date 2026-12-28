@@ -36,8 +36,18 @@ export function revealScreen(element) {
 // The tap pulse: a quick swell to its peak right after the haptic tick (90ms in), then a slower settle back to rest.
 export const pulseDuration = 340;
 export const pulsePeak = 90 / pulseDuration;
+export const pulseScale = 1.16;
 export const pulseOut = 'cubic-bezier(.2,.7,.3,1)';
 export const pulseSettle = easeMove;
+
+export function pulseElement(element) {
+  if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return null;
+  return element.animate([
+    { transform: 'scale(1)', easing: pulseOut },
+    { transform: `scale(${pulseScale})`, offset: pulsePeak, easing: pulseSettle },
+    { transform: 'scale(1)' },
+  ], { duration: pulseDuration });
+}
 
 // The clicky press-down pulse for the mobile FAB: depresses quickly to pressScale, then snaps back past rest and settles.
 export const pressDownDuration = 65;

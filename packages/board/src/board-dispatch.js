@@ -371,9 +371,14 @@ export function createBoardDispatcher(deps) {
   function runKeyboardUndo(redo = false) {
     if (store.tabIsStale(getSync()?.error)) { nudgeStaleWarning(); return false; }
     if (store.activeInlineEdit?.() === false) return false;
+    const caughtUp = behindOtherTab() && takeOtherTabWorkspace();
+    if (behindOtherTab()) return false;
     while (true) {
       const entry = redo ? undoHistory.popRedo() : undoHistory.popUndo();
-      if (!entry) return false;
+      if (!entry) {
+        if (caughtUp) renderApp();
+        return false;
+      }
       const rawActions = redo ? entry.redo : entry.undo;
       const actions = Array.isArray(rawActions) ? rawActions : [rawActions];
       const label = `${redo ? 'Redone' : 'Undone'}: ${entry.label}`;
@@ -382,9 +387,10 @@ export function createBoardDispatcher(deps) {
       let applied = 0;
       if (actions.length > 1) {
         for (const act of actions) if (dispatch(act, { render: false, recordHistory: false })) applied++;
-        if (!applied) { undoHistory.discardPop(entry, redo); return false; }
+        if (!applied) { undoHistory.discardPop(entry, redo); if (caughtUp) renderApp(); return false; }
       } else if (!dispatch(actions[0], { recordHistory: false, message: label })) {
         undoHistory.discardPop(entry, redo);
+        if (caughtUp) renderApp();
         return false;
       }
       // If the target item/list was already deleted or left elsewhere, skip this no-op entry and try the next one.

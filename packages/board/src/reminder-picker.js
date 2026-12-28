@@ -493,6 +493,15 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       showError(dateView, pastTimeError(draft.date, draft.time, 'date'));
       return;
     }
+    if (draft.repeat?.until && draft.date > draft.repeat.until) {
+      if (dateView.hidden) showDateView(null);
+      showError(dateView, 'End date must be on or after the reminder date.');
+      return;
+    }
+    if (reminder && !draftChanged()) {
+      close();
+      return;
+    }
     finish(draftReminder());
   }
   function draftReminder() {
@@ -541,7 +550,12 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         if (control.dataset.date < todayDate()) break;
         draft.date = focusDate = control.dataset.date;
         if (draft.date.slice(0, 7) !== month) month = draft.date.slice(0, 7);
-        if (draft.repeat) draft.repeat.start = draft.date;
+        if (draft.repeat) {
+          draft.repeat.start = draft.date;
+          if (draft.repeat.unit === 'week' && draft.repeat.weekdays?.length === 1) {
+            draft.repeat.weekdays = [weekdayOf(draft.date)];
+          }
+        }
         showError(dateView, '');
         renderCalendar();
         renderRepeat();

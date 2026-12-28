@@ -150,13 +150,35 @@ function laterReminderTime(now) {
 }
 const laterLabel = now => (now.getHours() + 3 <= 21 ? 'Later today' : 'Tomorrow');
 
-async function queueReminderAction(type, task, date, time) {
+const isAppClient = client => {
+  try {
+    const url = new URL(client.url);
+    return url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === `${scope.pathname}index.html`);
+  } catch { return false; }
+};
+
+function resolveLaterTime(now, plannedDate, plannedTime) {
+  if (typeof plannedDate === 'string' && typeof plannedTime === 'string') {
+    const [y, m, d] = plannedDate.split('-').map(Number);
+    const [hh, mm] = plannedTime.split(':').map(Number);
+    if (y && m && d && Number.isFinite(hh) && Number.isFinite(mm)) {
+      const target = new Date(y, m - 1, d, hh, mm);
+      if (target.getTime() > now.getTime()) return { laterDate: plannedDate, laterTime: plannedTime };
+    }
+  }
+  return laterReminderTime(now);
+}
+
+async function queueReminderAction(type, task, date, time, plannedDate, plannedTime) {
   const now = new Date();
-  const action = { key: crypto.randomUUID(), type, task, date, time, at: now.getTime(), ...(type === 'later' ? laterReminderTime(now) : {}) };
+  const action = {
+    key: crypto.randomUUID(), type, task, date, time, at: now.getTime(),
+    ...(type === 'later' ? resolveLaterTime(now, plannedDate, plannedTime) : {}),
+  };
   const cache = await caches.open(reminderActionsCacheName);
   await cache.put(reminderActions + action.key, new Response(JSON.stringify(action)));
   const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
-    .filter(client => client.url.startsWith(scope.href));
+    .filter(isAppClient);
   windows.forEach(client => client.postMessage({ type: 'noticas-reminder-actions' }));
   if (!windows.length && type === 'later') await self.clients.openWindow(scope.href);
 }
@@ -168,11 +190,11 @@ self.addEventListener('notificationclick', event => {
   const taskId = data?.taskId;
   const task = typeof taskId === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(taskId) ? taskId : null;
   if (task && ['done', 'later'].includes(event.action) && typeof data.date === 'string' && typeof data.time === 'string') {
-    event.waitUntil(queueReminderAction(event.action, task, data.date, data.time));
+    event.waitUntil(queueReminderAction(event.action, task, data.date, data.time, data.laterDate, data.laterTime));
     return;
   }
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
-    const open = windows.find(client => client.url.startsWith(scope.href));
+    const open = windows.find(isAppClient);
     if (!open) return self.clients.openWindow(task ? `${scope.href}#task=${task}` : scope.href);
     await open.focus();
     if (task) open.postMessage({ type: 'noticas-open-task', taskId: task });
@@ -250,10 +272,12 @@ async function showPushedReminder(data) {
   const reminder = key ? await openPushedReminder(key, message).catch(() => null) : null;
   const icon = new URL('icon-192.png', scope).href;
   if (reminder && typeof reminder.title === 'string') {
+    const shownAt = new Date();
+    const { laterDate, laterTime } = laterReminderTime(shownAt);
     return self.registration.showNotification(reminder.title, {
       body: String(reminder.body ?? ''), tag: `${reminder.task}@${reminder.date}T${reminder.time}`,
-      icon, badge: icon, timestamp: message.due, data: { taskId: reminder.task, date: reminder.date, time: reminder.time },
-      actions: [{ action: 'done', title: 'Done' }, { action: 'later', title: laterLabel(new Date()) }],
+      icon, badge: icon, timestamp: message.due, data: { taskId: reminder.task, date: reminder.date, time: reminder.time, laterDate, laterTime },
+      actions: [{ action: 'done', title: 'Done' }, { action: 'later', title: laterLabel(shownAt) }],
     });
   }
   // This browser no longer has the account's key, for example after signing out, so it stops

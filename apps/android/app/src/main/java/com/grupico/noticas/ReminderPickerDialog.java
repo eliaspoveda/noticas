@@ -129,7 +129,10 @@ final class ReminderPickerDialog {
             try { initialDate = LocalDate.parse(initialReminder.optString("date", "")); }
             catch (RuntimeException ignored) {}
             initialTime = initialReminder.optString("time", "");
-            initialRepeat = initialReminder.optJSONObject("repeat");
+            JSONObject rawRepeat = initialReminder.optJSONObject("repeat");
+            if (rawRepeat != null) {
+                try { initialRepeat = new JSONObject(rawRepeat.toString()); } catch (JSONException ignored) {}
+            }
         }
 
         final LocalDate[] selectedDate = {initialDate};
@@ -189,6 +192,10 @@ final class ReminderPickerDialog {
         final Runnable[] showRepeatView = new Runnable[1];
 
         Runnable commitAndClose = () -> {
+            if (hasInitial && !draftChanged.getAsBoolean()) {
+                dialog.dismiss();
+                return;
+            }
             try {
                 JSONObject out = new JSONObject().put("date", selectedDate[0].toString());
                 if (!selectedTime[0].isEmpty()) out.put("time", selectedTime[0]);
@@ -385,8 +392,16 @@ final class ReminderPickerDialog {
                         selectedDate[0] = cellDate;
                         shownMonth[0] = YearMonth.from(cellDate);
                         if (selectedRepeat[0] != null) {
-                            try { selectedRepeat[0].put("start", cellDate.toString()); }
-                            catch (JSONException ignored) {}
+                            try {
+                                selectedRepeat[0].put("start", cellDate.toString());
+                                if ("week".equals(selectedRepeat[0].optString("unit"))) {
+                                    org.json.JSONArray wds = selectedRepeat[0].optJSONArray("weekdays");
+                                    if (wds != null && wds.length() == 1) {
+                                        selectedRepeat[0].put("weekdays",
+                                                new org.json.JSONArray().put(cellDate.getDayOfWeek().getValue() % 7));
+                                    }
+                                }
+                            } catch (JSONException ignored) {}
                         }
                         showDateView[0].run();
                     });
@@ -485,6 +500,12 @@ final class ReminderPickerDialog {
             doneBtn.setOnClickListener(v -> {
                 if (isPastReminder.test(selectedDate[0], selectedTime[0])) {
                     dateError.setText(pastTimeError(selectedDate[0], selectedTime[0], "date", is24Hour, LocalDate.now()));
+                    dateError.setVisibility(View.VISIBLE);
+                    return;
+                }
+                String until = selectedRepeat[0] != null ? selectedRepeat[0].optString("until", "") : "";
+                if (!until.isEmpty() && selectedDate[0].toString().compareTo(until) > 0) {
+                    dateError.setText("End date must be on or after the reminder date.");
                     dateError.setVisibility(View.VISIBLE);
                     return;
                 }
@@ -1130,6 +1151,15 @@ final class ReminderPickerDialog {
                     if (!onDateView[0]) showDateView[0].run();
                     if (dateErrorRef[0] != null) {
                         dateErrorRef[0].setText(pastTimeError(selectedDate[0], selectedTime[0], "date", is24Hour, LocalDate.now()));
+                        dateErrorRef[0].setVisibility(View.VISIBLE);
+                    }
+                    return;
+                }
+                String until = selectedRepeat[0] != null ? selectedRepeat[0].optString("until", "") : "";
+                if (!until.isEmpty() && selectedDate[0].toString().compareTo(until) > 0) {
+                    if (!onDateView[0]) showDateView[0].run();
+                    if (dateErrorRef[0] != null) {
+                        dateErrorRef[0].setText("End date must be on or after the reminder date.");
                         dateErrorRef[0].setVisibility(View.VISIBLE);
                     }
                     return;

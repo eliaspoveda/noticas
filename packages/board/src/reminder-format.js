@@ -64,14 +64,28 @@ export function reminderChipHTML(task) {
   const description = `Reminder ${label}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder`;
   // The chip opens the picker; with a mouse, the X after it removes the reminder in one click, with Undo.
   return `<div class="reminder-chip-row"><button type="button" class="reminder-chip${isOverdue(task) ? ' is-overdue' : ''}" data-action="task.reminder"
-    data-reminder-at="${at}" aria-haspopup="dialog" aria-label="${e(description)}">${icon('bell')}<span>${e(label)}</span>${repeat ? icon('repeat') : ''}</button><button
+    data-reminder-at="${at}" data-reminder-date="${e(task.reminder.date)}"${task.reminder.time ? ` data-reminder-time="${e(task.reminder.time)}"` : ''}${repeat ? ` data-reminder-repeat="${e(repeat)}"` : ''} aria-haspopup="dialog" aria-label="${e(description)}">${icon('bell')}<span>${e(label)}</span>${repeat ? icon('repeat') : ''}</button><button
     type="button" class="icon-button reminder-chip-clear" data-action="task.reminder-clear" aria-label="${e(`Remove reminder ${label}`)}">${icon('close')}</button></div>`;
 }
 
-/** Marks chips overdue once their time passes, without rendering the board again. @param {ParentNode} [root] */
-export function refreshReminderChips(root = document) {
-  const now = Date.now();
-  for (const chip of root.querySelectorAll('.reminder-chip[data-reminder-at]:not(.is-overdue)')) {
-    if (chip instanceof HTMLElement && Number(chip.dataset.reminderAt) <= now && !chip.closest('.completed')) chip.classList.add('is-overdue');
+/** Marks chips overdue once their time passes and refreshes relative dates (Today/Tomorrow) after midnight. @param {ParentNode} [root] @param {Date} [nowDate] */
+export function refreshReminderChips(root = document, nowDate = new Date()) {
+  const now = nowDate.getTime();
+  for (const chip of root.querySelectorAll('.reminder-chip[data-reminder-at]')) {
+    if (!(chip instanceof HTMLElement)) continue;
+    if (!chip.classList.contains('is-overdue') && Number(chip.dataset.reminderAt) <= now && !chip.closest('.completed')) {
+      chip.classList.add('is-overdue');
+    }
+    const date = chip.dataset.reminderDate;
+    if (!date) continue;
+    const label = formatReminder(chip.dataset.reminderTime ? { date, time: chip.dataset.reminderTime } : { date }, { now: nowDate });
+    const span = chip.querySelector('span');
+    if (span && span.textContent !== label) {
+      span.textContent = label;
+      const repeat = chip.dataset.reminderRepeat || '';
+      chip.setAttribute('aria-label', `Reminder ${label}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder`);
+      const clear = chip.parentElement?.querySelector('.reminder-chip-clear');
+      clear?.setAttribute('aria-label', `Remove reminder ${label}`);
+    }
   }
 }

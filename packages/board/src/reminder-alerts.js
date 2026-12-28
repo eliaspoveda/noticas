@@ -1,4 +1,4 @@
-import { pendingReminders } from './core.js';
+import { DEFAULT_REMINDER_TIME, localDate, pendingReminders } from './core.js';
 
 export { pendingReminders };
 
@@ -40,10 +40,16 @@ async function notify(reminder) {
     const registration = await navigator.serviceWorker?.getRegistration();
     // Done and Later work only from the service worker, which handles their presses (sw.js), as on pushed reminders.
     if (registration) {
+      const shownAt = new Date();
+      const hour = shownAt.getHours() + 3;
+      const pad = n => String(n).padStart(2, '0');
+      const day = hour <= 21 ? shownAt : new Date(shownAt.getFullYear(), shownAt.getMonth(), shownAt.getDate() + 1);
+      const laterDate = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+      const laterTime = hour <= 21 ? `${pad(hour)}:00` : DEFAULT_REMINDER_TIME;
       /** @type {NotificationOptions & { actions: { action: string, title: string }[] }} */
       const withActions = {
-        ...options, data: { ...options.data, date: reminder.date, time: reminder.time },
-        actions: [{ action: 'done', title: 'Done' }, { action: 'later', title: new Date().getHours() + 3 <= 21 ? 'Later today' : 'Tomorrow' }],
+        ...options, data: { ...options.data, date: reminder.date, time: reminder.time, laterDate, laterTime },
+        actions: [{ action: 'done', title: 'Done' }, { action: 'later', title: hour <= 21 ? 'Later today' : 'Tomorrow' }],
       };
       return await registration.showNotification(reminder.title, withActions);
     }
@@ -54,24 +60,34 @@ async function notify(reminder) {
   } catch { /* Some browsers only allow notifications from a service worker. */ }
 }
 
+function nextMidnightMs(now) {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 50).getTime();
+}
+
 function check() {
   clearTimeout(timer);
   const now = Date.now();
+  const dayChanged = localDate(new Date(now)) !== localDate(new Date(checkedAt));
   if (!latest.length) {
     checkedAt = now;
+    if (dayChanged) onDue();
     return;
   }
   const due = latest.filter(reminder => reminder.at <= now && reminder.at > checkedAt);
   checkedAt = now;
-  if (due.length) {
+  if (due.length || dayChanged) {
     onDue();
-    const shown = readShown();
-    const fresh = due.filter(reminder => !shown.has(keyOf(reminder)));
-    remember(fresh.map(keyOf), shown);
-    if (globalThis.Notification?.permission === 'granted' && !pushDelivers()) fresh.forEach(notify);
+    if (due.length) {
+      const shown = readShown();
+      const fresh = due.filter(reminder => !shown.has(keyOf(reminder)));
+      remember(fresh.map(keyOf), shown);
+      if (globalThis.Notification?.permission === 'granted' && !pushDelivers()) fresh.forEach(notify);
+    }
   }
   const next = latest.find(reminder => reminder.at > now);
-  if (next) timer = setTimeout(check, Math.min(next.at - now, MAX_TIMER));
+  const wakeAt = next ? Math.min(next.at, nextMidnightMs(now)) : nextMidnightMs(now);
+  timer = setTimeout(check, Math.max(1000, Math.min(wakeAt - now, MAX_TIMER)));
 }
 
 /**

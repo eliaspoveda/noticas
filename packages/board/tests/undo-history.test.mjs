@@ -301,3 +301,64 @@ test('undoHistory reconciles toast Undo with Ctrl+Z both on top of stack and dee
   assert.equal(history.canUndo(), true);
   assert.equal(history.popUndo().label, 'Edit task');
 });
+
+test('undoHistory preserves done subtasks (#13), subtask parentId (#15), subtasks added via task.edit (#12), archived lists (#14), and category.add (#36)', () => {
+  const history = createUndoHistory();
+  let state = exampleWorkspace();
+  const get = () => state;
+  const set = next => { state = next; };
+  const cat = state.categories[0];
+  const list = cat.lists[0];
+  const parent = list.tasks.find(t => !t.done && !t.parentId);
+
+  // #12: adding subtasks via task.edit without changing title/details records an undoable step.
+  runRecorded(history, get, set, {
+    type: 'task.edit', categoryId: cat.id, listId: list.id, taskId: parent.id,
+    subtasks: [{ id: 'inline-sub-a', title: 'Sub A', details: '' }, { id: 'inline-sub-b', title: 'Sub B', details: '' }],
+  });
+  assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === 'inline-sub-a'), true);
+  assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === 'inline-sub-b'), true);
+
+  // #13: tick Sub A, then tick parent, then undo parent -> Sub A stays done, Sub B reopens.
+  state = transition(state, { type: 'task.toggle', categoryId: cat.id, listId: list.id, taskId: 'inline-sub-a' });
+  runRecorded(history, get, set, { type: 'task.toggle', categoryId: cat.id, listId: list.id, taskId: parent.id });
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === parent.id).done, false);
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === 'inline-sub-a').done, true);
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === 'inline-sub-b').done, false);
+
+  // #15: convert subtask to note, then undo -> subtask returns under its parent.
+  runRecorded(history, get, set, { type: 'task.kind', categoryId: cat.id, listId: list.id, taskId: 'inline-sub-b', kind: 'note' });
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === 'inline-sub-b').parentId, undefined);
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(state.categories[0].lists[0].tasks.find(t => t.id === 'inline-sub-b').parentId, parent.id);
+
+  // Undo the inline-edit subtask addition (#12).
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === 'inline-sub-a'), false);
+  assert.equal(state.categories[0].lists[0].tasks.some(t => t.id === 'inline-sub-b'), false);
+
+  // #14: deleting an archived list and undoing brings it back archived.
+  const secondListId = cat.lists[1].id;
+  state = transition(state, { type: 'list.archive', categoryId: cat.id, listId: secondListId });
+  runRecorded(history, get, set, { type: 'list.delete', categoryId: cat.id, listId: secondListId });
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(isArchivedList(state.categories[0].lists.find(l => l.id === secondListId)), true);
+
+  // #14: archiving a category containing an archived list and undoing keeps the list archived.
+  runRecorded(history, get, set, { type: 'category.archive', categoryId: cat.id });
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(isArchivedList(state.categories[0].lists.find(l => l.id === secondListId)), true);
+
+  // #36: adding a category is recorded and undoable.
+  runRecorded(history, get, set, { type: 'category.add', id: 'new-cat-1', name: 'New Cat' });
+  assert.equal(state.categories.some(c => c.id === 'new-cat-1'), true);
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(state.categories.some(c => c.id === 'new-cat-1'), false);
+
+  // #41: workspace.delete-completed clears stale undo history.
+  runRecorded(history, get, set, { type: 'task.edit', categoryId: cat.id, listId: list.id, taskId: parent.id, title: 'Before clear', details: '' });
+  assert.equal(history.canUndo(), true);
+  runRecorded(history, get, set, { type: 'workspace.delete-completed' });
+  assert.equal(history.canUndo(), false);
+});

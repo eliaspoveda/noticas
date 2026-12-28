@@ -78,11 +78,42 @@ function buildHistoryEntry(before, action, after) {
       const prev = locate(before, { categoryId: catId, listId: action.listId, taskId: action.taskId });
       const next = locate(after, { categoryId: catId, listId: action.listId, taskId: action.taskId });
       if (!prev.task || !next.task || !prev.category || !prev.list) return null;
-      if (prev.task.title === next.task.title && prev.task.details === next.task.details) return null;
+      const textChanged = prev.task.title !== next.task.title || prev.task.details !== next.task.details;
+      const addedSubtasks = (action.subtasks ?? []).filter((/** @type {any} */ sub) =>
+        sub?.id && next.list.tasks.some((/** @type {any} */ t) => t.id === sub.id));
+      if (!textChanged && !addedSubtasks.length) return null;
+      const undoActions = [];
+      const redoActions = [];
+      for (const sub of [...addedSubtasks].reverse()) {
+        undoActions.push({ type: 'task.delete', categoryId: next.category.id, listId: next.list.id, taskId: sub.id });
+      }
+      if (textChanged) {
+        undoActions.push({ type: 'task.edit', categoryId: prev.category.id, listId: prev.list.id, taskId: prev.task.id, title: prev.task.title, details: prev.task.details });
+        redoActions.push({ type: 'task.edit', categoryId: next.category.id, listId: next.list.id, taskId: next.task.id, title: next.task.title, details: next.task.details });
+      }
+      for (const sub of addedSubtasks) {
+        redoActions.push({ type: 'undo', deletedId: sub.id });
+      }
+      const label = textChanged
+        ? (isNote(next.task) ? 'Edit note' : 'Edit task')
+        : (addedSubtasks.length > 1 ? 'Add subtasks' : 'Add subtask');
       return {
-        label: isNote(next.task) ? 'Edit note' : 'Edit task',
-        undo: { type: 'task.edit', categoryId: prev.category.id, listId: prev.list.id, taskId: prev.task.id, title: prev.task.title, details: prev.task.details },
-        redo: { type: 'task.edit', categoryId: next.category.id, listId: next.list.id, taskId: next.task.id, title: next.task.title, details: next.task.details },
+        label,
+        undo: undoActions.length === 1 ? undoActions[0] : undoActions,
+        redo: redoActions.length === 1 ? redoActions[0] : redoActions,
+      };
+    }
+    case 'task.images': {
+      const prev = locate(before, { categoryId: catId, listId: action.listId, taskId: action.taskId });
+      const next = locate(after, { categoryId: catId, listId: action.listId, taskId: action.taskId });
+      if (!prev.task || !next.task || !prev.category || !prev.list) return null;
+      const prevImgs = prev.task.images ?? [];
+      const nextImgs = next.task.images ?? [];
+      if (JSON.stringify(prevImgs) === JSON.stringify(nextImgs)) return null;
+      return {
+        label: nextImgs.length < prevImgs.length ? 'Remove image' : 'Add image',
+        undo: { type: 'task.images', categoryId: prev.category.id, listId: prev.list.id, taskId: prev.task.id, images: structuredClone(prevImgs) },
+        redo: { type: 'task.images', categoryId: next.category.id, listId: next.list.id, taskId: next.task.id, images: structuredClone(nextImgs) },
       };
     }
     case 'task.toggle': {
@@ -90,7 +121,15 @@ function buildHistoryEntry(before, action, after) {
       const next = locate(after, { categoryId: catId, listId: action.listId, taskId: action.taskId });
       if (!prev.task || !next.task || !prev.category || !prev.list || prev.task.done === next.task.done) return null;
       const toggle = { type: 'task.toggle', categoryId: prev.category.id, listId: prev.list.id, taskId: prev.task.id };
-      return { label: next.task.done ? 'Complete task' : 'Reopen task', undo: toggle, redo: toggle };
+      const undo = next.task.done
+        ? {
+          ...toggle,
+          reopenSubtaskIds: taskChildren(prev.list.tasks, prev.task.id)
+            .filter((/** @type {any} */ child) => !child.done)
+            .map((/** @type {any} */ child) => child.id),
+        }
+        : toggle;
+      return { label: next.task.done ? 'Complete task' : 'Reopen task', undo, redo: toggle };
     }
     case 'task.delete': {
       const prev = locate(before, { categoryId: catId, listId: action.listId, taskId: action.taskId });
@@ -130,7 +169,7 @@ function buildHistoryEntry(before, action, after) {
       const nextKind = isNote(next.task) ? 'note' : 'task';
       if (prevKind === nextKind) return null;
       const children = prevKind === 'task' ? taskChildren(prev.list.tasks, prev.task.id) : [];
-      const needsFullRestore = prevKind === 'task' && (Boolean(prev.task.done) || children.length > 0);
+      const needsFullRestore = prevKind === 'task' && (Boolean(prev.task.done) || Boolean(prev.task.parentId) || children.length > 0);
       return {
         label: nextKind === 'note' ? 'Convert to note' : 'Convert to task',
         undo: needsFullRestore
@@ -186,9 +225,13 @@ function buildHistoryEntry(before, action, after) {
       const prev = locate(before, { categoryId: catId, listId: action.listId });
       if (!prev.list || !prev.category) return null;
       if (!after.trash?.some((/** @type {any} */ entry) => entry.entity?.id === prev.list.id)) return null;
+      const restore = { type: 'undo', deletedId: prev.list.id };
+      const undo = prev.list.archivedAt
+        ? [restore, { type: 'list.archive', categoryId: prev.category.id, listId: prev.list.id }]
+        : restore;
       return {
         label: 'Delete list',
-        undo: { type: 'undo', deletedId: prev.list.id },
+        undo,
         redo: { type: 'list.delete', categoryId: prev.category.id, listId: prev.list.id },
       };
     }
@@ -216,16 +259,19 @@ function buildHistoryEntry(before, action, after) {
       if (!prev.list || !next.list || !prev.category || !next.category) return null;
       if (prev.category.id === next.category.id && prev.listIndex === next.listIndex) return null;
       const crossCategory = prev.category.id !== next.category.id;
+      const moveBack = {
+        type: 'list.move',
+        categoryId: next.category.id,
+        listId: next.list.id,
+        toCategoryId: prev.category.id,
+        index: prev.listIndex,
+        ...(crossCategory && { selectDestination: true }),
+      };
       return {
         label: 'Move list',
-        undo: {
-          type: 'list.move',
-          categoryId: next.category.id,
-          listId: next.list.id,
-          toCategoryId: prev.category.id,
-          index: prev.listIndex,
-          ...(crossCategory && { selectDestination: true }),
-        },
+        undo: prev.list.archivedAt && !next.list.archivedAt
+          ? [moveBack, { type: 'list.archive', categoryId: prev.category.id, listId: prev.list.id }]
+          : moveBack,
         redo: {
           type: 'list.move',
           categoryId: prev.category.id,
@@ -268,12 +314,40 @@ function buildHistoryEntry(before, action, after) {
         redo: { type: 'category.move', categoryId: next.category.id, index: next.catIndex },
       };
     }
+    case 'category.add': {
+      const afterLoc = locate(after, { categoryId: action.id });
+      if (!afterLoc.category) return null;
+      return {
+        label: 'Add category',
+        undo: { type: 'category.delete', categoryId: afterLoc.category.id },
+        redo: { type: 'undo', deletedId: afterLoc.category.id },
+      };
+    }
+    case 'category.import': {
+      const addedIds = (action.categories ?? [])
+        .map((/** @type {any} */ c) => c?.id)
+        .filter((/** @type {any} */ id) => id && after.categories.some((/** @type {any} */ c) => c.id === id));
+      if (!addedIds.length) return null;
+      const undoActions = [...addedIds].reverse().map(id => ({ type: 'category.delete', categoryId: id }));
+      const redoActions = addedIds.map(id => ({ type: 'undo', deletedId: id }));
+      return {
+        label: 'Import',
+        undo: undoActions.length === 1 ? undoActions[0] : undoActions,
+        redo: redoActions.length === 1 ? redoActions[0] : redoActions,
+      };
+    }
     case 'category.archive': {
       const prev = locate(before, { categoryId: catId });
       if (!prev.category) return null;
+      const archivedListIds = prev.category.lists
+        .filter((/** @type {any} */ l) => l.archivedAt)
+        .map((/** @type {any} */ l) => l.id);
+      const unarchive = { type: 'category.unarchive', categoryId: prev.category.id };
       return {
         label: 'Archive category',
-        undo: { type: 'category.unarchive', categoryId: prev.category.id },
+        undo: archivedListIds.length
+          ? [unarchive, ...archivedListIds.map(listId => ({ type: 'list.archive', categoryId: prev.category.id, listId }))]
+          : unarchive,
         redo: { type: 'category.archive', categoryId: prev.category.id },
       };
     }
@@ -315,8 +389,8 @@ function composeBatchEntry(label, steps, token) {
   return {
     token,
     label: label || steps[0].label,
-    undo: steps.map(step => step.undo).reverse(),
-    redo: steps.map(step => step.redo),
+    undo: [...steps].reverse().flatMap(step => (Array.isArray(step.undo) ? step.undo : [step.undo])),
+    redo: steps.flatMap(step => (Array.isArray(step.redo) ? step.redo : [step.redo])),
     steps: [...steps],
   };
 }
@@ -370,6 +444,12 @@ export function createUndoHistory({ limit = MAX_HISTORY } = {}) {
      */
     record(before, action, after) {
       if (suppressDepth > 0) return false;
+      if (action?.type === 'workspace.delete-completed' && before !== after) {
+        undoStack.length = 0;
+        redoStack.length = 0;
+        activeBatch = null;
+        return false;
+      }
       const step = buildHistoryEntry(before, action, after);
       if (!step) return false;
       if (activeBatch) {
@@ -472,6 +552,16 @@ export function createUndoHistory({ limit = MAX_HISTORY } = {}) {
       const to = redo ? redoStack : undoStack;
       if (from.at(-1) === entry) from.pop();
       to.push(entry);
+    },
+    /**
+     * Drops a popped entry from the destination stack when it was refused or became a no-op,
+     * so it doesn't stay wedged at the top of the undo stack or pollute redo.
+     * @param {UndoHistoryEntry} entry
+     * @param {boolean} redo
+     */
+    discardPop(entry, redo = false) {
+      const from = redo ? undoStack : redoStack;
+      if (from.at(-1) === entry) from.pop();
     },
     clear() {
       undoStack.length = 0;

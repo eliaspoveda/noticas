@@ -369,29 +369,40 @@ export function createBoardDispatcher(deps) {
   }
 
   function runKeyboardUndo(redo = false) {
-    const entry = redo ? undoHistory.popRedo() : undoHistory.popUndo();
-    if (!entry) return false;
-    const rawActions = redo ? entry.redo : entry.undo;
-    const actions = Array.isArray(rawActions) ? rawActions : [rawActions];
-    const label = `${redo ? 'Redone' : 'Undone'}: ${entry.label}`;
-    let applied = 0;
-    if (actions.length > 1) {
-      for (const act of actions) if (dispatch(act, { render: false, recordHistory: false })) applied++;
-      if (!applied) { undoHistory.revertPop(entry, redo); return false; }
-      renderApp();
-    } else if (!dispatch(actions[0], { recordHistory: false, message: label })) {
-      undoHistory.revertPop(entry, redo);
-      return false;
+    if (store.tabIsStale(getSync()?.error)) { nudgeStaleWarning(); return false; }
+    if (store.activeInlineEdit?.() === false) return false;
+    while (true) {
+      const entry = redo ? undoHistory.popRedo() : undoHistory.popUndo();
+      if (!entry) return false;
+      const rawActions = redo ? entry.redo : entry.undo;
+      const actions = Array.isArray(rawActions) ? rawActions : [rawActions];
+      const label = `${redo ? 'Redone' : 'Undone'}: ${entry.label}`;
+      const snap = () => JSON.stringify({ categories: store.state.categories, trash: store.state.trash });
+      const beforeSnap = snap();
+      let applied = 0;
+      if (actions.length > 1) {
+        for (const act of actions) if (dispatch(act, { render: false, recordHistory: false })) applied++;
+        if (!applied) { undoHistory.discardPop(entry, redo); return false; }
+      } else if (!dispatch(actions[0], { recordHistory: false, message: label })) {
+        undoHistory.discardPop(entry, redo);
+        return false;
+      }
+      // If the target item/list was already deleted or left elsewhere, skip this no-op entry and try the next one.
+      if (snap() === beforeSnap) {
+        undoHistory.discardPop(entry, redo);
+        continue;
+      }
+      if (actions.length > 1) renderApp();
+      if (!redo && entry.token) {
+        const staleBanner = toasts.findUndo((/** @type {any} */ item) => item.historyToken === entry.token);
+        if (staleBanner) toasts.dismiss(staleBanner);
+      }
+      if (undoStillApplies) toasts.clear(undoStillApplies, { keepTimed: true });
+      toasts.show({ message: label, timed: true });
+      announce(label);
+      playSound('undo');
+      return true;
     }
-    if (!redo && entry.token) {
-      const staleBanner = toasts.findUndo((/** @type {any} */ item) => item.historyToken === entry.token);
-      if (staleBanner) toasts.dismiss(staleBanner);
-    }
-    if (undoStillApplies) toasts.clear(undoStillApplies, { keepTimed: true });
-    toasts.show({ message: label, timed: true });
-    announce(label);
-    playSound('undo');
-    return true;
   }
 
   function undo(banner) {

@@ -804,6 +804,10 @@ export function createCategoryManagerController(deps) {
   categoryManager.addEventListener('close', () => {
     if (categoryManager.open) return;
     cancelCategoryManagerMotion();
+    categoryManagerResizeObserver?.disconnect();
+    getToasts().render();
+    const settings = getSettingsController();
+    if (categoryManager.contains(settings.getDialogReturn())) return;
     const wasSettingsPanel = categoryManagerFromSettings();
     managerMode = 'categories';
     categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
@@ -811,10 +815,6 @@ export function createCategoryManagerController(deps) {
     categoryManager.removeAttribute('data-slide-up');
     categoryManager.removeAttribute('data-actions-floating');
     categoryManager.style.removeProperty('--category-manager-floating-clearance');
-    categoryManagerResizeObserver?.disconnect();
-    getToasts().render();
-    const settings = getSettingsController();
-    if (categoryManager.contains(settings.getDialogReturn())) return;
     categoryManagerDrag?.cancel();
     categoryManagerDrag = null;
     if (!dialog.open) (wasSettingsPanel ? settings.settingsTrigger() : categoryPickerTrigger())?.focus({ preventScroll: true });
@@ -899,6 +899,7 @@ export function createCategoryManagerController(deps) {
     managerCloseButton,
     reopenAfterChildDialog,
     cancelCategoryManagerMotion,
+    isDragging: () => Boolean(categoryManagerDrag?.isDragging()),
     cancelActiveManagerDrag,
     cancelCategoryManagerDrag: () => categoryManagerDrag?.cancel(),
     manageCategories,

@@ -23,6 +23,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   let undoToasts = [];
 
   function show(entry) {
+    if (entry && entry.inCategoryManager === undefined) entry.inCategoryManager = categoryManager.open;
     toast = entry;
     renderToast();
   }
@@ -60,6 +61,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     if ((toast?.error || banner) && !(toast?.kept && banner?.undoAction)) toast = null;
     if (dismissed) undoToasts = undoToasts.filter(entry => entry !== dismissed);
     if (!banner) return;
+    if (banner.inCategoryManager === undefined) banner.inCategoryManager = categoryManager.open;
     banner.pending = true;
     if (banner.undoAction) undoToasts.unshift(banner);
     else toast = banner;

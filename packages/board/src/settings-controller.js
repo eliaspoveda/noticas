@@ -109,7 +109,8 @@ export function createSettingsController(deps) {
     dialogReturn = store.menu?.trigger || returnTo || doc.activeElement;
     getCloseMenu()(false);
     const catMgr = getCategoryManager();
-    if (categoryManager.open && categoryManager.contains(dialogReturn) && !catMgr.fullScreenManager() && !catMgr.categoryManagerFromSettings()) {
+    if (categoryManager.open && categoryManager.contains(dialogReturn) && !catMgr.fullScreenManager()
+      && !catMgr.categoryManagerFromSettings() && !categoryManager.classList.contains('account-panel-dialog')) {
       categoryManager.close();
     }
     delete dialog.dataset.shareEntity;

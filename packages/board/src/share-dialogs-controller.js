@@ -360,8 +360,7 @@ export function createShareDialogsController(deps) {
             closeDialog(true);
             renderApp();
             const message = p.categoryDeletedForEveryone(category.name, (currentPlan.kept?.length ?? 0) > 0 || !currentPlan.lost.length);
-            toasts.show({ message, timed: true, wrap: true });
-            announce(message);
+            confirmChange(message);
           } else {
             await shared.leaveCategory(category.sharedCategoryId, { dropUnsent });
             store.sharedBehind = true;
@@ -543,9 +542,11 @@ export function createShareDialogsController(deps) {
       confirm.disabled = true;
       try {
         const message = await shared.deleteForEveryone(sharedId) ? t.sharedDeletedKept : t.sharedDeleted;
+        store.sharedBehind = true;
+        takeSharedLists();
         if (isEntityDialogOpen(entityKey)) closeDialog(true);
-        toasts.show({ message, timed: true, wrap: true });
-        announce(message);
+        renderApp();
+        confirmChange(message);
       } catch (error) {
         if (!isEntityDialogOpen(entityKey)) return;
         confirm.disabled = false;
@@ -558,10 +559,12 @@ export function createShareDialogsController(deps) {
     };
   }
 
-  /** @param {any} list */
-  function confirmDeleteOwnedList(list) {
+  /**
+   * @param {any} list
+   * @param {any} [returnTo]
+   */
+  function confirmDeleteOwnedList(list, returnTo = store.menu?.trigger) {
     const { sharedId } = list;
-    const returnTo = store.menu?.trigger;
     /** @type {any[] | undefined} */
     let heirs;
     /** @type {any} */
@@ -591,8 +594,7 @@ export function createShareDialogsController(deps) {
           await shared.askToTakeOver(sharedId, to.id);
           const message = p.listHandOverAsked(p.person(to.name, to.email));
           if (here()) closeDialog(true);
-          toasts.show({ message, wrap: true, timed: true });
-          announce(message);
+          confirmChange(message);
         } catch (err) {
           if (!here()) return;
           const failure = /** @type {any} */ (err);
@@ -632,13 +634,15 @@ export function createShareDialogsController(deps) {
     void load();
   }
 
-  /** @param {string} listId */
-  function confirmLeaveList(listId) {
+  /**
+   * @param {string} listId
+   * @param {any} [returnTo]
+   */
+  function confirmLeaveList(listId, returnTo = store.menu?.trigger) {
     const list = store.state.categories.flatMap((/** @type {any} */ category) => category.lists)
       .find((/** @type {any} */ each) => each.id === listId);
     if (!list?.sharedId || !shared) return;
-    if (list.shared?.owner === getAccount().id) return confirmDeleteOwnedList(list);
-    const returnTo = store.menu?.trigger;
+    if (list.shared?.owner === getAccount().id) return confirmDeleteOwnedList(list, returnTo);
     const entityKey = `leave-list:${listId}`;
     openEntityDialog(entityKey, listLeaveHTML(list), returnTo);
     const confirm = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#confirm-list-leave'));
@@ -649,9 +653,11 @@ export function createShareDialogsController(deps) {
       confirm.disabled = true;
       try {
         await shared.leave(list.sharedId, { dropUnsent });
+        store.sharedBehind = true;
+        takeSharedLists();
         if (isEntityDialogOpen(entityKey)) closeDialog(true);
-        toasts.show({ message: t.sharedLeft, wrap: true, timed: true });
-        announce(t.sharedLeft);
+        renderApp();
+        confirmChange(t.sharedLeft);
       } catch (error) {
         if (!isEntityDialogOpen(entityKey)) return;
         confirm.disabled = false;
@@ -1012,7 +1018,7 @@ export function createShareDialogsController(deps) {
         closeMenu();
         if (id) showCategoryDeleted(id);
         return true;
-      case 'list.leave': if (id) confirmLeaveList(id); return true;
+      case 'list.leave': if (id) confirmLeaveList(id, store.menu?.trigger || target); return true;
       default: return false;
     }
   }

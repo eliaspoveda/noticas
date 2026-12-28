@@ -20,8 +20,8 @@ pub const MAX_IMAGES_PER_ITEM: usize = 10;
 
 // @generated:category-icons:start
 pub const CATEGORY_ICONS: &[&str] = &[
-    "folder", "check", "inbox", "home", "briefcase", "cart", "bag", "book",
-    "idea", "sparkle", "star", "heart", "smile", "baby", "suitcase", "car",
+    "folder", "tick", "idea", "inbox", "home", "briefcase", "cart", "bag",
+    "book", "sparkle", "star", "heart", "smile", "baby", "suitcase", "car",
     "train", "plane", "bike", "compass", "map", "globe", "mountain", "tent",
     "umbrella", "anchor", "dumbbell", "ball", "food", "coffee", "cake", "wine",
     "music", "headphones", "mic", "camera", "image", "film", "game", "puzzle",

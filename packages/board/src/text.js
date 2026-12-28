@@ -26,8 +26,8 @@ export const copy = {
   categoryArchivedTitle: 'Archived', categoryArchivedBanner: 'Reminders here won’t go off until you unarchive it.',
   // @generated:category-icons:start
   categoryIcons: {
-    folder: 'Folder', check: 'Tick', inbox: 'Inbox', home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', bag: 'Shopping bag', book: 'Book',
-    idea: 'Light bulb', sparkle: 'Sparkle', star: 'Star', heart: 'Heart', smile: 'Smiling face', baby: 'Baby', suitcase: 'Suitcase', car: 'Car',
+    folder: 'Folder', tick: 'Tick', idea: 'Light bulb', inbox: 'Inbox', home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', bag: 'Shopping bag',
+    book: 'Book', sparkle: 'Sparkle', star: 'Star', heart: 'Heart', smile: 'Smiling face', baby: 'Baby', suitcase: 'Suitcase', car: 'Car',
     train: 'Train', plane: 'Airplane', bike: 'Bicycle', compass: 'Compass', map: 'Map', globe: 'Globe', mountain: 'Mountain', tent: 'Tent',
     umbrella: 'Umbrella', anchor: 'Anchor', dumbbell: 'Dumbbell', ball: 'Ball', food: 'Fork and knife', coffee: 'Coffee cup', cake: 'Cake', wine: 'Wine glass',
     music: 'Music note', headphones: 'Headphones', mic: 'Microphone', camera: 'Camera', image: 'Picture', film: 'Film', game: 'Game controller', puzzle: 'Puzzle piece',
@@ -44,14 +44,14 @@ export const copy = {
   // these, so "groceries" matches "grocer".
   // @generated:category-icon-words:start
   categoryIconWords: {
-    check: ['tick', 'check', 'checkmark', 'done', 'complete', 'verified'],
+    tick: ['tick', 'check', 'checkmark', 'done', 'complete', 'verified'],
+    idea: ['idea', 'brainstorm', 'inspiration', 'thought'],
     inbox: ['inbox', 'incoming', 'triage', 'unsorted'],
     home: ['home', 'house', 'personal', 'chore', 'household', 'apartment'],
     briefcase: ['work', 'job', 'office', 'business', 'client', 'career', 'meeting', 'team'],
     cart: ['shop', 'grocer', 'errand', 'buy', 'store'],
     bag: ['bag', 'retail', 'mall', 'boutique', 'purchase'],
     book: ['read', 'book', 'study', 'learn', 'library'],
-    idea: ['idea', 'brainstorm', 'inspiration', 'thought'],
     sparkle: ['sparkle', 'magic', 'highlight', 'special', 'ai'],
     star: ['favorite', 'favourite', 'important', 'wish', 'priority'],
     heart: ['love', 'relationship', 'wedding', 'dating', 'partner', 'self-care'],

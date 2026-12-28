@@ -30,8 +30,8 @@ public final class NoticasIcons {
     // @generated:category-icons:start
     /** All 96 category icons in exact picker order from `packages/core/src/category-icons.json`. */
     public static final String[] CATEGORY_ICONS = {
-            "folder", "check", "inbox", "home", "briefcase", "cart", "bag", "book",
-            "idea", "sparkle", "star", "heart", "smile", "baby", "suitcase", "car",
+            "folder", "tick", "idea", "inbox", "home", "briefcase", "cart", "bag",
+            "book", "sparkle", "star", "heart", "smile", "baby", "suitcase", "car",
             "train", "plane", "bike", "compass", "map", "globe", "mountain", "tent",
             "umbrella", "anchor", "dumbbell", "ball", "food", "coffee", "cake", "wine",
             "music", "headphones", "mic", "camera", "image", "film", "game", "puzzle",
@@ -122,8 +122,9 @@ public final class NoticasIcons {
         add("download", ShapeSpec.p("M12 3.4v11M7 9.8l5 5 5-5", 2.4f), ShapeSpec.f("M3.8 19.4A1.4 1.4 0 0 1 5.2 18L18.8 18A1.4 1.4 0 0 1 20.2 19.4L20.2 19.6A1.4 1.4 0 0 1 18.8 21L5.2 21A1.4 1.4 0 0 1 3.8 19.6z"));
         add("upload", ShapeSpec.p("M12 14.8v-11M7 8.4l5-5 5 5", 2.4f), ShapeSpec.f("M3.8 19.4A1.4 1.4 0 0 1 5.2 18L18.8 18A1.4 1.4 0 0 1 20.2 19.4L20.2 19.6A1.4 1.4 0 0 1 18.8 21L5.2 21A1.4 1.4 0 0 1 3.8 19.6z"));
 
-        // Category icons (check, bell, file, monitor, archive, gear, image, clock, sun and moon are registered above).
+        // Category icons (bell, file, monitor, archive, gear, image, clock, sun and moon are registered above).
         // People is drawn for the shared mark only: it is no longer a category icon.
+        add("tick", ShapeSpec.p("m4.4 12.4 4.8 4.8L19.6 6.8", 3.6f));
         add("home", ShapeSpec.f("M10.9 3.43A1.6 1.6 0 0 1 13.1 3.43L21.07 10.93A0.5 0.5 0 0 1 20.73 11.8L19.8 11.8A0.4 0.4 0 0 0 19.4 12.2L19.4 19A2 2 0 0 1 17.4 21L6.6 21A2 2 0 0 1 4.6 19L4.6 12.2A0.4 0.4 0 0 0 4.2 11.8L3.27 11.8A0.5 0.5 0 0 1 2.93 10.93zM9.8 21L9.8 15.6A1.6 1.6 0 0 1 11.4 14L12.6 14A1.6 1.6 0 0 1 14.2 15.6L14.2 21z"));
         add("briefcase", ShapeSpec.p("M8.6 7V5.4A1.6 1.6 0 0 1 10.2 3.8h3.6a1.6 1.6 0 0 1 1.6 1.6V7"), ShapeSpec.f("M2.6 8.6A1.8 1.8 0 0 1 4.4 6.8L17.9 6.8A1.2 1.2 0 0 1 18.75 7.15L21.05 9.45A1.2 1.2 0 0 1 21.4 10.3L21.4 11.9A0.5 0.5 0 0 1 20.9 12.4L3.1 12.4A0.5 0.5 0 0 1 2.6 11.9z"), ShapeSpec.f("M2.6 14.5A0.5 0.5 0 0 1 3.1 14L20.9 14A0.5 0.5 0 0 1 21.4 14.5L21.4 18.6A2 2 0 0 1 19.4 20.6L4.6 20.6A2 2 0 0 1 2.6 18.6z"), ShapeSpec.f("M10.4 12.2A1 1 0 0 1 11.4 11.2L12.6 11.2A1 1 0 0 1 13.6 12.2L13.6 14.8A1 1 0 0 1 12.6 15.8L11.4 15.8A1 1 0 0 1 10.4 14.8z"));
         add("cart", ShapeSpec.p("M2.6 3.9h1.9a.9.9 0 0 1 .9.7L7 12"), ShapeSpec.f("M5.69 7.84A1.2 1.2 0 0 1 6.87 6.4L20.06 6.4A1.2 1.2 0 0 1 21.23 7.89L19.63 14.29A1.2 1.2 0 0 1 18.46 15.2L8.18 15.2A1.2 1.2 0 0 1 7 14.24z"), ShapeSpec.f("M7.3 19a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0zM15.1 19a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z"));
@@ -240,14 +241,14 @@ public final class NoticasIcons {
 
     // @generated:category-icon-words:start
     private static final String[][] CATEGORY_ICON_WORDS = {
-            {"check", "tick", "check", "checkmark", "done", "complete", "verified"},
+            {"tick", "tick", "check", "checkmark", "done", "complete", "verified"},
+            {"idea", "idea", "brainstorm", "inspiration", "thought"},
             {"inbox", "inbox", "incoming", "triage", "unsorted"},
             {"home", "home", "house", "personal", "chore", "household", "apartment"},
             {"briefcase", "work", "job", "office", "business", "client", "career", "meeting", "team"},
             {"cart", "shop", "grocer", "errand", "buy", "store"},
             {"bag", "bag", "retail", "mall", "boutique", "purchase"},
             {"book", "read", "book", "study", "learn", "library"},
-            {"idea", "idea", "brainstorm", "inspiration", "thought"},
             {"sparkle", "sparkle", "magic", "highlight", "special", "ai"},
             {"star", "favorite", "favourite", "important", "wish", "priority"},
             {"heart", "love", "relationship", "wedding", "dating", "partner", "self-care"},

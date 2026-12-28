@@ -192,15 +192,15 @@ test('scrollbars, list tab underlines, and drag ghosts follow corner radius toke
   assert.match(dialogsCss, /\.board>\.list::after\s*\{[^}]*border:2px solid color-mix\(in srgb,var\(--accent\) 45%,var\(--paper\)\)[^}]*border-radius:var\(--radius-card\)/);
 });
 
-test('Noticas Light, Noticas Dark, Rosa Miri, Solitude and the Violet themes default to their own radii in CSS tokens', () => {
+test('Noticas themes default to rounder radii and Solitude to rounded radii in CSS tokens', () => {
   const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
-  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'solitude']) {
+  for (const palette of ['solitude']) {
     assert.match(
       themesCss,
       new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:6px;\\s*--theme-radius-card:6px;\\s*--theme-radius-panel:6px;\\s*--theme-radius-chip:4px;\\s*--theme-radius-check:4px`),
     );
   }
-  for (const palette of ['violet-light', 'violet-dark']) {
+  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'violet-light', 'violet-dark']) {
     assert.match(
       themesCss,
       new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:12px;\\s*--theme-radius-card:12px;\\s*--theme-radius-panel:16px;\\s*--theme-radius-chip:6px;\\s*--theme-radius-check:4px`),

@@ -33,7 +33,8 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.quietText);
             if (!id.startsWith("violet-")) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
+            if ("noticas-dark".equals(id)) assertEquals(p.page, p.primaryInk);
+            else if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -56,7 +57,8 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.quietText);
             if (!id.startsWith("violet-")) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
+            if ("noticas-dark".equals(id)) assertEquals(p.page, p.primaryInk);
+            else if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -225,21 +227,21 @@ public final class ThemePaletteTest {
         assertEquals("noticas-light", ThemePalette.byId("gone").id);
         for (ThemePalette p : new ThemePalette[]{light, dark}) {
             assertTrue(p.isSans());
-            assertEquals(6f, p.surfaceStyle.radiusPanelDp, 0.001f);
+            assertEquals(16f, p.surfaceStyle.radiusPanelDp, 0.001f);
             assertEquals(4f, p.surfaceStyle.radiusCheckDp, 0.001f);
         }
     }
 
     @Test
     public void cornersFollowThemeDefaultAndRespectSharpOrRoundedOverride() {
-        // Theme mode: Tokyo Night is sharp, Solitude and Rosa Miri are rounded.
+        // Theme mode: Tokyo Night is sharp, Solitude is rounded, and Rosa Miri is rounder.
         ThemePalette tokyoTheme = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme");
         ThemePalette solitudeTheme = ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "theme");
         ThemePalette miriRosaTheme = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "theme");
         assertEquals(0f, tokyoTheme.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(6f, solitudeTheme.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(4f, solitudeTheme.surfaceStyle.radiusCheckDp, 0.001f);
-        assertEquals(6f, miriRosaTheme.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(16f, miriRosaTheme.surfaceStyle.radiusPanelDp, 0.001f);
         assertEquals(4f, miriRosaTheme.surfaceStyle.radiusCheckDp, 0.001f);
 
         // Overrides: Sharp forces Solitude and Rosa Miri to 0dp; Rounded forces Tokyo Night to 6dp/4dp while preserving colours.
@@ -302,12 +304,12 @@ public final class ThemePaletteTest {
         assertFalse(solitudeTheme.isSans());
         assertTrue(miriRosaTheme.isSans());
 
-        // Overrides: Mono forces Rosa Miri to mono while keeping rounded corners; Sans forces Tokyo Night to sans.
+        // Overrides: Mono forces Rosa Miri to mono while keeping rounder corners; Sans forces Tokyo Night to sans.
         ThemePalette miriRosaMono = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "theme", "mono");
         ThemePalette tokyoSans = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme", "sans");
         ThemePalette miriRosaSharpMono = ThemePalette.resolve("light", "miri-rosa", "tokyo-night", false, "sharp", "mono");
         assertFalse(miriRosaMono.isSans());
-        assertEquals(6f, miriRosaMono.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(16f, miriRosaMono.surfaceStyle.radiusPanelDp, 0.001f);
         assertTrue(tokyoSans.isSans());
         assertEquals(0f, tokyoSans.surfaceStyle.radiusPanelDp, 0.001f);
         assertFalse(miriRosaSharpMono.isSans());

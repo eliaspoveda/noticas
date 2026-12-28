@@ -62,6 +62,7 @@ function renderCssThemes() {
     ];
     const extras = [];
     if (r.accentText) extras.push(`--theme-accent-text:${r.accentText}`);
+    if (r.primaryInk) extras.push(`--theme-primary-ink:${r.primaryInk}`);
     if (r.redText) extras.push(`--theme-red-text:${r.redText}`);
     if (r.greenText) extras.push(`--theme-green-text:${r.greenText}`);
     if (r.yellowText) extras.push(`--theme-yellow-text:${r.yellowText}`);
@@ -154,6 +155,7 @@ function renderJavaThemes() {
     const s = theme.strengths ?? {};
     const sf = theme.surface;
     const accentText = r.accentText ?? c.accent;
+    const primaryInk = r.primaryInk ?? c.background;
     const danger = r.redText ?? c.red;
     const success = r.greenText ?? c.green;
     const yellowInk = r.yellowText ?? '#211600';
@@ -169,7 +171,7 @@ function renderJavaThemes() {
     return [
       `        put(m, "${theme.id}", "${theme.label}", ${theme.mode === 'dark'},`,
       `                ${javaHex(c.background)}, ${javaHex(c.darkBackground)}, ${javaHex(c.lighterBackground)}, ${javaHex(c.selection)}, ${javaHex(c.muted)}, ${javaHex(c.foreground)},`,
-      `                ${javaHex(c.accent)}, ${javaHex(accentText)}, ${javaHex(danger)}, ${javaHex(c.green)}, ${javaHex(success)},`,
+      `                ${javaHex(c.accent)}, ${javaHex(accentText)}, ${javaHex(primaryInk)}, ${javaHex(danger)}, ${javaHex(c.green)}, ${javaHex(success)},`,
       `                ${javaHex(c.yellow)}, ${javaHex(yellowInk)},`,
       `                ${detail}, ${muted}, ${subtle}, ${quiet}, ${highlightStrength(theme)}, ${s.openCategory ?? 0}${surfaceArg}${primaryArg});`,
     ].join('\n');

@@ -101,9 +101,9 @@ test('cross-tab storage updates sync the font preference', () => {
   assert.equal(dataset.font, 'mono');
 });
 
-test('Noticas Light, Noticas Dark and Rosa Miri default to Plus Jakarta Sans in CSS tokens and user overrides set data-font rules', () => {
+test('Noticas themes default to Inter in CSS tokens and user overrides set data-font rules', () => {
   const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
-  assert.match(themesCss, /font-family:"Plus Jakarta Sans"/);
+  assert.match(themesCss, /font-family:"Inter"/);
   const jetBrainsFaces = themesCss.match(/@font-face\s*\{[^}]*font-family:"JetBrains Mono"[^}]*\}/g) ?? [];
   assert.equal(jetBrainsFaces.length, 6);
   for (const face of jetBrainsFaces) {
@@ -111,7 +111,7 @@ test('Noticas Light, Noticas Dark and Rosa Miri default to Plus Jakarta Sans in 
     assert.match(face, /descent-override:26%/);
     assert.match(face, /line-gap-override:0%/);
   }
-  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa']) {
+  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'violet-light', 'violet-dark']) {
     assert.match(
       themesCss,
       new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-font:var\\(--font-sans\\);\\s*--theme-font-scale:1px`),

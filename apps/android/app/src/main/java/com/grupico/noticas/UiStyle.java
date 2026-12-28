@@ -48,7 +48,7 @@ import java.util.function.Consumer;
 final class UiStyle {
     // Whether taps answer with haptics, kept in step with the board setting by MainActivity.
     static volatile boolean hapticsOn = true;
-    // Whether Plus Jakarta Sans is active; its large winAscent/bbox headroom shifts text down under Android's
+    // Whether Inter is active; its extra winAscent/bbox headroom shifts text down under Android's
     // default includeFontPadding, so applyExactText disables font padding while Sans is active.
     static volatile boolean sansFontActive = false;
     private static final java.util.WeakHashMap<TextView, Boolean> fontPaddingOverridden =
@@ -121,7 +121,7 @@ final class UiStyle {
     }
 
     static Typeface loadSansFont(Context ctx) {
-        return loadVariableFont(ctx, R.font.plus_jakarta_sans, "sans-serif", Typeface.SANS_SERIF);
+        return loadVariableFont(ctx, R.font.inter, "sans-serif", Typeface.SANS_SERIF);
     }
 
     private UiStyle() {}

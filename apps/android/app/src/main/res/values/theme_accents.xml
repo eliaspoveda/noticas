@@ -5,7 +5,7 @@
 <resources>
     <!-- @generated:theme-accents:start -->
     <style name="ThemeOverlay.Noticas.NoticasLight" parent="android:ThemeOverlay.Material.Light">
-        <item name="android:colorAccent">#2A4DC4</item>
+        <item name="android:colorAccent">#2546E8</item>
     </style>
     <style name="ThemeOverlay.Noticas.CatppuccinLatte" parent="android:ThemeOverlay.Material.Light">
         <item name="android:colorAccent">#024EDC</item>
@@ -29,7 +29,7 @@
         <item name="android:colorAccent">#6441E6</item>
     </style>
     <style name="ThemeOverlay.Noticas.NoticasDark" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#8CAAFF</item>
+        <item name="android:colorAccent">#8EA4FF</item>
     </style>
     <style name="ThemeOverlay.Noticas.VioletDark" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#A18BFF</item>

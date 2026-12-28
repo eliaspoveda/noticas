@@ -1,7 +1,7 @@
 import { TITLE_LIMIT, isSortedList, newTaskTitle, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
-import { attachBullets } from './bullets.js';
+import { attachBullets, showBullets } from './bullets.js';
 import { growInSubtaskRow } from './board-motion.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
 import { attachListPicker, listPickerHTML } from './list-picker.js';
@@ -18,14 +18,13 @@ import { prefersReducedMotion } from './motion.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, defaultNoteForList = null, canTurn = () => false, turn, swap = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
+  reminderHint = '', onReminderSet, note = false, defaultNoteForList = null, canTurn = () => false, turn, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
-  // A new item without a checkbox is a note, whose title may be left empty. `canTurn` says whether a saved task's
-  // checkbox can be taken off here, and `turn` does it, putting a note's page in place of this one. A page opened by
-  // `swap` takes the place of the other kind's page at once, without growing out of its row. Subtasks are added once
-  // a task is saved.
-  let noteDraft = isDraft && note;
+  // An item without a checkbox is a note, whose title may be left empty. `canTurn` says whether a saved item's
+  // checkbox can be toggled here, and `turn` persists the change so the screen switches in place. Subtasks are added
+  // once a task is saved.
+  let asNote = Boolean(note);
   let kindPicked = false;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
@@ -48,7 +47,7 @@ export function showTaskScreen({
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
     .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
   const sheetHeader = isDraft ? `<div class="task-screen-sheet-header">${listPicker}</div>` : '';
-  const toolsHTML = `<div class="task-sheet-tools">${checkboxToolHTML(!noteDraft)}${imageAddHTML}${pageReminderHTML}</div>`;
+  const toolsHTML = `<div class="task-sheet-tools">${checkboxToolHTML(!asNote)}${imageAddHTML}${pageReminderHTML}</div>`;
   dialog.innerHTML = `
     <div class="task-screen-surface">
       ${sheetHeader}
@@ -56,22 +55,22 @@ export function showTaskScreen({
         ${isDraft ? '' : `<header>
           ${iconButton('task.screen-back', t.back, 'back', '', null)}
           ${parent ? '' : listPicker}
-          ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
+          ${iconButton('task.screen-menu', asNote ? t.noteOptions : t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>`}
         ${parent
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
     : ''}
         <div class="task-screen-title">
           ${isDraft ? taskCheckHTML() : taskCheckHTML(task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
+          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'}${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"></textarea>
+          <textarea name="details" aria-label="${t.description}" placeholder="${asNote ? t.writeNote : t.addDescription}" rows="1" maxlength="10000"></textarea>
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
         ${isDraft ? '' : toolsHTML}
-        <div class="task-screen-subtask-group"${parent || isDraft ? ' hidden' : ''}>
+        <div class="task-screen-subtask-group"${parent || isDraft || asNote ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>
           <label class="task-screen-subtask-draft" hidden>
@@ -111,27 +110,32 @@ export function showTaskScreen({
   const reminderButton = dialog.querySelector('.task-screen-reminder-button');
   const reminderRow = dialog.querySelector('.task-screen-reminder');
   const checkboxTool = dialog.querySelector('.checkbox-tool');
+  const menuButton = dialog.querySelector('[data-action="task.screen-menu"]');
+  const subtaskGroup = dialog.querySelector('.task-screen-subtask-group');
   let draftSaved = false;
-  // Shows the sheet as a new note's or a new task's; a saved task's page is always a task's.
-  const showKind = () => {
-    dialog.classList.toggle('task-sheet-note', noteDraft);
-    dialog.setAttribute('aria-label', noteDraft ? t.newNote : isDraft ? t.newTask : task.title);
-    if (!isDraft) return;
-    title.placeholder = noteDraft ? t.noteTitlePlaceholder : t.titlePlaceholder;
-    details.placeholder = noteDraft ? t.writeNote : t.addDescription;
-    title.enterKeyHint = noteDraft ? 'next' : 'done';
-    title.required = !noteDraft;
-    showCheckboxTool(checkboxTool, !noteDraft, draftSaved);
-  };
-  showKind();
-  const showTurnable = () => { if (!isDraft) checkboxTool.hidden = !canTurn(); };
-  showTurnable();
   const removeReminder = dialog.querySelector('[data-action="task.remove-reminder"]');
   let reminder = isDraft ? null : task.reminder ?? null;
   const autoSize = CSS.supports('field-sizing: content');
   title.value = task.title;
-  details.value = task.details;
-  let saved = { title: task.title, details: task.details };
+  details.value = asNote ? showBullets(task.details) : task.details;
+  let saved = { title: task.title, details: details.value.trim() };
+  // Shows the screen as a note's or a task's, for both drafts and saved items toggled in place.
+  const showKind = () => {
+    dialog.classList.toggle('task-sheet-note', asNote);
+    dialog.setAttribute('aria-label', asNote
+      ? (isDraft ? t.newNote : saved.title || t.noteText)
+      : (isDraft ? t.newTask : saved.title || task.title));
+    title.placeholder = asNote ? t.noteTitlePlaceholder : t.titlePlaceholder;
+    details.placeholder = asNote ? t.writeNote : t.addDescription;
+    title.enterKeyHint = asNote ? 'next' : 'done';
+    title.required = !asNote;
+    showCheckboxTool(checkboxTool, !asNote, isDraft && draftSaved);
+    menuButton?.setAttribute('aria-label', asNote ? t.noteOptions : t.taskOptions);
+    if (!isDraft && subtaskGroup) subtaskGroup.hidden = Boolean(parent) || asNote;
+  };
+  showKind();
+  const showTurnable = () => { if (!isDraft) checkboxTool.hidden = !canTurn(); };
+  showTurnable();
   const persisted = () => !isDraft || draftSaved;
   let edited = false;
   let restoreSubtaskFocus = false;
@@ -152,6 +156,11 @@ export function showTaskScreen({
         });
         return true;
       }
+      if (asNote && !images.length && !title.value.trim() && !details.value.trim()) {
+        queueMicrotask(() => close('delete'));
+        return false;
+      }
+      if (asNote && !images.length && !commitTask()) return false;
       return apply({ type: 'task.images', taskId: task.id, images }, images.length > imageField.images().length ? t.imageAdded
         : images.length < imageField.images().length ? t.imageRemoved : t.imageEdited);
     },
@@ -160,7 +169,7 @@ export function showTaskScreen({
   if (isDraft && addImages.length) void imageField.add(addImages);
 
   // A note, or one with a picture, can be saved without a title, so it needs no warning.
-  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !noteDraft && !imageField.images().length && (
+  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !asNote && !imageField.images().length && (
     details.value.trim() || reminder
   ), signal) : null;
 
@@ -171,11 +180,12 @@ export function showTaskScreen({
   }
 
   function commitTask() {
-    const next = { title: title.value.trim() || saved.title, details: details.value.trim() };
+    const next = { title: asNote ? title.value.trim() : title.value.trim() || saved.title, details: details.value.trim() };
+    if (asNote && !next.title && !next.details && !imageField.images().length) return true;
     if (next.title === saved.title && next.details === saved.details) return true;
     if (!apply({ type: 'task.edit', taskId: task.id, ...next })) return false;
     saved = next;
-    dialog.setAttribute('aria-label', next.title);
+    dialog.setAttribute('aria-label', next.title || (asNote ? t.noteText : task.title));
     completion?.setAttribute('aria-label', taskToggleLabel({ ...task, title: next.title }));
     return true;
   }
@@ -387,7 +397,7 @@ export function showTaskScreen({
     const currentImages = imageField.images();
     const images = currentImages.length ? { images: currentImages } : {};
     const at = reminder ? { reminder } : {};
-    if (noteDraft) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), ...at, ...images };
+    if (asNote) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), ...at, ...images };
     const onlyName = currentImages.length === 1 ? imageField.nameOf(currentImages[0].id) : '';
     return {
       title: newTaskTitle(title.value, currentImages.length, onlyName), details: details.value.trim(),
@@ -417,7 +427,7 @@ export function showTaskScreen({
     return true;
   }
 
-  function close(action, { fromHistory = false, swap: swapping = false } = {}) {
+  function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
     closeReminderPicker();
     if (picker.open && fromHistory) {
@@ -426,7 +436,7 @@ export function showTaskScreen({
     }
     if (isDraft && !draftSaved) {
       if (action === 'save' && !canSave()) {
-        if (noteDraft) title.focus({ preventScroll: true });
+        if (asNote) title.focus({ preventScroll: true });
         else showTitleError();
         return false;
       }
@@ -435,10 +445,12 @@ export function showTaskScreen({
         action = 'save';
       }
     } else if (isDraft && action === 'save' && !canSave()) {
-      if (noteDraft) title.focus({ preventScroll: true });
+      if (asNote) title.focus({ preventScroll: true });
       else showTitleError();
       return false;
-    } else if (!commit()) return false;
+    } else if (!isDraft && asNote && action !== 'delete' && !title.value.trim() && !details.value.trim() && !imageField.images().length) {
+      action = 'delete';
+    } else if (action !== 'delete' && !commit()) return false;
     closing = true;
     updateUnloadGuard?.();
     if (picker.open) picker.close();
@@ -453,8 +465,7 @@ export function showTaskScreen({
       dialog.replaceChildren();
       onClose({ restored, action, fromHistory });
     };
-    // A page giving way to the other kind's page goes at once, as that one takes its place.
-    if (prefersReducedMotion() || swapping) {
+    if (prefersReducedMotion()) {
       finish();
       return true;
     }
@@ -482,7 +493,7 @@ export function showTaskScreen({
 
   // A new task can't be saved without a title, nor a new note without a title or description, so Save stays
   // disabled until one is typed. Either can also be only an image.
-  function canSave() { return Boolean(title.value.trim() || imageField.images().length || (noteDraft && details.value.trim())); }
+  function canSave() { return Boolean(title.value.trim() || imageField.images().length || (asNote && details.value.trim())); }
   function updateSaveButton() { if (isDraft) saveButton.disabled = !canSave(); }
   updateSaveButton();
   title.addEventListener('input', () => {
@@ -499,8 +510,12 @@ export function showTaskScreen({
     else close('save');
   }, { signal });
   if (!isDraft) {
+    // The space under a short note belongs to its text.
+    panel?.addEventListener('click', event => {
+      if (asNote && event.target === panel) details.focus({ preventScroll: true });
+    }, { signal });
     title.addEventListener('blur', () => {
-      if (!title.value.trim()) title.value = saved.title;
+      if (!asNote && !title.value.trim()) title.value = saved.title;
       clearTitleError();
     }, { signal });
     title.addEventListener('change', commitTask, { signal });
@@ -510,7 +525,7 @@ export function showTaskScreen({
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
       // A note's title moves on to its description.
-      if (noteDraft) details.focus({ preventScroll: true });
+      if (asNote) details.focus({ preventScroll: true });
       // The keyboard's Done saves a new task and closes the sheet, so the task is seen landing on the board.
       else if (isDraft) close('save');
       else if (!title.value.trim()) showTitleError();
@@ -558,15 +573,15 @@ export function showTaskScreen({
       focusQuietly(addSubtask);
     }
   }, { signal });
-  // On a new item's sheet the button turns it at once; a saved task's page gives way to its note's page.
+  // Toggles the checkbox in place: drafts flip locally, saved items persist through `turn` and update in place.
   attachCheckboxTool(checkboxTool, () => {
     if (!isDraft) {
       turn?.();
       return;
     }
-    noteDraft = !noteDraft;
+    asNote = !asNote;
     kindPicked = true;
-    if (noteDraft) clearTitleError();
+    if (asNote) clearTitleError();
     showKind();
     updateSaveButton();
     updateUnloadGuard?.();
@@ -595,6 +610,7 @@ export function showTaskScreen({
     currentId: () => list.id,
     choose(destination) {
       if (persisted()) {
+        if (asNote && !title.value.trim() && !details.value.trim() && !imageField.images().length) return true;
         if (!commit() || !move(destination)) return false;
         if (subtaskParentId !== task.id) {
           // The moved task is now a root, so its former siblings stay in the original list.
@@ -609,8 +625,8 @@ export function showTaskScreen({
       }
       list = destination;
       if (isDraft && !persisted() && !kindPicked && defaultNoteForList) {
-        noteDraft = Boolean(defaultNoteForList(destination.id));
-        if (noteDraft) clearTitleError();
+        asNote = Boolean(defaultNoteForList(destination.id));
+        if (asNote) clearTitleError();
         showKind();
         updateSaveButton();
         updateUnloadGuard?.();
@@ -631,9 +647,9 @@ export function showTaskScreen({
     resize();
     if (!CSS.supports('field-sizing: content')) title.addEventListener('blur', resize, { signal });
   };
-  // A saved task's page grows out of its row a frame later, once the row has been captured; a new task's sheet slides
+  // A saved item's page grows out of its row a frame later, once the row has been captured; a new item's sheet slides
   // up at once. Closed before then, the page never shows.
-  if (isDraft || swap) open();
+  if (isDraft) open();
   else moveCardPage(open, onScreen(card?.()), () => surface, { closing: false, under: () => card?.() ?? null });
   // Undo of a reminder removed here puts it back on the open page too.
   const showReminder = next => {
@@ -641,7 +657,44 @@ export function showTaskScreen({
     edited = true;
     renderReminder();
   };
-  return { back, close, isDraft, save: () => (closing ? true : isDraft && !draftSaved ? saveDraft() : commit()), showReminder };
+  const setKind = (kind, nextItem = null, nextSubtasks = null) => {
+    asNote = kind === 'note';
+    if (nextItem) {
+      const nextTitle = nextItem.title ?? '';
+      const nextDetails = asNote ? showBullets(nextItem.details ?? '') : (nextItem.details ?? '');
+      if (title.value !== nextTitle) title.value = nextTitle;
+      if (details.value !== nextDetails) details.value = nextDetails;
+      saved = { title: title.value.trim(), details: details.value.trim() };
+      if (completion) {
+        completion.checked = Boolean(nextItem.done);
+        completion.setAttribute('aria-label', taskToggleLabel(nextItem));
+      }
+    }
+    if (!isDraft) {
+      subtasks.replaceChildren();
+      subtaskEdits.length = 0;
+      if (!asNote && nextSubtasks) {
+        for (const child of nextSubtasks) {
+          if (child.id !== task.id) addSubtaskRow(child);
+        }
+      }
+      if (!asNote && !parent) {
+        subtaskParentId = task.id;
+        addSubtask.hidden = false;
+      }
+    }
+    edited = true;
+    showKind();
+    if (!autoSize) {
+      resizeTaskInput(title);
+      resizeTaskInput(details);
+    }
+  };
+  return {
+    back, close, isDraft,
+    save: () => (closing ? true : isDraft && !draftSaved ? saveDraft() : commit()),
+    showReminder, setKind,
+  };
 }
 
 // Where the line holding a text field's caret ends on screen, measured with a copy of the field's text up to the caret,

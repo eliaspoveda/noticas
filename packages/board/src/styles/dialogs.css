@@ -17,7 +17,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 /* Clip without scrolling: focusing a field while the sheet is still off-screen would otherwise
    scroll the dialog toward it and make the slide jump. */
 #task-screen { background:transparent; overflow:clip }
-:is(#task-screen,#note-screen)[open] { display:flex; flex-direction:column; animation:none }
+#task-screen[open] { display:flex; flex-direction:column; animation:none }
 #task-screen::backdrop { background:transparent; pointer-events:none }
 .task-screen-surface { display:flex; flex:1; min-height:0; flex-direction:column; background:var(--paper) }
 @media(prefers-reduced-motion:no-preference) {
@@ -56,12 +56,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   position:sticky; top:0; z-index:1; display:flex; justify-content:space-between;
   margin-inline:calc(-1 * var(--space-5)); padding:var(--space-2) var(--space-2) 0; background:var(--surface)
 }
-:is(.task-screen-panel,.note-screen-surface>header) .icon-button { width:var(--control-xl); height:var(--control-xl) }
-:is(.task-screen-panel,.note-screen-surface>header) .icon-button svg { width:22px; height:22px }
-:is([data-action="task.screen-menu"],[data-action="note.screen-menu"]) svg { transform:rotate(90deg) }
-:is(.task-screen-list,.note-screen-list) { font-weight:600 }
-:is(.task-screen-list,button.note-screen-list) { min-height:var(--control-lg); text-align:start }
-:is(.task-screen-list,button.note-screen-list) svg { flex:none; width:16px; height:16px }
+.task-screen-panel>header .icon-button { width:var(--control-xl); height:var(--control-xl) }
+.task-screen-panel>header .icon-button svg { width:22px; height:22px }
+[data-action="task.screen-menu"] svg { transform:rotate(90deg) }
+.task-screen-list { font-weight:600; min-height:var(--control-lg); text-align:start }
+.task-screen-list svg { flex:none; width:16px; height:16px }
 .task-screen-list {
   flex-direction:row-reverse; max-width:100%; margin:var(--space-1-5) 0 var(--space-3);
   padding:0; overflow-wrap:anywhere
@@ -70,20 +69,18 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .place-category { color:var(--muted); font-weight:400 }
 .place-separator { margin-inline:.4em; color:var(--muted); font-weight:400 }
 .task-screen-parent { flex-direction:row }
-:is(#task-screen,#note-screen) textarea {
+#task-screen textarea {
   display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
   resize:none; padding:0; border:0; border-radius:0; overflow-wrap:anywhere; font-family:var(--font)
 }
 /* Each row of an item's sheet is a 44px band with its text centred, and the bands sit an even 12px apart, so a tap
    meant for one row doesn't land on the next: the list, the title, the description and the tools. */
-:is(#task-screen,#note-screen) textarea[name="title"] {
-  min-height:var(--control-lg); padding-block:calc((var(--control-lg) - var(--text-xl) * 1.3) / 2);
-  font-size:var(--text-xl); line-height:1.3
-}
-#task-screen.task-sheet-note textarea[name="title"] { font-weight:700 }
 #task-screen textarea[name="title"] {
+  min-height:var(--control-lg); padding-block:calc((var(--control-lg) - var(--text-xl) * 1.3) / 2);
+  font-size:var(--text-xl); line-height:1.3;
   color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--ink))
 }
+#task-screen.task-sheet-note textarea[name="title"] { color:var(--ink); font-weight:700 }
 /* The description, its links and images start at the panel's edge, under the checkbox, as on a note's page. */
 .task-screen-details { display:block; margin:var(--space-3) 0 0 }
 /* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
@@ -92,12 +89,12 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .item-links:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1-5); margin:var(--space-2) 0 0; padding:0; list-style:none }
 .item-links>li { display:flex; max-width:100%; min-width:0 }
 .item-link { min-height:30px }
-:is(#task-screen,#note-screen) textarea[name="details"] {
+#task-screen textarea[name="details"] {
   min-height:var(--control-lg); padding-block:var(--space-2-5); color:var(--ink); font-size:var(--text-lg); line-height:24px
 }
 /* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
    category, so the title and the subtasks stand out among them. */
-:is(#task-screen,#note-screen) textarea:not([name="title"])::placeholder { color:var(--subtle); font-style:italic; opacity:1 }
+#task-screen textarea:not([name="title"])::placeholder { color:var(--subtle); font-style:italic; opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
 #task-screen.task-sheet-note textarea[name="title"]::placeholder { color:var(--muted); font-style:italic }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
@@ -465,14 +462,14 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
    at the edge and slide over to make room when the checkbox is shown; in the new-item sheet only the title slides.
    The checkbox and text are sequenced so the title never crosses a visible checkbox in either direction. */
 .task-draft .task-check,.task.note.note-editing>.task-check { pointer-events:none }
-.task-draft .task-check,.task.task-editing>.task-check,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check {
+.task-draft .task-check,.task.task-editing>.task-check,.task-sheet .task-screen-title .task-check {
   transition:opacity 140ms var(--ease) 75ms,visibility 0s 75ms
 }
-.task-draft .task-check>span,.task.task-editing>.task-check>span,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check>span {
+.task-draft .task-check>span,.task.task-editing>.task-check>span,.task-sheet .task-screen-title .task-check>span {
   transition:background-color var(--duration-fast),--task-ring-color var(--duration-fast),transform 140ms var(--ease) 75ms
 }
 :is(.task-draft.is-note,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note) .task-check {
-  opacity:0; visibility:hidden;
+  opacity:0; visibility:hidden; pointer-events:none;
   transition:opacity 100ms var(--ease-exit),visibility 0s 100ms
 }
 :is(.task-draft.is-note,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note) .task-check>span {
@@ -486,7 +483,7 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
   grid-template-columns:0px minmax(0,1fr); column-gap:0px
 }
 @media(prefers-reduced-motion:no-preference) {
-  .task-draft>.task,.task.task-editing,.task-sheet:not(.task-sheet-full) .task-screen-title {
+  .task-draft>.task,.task.task-editing,.task-sheet .task-screen-title {
     transition:grid-template-columns var(--duration-medium) var(--ease),column-gap var(--duration-medium) var(--ease),padding-block-end 220ms var(--ease)
   }
   .task-draft.is-note>.task,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note .task-screen-title {
@@ -516,12 +513,10 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 }
 #task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
 #task-screen.task-sheet-full .task-screen-panel header { align-items:center; gap:var(--space-1) }
-#task-screen.task-sheet-full header>.task-screen-list,
-button.note-screen-list {
+#task-screen.task-sheet-full header>.task-screen-list {
   flex:0 1 auto; min-width:0; margin:0; margin-inline-end:auto; padding:0 var(--space-2)
 }
-#task-screen.task-sheet-full header>.task-screen-list>span,
-button.note-screen-list>span {
+#task-screen.task-sheet-full header>.task-screen-list>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }
 /* With the list in the header, the title's band starts one step below it. */
@@ -1893,39 +1888,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .google-tasks-steps { display:grid; gap:var(--space-1); margin:0; padding-inline-start:var(--space-5); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 .google-tasks-steps a { color:var(--ink) }
 .google-tasks-note { margin:0; color:var(--muted); font-size:var(--text-sm); line-height:1.5 }
-
-/* The note editor is a dialog on wide screens and a full page on phones. Either way it is the note's card opened up,
-   so it takes the card's colour. */
-#note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden; background:var(--surface) }
-.note-screen-surface { display:flex; flex:1; flex-direction:column; min-height:0; max-height:calc(100dvh - 64px) }
-.note-screen-surface>header { display:flex; align-items:center; gap:var(--space-1); padding:var(--space-1) var(--space-1) 0 }
-.note-screen-surface>header .icon-button { flex:none }
-.note-screen-list {
-  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  font-size:var(--text-md)
-}
-button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
-/* A note's page shares its bands and spacing with a task's page, so turning the checkbox on or off moves only the title. */
-.note-screen-body {
-  display:flex; flex:1; flex-direction:column; min-height:240px; overflow:auto;
-  padding:var(--space-3) var(--space-5) var(--space-8); cursor:text
-}
-#note-screen textarea { min-height:0; overflow:hidden; background:transparent; outline:0 }
-#note-screen textarea[name="title"] { flex:none; color:var(--ink); font-weight:700 }
-#note-screen textarea[name="title"]::placeholder { color:var(--muted); font-style:italic; opacity:1 }
-#note-screen textarea[name="details"] { flex:none; margin-block-start:var(--space-3) }
-#note-screen [data-workspace-limit] { margin:0 var(--space-5) var(--space-4) }
-@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
-  #note-screen {
-    position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
-    width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
-    max-width:none; max-height:none; margin:0; border:0; box-shadow:none
-  }
-  .note-screen-surface {
-    max-height:none;
-    padding:env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left)
-  }
-}
 
 /* Recently deleted: one row per deletion, newest first, each with its own Restore. */
 .trash-entries { display:grid; margin:0; padding:0; list-style:none }

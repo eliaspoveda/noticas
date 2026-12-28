@@ -105,8 +105,6 @@
 .image-field:not(:has(>:not([hidden]))) { display:none }
 .image-field-add[hidden] { display:none }
 .image-field-error { margin:0 }
-/* Flex doesn't collapse margins, so drop the bottom margin here to match block collapsing with .task-sheet-tools on #task-screen. */
-.note-screen-body>.image-field { flex:none; margin-block:var(--space-2) 0; cursor:default }
 /* A task's or note's page keeps its tools in one row under the text: its checkbox, Add image and Add reminder, whose
    bell stays icon-only until a reminder is set. */
 .task-sheet-tools {
@@ -116,7 +114,6 @@
 .task-sheet-tools>:is(.image-field-add,.checkbox-tool) { flex:none; width:var(--control-lg); height:var(--control-lg) }
 .task-sheet-tools>:is(.image-field-add,.checkbox-tool) svg { width:22px; height:22px }
 .task-sheet-tools>.checkbox-tool[hidden] { display:none }
-.note-screen-body>.task-sheet-tools { flex:none }
 .task-sheet-tools>.task-screen-reminder { min-width:0; margin:0 }
 .task-sheet-tools>.task-screen-reminder>.icon-button { flex:none }
 .task-sheet-tools .task-screen-reminder-button:not(.has-value) {
@@ -127,8 +124,8 @@
 .task-sheet-tools .task-screen-reminder-button.has-value { min-width:0; max-width:100% }
 .task-sheet-tools .task-screen-reminder-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 /* Add image is as quiet on a task's page as in the board's edit tools, lighting when pointed at. */
-:is(#task-screen,#note-screen) .task-sheet-tools>:is(.image-field-add,.checkbox-tool[aria-pressed="false"]) { color:var(--quiet-icon) }
-.mouse-hover :is(#task-screen,#note-screen) .task-sheet-tools>:is(.image-field-add,.checkbox-tool):hover { color:var(--ink) }
+#task-screen .task-sheet-tools>:is(.image-field-add,.checkbox-tool[aria-pressed="false"]) { color:var(--quiet-icon) }
+.mouse-hover #task-screen .task-sheet-tools>:is(.image-field-add,.checkbox-tool):hover { color:var(--ink) }
 
 .image-viewer,.image-editor {
   width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0;

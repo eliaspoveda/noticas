@@ -719,14 +719,13 @@ test('optional item field prompts are italicized across desktop, mobile web, and
 
   assert.match(boardCss, /\.task p\.task-field>\.task-inline-input::placeholder\s*\{[^}]*font-style:italic/);
   assert.match(boardCss, /\.task-subtask-prompt \.task-input-hint\s*\{[^}]*font-style:italic/);
-  assert.match(dialogsCss, /:is\(#task-screen,#note-screen\) textarea:not\(\[name="title"\]\)::placeholder\s*\{[^}]*font-style:italic/);
+  assert.match(dialogsCss, /#task-screen textarea:not\(\[name="title"\]\)::placeholder\s*\{[^}]*font-style:italic/);
   assert.match(dialogsCss, /#task-screen\.task-sheet-note textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
-  assert.match(dialogsCss, /#note-screen textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
   assert.match(dialogsCss, /\.task-screen-add-subtask:not\(\[hidden\]\)\s*\{[^}]*font-style:italic/);
   assert.doesNotMatch(dialogsCss, /#task-screen textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
 
   assert.match(taskScreens, /italicHint\("Add description"\)/);
-  assert.match(taskScreens, /italicHint\("Write a note…"\)/);
+  assert.match(taskScreens, /italicHint\(isNote \? "Write a note…" : "Add description"\)/);
   assert.match(taskScreens, /italicHint\("Add subtask"\)/);
   assert.match(taskScreens, /italicHint\("Title \(optional\)"\)/);
   assert.match(taskScreens, /nText\.setTypeface\(fonts\.regular,\s*Typeface\.ITALIC\)/);
@@ -1309,4 +1308,28 @@ test('updateBoardScroll scales --sidebar-shadow with horizontal board scroll and
   } finally {
     globalThis.document = prevDocument;
   }
+});
+
+test('fullscreen task and note views share one #task-screen on web and one showTaskScreen on Android without layout shift', () => {
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+  const mediaCss = readFileSync(new URL('../src/styles/media.css', import.meta.url), 'utf8');
+  const taskScreens = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java', import.meta.url), 'utf8');
+  const mainActivity = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/MainActivity.java', import.meta.url), 'utf8');
+  const uiStyle = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/UiStyle.java', import.meta.url), 'utf8');
+  const checkboxView = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/TaskCheckboxView.java', import.meta.url), 'utf8');
+
+  // Web uses one unified #task-screen dialog (no #note-screen) and scopes header icon sizing to the header.
+  assert.doesNotMatch(indexHtml, /id="note-screen"/);
+  assert.doesNotMatch(dialogsCss, /#note-screen/);
+  assert.doesNotMatch(mediaCss, /#note-screen/);
+  assert.match(dialogsCss, /\.task-screen-panel>header \.icon-button\s*\{[^}]*height:var\(--control-xl\)/);
+  assert.match(dialogsCss, /\.task-sheet \.task-screen-title\s*\{[^}]*transition:grid-template-columns/);
+
+  // Android unifies showTaskScreen (no showNoteScreen or cross-dialog swap plumbing) and keeps titleRow at 44dp.
+  assert.doesNotMatch(taskScreens, /void showNoteScreen\(/);
+  assert.doesNotMatch(taskScreens, /\bcblp\.topMargin\s*=/);
+  assert.doesNotMatch(mainActivity, /void swapPage\(/);
+  assert.doesNotMatch(uiStyle, /void passPageOn\(/);
+  assert.match(checkboxView, /resolveSize\(Math\.round\(40f \* density\), widthMeasureSpec\)/);
 });

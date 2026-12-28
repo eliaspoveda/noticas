@@ -127,10 +127,6 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
     activeInlineEdit: null,
     /** @type {any} */
     activeTaskScreen: null,
-    /** @type {any} */
-    activeNote: null,
-    /** @type {string | null} */
-    activeNoteId: null,
     accountActionPending: false,
 
     rememberList(/** @type {string} */ categoryId, /** @type {string} */ listId) {
@@ -180,7 +176,7 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
       syncBlockers.push(predicate);
     },
     canApplySync() {
-      if (store.activeInlineEdit || store.menu || store.activeTaskScreen || store.activeNote) return false;
+      if (store.activeInlineEdit || store.menu || store.activeTaskScreen) return false;
       return !syncBlockers.some(isBlocking => isBlocking());
     },
 

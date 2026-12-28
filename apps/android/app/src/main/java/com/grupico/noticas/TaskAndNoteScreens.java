@@ -118,7 +118,7 @@ final class TaskAndNoteScreens {
      * Whether a new task or note draft has enough valid content to be saved.
      * Tasks need a non-empty title or at least one image; notes can also be saved with only a description.
      */
-    static boolean canSaveNewItem(boolean isNote, String title, String details, int imageCount) {
+    static boolean canSaveNewItem(String title, String details, int imageCount) {
         boolean hasTitle = title != null && !title.trim().isEmpty();
         boolean hasDetails = details != null && !details.trim().isEmpty();
         // Either a task or a note saves whenever it has a title, description, or image;
@@ -313,7 +313,7 @@ final class TaskAndNoteScreens {
         Runnable syncSaveEnabled = () -> {
             String titleText = titleInput.getText().toString();
             boolean hasTitle = !titleText.trim().isEmpty();
-            boolean valid = canSaveNewItem(noteDraft[0], titleText, detailsInput.getText().toString(), stagedImages.size());
+            boolean valid = canSaveNewItem(titleText, detailsInput.getText().toString(), stagedImages.size());
             saveBtn.setEnabled(valid);
             saveBtn.setAlpha(valid ? 1f : 0.4f);
             if (hasTitle) {
@@ -494,7 +494,7 @@ final class TaskAndNoteScreens {
         });
 
         Runnable requestClose = () -> {
-            if (canSaveNewItem(noteDraft[0], titleInput.getText().toString(),
+            if (canSaveNewItem(titleInput.getText().toString(),
                     detailsInput.getText().toString(), stagedImages.size())) {
                 doSave.run();
                 return;

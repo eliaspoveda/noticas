@@ -444,6 +444,7 @@ final class SettingsAndScreens {
             View child = container.getChildAt(i);
             if (child != outgoing) container.removeViewAt(i);
         }
+        UiStyle.applyExactText(view);
         container.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 

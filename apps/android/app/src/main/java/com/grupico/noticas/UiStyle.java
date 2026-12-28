@@ -299,7 +299,21 @@ final class UiStyle {
     static void exactText(View root) {
         applyExactText(root);
         // Apply on layout changes (when new views/dialogs attach) rather than on every frame via OnPreDrawListener.
-        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> applyExactText(root));
+        // If any TextView changed (e.g. includeFontPadding disabled for Sans), cancel just this draw so Android
+        // re-measures before the frame hits the screen instead of flashing the unadjusted layout for one frame.
+        final boolean[] cancelScheduled = {false};
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            if (!applyExactText(root) || cancelScheduled[0]) return;
+            cancelScheduled[0] = true;
+            root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    root.getViewTreeObserver().removeOnPreDrawListener(this);
+                    cancelScheduled[0] = false;
+                    return false;
+                }
+            });
+        });
     }
 
     static void exactPaint(Paint paint) {

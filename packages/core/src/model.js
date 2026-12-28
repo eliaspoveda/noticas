@@ -496,13 +496,8 @@ function toNote(item, now) {
   item.edited ??= now;
 }
 
-// A task needs a title, so an untitled note gives it the first line of its text.
-function toTask(item) {
-  delete item.kind;
-  delete item.created;
-  delete item.edited;
-  if (item.title.trim()) return;
-  const [first, ...rest] = item.details.trim().split('\n');
+function promoteDetailsToTitle(rawDetails) {
+  const [first, ...rest] = String(rawDetails ?? '').trim().split('\n');
   let title = first.trim();
   let overflow = '';
   if (title.length > TITLE_LIMIT) {
@@ -511,9 +506,19 @@ function toTask(item) {
     overflow = title.slice(limit).trim();
     title = title.slice(0, limit).trim();
   }
+  return { title, details: [overflow, ...rest].join('\n').trim() };
+}
+
+// A task needs a title, so an untitled note gives it the first line of its text.
+function toTask(item) {
+  delete item.kind;
+  delete item.created;
+  delete item.edited;
+  if (item.title.trim()) return;
+  const promoted = promoteDetailsToTitle(item.details);
   // A note that is only images has no words to give.
-  item.title = title || IMAGE_NAME;
-  item.details = [overflow, ...rest].join('\n').trim();
+  item.title = promoted.title || IMAGE_NAME;
+  item.details = promoted.details;
 }
 
 /**
@@ -1078,6 +1083,18 @@ export function newTaskTitle(title, imageCount, fileName = '') {
   if (count <= 0) return '';
   if (count > 1) return `${count} images`;
   return imageTitleFromFile(fileName) || IMAGE_NAME;
+}
+
+/**
+ * Resolves a new task draft's title and details: if no title was typed, promotes the first line of details
+ * (matching `toTask` when converting an untitled note), or falls back to `newTaskTitle` for image-only drafts.
+ */
+export function newTaskFields(title, details, imageCount, fileName = '') {
+  const typed = String(title ?? '').trim();
+  const body = String(details ?? '').trim();
+  if (typed) return { title: typed, details: body };
+  if (body) return promoteDetailsToTitle(body);
+  return { title: newTaskTitle('', imageCount, fileName), details: '' };
 }
 
 // The index describes the position in the destination after removal.

@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, isSortedList, newTaskTitle, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, isSortedList, newTaskFields, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -166,10 +166,8 @@ export function showTaskScreen({
   // Pictures shared to Noticas start a new task or note holding them.
   if (isDraft && addImages.length) void imageField.add(addImages);
 
-  // A note, or one with a picture, can be saved without a title, so it needs no warning.
-  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !asNote && !imageField.images().length && (
-    details.value.trim() || reminder
-  ), signal) : null;
+  // Only a draft with a reminder but no title, description, or images still needs a leave warning.
+  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !asNote && !details.value.trim() && !imageField.images().length && Boolean(reminder), signal) : null;
 
   function apply(action, message) {
     if (!update(action, message)) return false;
@@ -398,7 +396,7 @@ export function showTaskScreen({
     if (asNote) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), ...at, ...images };
     const onlyName = currentImages.length === 1 ? imageField.nameOf(currentImages[0].id) : '';
     return {
-      title: newTaskTitle(title.value, currentImages.length, onlyName), details: details.value.trim(),
+      ...newTaskFields(title.value, details.value, currentImages.length, onlyName),
       ...at,
       ...images,
     };
@@ -489,9 +487,8 @@ export function showTaskScreen({
   // A new task's or note's sheet can be swiped down to close it, as Back would.
   if (isDraft) attachSheetSwipe(dialog, surface, { signal, dismiss: back });
 
-  // A new task can't be saved without a title, nor a new note without a title or description, so Save stays
-  // disabled until one is typed. Either can also be only an image.
-  function canSave() { return Boolean(title.value.trim() || imageField.images().length || (asNote && details.value.trim())); }
+  // A new task or note saves whenever it has a title, description, or image; Save stays disabled while completely empty.
+  function canSave() { return Boolean(title.value.trim() || details.value.trim() || imageField.images().length); }
   function updateSaveButton() { if (isDraft) saveButton.disabled = !canSave(); }
   updateSaveButton();
   title.addEventListener('input', () => {

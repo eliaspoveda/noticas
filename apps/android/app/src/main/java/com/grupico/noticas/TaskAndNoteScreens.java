@@ -121,8 +121,33 @@ final class TaskAndNoteScreens {
     static boolean canSaveNewItem(boolean isNote, String title, String details, int imageCount) {
         boolean hasTitle = title != null && !title.trim().isEmpty();
         boolean hasDetails = details != null && !details.trim().isEmpty();
-        // Either can be only an image; a task then goes by the name such a note does.
-        return hasTitle || imageCount > 0 || (isNote && hasDetails);
+        // Either a task or a note saves whenever it has a title, description, or image;
+        // an untitled task with a description promotes its first line to the title (matching model.js toTask).
+        return hasTitle || hasDetails || imageCount > 0;
+    }
+
+    /** Matches model.js promoteDetailsToTitle: promotes the first line of details into a task's title. */
+    static String[] promoteDetailsToTitle(String rawDetails) {
+        String trimmed = rawDetails != null ? rawDetails.trim() : "";
+        if (trimmed.isEmpty()) return new String[]{"", ""};
+        int nl = trimmed.indexOf('\n');
+        String first = (nl >= 0 ? trimmed.substring(0, nl) : trimmed).trim();
+        String rest = nl >= 0 ? trimmed.substring(nl + 1) : "";
+        String overflow = "";
+        if (first.length() > TITLE_LIMIT) {
+            int cut = first.lastIndexOf(' ', TITLE_LIMIT);
+            int limit = cut > 0 ? cut : TITLE_LIMIT;
+            if (limit > 0 && limit < first.length() && Character.isHighSurrogate(first.charAt(limit - 1))) limit--;
+            overflow = first.substring(limit).trim();
+            first = first.substring(0, limit).trim();
+        }
+        StringBuilder detailsOut = new StringBuilder();
+        if (!overflow.isEmpty()) detailsOut.append(overflow);
+        if (!rest.isEmpty()) {
+            if (detailsOut.length() > 0) detailsOut.append('\n');
+            detailsOut.append(rest);
+        }
+        return new String[]{first, detailsOut.toString().trim()};
     }
 
     // =========================================================================
@@ -415,9 +440,15 @@ final class TaskAndNoteScreens {
             if (saved[0]) return;
             String t = titleInput.getText().toString().trim();
             String d = detailsInput.getText().toString();
-            // model.js newTaskTitle: a task with images needs no title.
-            if (!noteDraft[0] && t.isEmpty() && !stagedImages.isEmpty()) {
-                t = newTaskTitle(t, stagedImages);
+            // model.js newTaskFields: an untitled task promotes the first line of details, or falls back to image name.
+            if (!noteDraft[0] && t.isEmpty()) {
+                if (!d.trim().isEmpty()) {
+                    String[] promoted = promoteDetailsToTitle(d);
+                    t = promoted[0];
+                    d = promoted[1];
+                } else if (!stagedImages.isEmpty()) {
+                    t = newTaskTitle(t, stagedImages);
+                }
             }
             if (!noteDraft[0] && t.isEmpty()) {
                 titleInput.animate().translationX(UiStyle.dp(ctx, 5)).setDuration(60)

@@ -1,6 +1,6 @@
 // Inline draft editor for creating a new task or note directly in a list on desktop, sharing the same DOM structure,
 // toolbar controller, and keyboard/blur lifecycle primitives as saved-item inline editing in `inline-edit.js`.
-import { MAX_IMAGES_PER_ITEM, isSortedList, newTaskTitle, uid } from './core.js';
+import { MAX_IMAGES_PER_ITEM, isSortedList, newTaskFields, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
   resizeTaskInput, showCheckboxTool, showTaskTitleRequired, syncListCards, taskDraftHTML, taskHTML, watchUntitledDraftUnload,
@@ -104,14 +104,15 @@ export function createInlineDraft({
       resizeTaskInput(titleInput);
       showCheckboxTool(checkboxTool, !noteDraft, savedDraft);
     };
-    // What would be saved now. A note needs no title, and one with only pictures needs no words.
+    // What would be saved now. An untitled task draft with a description promotes its first line to the title,
+    // matching `toTask`, and one with only pictures uses the image name.
     const draftFields = () => {
       const details = detailsInput.value.trim();
       if (noteDraft) return { title: titleInput.value.trim(), details, reminder };
       const onlyName = pictures.length === 1 ? pictureNames.get(pictures[0].id) ?? '' : '';
-      return { title: newTaskTitle(titleInput.value, pictures.length, onlyName), details, reminder };
+      return { ...newTaskFields(titleInput.value, details, pictures.length, onlyName), reminder };
     };
-    const canSave = ({ title, details }) => Boolean(title || (noteDraft && (details || pictures.length)));
+    const canSave = ({ title, details }) => Boolean(title || details || pictures.length);
     function addDraft({ title, details, reminder: at }) {
       const kind = noteDraft ? 'note' : 'task';
       const added = noteDraft ? { kind, title, details } : { title, details };
@@ -360,9 +361,9 @@ export function createInlineDraft({
       });
     }, { signal: events.signal });
     events.addControl(imageStrip);
-    // A note, or one with a picture, can be saved without a title, so it needs no warning.
+    // Only a draft with a reminder and no title, description, or images still needs a leave warning.
     updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
-      () => !noteDraft && !pictures.length && (detailsInput.value.trim() || reminder), events.signal);
+      () => !noteDraft && !detailsInput.value.trim() && !pictures.length && Boolean(reminder), events.signal);
     // Measure the collapsed layout before starting the first transition.
     if (!reduce.matches) draft.getBoundingClientRect();
     draft.inert = false;

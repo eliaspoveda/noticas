@@ -225,7 +225,10 @@ test('hosted web build is offline-deterministic, hashes all hosted metadata, and
     // Changing downloads/android.json metadata (even majorCode, which only appears in android.json) changes VERSION.
     const defaultAndroid = JSON.parse(await readFile(join(webDir, 'downloads/android.json'), 'utf8'));
     const altAndroidFile = join(tmpRoot, 'alt-android.json');
-    await writeFile(altAndroidFile, JSON.stringify({ ...defaultAndroid, majorCode: defaultAndroid.code }));
+    const altMajorCode = defaultAndroid.majorCode === defaultAndroid.code
+      ? defaultAndroid.code - 1
+      : defaultAndroid.code;
+    await writeFile(altAndroidFile, JSON.stringify({ ...defaultAndroid, majorCode: altMajorCode }));
     const buildAltApk = join(tmpRoot, 'build-alt-apk');
     await execFileAsync(process.execPath, [buildScript, '--hosted'], {
       cwd: webDir,

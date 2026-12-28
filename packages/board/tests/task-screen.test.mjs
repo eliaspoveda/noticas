@@ -451,11 +451,11 @@ test('untitled draft keeps beforeunload active for details, images, and reminder
     // 1. Empty draft should not warn on unload.
     assert.equal(isUnloadGuarded(), false);
 
-    // 2. Untitled draft with details should warn.
+    // 2. Untitled draft with details can now be saved by promoting its first line to the title, so it does not warn.
     const details = dom.dialog.querySelector('[name="details"]');
     details.value = 'Check passport expiry';
     details.emit('input');
-    assert.equal(isUnloadGuarded(), true);
+    assert.equal(isUnloadGuarded(), false);
     details.value = '';
     details.emit('input');
     assert.equal(isUnloadGuarded(), false);
@@ -759,17 +759,19 @@ test('closing a new task or note sheet auto-saves valid drafts without a discard
       assert.equal(getClosed()?.action, 'save');
     }
 
-    // 3. Invalid new task (description only, no title/image) closes without saving and without discard prompt.
+    // 3. New task with only description promotes the first line to title and auto-saves without losing text.
     {
       const { screen, created, getClosed } = openDraft({ note: false });
       const details = dom.dialog.querySelector('[name="details"]');
-      details.value = 'Orphan description';
+      details.value = 'First line becomes title\nSecond line stays details';
       details.emit('input');
       screen.back();
       assert.equal(dom.dialog.querySelector('.discard-confirmation'), null);
       assert.equal(dom.dialog.open, false);
-      assert.equal(created.length, 0);
-      assert.equal(getClosed()?.action, undefined);
+      assert.equal(created.length, 1);
+      assert.equal(created[0].fields.title, 'First line becomes title');
+      assert.equal(created[0].fields.details, 'Second line stays details');
+      assert.equal(getClosed()?.action, 'save');
     }
 
     // 4. Empty new note closes without saving and without discard prompt.

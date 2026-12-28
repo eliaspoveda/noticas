@@ -603,24 +603,18 @@ test('title and details can be filled in either order before saving', async t =>
   });
 });
 
-test('saving a draft with only details asks for a title and preserves the details', async () => {
+test('saving a draft with only details promotes the first line to the title', async () => {
   const f = await fixture();
   try {
     const title = f.add();
     const details = f.list.firstElementChild.querySelector('[name="details"]');
     f.blur(title, details);
-    details.value = 'Keep these details';
-    f.key(details, 'Enter');
-    assert.equal(title.attributes.get('aria-invalid'), 'true');
+    details.value = 'First line\nSecond line';
     f.blur(details);
-    assert.equal(f.doc.activeElement, title);
-    assert.equal(details.value, 'Keep these details');
-    assert.equal(f.writes(), 0);
-    title.value = 'New task';
-    title.emit('input');
-    assert.equal(title.attributes.has('aria-invalid'), false);
-    f.key(title, 'Enter');
-    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Keep these details');
+    assert.equal(f.writes(), 1);
+    const saved = f.saved().categories[0].lists[0].tasks[0];
+    assert.equal(saved.title, 'First line');
+    assert.equal(saved.details, 'Second line');
   } finally { f.cleanup(); }
 });
 
@@ -668,14 +662,10 @@ test('Escape saves a new task like clicking away', async () => {
   } finally { f.cleanup(); }
 });
 
-test('Escape closes an untitled draft after a failed save without writing anything', async () => {
+test('Escape closes an empty draft without writing anything', async () => {
   const f = await fixture();
   try {
     const title = f.add();
-    const details = f.list.firstElementChild.querySelector('[name="details"]');
-    details.value = 'Unsaved details';
-    f.key(title, 'Enter');
-    assert.equal(title.attributes.get('aria-invalid'), 'true');
     f.key(title, 'Escape');
     assert.equal(f.list.cards.length, 0);
     assert.deepEqual(f.saved(), f.original);

@@ -176,16 +176,26 @@ public final class TaskAndNoteScreensTest {
 
     @Test
     public void canSaveNewItemDistinguishesValidTasksAndNotes() {
-        // Tasks require a non-empty title or at least one image.
+        // Both tasks and notes can be saved with a title, a description, or an image.
         assertFalse(TaskAndNoteScreens.canSaveNewItem(false, "", "", 0));
-        assertFalse(TaskAndNoteScreens.canSaveNewItem(false, "   ", "Details only", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "   ", "Details only", 0));
         assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "Buy bread", "", 0));
         assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "", "", 1));
 
-        // Notes can be saved with a title, a description, or an image.
         assertFalse(TaskAndNoteScreens.canSaveNewItem(true, "", "  \n ", 0));
         assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "Note title", "", 0));
         assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "", "Note body", 0));
         assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "", "", 1));
+    }
+
+    @Test
+    public void promoteDetailsToTitlePromotesFirstLineAndKeepsRest() {
+        String[] single = TaskAndNoteScreens.promoteDetailsToTitle("  Buy milk  ");
+        assertEquals("Buy milk", single[0]);
+        assertEquals("", single[1]);
+
+        String[] multi = TaskAndNoteScreens.promoteDetailsToTitle("First line\nSecond line\nThird line");
+        assertEquals("First line", multi[0]);
+        assertEquals("Second line\nThird line", multi[1]);
     }
 }

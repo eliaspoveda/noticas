@@ -18,15 +18,22 @@ pub const TRASH_DAYS: i64 = 30;
 pub const TRASH_KEPT_MS: i64 = TRASH_DAYS * 24 * 60 * 60 * 1000;
 pub const MAX_IMAGES_PER_ITEM: usize = 10;
 
+// @generated:category-icons:start
 pub const CATEGORY_ICONS: &[&str] = &[
-    "home", "briefcase", "cart", "book", "idea", "star", "heart", "smile", "baby", "suitcase",
-    "car", "train", "dumbbell", "food", "coffee", "cake", "music", "headphones", "camera", "film",
-    "game", "puzzle", "gift", "balloon", "money", "school", "code", "palette", "scissors", "leaf",
-    "flower", "tree", "paw", "wrench", "broom", "shirt", "bed", "box", "calendar", "health", "flag",
-    "trophy", "rocket", "mail", "plane", "map", "globe", "mountain", "tent", "umbrella", "anchor",
-    "bike", "ball", "pill", "phone", "chat", "tag", "chart", "target", "clipboard", "pencil",
-    "lock", "key", "shield", "cloud", "bolt", "flame", "clock", "sun", "moon", "folder",
+    "folder", "check", "inbox", "home", "briefcase", "cart", "bag", "book",
+    "idea", "sparkle", "star", "heart", "smile", "baby", "suitcase", "car",
+    "train", "plane", "bike", "compass", "map", "globe", "mountain", "tent",
+    "umbrella", "anchor", "dumbbell", "ball", "food", "coffee", "cake", "wine",
+    "music", "headphones", "mic", "camera", "image", "film", "game", "puzzle",
+    "ticket", "gift", "balloon", "trophy", "crown", "diamond", "money", "wallet",
+    "school", "flask", "code", "monitor", "palette", "brush", "scissors", "leaf",
+    "flower", "tree", "paw", "wrench", "hammer", "broom", "shirt", "bed",
+    "box", "archive", "calendar", "clock", "bell", "health", "pill", "flag",
+    "target", "rocket", "mail", "phone", "chat", "megaphone", "tag", "chart",
+    "clipboard", "file", "pencil", "bookmark", "pin", "lock", "key", "shield",
+    "gear", "cloud", "droplet", "snowflake", "bolt", "flame", "sun", "moon",
 ];
+// @generated:category-icons:end
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Workspace {

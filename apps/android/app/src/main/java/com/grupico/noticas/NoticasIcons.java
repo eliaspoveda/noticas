@@ -27,16 +27,23 @@ import java.util.Set;
 public final class NoticasIcons {
     public static final String DEFAULT_CATEGORY_ICON = "folder";
 
-    /** All 71 category icons in exact picker order from `packages/board/src/text.js`. */
+    // @generated:category-icons:start
+    /** All 96 category icons in exact picker order from `packages/core/src/category-icons.json`. */
     public static final String[] CATEGORY_ICONS = {
-            "folder", "home", "briefcase", "cart", "book", "idea", "star", "heart", "smile", "baby", "suitcase", "car",
-            "train", "dumbbell", "food", "coffee", "cake", "music", "headphones", "camera", "film", "game", "puzzle",
-            "gift", "balloon", "money", "school", "code", "palette", "scissors", "leaf", "flower", "tree", "paw",
-            "wrench", "broom", "shirt", "bed", "box", "calendar", "health", "flag", "trophy", "rocket", "mail",
-            "plane", "map", "globe", "mountain", "tent", "umbrella", "anchor", "bike", "ball", "pill", "phone",
-            "chat", "tag", "chart", "target", "clipboard", "pencil", "lock", "key", "shield", "cloud", "bolt",
-            "flame", "clock", "sun", "moon"
+            "folder", "check", "inbox", "home", "briefcase", "cart", "bag", "book",
+            "idea", "sparkle", "star", "heart", "smile", "baby", "suitcase", "car",
+            "train", "plane", "bike", "compass", "map", "globe", "mountain", "tent",
+            "umbrella", "anchor", "dumbbell", "ball", "food", "coffee", "cake", "wine",
+            "music", "headphones", "mic", "camera", "image", "film", "game", "puzzle",
+            "ticket", "gift", "balloon", "trophy", "crown", "diamond", "money", "wallet",
+            "school", "flask", "code", "monitor", "palette", "brush", "scissors", "leaf",
+            "flower", "tree", "paw", "wrench", "hammer", "broom", "shirt", "bed",
+            "box", "archive", "calendar", "clock", "bell", "health", "pill", "flag",
+            "target", "rocket", "mail", "phone", "chat", "megaphone", "tag", "chart",
+            "clipboard", "file", "pencil", "bookmark", "pin", "lock", "key", "shield",
+            "gear", "cloud", "droplet", "snowflake", "bolt", "flame", "sun", "moon"
     };
+    // @generated:category-icons:end
 
     private static final Set<String> CATEGORY_ICON_SET =
             Collections.unmodifiableSet(new HashSet<>(Arrays.asList(CATEGORY_ICONS)));
@@ -115,8 +122,8 @@ public final class NoticasIcons {
         add("download", ShapeSpec.p("M12 3.4v11M7 9.8l5 5 5-5", 2.4f), ShapeSpec.f("M3.8 19.4A1.4 1.4 0 0 1 5.2 18L18.8 18A1.4 1.4 0 0 1 20.2 19.4L20.2 19.6A1.4 1.4 0 0 1 18.8 21L5.2 21A1.4 1.4 0 0 1 3.8 19.6z"));
         add("upload", ShapeSpec.p("M12 14.8v-11M7 8.4l5-5 5 5", 2.4f), ShapeSpec.f("M3.8 19.4A1.4 1.4 0 0 1 5.2 18L18.8 18A1.4 1.4 0 0 1 20.2 19.4L20.2 19.6A1.4 1.4 0 0 1 18.8 21L5.2 21A1.4 1.4 0 0 1 3.8 19.6z"));
 
-        // Category icons (clock, sun and moon are registered above). People is drawn for the shared mark only: it is no
-        // longer a category icon.
+        // Category icons (check, bell, file, monitor, archive, gear, image, clock, sun and moon are registered above).
+        // People is drawn for the shared mark only: it is no longer a category icon.
         add("home", ShapeSpec.f("M10.9 3.43A1.6 1.6 0 0 1 13.1 3.43L21.07 10.93A0.5 0.5 0 0 1 20.73 11.8L19.8 11.8A0.4 0.4 0 0 0 19.4 12.2L19.4 19A2 2 0 0 1 17.4 21L6.6 21A2 2 0 0 1 4.6 19L4.6 12.2A0.4 0.4 0 0 0 4.2 11.8L3.27 11.8A0.5 0.5 0 0 1 2.93 10.93zM9.8 21L9.8 15.6A1.6 1.6 0 0 1 11.4 14L12.6 14A1.6 1.6 0 0 1 14.2 15.6L14.2 21z"));
         add("briefcase", ShapeSpec.p("M8.6 7V5.4A1.6 1.6 0 0 1 10.2 3.8h3.6a1.6 1.6 0 0 1 1.6 1.6V7"), ShapeSpec.f("M2.6 8.6A1.8 1.8 0 0 1 4.4 6.8L17.9 6.8A1.2 1.2 0 0 1 18.75 7.15L21.05 9.45A1.2 1.2 0 0 1 21.4 10.3L21.4 11.9A0.5 0.5 0 0 1 20.9 12.4L3.1 12.4A0.5 0.5 0 0 1 2.6 11.9z"), ShapeSpec.f("M2.6 14.5A0.5 0.5 0 0 1 3.1 14L20.9 14A0.5 0.5 0 0 1 21.4 14.5L21.4 18.6A2 2 0 0 1 19.4 20.6L4.6 20.6A2 2 0 0 1 2.6 18.6z"), ShapeSpec.f("M10.4 12.2A1 1 0 0 1 11.4 11.2L12.6 11.2A1 1 0 0 1 13.6 12.2L13.6 14.8A1 1 0 0 1 12.6 15.8L11.4 15.8A1 1 0 0 1 10.4 14.8z"));
         add("cart", ShapeSpec.p("M2.6 3.9h1.9a.9.9 0 0 1 .9.7L7 12"), ShapeSpec.f("M5.69 7.84A1.2 1.2 0 0 1 6.87 6.4L20.06 6.4A1.2 1.2 0 0 1 21.23 7.89L19.63 14.29A1.2 1.2 0 0 1 18.46 15.2L8.18 15.2A1.2 1.2 0 0 1 7 14.24z"), ShapeSpec.f("M7.3 19a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0zM15.1 19a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z"));
@@ -186,6 +193,24 @@ public final class NoticasIcons {
         add("puzzle", ShapeSpec.f("M4.6 7.6h3.9a2.8 2.8 0 1 1 5.2 0H17a1.4 1.4 0 0 1 1.4 1.4v3.2a2.8 2.8 0 1 1 0 5.2v2.4a1.4 1.4 0 0 1-1.4 1.4H4.6a1.4 1.4 0 0 1-1.4-1.4v-2.6a2.7 2.7 0 1 0 0-5V9a1.4 1.4 0 0 1 1.4-1.4z"));
         add("shield", ShapeSpec.f("M12.5 2.5 19.3 5a1.3 1.3 0 0 1 .9 1.2v5.2c0 4.7-3 8.4-7.7 10.1a1.4 1.4 0 0 1-1 0C6.8 19.8 3.8 16.1 3.8 11.4V6.2A1.3 1.3 0 0 1 4.7 5l6.8-2.5a1.4 1.4 0 0 1 1 0zM9.01 11.09A1 1 0 0 0 7.59 12.51L10.29 15.21A1 1 0 0 0 11.73 15.18L16.53 9.98A1 1 0 0 0 15.07 8.62L10.97 13.06z"));
         add("scissors", ShapeSpec.f("M2.8 17.6a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM5.1 17.6a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z"), ShapeSpec.f("M13.6 17.6a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM15.9 17.6a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z"), ShapeSpec.p("M8.8 14.8 17.2 3.4M15.2 14.8 6.8 3.4", 2.2f));
+        add("bookmark", ShapeSpec.f("M5.2 4.6A1.8 1.8 0 0 1 7 2.8L17 2.8A1.8 1.8 0 0 1 18.8 4.6L18.8 20.3A0.9 0.9 0 0 1 17.34 21.02L12.5 17.28A0.8 0.8 0 0 0 11.5 17.28L6.66 21.02A0.9 0.9 0 0 1 5.2 20.3z"));
+        add("pin", ShapeSpec.f("M7.2 3.8A1.2 1.2 0 0 1 8.4 2.6L15.6 2.6A1.2 1.2 0 0 1 16.8 3.8L16.8 4.2A1.2 1.2 0 0 1 15.6 5.4L14.8 5.4L15.4 10.2L17.9 12A1.6 1.6 0 0 1 18.6 13.3L18.6 14A1.2 1.2 0 0 1 17.4 15.2L6.6 15.2A1.2 1.2 0 0 1 5.4 14L5.4 13.3A1.6 1.6 0 0 1 6.1 12L8.6 10.2L9.2 5.4L8.4 5.4A1.2 1.2 0 0 1 7.2 4.2z"), ShapeSpec.p("M12 15.2v6.2", 2.2f));
+        add("inbox", ShapeSpec.f("M4.6 4.4A1.8 1.8 0 0 1 6.4 2.8L17.6 2.8A1.8 1.8 0 0 1 19.4 4.4L21.2 13.4L21.2 18.8A2 2 0 0 1 19.2 20.8L4.8 20.8A2 2 0 0 1 2.8 18.8L2.8 13.4zM6.6 5.2L17.4 5.2L18.8 12.6L15.4 12.6A1 1 0 0 0 14.5 13.2L14 14.2A1.6 1.6 0 0 1 12.56 15.1L11.44 15.1A1.6 1.6 0 0 1 10 14.2L9.5 13.2A1 1 0 0 0 8.6 12.6L5.2 12.6z"));
+        add("wallet", ShapeSpec.f("M2.6 7A2 2 0 0 1 4.6 5L17.6 5A1.8 1.8 0 0 1 19.4 6.8L19.4 8.8L15.4 8.8A3.2 3.2 0 0 0 15.4 15.2L19.4 15.2L19.4 17.6A2 2 0 0 1 17.4 19.6L4.6 19.6A2 2 0 0 1 2.6 17.6z"), ShapeSpec.f("M15.4 10.2L20.4 10.2A1.2 1.2 0 0 1 21.6 11.4L21.6 12.6A1.2 1.2 0 0 1 20.4 13.8L15.4 13.8A1.8 1.8 0 0 1 15.4 10.2zM14.7 12a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0z"));
+        add("bag", ShapeSpec.p("M8.4 8.2V6.6a3.6 3.6 0 0 1 7.2 0v1.6", 2.2f), ShapeSpec.f("M4.6 8.2A1.2 1.2 0 0 1 5.8 7L18.2 7A1.2 1.2 0 0 1 19.4 8.2L20.6 18.8A2 2 0 0 1 18.6 21L5.4 21A2 2 0 0 1 3.4 18.8z"));
+        add("ticket", ShapeSpec.f("M2.4 7A1.8 1.8 0 0 1 4.2 5.2L19.8 5.2A1.8 1.8 0 0 1 21.6 7L21.6 9.8A2.2 2.2 0 0 0 21.6 14.2L21.6 17A1.8 1.8 0 0 1 19.8 18.8L4.2 18.8A1.8 1.8 0 0 1 2.4 17L2.4 14.2A2.2 2.2 0 0 0 2.4 9.8zM14.15 8.5a0.85 0.85 0 1 0 1.7 0a0.85 0.85 0 1 0 -1.7 0zM14.15 12a0.85 0.85 0 1 0 1.7 0a0.85 0.85 0 1 0 -1.7 0zM14.15 15.5a0.85 0.85 0 1 0 1.7 0a0.85 0.85 0 1 0 -1.7 0z"));
+        add("mic", ShapeSpec.f("M8.5 6A3.5 3.5 0 0 1 15.5 6L15.5 11.4A3.5 3.5 0 0 1 8.5 11.4z"), ShapeSpec.p("M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.6 21.2h6.8", 2.1f));
+        add("megaphone", ShapeSpec.f("M3.8 8.8A1.4 1.4 0 0 1 5.2 7.4L7.6 7.4A1.2 1.2 0 0 0 8.24 7.22L17.44 3.45A1.2 1.2 0 0 1 19.1 4.56L19.1 16.44A1.2 1.2 0 0 1 17.44 17.55L8.24 13.78A1.2 1.2 0 0 0 7.6 13.6L5.2 13.6A1.4 1.4 0 0 1 3.8 12.2z"), ShapeSpec.f("M6.8 13.4L10 13.4L11.2 19.4A1.2 1.2 0 0 1 10.02 20.8L8.58 20.8A1.2 1.2 0 0 1 7.4 19.8z"), ShapeSpec.f("M20.2 8.4a2.4 2.4 0 0 1 0 4.2z"));
+        add("compass", ShapeSpec.f("M2.8 12a9.2 9.2 0 1 0 18.4 0a9.2 9.2 0 1 0 -18.4 0zM16.1 7.9L10.3 10.3L7.9 16.1L13.7 13.7zM11.1 12a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0z"));
+        add("flask", ShapeSpec.f("M8.4 3.4A1 1 0 0 1 9.4 2.4L14.6 2.4A1 1 0 0 1 15.6 3.4L15.6 3.8A1 1 0 0 1 14.6 4.8L14.4 4.8L14.4 9.2L19.9 18.2A2 2 0 0 1 18.2 21.2L5.8 21.2A2 2 0 0 1 4.1 18.2L9.6 9.2L9.6 4.8L9.4 4.8A1 1 0 0 1 8.4 3.8zM8.8 15.6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM13.2 17.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0zM12 13.2a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0z"));
+        add("crown", ShapeSpec.f("M3.2 8.2A1.1 1.1 0 0 1 5.05 7.42L8.1 10.6L11.05 5.25A1.1 1.1 0 0 1 12.95 5.25L15.9 10.6L18.95 7.42A1.1 1.1 0 0 1 20.8 8.2L19.6 16A0.5 0.5 0 0 1 19.1 16.4L4.9 16.4A0.5 0.5 0 0 1 4.4 16z"), ShapeSpec.f("M4.6 18.4A0.5 0.5 0 0 1 5.1 17.9L18.9 17.9A0.5 0.5 0 0 1 19.4 18.4L19.4 19.2A1.2 1.2 0 0 1 18.2 20.4L5.8 20.4A1.2 1.2 0 0 1 4.6 19.2z"));
+        add("diamond", ShapeSpec.f("M5.9 4.4A1 1 0 0 1 6.75 3.9L9.4 3.9L7.6 8.8L2.8 8.8zM10.9 3.9L13.1 3.9L14.8 8.8L9.2 8.8zM14.6 3.9L17.25 3.9A1 1 0 0 1 18.1 4.4L21.2 8.8L16.4 8.8zM2.9 10.3L7.7 10.3L10.6 19.8zM9.3 10.3L14.7 10.3L12 20.4zM16.3 10.3L21.1 10.3L13.4 19.8z"));
+        add("sparkle", ShapeSpec.f("M10.2 5C11.1 9.6 13.2 11.7 17.8 12.6C13.2 13.5 11.1 15.6 10.2 20.2C9.3 15.6 7.2 13.5 2.6 12.6C7.2 11.7 9.3 9.6 10.2 5z"), ShapeSpec.f("M18.2 3C18.6 5 19.4 5.8 21.4 6.2C19.4 6.6 18.6 7.4 18.2 9.4C17.8 7.4 17 6.6 15 6.2C17 5.8 17.8 5 18.2 3z"), ShapeSpec.f("M18.4 16C18.7 17.3 19.3 17.9 20.6 18.2C19.3 18.5 18.7 19.1 18.4 20.4C18.1 19.1 17.5 18.5 16.2 18.2C17.5 17.9 18.1 17.3 18.4 16z"));
+        add("hammer", ShapeSpec.f("M14.7 3.4A1 1 0 0 1 15.8 4.9L14.2 7.2L15.6 8.6A1 1 0 0 1 15.6 10L13.8 11.8A1 1 0 0 1 12.4 11.8L11 10.4L8.5 12.9A1.2 1.2 0 0 1 6.8 12.9L4.2 10.3A1.2 1.2 0 0 1 4.2 8.6L8.4 4.4A4.5 4.5 0 0 1 14.7 3.4z"), ShapeSpec.f("M12.6 10.6L20.4 18.4A1.5 1.5 0 0 1 18.3 20.5L10.5 12.7z"));
+        add("brush", ShapeSpec.f("M9.4 13.2a3.8 3.8 0 0 0-5.4 3.4c0 1.4-.5 2.4-1.4 3.2a.6.6 0 0 0 .4 1c3.4.3 6.8-.4 8.2-3a3.8 3.8 0 0 0-1.8-4.6z"), ShapeSpec.f("M11.6 10.8L18.4 3.4A1.5 1.5 0 0 1 20.6 5.5L13.2 12.4A0.8 0.8 0 0 1 12.08 12.36L11.64 11.92A0.8 0.8 0 0 1 11.6 10.8z"));
+        add("wine", ShapeSpec.f("M6.8 3.4A0.8 0.8 0 0 1 7.6 2.6L16.4 2.6A0.8 0.8 0 0 1 17.2 3.4L17.6 8.2A5.6 5.6 0 0 1 6.4 8.2z"), ShapeSpec.p("M12 13.8v6.8M8.2 20.6h7.6", 2.2f));
+        add("droplet", ShapeSpec.f("M12 2.4c-.5 0-.9.3-1.2.7C8 7 4.8 10.8 4.8 14.4a7.2 7.2 0 0 0 14.4 0c0-3.6-3.2-7.4-6-11.3-.3-.4-.7-.7-1.2-.7zM8.1 14.2a.8.8 0 0 1 1.5.4a2.8 2.8 0 0 0 1.8 2a.8.8 0 0 1-.5 1.5a4.4 4.4 0 0 1-3-3.1a.8.8 0 0 1 .2-.8z"));
+        add("snowflake", ShapeSpec.p("M12 3.2v17.6M4.4 7.6l15.2 8.8M19.6 7.6l-15.2 8.8M9.8 4.4 12 6.6 14.2 4.4M9.8 19.6 12 17.4 14.2 19.6M6.2 6.1 7.2 9.2 4 9.9M17.8 17.9 16.8 14.8 20 14.1M17.8 6.1 16.8 9.2 20 9.9M6.2 17.9 7.2 14.8 4 14.1", 1.9f));
     }
 
     private static void add(String name, ShapeSpec... shapes) {
@@ -213,78 +238,105 @@ public final class NoticasIcons {
     private static final java.util.regex.Pattern WORD_RE =
             java.util.regex.Pattern.compile("[\\p{L}\\p{N}-]+");
 
+    // @generated:category-icon-words:start
     private static final String[][] CATEGORY_ICON_WORDS = {
+            {"check", "tick", "check", "checkmark", "done", "complete", "verified"},
+            {"inbox", "inbox", "incoming", "triage", "unsorted"},
             {"home", "home", "house", "personal", "chore", "household", "apartment"},
             {"briefcase", "work", "job", "office", "business", "client", "career", "meeting", "team"},
             {"cart", "shop", "grocer", "errand", "buy", "store"},
+            {"bag", "bag", "retail", "mall", "boutique", "purchase"},
             {"book", "read", "book", "study", "learn", "library"},
             {"idea", "idea", "brainstorm", "inspiration", "thought"},
+            {"sparkle", "sparkle", "magic", "highlight", "special", "ai"},
             {"star", "favorite", "favourite", "important", "wish", "priority"},
             {"heart", "love", "relationship", "wedding", "dating", "partner", "self-care"},
-            {"suitcase", "travel", "trip", "vacation", "holiday", "packing"},
-            {"car", "car", "drive", "driving", "commute", "vehicle"},
-            {"dumbbell", "fitness", "gym", "workout", "exercise", "sport", "training", "running"},
-            {"food", "food", "recipe", "cook", "meal", "restaurant", "dinner", "lunch"},
-            {"coffee", "coffee", "cafe", "café", "tea"},
-            {"music", "music", "song", "band", "playlist", "album"},
-            {"camera", "photo", "camera", "picture"},
-            {"film", "movie", "film", "watch", "tv", "show", "series"},
-            {"game", "game", "gaming", "play"},
-            {"gift", "gift", "christmas", "present"},
-            {"money", "money", "financ", "budget", "bill", "tax", "bank", "expense", "invest"},
-            {"school", "school", "class", "college", "university", "homework", "course", "exam"},
-            {"code", "code", "coding", "dev", "programming", "software", "app"},
-            {"palette", "art", "design", "draw", "creative", "paint"},
-            {"leaf", "garden", "plant", "nature", "outdoor"},
-            {"paw", "pet", "dog", "cat", "puppy", "vet"},
-            {"wrench", "repair", "fix", "diy", "maintenance", "tool", "renovation"},
-            {"calendar", "event", "plan", "schedule", "appointment", "week", "today"},
             {"smile", "friend", "social", "people", "fun", "hangout"},
             {"baby", "family", "kid", "children", "child", "baby", "parent"},
-            {"cake", "birthday", "cake", "bake", "baking", "anniversary"},
-            {"balloon", "party", "celebrat", "festival", "balloon"},
-            {"rocket", "launch", "startup", "rocket", "release"},
-            {"trophy", "win", "award", "competition", "achievement", "trophy", "tournament"},
-            {"bolt", "quick", "energy", "power", "electric"},
-            {"flame", "hot", "fire", "streak", "burn"},
-            {"box", "move", "moving", "package", "delivery", "shipping", "storage", "box"},
-            {"shirt", "clothes", "clothing", "fashion", "wardrobe", "outfit", "laundry"},
-            {"bed", "bed", "bedroom", "nap"},
-            {"broom", "clean", "cleaning", "tidy", "declutter", "broom"},
-            {"tree", "tree", "forest", "woods"},
-            {"flower", "flower", "bloom", "spring", "florist"},
-            {"tent", "camping", "tent"},
-            {"map", "map", "route", "places", "visit", "explore", "sightseeing"},
+            {"suitcase", "travel", "trip", "vacation", "holiday", "packing"},
+            {"car", "car", "drive", "driving", "commute", "vehicle"},
             {"train", "train", "transit", "metro", "subway", "rail"},
-            {"anchor", "boat", "sail", "anchor", "cruise", "fishing"},
-            {"headphones", "podcast", "audio", "listen", "audiobook", "headphone"},
-            {"puzzle", "puzzle", "hobby", "hobbies"},
-            {"shield", "insurance", "warranty", "safety", "protect", "shield"},
-            {"scissors", "craft", "sewing", "haircut", "scissor"},
-            {"health", "health", "doctor", "medical", "medicine", "dentist", "therapy"},
-            {"flag", "goal", "project", "someday", "resolution", "milestone"},
-            {"mail", "email", "mail", "inbox", "message", "letter"},
             {"plane", "flight", "fly", "airport", "plane"},
+            {"bike", "bike", "bicycle", "cycling", "ride"},
+            {"compass", "compass", "navigation", "direction", "adventure", "guide"},
+            {"map", "map", "route", "places", "visit", "explore", "sightseeing"},
             {"globe", "world", "language", "abroad", "international", "spanish", "english", "french", "german"},
             {"mountain", "hike", "hiking", "mountain", "climb", "ski", "skiing"},
+            {"tent", "camping", "tent"},
             {"umbrella", "beach", "summer", "weather", "rain"},
-            {"bike", "bike", "bicycle", "cycling", "ride"},
+            {"anchor", "boat", "sail", "anchor", "cruise", "fishing"},
+            {"dumbbell", "fitness", "gym", "workout", "exercise", "sport", "training", "running"},
             {"ball", "ball", "soccer", "football", "basketball", "tennis", "match"},
+            {"food", "food", "recipe", "cook", "meal", "restaurant", "dinner", "lunch"},
+            {"coffee", "coffee", "cafe", "café", "tea"},
+            {"cake", "birthday", "cake", "bake", "baking", "anniversary"},
+            {"wine", "wine", "drink", "drinks", "bar", "cocktail", "pub"},
+            {"music", "music", "song", "band", "playlist", "album"},
+            {"headphones", "podcast", "audio", "listen", "audiobook", "headphone"},
+            {"mic", "mic", "microphone", "voice", "speak", "recording", "karaoke"},
+            {"camera", "photo", "camera", "picture"},
+            {"image", "image", "gallery", "wallpaper", "screenshot", "album"},
+            {"film", "movie", "film", "watch", "tv", "show", "series"},
+            {"game", "game", "gaming", "play"},
+            {"puzzle", "puzzle", "hobby", "hobbies"},
+            {"ticket", "ticket", "concert", "theater", "theatre", "cinema", "pass", "booking"},
+            {"gift", "gift", "christmas", "present"},
+            {"balloon", "party", "celebrat", "festival", "balloon"},
+            {"trophy", "win", "award", "competition", "achievement", "trophy", "tournament"},
+            {"crown", "crown", "vip", "king", "queen", "leadership"},
+            {"diamond", "diamond", "jewel", "gem", "luxury", "valuable"},
+            {"money", "money", "financ", "budget", "bill", "tax", "bank", "expense", "invest"},
+            {"wallet", "wallet", "spending", "payment", "card", "cash"},
+            {"school", "school", "class", "college", "university", "homework", "course", "exam"},
+            {"flask", "science", "lab", "chemistry", "experiment", "research", "flask"},
+            {"code", "code", "coding", "dev", "programming", "software", "app"},
+            {"monitor", "computer", "desktop", "monitor", "screen", "tech", "hardware", "setup"},
+            {"palette", "art", "design", "draw", "creative", "paint"},
+            {"brush", "brush", "paintbrush", "decor", "studio", "remodel"},
+            {"scissors", "craft", "sewing", "haircut", "scissor"},
+            {"leaf", "garden", "plant", "nature", "outdoor"},
+            {"flower", "flower", "bloom", "spring", "florist"},
+            {"tree", "tree", "forest", "woods"},
+            {"paw", "pet", "dog", "cat", "puppy", "vet"},
+            {"wrench", "repair", "fix", "diy", "maintenance", "tool", "renovation"},
+            {"hammer", "hammer", "build", "construction", "woodwork", "carpentry"},
+            {"broom", "clean", "cleaning", "tidy", "declutter", "broom"},
+            {"shirt", "clothes", "clothing", "fashion", "wardrobe", "outfit", "laundry"},
+            {"bed", "bed", "bedroom", "nap"},
+            {"box", "move", "moving", "package", "delivery", "shipping", "storage", "box"},
+            {"archive", "archive", "old", "history", "vault", "record"},
+            {"calendar", "event", "plan", "schedule", "appointment", "week", "today"},
+            {"clock", "time", "deadline", "urgent", "soon", "later", "waiting"},
+            {"bell", "bell", "reminder", "alert", "notification", "alarm"},
+            {"health", "health", "doctor", "medical", "medicine", "dentist", "therapy"},
             {"pill", "pill", "medication", "pharmacy", "prescription", "vitamin"},
+            {"flag", "goal", "project", "someday", "resolution", "milestone"},
+            {"target", "target", "focus", "objective", "okr"},
+            {"rocket", "launch", "startup", "rocket", "release"},
+            {"mail", "email", "mail", "message", "letter"},
             {"phone", "phone", "call", "mobile", "contact"},
             {"chat", "chat", "talk", "conversation", "discuss", "feedback", "question"},
+            {"megaphone", "megaphone", "marketing", "announce", "campaign", "promo", "news"},
             {"tag", "sale", "sell", "price", "deal", "tag"},
             {"chart", "stats", "report", "analytics", "metric", "growth", "sales"},
-            {"target", "target", "focus", "objective", "okr"},
             {"clipboard", "todo", "to-do", "checklist", "list", "admin", "paperwork"},
+            {"file", "file", "document", "doc", "contract", "form", "resume"},
             {"pencil", "write", "writing", "draft", "journal", "blog", "note"},
+            {"bookmark", "bookmark", "saved", "reference", "link", "article"},
+            {"pin", "pin", "pinned", "notice", "board", "location"},
             {"lock", "private", "secret", "password", "security"},
             {"key", "key", "rent", "landlord", "estate", "property"},
+            {"shield", "insurance", "warranty", "safety", "protect", "shield"},
+            {"gear", "gear", "setting", "system", "config", "ops", "automation"},
             {"cloud", "cloud", "server", "hosting", "backup"},
-            {"clock", "time", "deadline", "urgent", "soon", "later", "waiting"},
+            {"droplet", "water", "droplet", "hydration", "swim", "pool", "plumbing"},
+            {"snowflake", "snow", "snowflake", "winter", "cold", "ice", "freeze"},
+            {"bolt", "quick", "energy", "power", "electric"},
+            {"flame", "hot", "fire", "streak", "burn"},
             {"sun", "morning", "sun", "daily", "routine", "habit"},
             {"moon", "night", "evening", "sleep", "dream"},
     };
+    // @generated:category-icon-words:end
 
     private static boolean iconWordMatches(String word, String key) {
         return word.equals(key)

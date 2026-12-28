@@ -175,17 +175,12 @@ public final class TaskAndNoteScreensTest {
     }
 
     @Test
-    public void canSaveNewItemDistinguishesValidTasksAndNotes() {
-        // Both tasks and notes can be saved with a title, a description, or an image.
-        assertFalse(TaskAndNoteScreens.canSaveNewItem(false, "", "", 0));
-        assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "   ", "Details only", 0));
-        assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "Buy bread", "", 0));
-        assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "", "", 1));
-
-        assertFalse(TaskAndNoteScreens.canSaveNewItem(true, "", "  \n ", 0));
-        assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "Note title", "", 0));
-        assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "", "Note body", 0));
-        assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "", "", 1));
+    public void canSaveNewItemAcceptsTitleDescriptionOrImage() {
+        assertFalse(TaskAndNoteScreens.canSaveNewItem("", "", 0));
+        assertFalse(TaskAndNoteScreens.canSaveNewItem("", "  \n ", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem("   ", "Details only", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem("Buy bread", "", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem("", "", 1));
     }
 
     @Test

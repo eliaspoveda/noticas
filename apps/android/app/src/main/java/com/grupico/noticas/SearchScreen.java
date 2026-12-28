@@ -415,7 +415,8 @@ final class SearchScreen {
                         item.setBackground(pressedBackground(ctx, p));
 
                         TextView tv = new TextView(ctx);
-                        tv.setText(!title.isEmpty() ? highlightMatches(title, q, p.yellow, p.yellowInk) : displayTitle);
+                        JSONArray titleMatches = r.optJSONArray("titleMatches");
+                        tv.setText(!title.isEmpty() ? highlightMatches(title, titleMatches, q, p.yellow, p.yellowInk) : displayTitle);
                         tv.setTypeface(fonts.semiBold);
                         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                         UiStyle.cssLines(tv, 13 * 1.4f);
@@ -424,7 +425,8 @@ final class SearchScreen {
 
                         if (!excerpt.isEmpty()) {
                             TextView nv = new TextView(ctx);
-                            nv.setText(highlightMatches(excerpt.replace('\n', ' '), q, p.yellow, p.yellowInk));
+                            JSONArray excerptMatches = r.optJSONArray("excerptMatches");
+                            nv.setText(highlightMatches(excerpt.replace('\n', ' '), excerptMatches, q, p.yellow, p.yellowInk));
                             nv.setTypeface(fonts.regular);
                             nv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                             UiStyle.cssLines(nv, 12 * 1.4f);
@@ -550,12 +552,28 @@ final class SearchScreen {
         queryInput.requestFocus();
     }
 
-    // Each word of the query is marked wherever it appears, as searchMatchRanges does.
-    private static CharSequence highlightMatches(String text, String query, int bg, int fg) {
-        if (text == null || query == null || query.trim().isEmpty()) return text == null ? "" : text;
+    // Highlights precomputed UTF-16 ranges from Rust `search_tasks` (matching the web's exact-word
+    // and accent-folding highlights), with a fallback if ranges are absent.
+    private static CharSequence highlightMatches(String text, JSONArray ranges, String query, int bg, int fg) {
+        if (text == null) return "";
         String normText = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC);
-        String normQuery = java.text.Normalizer.normalize(query.trim(), java.text.Normalizer.Form.NFC);
         SpannableString ss = new SpannableString(normText);
+        if (ranges != null) {
+            int len = normText.length();
+            for (int i = 0; i < ranges.length(); i++) {
+                JSONArray pair = ranges.optJSONArray(i);
+                if (pair == null || pair.length() < 2) continue;
+                int start = Math.max(0, Math.min(len, pair.optInt(0, 0)));
+                int end = Math.max(start, Math.min(len, pair.optInt(1, 0)));
+                if (start < end) {
+                    ss.setSpan(new BackgroundColorSpan(bg), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ss.setSpan(new ForegroundColorSpan(fg), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+            return ss;
+        }
+        if (query == null || query.trim().isEmpty()) return normText;
+        String normQuery = java.text.Normalizer.normalize(query.trim(), java.text.Normalizer.Form.NFC);
         String lowerText = normText.toLowerCase(Locale.ROOT);
         for (String word : normQuery.toLowerCase(Locale.ROOT).split("\\s+")) {
             if (word.isEmpty()) continue;

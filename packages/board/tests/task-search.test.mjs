@@ -295,6 +295,102 @@ test('searchTasks preserves accented Unicode folding and mixed ASCII/non-ASCII h
   assert.equal(multi[0].excerptMatches.length, 2);
 });
 
+test('searchTasks ranks whole-word matches ahead of prefix and substring matches', async () => {
+  const { searchTasks } = await import('../../core/src/model.js');
+  const state = {
+    selectedId: 'work',
+    categories: [
+      {
+        id: 'work',
+        name: 'Work',
+        lists: [
+          {
+            id: 'l1',
+            name: 'Tasks',
+            tasks: [
+              { id: 'start-title', title: 'Start blog on cloudflare', details: '', done: false },
+              { id: 'rockstar', title: 'Paternity leave rockstar', details: '', done: false },
+              { id: 'starting', title: 'Stop tailscale from starting all the time?', details: '', done: false },
+              { id: 'whole-details', title: 'Astronomy note', details: 'Check Star brightness tonight', done: false },
+              { id: 'whole-mid', title: 'Buy a (star) lamp', details: '', done: false },
+              { id: 'whole-start', title: 'Star wars marathon', details: '', done: false },
+              { id: 'exact-title', title: 'Star', details: '', done: false },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const unquoted = searchTasks(state, 'star');
+  assert.deepEqual(unquoted.map(r => r.task.id), [
+    'exact-title',
+    'whole-start',
+    'whole-mid',
+    'whole-details',
+    'start-title',
+    'starting',
+    'rockstar',
+  ]);
+});
+
+test('searchTasks supports quoted exact-word and exact-phrase search', async () => {
+  const { searchTasks } = await import('../../core/src/model.js');
+  const state = {
+    selectedId: 'work',
+    categories: [
+      {
+        id: 'work',
+        name: 'Work',
+        lists: [
+          {
+            id: 'l1',
+            name: 'Tasks',
+            tasks: [
+              { id: 'start-title', title: 'Start blog', details: '', done: false },
+              { id: 'rockstar', title: 'Paternity leave rockstar', details: '', done: false },
+              { id: 'both', title: 'Start the star project', details: 'Start early, then find the star', done: false },
+              { id: 'phrase', title: 'Watch Star Wars', details: '', done: false },
+              { id: 'warship', title: 'Star warship', details: '', done: false },
+              { id: 'reversed', title: 'Wars of the star', details: '', done: false },
+              { id: 'cafe', title: 'Café meetup', details: '', done: false },
+              { id: 'cafeteria', title: 'Cafeteria lunch', details: '', done: false },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const quoted = searchTasks(state, '"star"');
+  assert.deepEqual(quoted.map(r => r.task.id), ['warship', 'both', 'phrase', 'reversed']);
+  const bothHit = quoted.find(r => r.task.id === 'both');
+  // Only the whole word "star" is highlighted, not "Star" inside "Start".
+  assert.deepEqual(bothHit.titleMatches, [[10, 14]]);
+  assert.deepEqual(bothHit.excerptMatches.map(([s, e]) => bothHit.excerpt.slice(s, e)), ['star']);
+
+  // Curly/smart quotes behave identically to ASCII quotes.
+  const curly = searchTasks(state, '“star”');
+  assert.deepEqual(curly.map(r => r.task.id), ['warship', 'both', 'phrase', 'reversed']);
+
+  // Quoted multi-word phrase requires adjacent whole words in order.
+  const quotedPhrase = searchTasks(state, '"star wars"');
+  assert.deepEqual(quotedPhrase.map(r => r.task.id), ['phrase']);
+
+  // Mixed quoted + unquoted: "star" must be whole word, wars may be prefix/substring.
+  const mixed = searchTasks(state, '"star" wars');
+  assert.deepEqual(mixed.map(r => r.task.id), ['phrase', 'reversed', 'warship']);
+
+  // Accented folding works inside quotes without matching longer words.
+  const quotedCafe = searchTasks(state, '"cafe"');
+  assert.deepEqual(quotedCafe.map(r => r.task.id), ['cafe']);
+  assert.equal(quotedCafe[0].task.title.normalize().slice(...quotedCafe[0].titleMatches[0]), 'Café');
+
+  // Empty quotes return no results.
+  assert.deepEqual(searchTasks(state, '""'), []);
+  assert.deepEqual(searchTasks(state, '"   "'), []);
+});
+
 test('task search caps initially rendered results and paginates with search.more', async () => {
   const tasks = Array.from({ length: 175 }, (_, i) => ({
     id: `t${i + 1}`,

@@ -82,10 +82,45 @@ function foldAccents(text) {
   return out;
 }
 
-// Strips combining diacritics while tracking each folded UTF-16 code unit's span in the original NFC text,
-// so matches on unaccented queries highlight the exact accented characters in titles and excerpts.
+const WORD_CHAR_RE = /[\p{Alphabetic}\p{N}_]/u;
+
+function isAsciiWordCode(code) {
+  return (code >= 0x30 && code <= 0x39)
+    || (code >= 0x41 && code <= 0x5A)
+    || (code >= 0x61 && code <= 0x7A)
+    || code === 0x5F;
+}
+
+function isWordCharBefore(str, idx) {
+  if (idx <= 0) return false;
+  const code = str.charCodeAt(idx - 1);
+  if (code < 0x80) return isAsciiWordCode(code);
+  if (code >= 0xDC00 && code <= 0xDFFF && idx >= 2) {
+    const hi = str.charCodeAt(idx - 2);
+    if (hi >= 0xD800 && hi <= 0xDBFF) return WORD_CHAR_RE.test(str.slice(idx - 2, idx));
+  }
+  return WORD_CHAR_RE.test(str[idx - 1]);
+}
+
+function isWordCharAt(str, idx) {
+  if (idx >= str.length) return false;
+  const code = str.charCodeAt(idx);
+  if (code < 0x80) return isAsciiWordCode(code);
+  if (code >= 0xD800 && code <= 0xDBFF && idx + 1 < str.length) {
+    const lo = str.charCodeAt(idx + 1);
+    if (lo >= 0xDC00 && lo <= 0xDFFF) return WORD_CHAR_RE.test(str.slice(idx, idx + 2));
+  }
+  return WORD_CHAR_RE.test(str[idx]);
+}
+
+function isQuoteChar(ch) {
+  return ch === '"' || ch === '\u201C' || ch === '\u201D';
+}
+
+// Strips combining diacritics and lowercases while tracking each folded UTF-16 code unit's span in the original NFC
+// text, so matches on unaccented queries highlight the exact accented characters in titles and excerpts.
 function foldSearchText(text) {
-  if (isAscii(text)) return { folded: text, starts: null, ends: null };
+  if (isAscii(text)) return { folded: text.toLowerCase(), starts: null, ends: null };
   let folded = '';
   const starts = [];
   const ends = [];
@@ -94,7 +129,7 @@ function foldSearchText(text) {
     const start = offset;
     const end = offset + ch.length;
     offset = end;
-    const stripped = foldAccents(ch);
+    const stripped = foldAccents(ch).toLowerCase();
     if (!stripped) {
       if (ends.length) ends[ends.length - 1] = end;
       continue;
@@ -108,23 +143,91 @@ function foldSearchText(text) {
   return { folded, starts, ends };
 }
 
-function findAsciiRanges(lowerText, lowerWord, offset = 0) {
-  const ranges = [];
-  const step = lowerWord.length;
-  let pos = lowerText.indexOf(lowerWord, 0);
-  while (pos >= 0) {
-    ranges.push([pos + offset, pos + step + offset]);
-    pos = lowerText.indexOf(lowerWord, pos + step);
+function parseSearchTerms(foldedQuery) {
+  const terms = [];
+  const len = foldedQuery.length;
+  let i = 0;
+  while (i < len) {
+    while (i < len && /\s/u.test(foldedQuery[i])) i++;
+    if (i >= len) break;
+    if (isQuoteChar(foldedQuery[i])) {
+      let close = -1;
+      for (let j = i + 1; j < len; j++) {
+        if (isQuoteChar(foldedQuery[j])) {
+          close = j;
+          break;
+        }
+      }
+      if (close > i) {
+        const inner = foldedQuery.slice(i + 1, close).split(/\s+/u).filter(Boolean);
+        if (inner.length) terms.push({ exact: true, words: inner });
+        i = close + 1;
+        continue;
+      }
+    }
+    let end = i;
+    while (end < len && !/\s/u.test(foldedQuery[end])) end++;
+    const word = foldedQuery.slice(i, end);
+    if (word) terms.push({ exact: false, words: [word] });
+    i = end;
   }
-  return ranges;
+  return terms;
 }
 
-function searchMatchRanges({ folded, starts, ends }, words, offset = 0) {
-  const matches = words.flatMap(word => Array.from(folded.matchAll(word), match => [
-    (starts ? starts[match.index] : match.index) + offset,
-    (ends ? ends[match.index + match[0].length - 1] : match.index + match[0].length) + offset,
-  ]));
-  matches.sort((a, b) => a[0] - b[0]);
+/** @returns {[number, number] | null} */
+function findPhraseInFolded(foldedStr, words, requireLeft, requireRight, fromIndex = 0) {
+  if (!words.length || !foldedStr.length) return null;
+  const first = words[0];
+  const last = words[words.length - 1];
+  const checkLeft = requireLeft && isWordCharAt(first, 0);
+  const checkRight = requireRight && isWordCharBefore(last, last.length);
+  let pos = fromIndex;
+  while (pos <= foldedStr.length - first.length) {
+    const idx = foldedStr.indexOf(first, pos);
+    if (idx < 0) return null;
+    if (checkLeft && isWordCharBefore(foldedStr, idx)) {
+      pos = idx + 1;
+      continue;
+    }
+    let cursor = idx + first.length;
+    let ok = true;
+    for (let wi = 1; wi < words.length; wi++) {
+      const wsStart = cursor;
+      while (cursor < foldedStr.length && /\s/u.test(foldedStr[cursor])) cursor++;
+      if (cursor === wsStart || !foldedStr.startsWith(words[wi], cursor)) {
+        ok = false;
+        break;
+      }
+      cursor += words[wi].length;
+    }
+    if (ok && (!checkRight || !isWordCharAt(foldedStr, cursor))) {
+      return [idx, cursor];
+    }
+    pos = idx + 1;
+  }
+  return null;
+}
+
+function searchMatchRanges({ folded, starts, ends }, terms, offset = 0) {
+  const matches = [];
+  for (const term of terms) {
+    let pos = 0;
+    while (pos < folded.length) {
+      const found = findPhraseInFolded(folded, term.words, term.exact, term.exact, pos);
+      if (!found) break;
+      const [mStart, mEnd] = found;
+      if (mEnd > mStart) {
+        matches.push([
+          (starts ? starts[mStart] : mStart) + offset,
+          (ends ? ends[mEnd - 1] : mEnd) + offset,
+        ]);
+        pos = mEnd;
+      } else {
+        pos = mStart + 1;
+      }
+    }
+  }
+  matches.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
   const ranges = [];
   for (const [start, end] of matches) {
@@ -138,16 +241,12 @@ function searchMatchRanges({ folded, starts, ends }, words, offset = 0) {
 export function searchTasks({ categories }, query, { categoryId = null } = {}) {
   const term = normalizeSearchQuery(query);
   if (!term) return [];
-  const foldedQuery = foldAccents(term);
-  const foldedWords = foldedQuery.split(/\s+/u).filter(Boolean);
-  if (!foldedWords.length) return [];
-  const singleWord = foldedWords.length === 1;
-  const queryIsAscii = isAscii(foldedQuery);
-  const queryLower = singleWord && queryIsAscii ? foldedWords[0].toLowerCase() : '';
-  const escapedWords = foldedWords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const phrase = new RegExp(escapedWords.join('\\s+'), 'iu');
-  const words = [...new Set(escapedWords)].map(word => new RegExp(word, 'giu'));
-  const anyWord = new RegExp(escapedWords.join('|'), 'iu');
+  const foldedQuery = foldAccents(term).toLowerCase();
+  const terms = parseSearchTerms(foldedQuery);
+  if (!terms.length) return [];
+  const allWords = terms.flatMap(t => t.words);
+  const firstExact = terms[0].exact;
+  const lastExact = terms[terms.length - 1].exact;
   const results = [];
   const scope = categoryId ? categories.filter(category => category.id === categoryId) : categories;
   for (const category of scope) {
@@ -155,84 +254,106 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
       for (const task of list.tasks) {
         const rawTitle = task.title;
         const rawDetails = task.details;
-        const titleAscii = isAscii(rawTitle);
-        const detailsAscii = isAscii(rawDetails);
-        const title = titleAscii ? rawTitle : rawTitle.normalize();
-        const details = detailsAscii ? rawDetails : rawDetails.normalize();
-
-        if (singleWord && queryIsAscii && titleAscii && detailsAscii) {
-          const titleLower = title.toLowerCase();
-          const titleIdx = titleLower.indexOf(queryLower);
-          const detailsLower = details ? details.toLowerCase() : '';
-          const detailsIdx = details ? detailsLower.indexOf(queryLower) : -1;
-          if (titleIdx < 0 && detailsIdx < 0) continue;
-
-          let rank = 5;
-          if (titleIdx === 0 && queryLower.length === titleLower.length) rank = 0;
-          else if (titleIdx === 0) rank = 1;
-          else if (titleIdx >= 0) rank = 2;
-          else if (detailsIdx >= 0) rank = 4;
-
-          const matchStart = detailsIdx >= 0 ? detailsIdx : 0;
-          const matchEnd = detailsIdx >= 0 ? detailsIdx + queryLower.length : 0;
-          let start = Math.max(0, matchStart - 16);
-          if (start && detailsIdx >= 0 && !/\s/u.test(details[start - 1])) {
-            start += details.slice(start, matchStart).match(/^\S+\s+/u)?.[0].length ?? 0;
+        const title = isAscii(rawTitle) ? rawTitle : rawTitle.normalize();
+        const titleFolded = foldSearchText(title);
+        const detailsEmpty = !rawDetails;
+        let details = '';
+        /** @type {{ folded: string, starts: number[] | null, ends: number[] | null } | null} */
+        let detailsFolded = null;
+        const getDetailsFolded = () => {
+          if (!detailsFolded) {
+            details = isAscii(rawDetails) ? rawDetails : rawDetails.normalize();
+            detailsFolded = foldSearchText(details);
           }
-          const end = Math.max(start + 160, matchEnd);
-          const preview = details.slice(start, end);
-          const excerpt = (start ? '…' : '') + preview + (end < details.length ? '…' : '');
-          const titleMatches = titleIdx >= 0 ? findAsciiRanges(titleLower, queryLower) : [];
-          const excerptMatches = detailsIdx >= 0 ? findAsciiRanges(detailsLower.slice(start, end), queryLower, start ? 1 : 0) : [];
-          results.push({ rank, category, list, task, excerpt, titleMatches, excerptMatches });
-          continue;
+          return detailsFolded;
+        };
+
+        let allInTitle = true;
+        let allAnywhere = true;
+        for (const t of terms) {
+          if (findPhraseInFolded(titleFolded.folded, t.words, t.exact, t.exact)) continue;
+          allInTitle = false;
+          if (detailsEmpty || !findPhraseInFolded(getDetailsFolded().folded, t.words, t.exact, t.exact)) {
+            allAnywhere = false;
+            break;
+          }
+        }
+        if (!allAnywhere) continue;
+
+        const df = detailsEmpty ? null : getDetailsFolded();
+        const titleWholePhrase = allInTitle
+          ? findPhraseInFolded(titleFolded.folded, allWords, true, true)
+          : null;
+        const allWholeInTitle = Boolean(titleWholePhrase)
+          || (allInTitle && terms.every(t => Boolean(findPhraseInFolded(titleFolded.folded, t.words, true, true))));
+        const detailsWholePhrase = df
+          ? findPhraseInFolded(df.folded, allWords, true, true)
+          : null;
+        const allWholeAnywhere = allWholeInTitle
+          || Boolean(detailsWholePhrase)
+          || terms.every(t => Boolean(findPhraseInFolded(titleFolded.folded, t.words, true, true))
+            || (df !== null && Boolean(findPhraseInFolded(df.folded, t.words, true, true))));
+
+        const titlePrefixPhrase = allInTitle && !titleWholePhrase
+          ? findPhraseInFolded(titleFolded.folded, allWords, true, lastExact)
+          : null;
+        const titlePhrase = allInTitle && !titleWholePhrase && !titlePrefixPhrase
+          ? findPhraseInFolded(titleFolded.folded, allWords, firstExact, lastExact)
+          : null;
+        const detailsPhrase = df
+          ? (detailsWholePhrase || findPhraseInFolded(df.folded, allWords, firstExact, lastExact))
+          : null;
+
+        let rank = 11;
+        if (titleWholePhrase && titleWholePhrase[0] === 0 && titleWholePhrase[1] === titleFolded.folded.length && titleFolded.folded.length > 0) {
+          rank = 0;
+        } else if (titleWholePhrase?.[0] === 0) {
+          rank = 1;
+        } else if (titleWholePhrase) {
+          rank = 2;
+        } else if (allWholeInTitle) {
+          rank = 3;
+        } else if (detailsWholePhrase) {
+          rank = 4;
+        } else if (allWholeAnywhere) {
+          rank = 5;
+        } else if (titlePrefixPhrase?.[0] === 0) {
+          rank = 6;
+        } else if (titlePrefixPhrase) {
+          rank = 7;
+        } else if (titlePhrase) {
+          rank = 8;
+        } else if (allInTitle) {
+          rank = 9;
+        } else if (detailsPhrase) {
+          rank = 10;
         }
 
-        const titleTest = titleAscii ? title : foldAccents(title);
-        const detailsTest = detailsAscii ? details : foldAccents(details);
-        const titlePhrase = phrase.exec(titleTest);
-        const detailsPhrase = phrase.exec(detailsTest);
-        let allInTitle = Boolean(titlePhrase);
-        let allMatched = allInTitle || Boolean(detailsPhrase);
-        if (!allInTitle) {
-          allInTitle = true;
-          allMatched = Boolean(detailsPhrase);
-          let allInEither = true;
-          for (const word of words) {
-            if (titleTest.search(word) >= 0) continue;
-            allInTitle = false;
-            if (!allMatched && detailsTest.search(word) < 0) {
-              allInEither = false;
-              break;
+        let detailsMatch = detailsPhrase;
+        if (!detailsMatch && df) {
+          /** @type {[number, number] | null} */
+          let bestWhole = null;
+          /** @type {[number, number] | null} */
+          let bestAny = null;
+          for (const t of terms) {
+            const wm = findPhraseInFolded(df.folded, t.words, true, true);
+            if (wm && (!bestWhole || wm[0] < bestWhole[0])) bestWhole = wm;
+            if (!bestWhole && !t.exact) {
+              const am = findPhraseInFolded(df.folded, t.words, false, false);
+              if (am && (!bestAny || am[0] < bestAny[0])) bestAny = am;
             }
           }
-          if (!allMatched) allMatched = allInEither;
+          detailsMatch = bestWhole || bestAny;
         }
-        if (!allMatched) continue;
 
-        let rank = 5;
-        if (titlePhrase?.[0] === titleTest) rank = 0;
-        else if (titlePhrase?.index === 0) rank = 1;
-        else if (titlePhrase) rank = 2;
-        else if (allInTitle) rank = 3;
-        else if (detailsPhrase) rank = 4;
-
-        const titleFolded = foldSearchText(title);
-        const match = detailsPhrase || anyWord.exec(detailsTest);
         let matchStart = 0;
         let matchEnd = 0;
-        if (match) {
-          const detailsFolded = detailsAscii ? null : foldSearchText(details);
-          if (detailsFolded?.starts && detailsFolded.ends) {
-            matchStart = detailsFolded.starts[match.index];
-            matchEnd = detailsFolded.ends[match.index + match[0].length - 1];
-          } else {
-            matchStart = match.index;
-            matchEnd = match.index + match[0].length;
-          }
+        if (detailsMatch && df) {
+          matchStart = df.starts ? df.starts[detailsMatch[0]] : detailsMatch[0];
+          matchEnd = df.ends ? df.ends[detailsMatch[1] - 1] : detailsMatch[1];
         }
         let start = Math.max(0, matchStart - 16);
-        if (start && match && !/\s/u.test(details[start - 1])) {
+        if (start && detailsMatch && !/\s/u.test(details[start - 1])) {
           start += details.slice(start, matchStart).match(/^\S+\s+/u)?.[0].length ?? 0;
         }
         let end = Math.max(start + 160, matchEnd);
@@ -240,8 +361,8 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
         if (end < details.length && details.charCodeAt(end - 1) >= 0xD800 && details.charCodeAt(end - 1) <= 0xDBFF) end += 1;
         const preview = details.slice(start, end);
         const excerpt = (start ? '…' : '') + preview + (end < details.length ? '…' : '');
-        const titleMatches = searchMatchRanges(titleFolded, words);
-        const excerptMatches = searchMatchRanges(foldSearchText(preview), words, start ? 1 : 0);
+        const titleMatches = searchMatchRanges(titleFolded, terms);
+        const excerptMatches = detailsEmpty ? [] : searchMatchRanges(foldSearchText(preview), terms, start ? 1 : 0);
         results.push({ rank, category, list, task, excerpt, titleMatches, excerptMatches });
       }
     }

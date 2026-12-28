@@ -349,10 +349,46 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     await pressEscape();
     await waitFor(`!document.querySelector('[data-task="${ids.noteId}"].note-editing')`, 'note inline edit closed');
 
-    // Open the task inline and drag the image onto a note in another list while keeping the task edit open.
+    // Closed task cards do not show remove buttons on attached images.
+    const closedHasRemove = await evaluate(`Boolean(document.querySelector('[data-task="${ids.taskId}"] .task-image-remove'))`);
+    assert.equal(closedHasRemove, false);
+
+    // Open the task inline: attached images show a remove button on their top right without opening the viewer.
     await evaluate(`document.querySelector('[data-task="${ids.taskId}"] [data-field="title"]').click()`);
-    await waitFor(`Boolean(document.querySelector('[data-task="${ids.taskId}"].task-editing .task-image[data-image-id="${ids.imageId}"]'))`, 'task inline editing with image');
+    await waitFor(`Boolean(document.querySelector('[data-task="${ids.taskId}"].task-editing .task-image-remove[data-remove-image="${ids.imageId}"]'))`, 'task inline editing with image remove button');
     await settleAnimations();
+    const removeRect = await evaluate(`(() => {
+      const tile = document.querySelector('[data-task="${ids.taskId}"] .task-image[data-image-id="${ids.imageId}"]')?.getBoundingClientRect();
+      const btn = document.querySelector('[data-task="${ids.taskId}"] .task-image-remove[data-remove-image="${ids.imageId}"]')?.getBoundingClientRect();
+      if (!tile || !btn) return null;
+      return {
+        visible: btn.width > 0 && btn.height > 0,
+        atTop: Math.abs(btn.top - tile.top) <= 12,
+        atRight: Math.abs(tile.right - btn.right) <= 12,
+      };
+    })()`);
+    assert.deepEqual(removeRect, { visible: true, atTop: true, atRight: true });
+
+    // Clicking the remove button deletes the image directly without opening the viewer, and keeps the edit open.
+    await evaluate(`document.querySelector('[data-task="${ids.taskId}"] .task-image-remove[data-remove-image="${ids.imageId}"]').click()`);
+    await waitFor(`!document.querySelector('[data-task="${ids.taskId}"] .task-image[data-image-id="${ids.imageId}"]')`, 'task image removed inline');
+    const afterInlineRemove = await evaluate(`(() => {
+      const task = document.querySelector('[data-task="${ids.taskId}"]');
+      return {
+        stillEditing: Boolean(task?.classList.contains('task-editing')),
+        focusedInTask: Boolean(task?.contains(document.activeElement) && document.activeElement?.tagName === 'TEXTAREA'),
+        viewerOpen: Boolean(document.querySelector('.image-viewer[open]')),
+      };
+    })()`);
+    assert.deepEqual(afterInlineRemove, { stillEditing: true, focusedInTask: true, viewerOpen: false });
+
+    // Undo restores the image with its remove button while the task edit is still open.
+    await waitFor(`Boolean(document.querySelector('[data-action="image.undo-remove"]'))`, 'undo remove image banner');
+    await evaluate(`document.querySelector('[data-action="image.undo-remove"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-task="${ids.taskId}"].task-editing .task-image-remove[data-remove-image="${ids.imageId}"]'))`, 'task image restored with remove button');
+    await settleAnimations();
+
+    // Drag the image onto a note in another list while keeping the task edit open.
     const taskToNote = await pairCenters(`[data-task="${ids.taskId}"] .task-image[data-image-id="${ids.imageId}"]`, `[data-task="${ids.otherNoteId}"]`);
     assert.ok(taskToNote, 'task image and note coordinates found');
     await dragMouse(taskToNote.from, taskToNote.to);

@@ -39,13 +39,13 @@ export function createCardImagesController(deps) {
 // Images are added to and removed from a saved note or task without redrawing its list, so an edit open on the
 // card carries on.
 // `waiting` pictures still being prepared show as placeholders after the images.
-// A note being edited on the board can have its images removed there.
+// A card being edited on the board can have its images removed there.
 function refreshCardImages(taskId, item, waiting = 0) {
   const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
   const text = card?.querySelector('.task-text');
   if (!text) return;
   text.querySelector(':scope > .task-images')?.remove();
-  const strip = imagesHTML(item?.images, waiting, card.classList.contains('note-editing'));
+  const strip = imagesHTML(item?.images, waiting, card.classList.contains('task-editing'));
   const chip = text.querySelector(':scope > :is(.reminder-chip-row,.task-edit-tools)');
   if (chip) chip.insertAdjacentHTML('beforebegin', strip);
   else text.insertAdjacentHTML('beforeend', strip);

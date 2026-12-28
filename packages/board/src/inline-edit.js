@@ -369,7 +369,6 @@ export function createInlineEditing({
       // Commit the collapsed checkbox column before adding `.task-editing` so opening a note never flashes or slides.
       card.classList.add('note-editing', 'is-note');
       if (!reduce.matches) card.getBoundingClientRect();
-      if (item.images?.length) refreshCardImages(taskId, item);
     } else {
       titleField = card.querySelector('.task-title>.task-field');
       detailsPrompt = card.querySelector('.task-details-prompt');
@@ -689,6 +688,7 @@ export function createInlineEditing({
       collapseInlinePanel(toolsPrompt, () => {
         if (!card.classList.contains('task-editing')) toolsPrompt.remove();
       });
+      if (updated?.images?.length) refreshCardImages(taskId, updated);
       updateTaskLabels(card, updated);
       const childCards = newSubtasks.length ? insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor) : [];
       const [childCard] = childCards;
@@ -717,6 +717,7 @@ export function createInlineEditing({
     }
     if (!reduce.matches) toolsPrompt.getBoundingClientRect();
     card.classList.add('task-editing');
+    if (item.images?.length) refreshCardImages(taskId, item);
     resizeTaskInput(titleInput);
     resizeTaskInput(detailsInput);
 
@@ -791,24 +792,25 @@ export function createInlineEditing({
       getLastField: () => lastField,
     });
 
-    if (startedAsNote) {
-      // A press on the card around the fields keeps the edit open; removing an image updates the toolbar.
-      events.addControl(card);
-      card.addEventListener('click', event => {
+    // A press on the card/text around the fields keeps the edit open; removing an image updates the toolbar.
+    const editSurface = startedAsNote ? card : textNode;
+    if (editSurface) {
+      events.addControl(editSurface);
+      editSurface.addEventListener('click', event => {
         const removeButton = event.target.closest('[data-remove-image]');
-        if (!removeButton) return;
-        event.stopPropagation();
-        const focused = lastField;
-        removeEditedCardImage(categoryId, listId, taskId, removeButton.dataset.removeImage);
-        if (activeEdit() === finish) {
-          showImageButton();
-          focused.focus({ preventScroll: true });
+        if (removeButton) {
+          event.stopPropagation();
+          const focused = lastField;
+          removeEditedCardImage(categoryId, listId, taskId, removeButton.dataset.removeImage);
+          if (activeEdit() === finish) {
+            showImageButton();
+            focused.focus({ preventScroll: true });
+          }
+          return;
         }
-      }, { signal: events.signal });
-    } else if (textNode) {
-      events.addControl(textNode);
-      textNode.addEventListener('click', event => {
-        if (!event.target.closest('a, button, input, label, textarea')) lastField.focus({ preventScroll: true });
+        if (!startedAsNote && !event.target.closest('a, button, input, label, textarea')) {
+          lastField.focus({ preventScroll: true });
+        }
       }, { signal: events.signal });
     }
 

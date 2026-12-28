@@ -186,7 +186,7 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
             });
             card.removes = [...markup.matchAll(/data-remove-image="([^"]+)"/g)].map(([, removeImage]) => {
               const button = Object.assign(node(), { parentElement: strip, dataset: { removeImage } });
-              button.closest = selector => selector === '[data-remove-image]' ? button : selector === '[data-task]' ? card : null;
+              button.closest = selector => (selector === '[data-remove-image]' || selector.includes('button')) ? button : selector === '[data-task]' ? card : null;
               return button;
             });
           }
@@ -931,6 +931,47 @@ test('clicking an image while editing a task opens the viewer and keeps the edit
     const updated = f.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft');
     assert.equal(updated.title, 'Edited while viewing');
     assert.deepEqual(updated.images, [first, second]);
+  } finally { f.cleanup(); }
+});
+
+test('editing a task shows image remove buttons that delete images without opening the viewer', async () => {
+  const [first, second] = [newImage(1200, 800), newImage(900, 900)];
+  const initial = transition(exampleWorkspace(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [first, second] });
+  const f = await fixture(initial);
+  try {
+    const task = f.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft');
+    const card = f.list.card(taskHTML(task, f.listId));
+    card.outerHTML = taskHTML(task, f.listId);
+    f.list.cards.push(card);
+
+    // Closed cards do not show remove buttons.
+    assert.equal(card.removes.length, 0);
+
+    // Opening inline edit adds remove buttons to each attached image.
+    const { querySelector } = card;
+    card.querySelector = selector => selector === '[data-field="title"]' ? card.fields.title.trigger : querySelector.call(card, selector);
+    await f.click(card.images[0]);
+    assert.equal(card.classList.contains('task-editing'), true);
+    assert.deepEqual(card.removes.map(button => button.dataset.removeImage), [first.id, second.id]);
+
+    const title = card.fields.title.container.input;
+    title.value = 'Edited with image removed';
+
+    // Clicking a remove button removes that image directly without opening the viewer, keeping the edit open.
+    await f.click(card.removes[0]);
+    assert.equal(f.viewer(), null);
+    assert.equal(card.classList.contains('task-editing'), true);
+    assert.equal(f.doc.activeElement, title);
+    assert.deepEqual(card.removes.map(button => button.dataset.removeImage), [second.id]);
+    assert.deepEqual(f.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft').images, [second]);
+
+    // Closing the edit hides remove buttons on remaining images while preserving edits.
+    f.key(title, 'Enter');
+    assert.equal(card.classList.contains('task-editing'), false);
+    assert.equal(card.removes.length, 0);
+    const updated = f.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft');
+    assert.equal(updated.title, 'Edited with image removed');
+    assert.deepEqual(updated.images, [second]);
   } finally { f.cleanup(); }
 });
 

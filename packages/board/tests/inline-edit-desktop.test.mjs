@@ -434,6 +434,71 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     assert.equal(noteToTaskMotion.checkAnims, 0, 'note->task commit does not replay .task-check fade-in animation');
     await waitFor(`Boolean([...document.querySelectorAll('[data-parent-task="${savedTaskId}"]')].some(el => el.textContent.includes('Converted subtask')))`, 'new subtask committed on close');
 
+    // 5. Title-only note without description or images renders with description styling, and promotes to bold title
+    //    styling once a description is added.
+    const addBtnClicked = await evaluate(`(() => {
+      const btn = document.querySelector('.list-head > .task-add-button');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert.equal(addBtnClicked, true, 'add button clicked for title-only note');
+    await waitFor(`Boolean(document.querySelector('.task-draft [name="title"]'))`, 'draft opened for title-only note');
+    const titleOnlyNoteId = await evaluate(`(async () => {
+      const draft = document.querySelector('.task-draft');
+      const checkbox = draft.querySelector('.checkbox-tool');
+      if (checkbox.getAttribute('aria-pressed') === 'true') checkbox.click();
+      const title = draft.querySelector('[name="title"]');
+      title.value = 'Quick title-only note';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    assert.equal(titleOnlyNoteId, true);
+    await pressEscape();
+    await waitFor(`Boolean([...document.querySelectorAll('.task.note:not(.note-editing)')].find(el => el.textContent.includes('Quick title-only note')))`, 'title-only note saved');
+    const titleOnlyStyle = await evaluate(`(() => {
+      const card = [...document.querySelectorAll('.task.note:not(.note-editing)')].find(el => el.textContent.includes('Quick title-only note'));
+      const h3 = card.querySelector('.task-title > h3.task-field');
+      const cs = getComputedStyle(h3);
+      const cardCs = getComputedStyle(card);
+      return {
+        id: card.dataset.task,
+        fontWeight: cs.fontWeight,
+        fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight,
+        detailSize: cardCs.getPropertyValue('--task-detail-size').trim(),
+        detailLineHeight: cardCs.getPropertyValue('--task-detail-line-height').trim(),
+      };
+    })()`);
+    assert.equal(titleOnlyStyle.fontWeight, '400', 'title-only note uses regular font weight');
+    assert.equal(titleOnlyStyle.lineHeight, titleOnlyStyle.detailLineHeight, 'title-only note uses description line-height');
+
+    // Open the title-only note, add a description, and save -> title becomes bold at title line-height.
+    await evaluate(`document.querySelector('[data-task="${titleOnlyStyle.id}"] [data-action="note.open"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-task="${titleOnlyStyle.id}"].note-editing [name="details"]'))`, 'title-only note opened for edit');
+    await evaluate(`(() => {
+      const details = document.querySelector('[data-task="${titleOnlyStyle.id}"] [name="details"]');
+      details.value = 'Now it has a description';
+      details.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await pressEscape();
+    await waitFor(`Boolean(document.querySelector('[data-task="${titleOnlyStyle.id}"].note:not(.note-editing) .note-text'))`, 'note saved with description');
+    const withDetailsStyle = await evaluate(`(() => {
+      const card = document.querySelector('[data-task="${titleOnlyStyle.id}"]');
+      const h3 = card.querySelector('.task-title > h3.task-field');
+      const cs = getComputedStyle(h3);
+      const cardCs = getComputedStyle(card);
+      return {
+        fontWeight: cs.fontWeight,
+        fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight,
+        titleLineHeight: cardCs.getPropertyValue('--task-title-line-height').trim(),
+      };
+    })()`);
+    assert.equal(withDetailsStyle.fontWeight, '700', 'note with description uses bold title weight');
+    assert.equal(withDetailsStyle.lineHeight, withDetailsStyle.titleLineHeight, 'note with description uses title line-height');
+    assert.notEqual(titleOnlyStyle.fontSize, withDetailsStyle.fontSize, 'title-only note uses smaller description font-size than titled note with description');
+
     assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) ws.close();

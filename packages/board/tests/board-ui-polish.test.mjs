@@ -1331,3 +1331,19 @@ test('fullscreen task and note views share one #task-screen on web and one showT
   assert.doesNotMatch(uiStyle, /void passPageOn\(/);
   assert.match(checkboxView, /resolveSize\(Math\.round\(40f \* density\), widthMeasureSpec\)/);
 });
+
+test('title-only notes without description or images render like descriptions on web and Android', () => {
+  const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
+  const boardAdapter = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/BoardAdapter.java', import.meta.url), 'utf8');
+
+  // Web: bold title only when description or images are present (or while editing); title-only notes use description size, line-height, and regular weight.
+  assert.match(boardCss, /:is\(\.task\.note:not\(\.note-editing\):has\(\.note-text,\.task-images\),\.is-note\) h3 \{ font-weight:700 \}/);
+  assert.match(boardCss, /\.task\.note:not\(\.note-editing\):not\(:has\(\.note-text,\.task-images\)\) h3 \{\s*font-size:var\(--task-detail-size\); line-height:var\(--task-detail-line-height\); font-weight:400\s*\}/);
+  assert.match(boardCss, /\.task\.note:not\(\.note-editing\):not\(:has\(\.note-text,\.task-images\)\) \.task-title-text \{\s*--task-title-line-height:var\(--task-detail-line-height\)\s*\}/);
+
+  // Android: title-only notes (no details and no images) use regular 13sp/20sp description styling and body measurement.
+  assert.match(boardAdapter, /boolean titleOnly = !row\.title\.isEmpty\(\) && row\.details\.isEmpty\(\) && !hasImages;/);
+  assert.match(boardAdapter, /h\.title\.setTypeface\(titleOnly \? fonts\.regular : fonts\.bold\);/);
+  assert.match(boardAdapter, /h\.title\.setTextSize\(TypedValue\.COMPLEX_UNIT_SP, titleOnly \? 13 : 15\);/);
+  assert.match(boardAdapter, /UiStyle\.cssLines\(h\.title, titleOnly \? 20f : 22f\);/);
+});

@@ -279,6 +279,7 @@ const tabIsStale = () => store.tabIsStale(sync?.error);
 banners = createBoardBanners({
   doc: document, app, dialog, categoryManager, isAndroid, android, account, store,
   getSync: () => sync, getLoaded: () => loaded, getShared: () => shared, getDragController: dispatcher.getDragController,
+  hasContextMenu: target => Boolean(boardMenus.contextMenuTarget(target)),
   hasShareInvite: () => shareInvites.hasShareInvite(), refreshShareInvite: () => shareInvites.refreshShareInvite(),
   isSharingReady: () => sharingReady, canApplySync: () => store.canApplySync(),
   saveOpenEdits, persist: persistence.persist, renderApp, scheduleCatchUp: persistence.scheduleCatchUp,
@@ -765,7 +766,7 @@ document.addEventListener('keydown', event => {
     categoryListOps.editListTitle(event.target.closest('[data-list]').dataset.list);
     return;
   }
-  if (!dialog.open && !isDragging && event.target.matches('.category-tab')
+  if (!dialog.open && !isDragging && event.target.matches('.category-tab, .category-bar-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
     event.preventDefault();
     boardMenus.showMenu('category', event.target.dataset.id, event.target);

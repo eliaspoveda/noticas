@@ -28,6 +28,7 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
  *   getLoaded: () => any,
  *   getShared: () => any,
  *   getDragController: () => any,
+ *   hasContextMenu?: (target: any) => boolean,
  *   hasShareInvite: () => boolean,
  *   refreshShareInvite: () => void,
  *   isSharingReady: () => boolean,
@@ -55,6 +56,7 @@ export function createBoardBanners(deps) {
     getLoaded,
     getShared,
     getDragController,
+    hasContextMenu,
     hasShareInvite,
     refreshShareInvite,
     isSharingReady,
@@ -361,6 +363,7 @@ export function createBoardBanners(deps) {
   attachStaleTabGuard({
     isStale: () => store.tabIsStale(getSync()?.error),
     onBlocked: nudgeStaleWarning,
+    hasContextMenu,
   });
 
   function dispose() {

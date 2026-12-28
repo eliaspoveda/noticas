@@ -100,7 +100,7 @@ export function createBoardMenus(deps) {
   function showMenu(kind, id, trigger, point) {
     const { state, menu: currentMenu } = store;
     const shared = getShared();
-    const fromTab = trigger.matches('.category-tab');
+    const fromTab = trigger.matches('.category-tab, .category-bar-tab');
     const fromBar = trigger.id === 'category-bar-more';
     const choosingCategory = kind === 'category-picker';
     const acceptingShare = kind === 'share-accept';
@@ -170,10 +170,17 @@ export function createBoardMenus(deps) {
       const checkboxActions = !turnable ? ''
         : (allNotes ? button('task.menu-kind', t.addCheckboxes, 'checkbox', '', 'role="menuitem" data-kind="task"') : '')
           + (allTasks ? button('task.menu-kind', t.removeCheckboxes, 'checkbox', '', `role="menuitem" data-kind="note"${hasDetachedSubtasks ? ' aria-haspopup="dialog"' : ''}`) : '');
+      const toggleableTasks = allItems.filter((/** @type {any} */ { list, task }) => !isNote(task) && canTurnItems(list));
+      const openTasks = toggleableTasks.filter((/** @type {any} */ { task }) => !task.done).length;
+      const doneTasks = toggleableTasks.length - openTasks;
+      const toggleActions = (openTasks ? button('task.menu-toggle', p.completeTasks(openTasks), 'check', '', 'role="menuitem" data-done="true"') : '')
+        + (doneTasks ? button('task.menu-toggle', p.reopenTasks(doneTasks), 'undo', '', 'role="menuitem" data-done="false"') : '');
+      const batchActions = toggleActions
+        + (movable ? button('task.menu-move', p.moveTasksTo(items.length, notes, tasks), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
+        + checkboxActions;
       el.setAttribute('aria-label', p.selectedItems(items.length, notes, tasks));
-      el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length, notes, tasks), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
-        + checkboxActions
-        + (movable || checkboxActions ? divider : '')
+      el.innerHTML = batchActions
+        + (batchActions ? divider : '')
         + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
     } else if (kind === 'task') {
       const card = taskMenuCard(trigger);
@@ -211,7 +218,7 @@ export function createBoardMenus(deps) {
       const isCategory = kind === 'category';
       if (list) el.classList.add('list-sort-menu');
       if (isCategory) el.classList.add('category-options-menu');
-      const sortOptions = list ? `<div class="menu-divider" role="separator"></div>
+      const sortOptions = list && !list.unavailable ? `<div class="menu-divider" role="separator"></div>
         <div class="menu-section-label" role="presentation">Sort by</div>
         <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name'], ['reminder', 'By reminder']].map(([order, orderLabel]) => {
           const selected = sortOrderOf(list) === order;
@@ -259,8 +266,8 @@ export function createBoardMenus(deps) {
       el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? t.renameList : t.renameCategory, 'edit', '', attrs))
         + archive + shareCategory + manageCategoriesItem
         + listShareItem
-        + (kind === 'list' && store.destinationCategories(null).filter((/** @type {any} */ cat) => cat.id !== state.selectedId).length && compactCategories()
-          ? button('list.move-picker', t.moveToCategory, 'move', '', attrs) : '')
+        + (kind === 'list' && !list?.unavailable && store.destinationCategories(null).filter((/** @type {any} */ cat) => cat.id !== state.selectedId).length
+          ? button('list.move-picker', t.moveToCategoryMenu, 'move', '', `${attrs} aria-haspopup="menu"`) : '')
         + manageListsItem
         + sortOptions
         + listWidthOptions
@@ -284,7 +291,7 @@ export function createBoardMenus(deps) {
 
   /** @param {Element} target */
   function contextMenuTarget(target) {
-    const tab = /** @type {HTMLElement | null} */ (target.closest('.category-tab'));
+    const tab = /** @type {HTMLElement | null} */ (target.closest('.category-tab, .category-bar-tab'));
     if (tab) return { kind: 'category', id: tab.dataset.id ?? null, trigger: tab };
     if (target.closest('a, input, textarea, [contenteditable="true"], .popover-menu, dialog')) return null;
     const categoryTitle = target.closest('.category-title-trigger');
@@ -321,7 +328,7 @@ export function createBoardMenus(deps) {
       case 'category.menu': showMenu('category', id || store.state.selectedId, target); return true;
       case 'category.picker': showMenu('category-picker', null, target); return true;
       case 'list.menu': if (target.dataset.id) showMenu('list', target.dataset.id, target); return true;
-      case 'list.move-picker': if (activeMenu && id) showMenu('category-picker', id, activeMenu.trigger); return true;
+      case 'list.move-picker': if (activeMenu && id) showMenu('category-picker', id, activeMenu.trigger, activeMenu.point); return true;
       case 'task.menu':
       case 'task.screen-menu':
       case 'note.screen-menu': showMenu('task', null, target); return true;

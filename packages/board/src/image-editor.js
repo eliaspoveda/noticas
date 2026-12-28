@@ -3,7 +3,7 @@
 // is cleared away once nothing refers to it.
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { pushHistoryOverlay } from './dialogs.js';
+import { confirmOver, pushHistoryOverlay } from './dialogs.js';
 
 // The colours a pen draws in: red, yellow, green, blue, black and white, each easy to tell apart on a photo.
 const PEN_COLORS = ['#e5322d', '#ffd60a', '#2fb84f', '#2f7cf6', '#111111', '#ffffff'];
@@ -216,7 +216,7 @@ export function editImage({ url, returnTo = null }) {
     async function save() {
       if (!ready) return;
       if (tool === 'crop') applyCrop();
-      if (!history.length) {
+      if (!history.length && !historyEvicted) {
         finish(null);
         return;
       }
@@ -224,6 +224,21 @@ export function editImage({ url, returnTo = null }) {
       saveButton.textContent = t.imageSaving;
       const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.92));
       finish(blob);
+    }
+
+    const hasChanges = () => Boolean(history.length || historyEvicted
+      || (tool === 'crop' && (crop.x > 0.001 || crop.y > 0.001 || crop.w < 0.999 || crop.h < 0.999)));
+
+    function requestCancel() {
+      if (!hasChanges()) { finish(null); return; }
+      confirmOver(dialog, {
+        id: 'image-editor-discard',
+        title: t.discardTitle,
+        body: t.discardBody,
+        cancelLabel: t.keepEditing,
+        confirmLabel: t.discard,
+        onConfirm: () => finish(null),
+      });
     }
 
     // Where a pointer is on the picture, in its own pixels and as shares of its sides.
@@ -330,7 +345,7 @@ export function editImage({ url, returnTo = null }) {
         return;
       }
       const action = /** @type {HTMLElement | null} */ (target.closest('[data-editor]'))?.dataset.editor;
-      if (action === 'cancel') finish(null);
+      if (action === 'cancel') requestCancel();
       else if (action === 'undo') undo();
       else if (action === 'rotate') rotate();
       else if (action === 'apply-crop') choose('draw');
@@ -355,7 +370,7 @@ export function editImage({ url, returnTo = null }) {
         colorTrigger.focus({ preventScroll: true });
         return;
       }
-      finish(null);
+      requestCancel();
     });
     const resizes = new ResizeObserver(fit);
 

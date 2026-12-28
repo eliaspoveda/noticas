@@ -697,11 +697,14 @@ export function createCategoryManagerController(deps) {
     });
     input.focus();
     input.select();
-    if (!entity) settings.setDialogDirty(() => input.value !== original);
+    settings.setDialogDirty(() => input.value !== original || iconPicker.value() !== initialIcon);
     dialog.querySelector('form').onsubmit = event => {
       event.preventDefault();
-      if (!input.value.trim()) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
-      commitCategory(input.value.trim(), iconPicker.value(), () => settings.closeDialog(true));
+      const name = input.value.trim();
+      if (!name) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
+      const chosenIcon = iconPicker.value();
+      if (entity && name === original && chosenIcon === initialIcon) { settings.closeDialog(true); return; }
+      commitCategory(name, chosenIcon, () => settings.closeDialog(true));
     };
     input.oninput = () => {
       input.setCustomValidity('');

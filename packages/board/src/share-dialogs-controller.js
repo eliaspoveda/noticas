@@ -161,6 +161,10 @@ export function createShareDialogsController(deps) {
       if (submit) submit.disabled = true;
       outcome = null;
       const email = address.trim().toLowerCase();
+      if (email && email === getAccount().email?.trim().toLowerCase()) {
+        if (here()) draw('That’s your own address.', address, ownName);
+        return;
+      }
       const already = (/** @type {any} */ person) => person && ['accepted', 'invited', 'pending'].includes(person.state);
       const toldAlready = (/** @type {any} */ person) => {
         outcome = { email, message: alreadyMessage(person, email) };

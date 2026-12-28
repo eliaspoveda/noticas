@@ -341,7 +341,10 @@ export function createTaskAndNoteOps(deps) {
     if (!moved) return null;
     banner.historyToken = undoHistory.lastToken();
     if (batchLists.length) slideTaskRows(app, batchLists, () => renderApp(null, { listIds: batchLists }));
-    const message = moves.length > 1 ? `${moves.length} tasks moved to “${target.name}”.` : p.taskMovedToCategory(destination.name, target.name);
+    const movedNotes = moves.filter(entry => isNote(store.locateTask(entry.taskId)?.task)).length;
+    const message = moves.length > 1
+      ? p.tasksMovedToCategory(moves.length, destination.name, target.name, movedNotes, moves.length - movedNotes)
+      : (isNote(task) ? p.noteMovedToCategory : p.taskMovedToCategory)(destination.name, target.name);
     banner.message = message;
     toasts.stage(banner);
     toasts.reveal(banner);
@@ -943,7 +946,7 @@ export function createTaskAndNoteOps(deps) {
           announce(message);
         } else if (moved && action !== 'delete') {
           const movedCat = latestState.categories.find(cat => cat.id === categoryId);
-          if (movedCat) toasts.show({ message: p.taskMovedToCategory(movedList.name, movedCat.name), timed: true, wrap: true });
+          if (movedCat) toasts.show({ message: (isNote(moved) ? p.noteMovedToCategory : p.taskMovedToCategory)(movedList.name, movedCat.name), timed: true, wrap: true });
         }
         onClosed?.(addedTo ? { listId: addedTo.id, listName: addedTo.name, kind: addedNote ? 'note' : 'task' } : null);
       },

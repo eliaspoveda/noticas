@@ -483,19 +483,29 @@ export function createCategoryInvites(ctx) {
       ctx.ask(client.from('noticas_category_invites').select('category_id,invited_by,accepted_by,expires_at')),
     ]);
     const found = [];
+    const categoryNames = async categoryId => {
+      const rows = await ctx.ask(client.rpc('noticas_category_names', { p_category_id: categoryId })).catch(() => null);
+      return new Map((rows ?? []).map(r => [r.user_id, r.name ?? '']));
+    };
     for (const row of grants ?? []) {
       if (row.role === 'owner' || categoryOf(sync.workspace, row.category_id)) continue;
       // Wait for the workspace to catch up before re-offering an already-accepted category on a new device.
       if (row.accepted_at && (!sync.inStep || await store?.get(acceptedCategoryKey(row.category_id)).catch(() => null))) continue;
-      const from = await ctx.ask(client.rpc('noticas_category_owner_email', { p_category_id: row.category_id })).catch(() => null);
-      const seen = await glimpse(row.category_id).catch(() => null);
+      const [from, seen, named] = await Promise.all([
+        ctx.ask(client.rpc('noticas_category_owner_email', { p_category_id: row.category_id })).catch(() => null),
+        glimpse(row.category_id).catch(() => null),
+        categoryNames(row.category_id),
+      ]);
       if (!seen) continue;
-      found.push({ categoryId: row.category_id, from: from ?? '', granted: true, ...seen });
+      found.push({ categoryId: row.category_id, from: from ?? '', fromName: named.get(seen.fromId) ?? '', granted: true, ...seen });
     }
     for (const row of invites ?? []) {
       if (row.invited_by === owner || categoryOf(sync.workspace, row.category_id) || found.some(each => each.categoryId === row.category_id)) continue;
-      const from = await ctx.ask(client.rpc('noticas_category_invite_sender', { p_category_id: row.category_id })).catch(() => null);
-      found.push({ categoryId: row.category_id, fromId: row.invited_by, from: from ?? '', granted: false, waiting: row.accepted_by === owner });
+      const [from, named] = await Promise.all([
+        ctx.ask(client.rpc('noticas_category_invite_sender', { p_category_id: row.category_id })).catch(() => null),
+        categoryNames(row.category_id),
+      ]);
+      found.push({ categoryId: row.category_id, fromId: row.invited_by, from: from ?? '', fromName: named.get(row.invited_by) ?? '', granted: false, waiting: row.accepted_by === owner });
     }
     return found;
   }

@@ -56,11 +56,12 @@ export function accountNameFieldHTML(id = 'account-name') {
 }
 
 export function showAccountName({ open, setPending, done }) {
+  const hadName = Boolean(account.name);
   accountForm({ open, setPending, title: t.accountNameTitle, submit: t.accountNameSave, body: accountNameFieldHTML(),
     async action(fields, isCurrent) {
       const error = await account.setName(fields.name.value);
       if (error) return error;
-      if (isCurrent()) done(account.name ? t.accountNameSaved : t.accountNameRemoved);
+      if (isCurrent()) done(account.name ? t.accountNameSaved : hadName ? t.accountNameRemoved : '');
     },
   });
 }
@@ -74,13 +75,22 @@ export function showChangePassword({ open, setPending, done }) {
       ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword', action: forgot })}
       ${newPasswordFields({ id: 'new-password', label: t.newPassword, name: 'newPassword' })}`,
     async action(fields, isCurrent) {
+      const matchHint = form.querySelector('.password-match');
       const mismatch = passwordMismatch(fields, 'newPassword');
-      if (mismatch) return mismatch;
+      if (mismatch) {
+        if (matchHint) matchHint.textContent = '';
+        return mismatch;
+      }
       const error = await account.changePassword({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
-      if (error) return error;
+      if (error) {
+        if (matchHint) matchHint.textContent = '';
+        fields.currentPassword.setAttribute('aria-invalid', 'true');
+        return error;
+      }
       if (isCurrent()) done(t.passwordChanged);
     },
   });
+  form.elements.currentPassword?.addEventListener('input', () => form.elements.currentPassword.removeAttribute('aria-invalid'));
   const forgotButton = form.querySelector('[data-forgot-password]');
   if (forgotButton) forgotButton.onclick = () => showResetPassword({ open, setPending });
 }

@@ -1,5 +1,5 @@
 import {
-  GoogleKeepFileError, GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isZip,
+  GoogleKeepFileError, GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isNote, isZip,
   localDate, parseGoogleKeep, parseGoogleTasks, parseBackup, readBackupFile, readGoogleKeepFile, readGoogleTasksFile, serializeBackup, workspaceImages,
 } from './core.js';
 import { describeRepeat } from './reminder-format.js';
@@ -413,9 +413,13 @@ export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${
 
 function summarize({ categories }, images = 0, pictures = 0, shared = 0) {
   const lists = categories.flatMap(category => category.lists);
-  const tasks = lists.reduce((total, list) => total + list.tasks.length, 0);
+  const all = lists.flatMap(list => list.tasks);
+  const notes = all.filter(isNote).length;
+  const tasks = all.length - notes;
   return [
-    count(categories.length, 'category', 'categories'), count(lists.length, 'list'), count(tasks, 'task'),
+    count(categories.length, 'category', 'categories'), count(lists.length, 'list'),
+    ...(tasks || !notes ? [count(tasks, 'task')] : []),
+    ...(notes ? [count(notes, 'note')] : []),
     ...(shared ? [count(shared, 'shared list')] : []),
     ...(images ? [pictures === images ? count(images, 'image') : `${pictures.toLocaleString('en')} of ${count(images, 'image')}`] : []),
   ].join(' · ');

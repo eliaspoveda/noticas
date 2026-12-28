@@ -438,7 +438,15 @@ function attachReorderDrag({
     settleDragGhost(previous.ghost, destination, reducedMotion, () => settle(true), undefined, hold);
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!inPlace && !rejected) onDrop(previous.element.dataset[idKey], index);
-    if (vertical && previous.keyboard) previous.handle.focus();
+    if (vertical && previous.keyboard) {
+      const attr = idKey.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`);
+      const itemId = previous.element.dataset[idKey];
+      const target = previous.handle.isConnected
+        ? previous.handle
+        : (itemId && (board.querySelector(`[data-${attr}="${CSS.escape(itemId)}"] [data-drag]`)
+          ?? board.querySelector(`[data-${attr}="${CSS.escape(itemId)}"]`)));
+      target?.focus();
+    }
     else if (reducedMotion() && !(subtask && typing())) previous.handle.focus({ preventScroll: true });
   }
   // Holding over a tab opens that category. The floating cards stay up and the new board takes over the drag.

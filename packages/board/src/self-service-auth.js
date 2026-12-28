@@ -3,7 +3,7 @@ import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordMismatch,
 import { normalizeAccountEmail, trustedDeviceKey } from './auth-core.js';
 import {
   changeAccountCredentials, hasPasswordKey, minimumPasswordLength,
-  openRecoveryCode,
+  openRecoveryCode, readRecoveryEnvelope,
 } from './account-keys.js';
 import { claimAccount } from './sign-up-claim.js';
 import { icon } from './icons.js';
@@ -139,7 +139,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
         <div class="signin-error danger-text" role="alert"></div>
         <div class="signin-hint" role="status"></div>
       </div>`;
-    const submitHTML = `<button type="submit" class="${danger ? 'danger-button' : 'primary-button is-solid'}">${submit}</button>`;
+    const submitHTML = submit ? `<button type="submit" class="${danger ? 'danger-button' : 'primary-button is-solid'}">${submit}</button>` : '';
     const resendHTML = resend ? `<button type="button" class="text-button" data-auth-resend>${t.resendCode}</button>` : '';
     const leaveHTML = switchTo
       ? `<p class="signin-switch">${switchTo.prompt}
@@ -215,7 +215,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
 
     form.onsubmit = event => {
       event.preventDefault();
-      if (submitButton.disabled || busy) return;
+      if (!submitButton || submitButton.disabled || busy) return;
       const problem = fieldProblem(form);
       status.textContent = '';
       alert.textContent = problem;
@@ -401,8 +401,11 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
             const trusted = await trustedDeviceKey(user.id).catch(() => null);
             if (!isCurrent()) return;
             // An account without a password envelope never finished signing up, so it gets its first password.
-            if (hasPasswordKey(user)) choosePassword(client, user, trusted);
-            else firstPassword(client, data.session, email, /** @type {any} */ ({ trusted }));
+            if (hasPasswordKey(user)) {
+              const hasRecovery = trusted ? true : await readRecoveryEnvelope(client, user.id).then(Boolean, () => true);
+              if (!isCurrent()) return;
+              choosePassword(client, user, trusted, hasRecovery);
+            } else firstPassword(client, data.session, email, /** @type {any} */ ({ trusted }));
             keepSession = true;
             return;
           }
@@ -443,7 +446,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
     });
   }
 
-  function choosePassword(client, user, trusted) {
+  function choosePassword(client, user, trusted, hasRecovery = true) {
     const { auth } = client;
     let finished = false;
     function finish() {
@@ -451,21 +454,21 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       finished = true;
       void discardSession(auth);
     }
-    const recoveryField = trusted ? '' : `
+    const recoveryField = trusted ? '' : hasRecovery ? `
       <label class="field-label" for="auth-recovery-code">${t.recoveryCode}</label>
       <input id="auth-recovery-code" name="recoveryCode" type="text" autocomplete="off"
-        spellcheck="false" autocapitalize="off" autocorrect="off" required>`;
+        spellcheck="false" autocapitalize="off" autocorrect="off" required>` : '';
     const footer = trusted ? '' : `
       <div class="signin-fallback">
-        <p class="signin-fallback-title">${t.noRecoveryCodeTitle}</p>
+        <p class="signin-fallback-title">${hasRecovery ? t.noRecoveryCodeTitle : 'No recovery code was set up for this account.'}</p>
         <p class="signin-hint">${t.noRecoveryCodeDetail}</p>
         <button type="button" class="text-button" id="start-over">${t.deleteAccountStartOver}</button>
       </div>`;
     const form = render({ title: t.newPassword,
-      description: trusted ? t.newPasswordTrustedIntro : t.newPasswordRecoveryIntro,
+      description: trusted ? t.newPasswordTrustedIntro : hasRecovery ? t.newPasswordRecoveryIntro : 'Without a recovery code or another signed-in device, your encrypted tasks and notes can’t be unlocked.',
       fields: `<input type="email" name="email" autocomplete="username" value="${e(user.email || '')}" hidden readonly>`
-        + recoveryField + newPasswordFields({ id: 'auth-password', label: t.newPassword }),
-      submit: t.savePassword, working: t.savingPassword, email: user.email,
+        + recoveryField + (trusted || hasRecovery ? newPasswordFields({ id: 'auth-password', label: t.newPassword }) : ''),
+      submit: trusted || hasRecovery ? t.savePassword : '', working: t.savingPassword, email: user.email,
       back: finish, footer,
       async action(fields, isCurrent) {
         const password = fields.password.value;

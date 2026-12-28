@@ -189,6 +189,9 @@ final class ToastStack {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setAccessibilityLiveRegion(error
+                ? View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+                : View.ACCESSIBILITY_LIVE_REGION_POLITE);
         UiStyle.stylePanel(ctx, box, palette, true);
         int pad = UiStyle.dp(ctx, 8);
         box.setPadding(UiStyle.dp(ctx, 16), pad, pad, pad);

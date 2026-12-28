@@ -59,7 +59,23 @@ final class ImageEditor {
         hdr.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
         NoticasIcons.IconView cancel = new NoticasIcons.IconView(ctx, "close", 22f, 0xFFFFFFFF);
         cancel.setContentDescription("Cancel");
-        cancel.setOnClickListener(v -> d.dismiss());
+        Runnable requestCancel = () -> {
+            if (!editor.changed()) {
+                d.dismiss();
+                return;
+            }
+            UiStyle.showConfirmDialog(ctx, ThemePalette.byId(ThemePalette.DARK_IDS[0]), fonts,
+                    "Discard these changes?", "Your unsaved edits will be lost.",
+                    "Keep editing", "Discard", true, d::dismiss);
+        };
+        cancel.setOnClickListener(v -> requestCancel.run());
+        d.setOnKeyListener((dlg, keyCode, ev) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP) {
+                requestCancel.run();
+                return true;
+            }
+            return false;
+        });
         hdr.addView(cancel, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         TextView title = new TextView(ctx);
         title.setText("Edit image");
@@ -235,7 +251,7 @@ final class ImageEditor {
         save.setOnClickListener(v -> {
             dismissColorPopup.run();
             editor.applyCrop();
-            if (!editor.canUndo()) {
+            if (!editor.changed()) {
                 d.dismiss();
                 return;
             }

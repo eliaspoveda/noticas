@@ -570,7 +570,7 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 :is(#task-discard-confirmation,.discard-confirmation) .dialog-actions { border-top:0; padding:var(--space-2) var(--space-5) var(--space-3-5) }
 :is(#task-discard-confirmation,.discard-confirmation) button { min-height:var(--control-lg); padding:0 var(--space-3-5); border-radius:var(--radius-control) }
 .completed-section.holds-search-target::details-content { transition:none }
-.task.search-target:focus-visible { outline-offset:-2px }
+.task:focus-visible,.task.search-target:focus-visible { outline-offset:-2px }
 .search-target-cue {
   position:absolute; z-index:-1; inset:-1px;
   pointer-events:none; opacity:0;
@@ -1371,6 +1371,7 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   --hover-highlight-opacity:0; border-color:var(--chosen-line); background:var(--chosen-icon-fill); color:var(--ink)
 }
 .category-icon-option:focus-visible { outline-offset:-2px }
+.category-icon-popover:has(.category-icon-empty:not([hidden])) .category-icon-grid { display:none }
 .category-icon-empty {
   margin:0; padding:var(--space-4) var(--space-2); text-align:center;
   color:var(--muted); font-size:var(--text-sm)

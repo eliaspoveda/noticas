@@ -585,12 +585,12 @@ final class AccountSettingsScreens {
             String value = name.getText().toString().trim();
             String before = current == null ? "" : current.trim();
             if (value.equals(before)) {
-                accountDone(ctx, host, container, stack, dlg, value.isEmpty() ? "Name removed." : "Name saved.");
+                accountDone(ctx, host, container, stack, dlg, value.isEmpty() ? "" : "Name saved.");
                 return;
             }
             f.run("Please wait…", req("type", "account_set_name", "name", value), res -> {
                 if (!res.optBoolean("ok")) { f.setAlert(res.optString("error", "Couldn’t save your name. Try again.")); return; }
-                accountDone(ctx, host, container, stack, dlg, value.isEmpty() ? "Name removed." : "Name saved.");
+                accountDone(ctx, host, container, stack, dlg, value.isEmpty() ? (before.isEmpty() ? "" : "Name removed.") : "Name saved.");
             });
         };
         return f.build();
@@ -682,7 +682,15 @@ final class AccountSettingsScreens {
         for (int i = 0; i < 2; i++) {
             labels[i] = f.label("Code sent to " + addresses[i]);
             codes[i] = f.field(InputType.TYPE_CLASS_NUMBER, "code", f.dp(8));
-            codes[i].setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
+            android.text.InputFilter digitsOnly = (src, start, end, dest, dstart, dend) -> {
+                StringBuilder out = new StringBuilder();
+                for (int j = start; j < end; j++) {
+                    char ch = src.charAt(j);
+                    if (ch >= '0' && ch <= '9') out.append(ch);
+                }
+                return out.length() == end - start ? null : out.toString();
+            };
+            codes[i].setFilters(new android.text.InputFilter[]{digitsOnly, new android.text.InputFilter.LengthFilter(8)});
         }
         f.submitOnDone(codes[1]);
         f.action = () -> {

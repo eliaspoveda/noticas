@@ -59,8 +59,19 @@ export function prepareAccountForm(form) {
   });
 }
 
-// Strip whitespace when pasting an emailed code so surrounding spaces don't get truncated by maxlength.
+// Ignore spaces while typing and strip whitespace when pasting an emailed code so spaces don't get truncated by maxlength.
 function bindCodePaste(input) {
+  input.addEventListener('keydown', event => {
+    if (event.key === ' ') event.preventDefault();
+  });
+  input.addEventListener('input', () => {
+    if (!/\s/.test(input.value)) return;
+    const pos = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, pos).replace(/\s+/g, '');
+    const cleaned = input.value.replace(/\s+/g, '');
+    input.value = cleaned;
+    input.setSelectionRange(before.length, before.length);
+  });
   input.addEventListener('paste', event => {
     const pasted = event.clipboardData?.getData('text');
     if (!pasted || !/\s/.test(pasted)) return;

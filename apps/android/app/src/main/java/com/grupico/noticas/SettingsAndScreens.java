@@ -223,13 +223,7 @@ final class SettingsAndScreens {
                     });
                     return;
                 }
-                endRunningReveal();
-                if (pageStack.size() > 1) {
-                    pageStack.remove(pageStack.size() - 1);
-                    renderSettingsTop(ctx, host, container, pageStack, this, -1);
-                } else {
-                    dismiss();
-                }
+                popPage(ctx, host, container, pageStack, this);
             }
 
             @Override

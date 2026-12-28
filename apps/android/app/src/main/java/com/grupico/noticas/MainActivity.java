@@ -754,7 +754,8 @@ public final class MainActivity extends Activity
             dropHeldBoard();
         }
         JSONObject th = obj.optJSONObject("theme");
-        if (th != null && pendingThemeSaves == 0 && (incomingStamp < 0 || incomingStamp >= boardStamp)) {
+        if (th != null && !themeLoaded) {
+            themeLoaded = true;
             String nextMode = th.optString("mode", themeMode);
             themeMode = ("auto".equals(nextMode) || "light".equals(nextMode) || "dark".equals(nextMode))
                     ? nextMode : "auto";
@@ -3608,10 +3609,11 @@ public final class MainActivity extends Activity
         uiPrefs.edit().putString("recent_searches", "[]").apply();
     }
 
-    // Tracks the latest theme choice and how many theme saves are still running on ioPool, so an earlier
-    // theme choice or an in-flight sync can't overwrite the newly picked theme with an older one.
+    // Theme preferences are device-local and only written by applyThemeChoice; hydrate once from
+    // disk on startup so a held or in-flight sync response carrying an older theme snapshot can
+    // never overwrite a newly picked theme.
+    private boolean themeLoaded = false;
     private long themeGen = 0;
-    private int pendingThemeSaves = 0;
 
     private void syncActiveFonts() {
         boolean sans = palette.isSans();
@@ -3643,13 +3645,13 @@ public final class MainActivity extends Activity
         darkTheme = dark;
         themeCorners = corners;
         themeFont = font;
+        themeLoaded = true;
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
         syncActiveFonts();
         boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
         applyWindowTheme(onAuth);
         final long genAtStart = ++boardRenderGen;
         final long myThemeGen = ++themeGen;
-        pendingThemeSaves++;
         if (onAuth) {
             renderAuthScreen();
         } else if (board != null) {
@@ -3660,13 +3662,11 @@ public final class MainActivity extends Activity
             action = new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark)
                     .put("corners", corners).put("font", font);
         } catch (JSONException e) {
-            pendingThemeSaves--;
             return;
         }
         ioPool.execute(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
-                pendingThemeSaves--;
                 if (myThemeGen != themeGen) return;
                 if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
                         && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)

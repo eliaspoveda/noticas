@@ -1,19 +1,19 @@
 #!/bin/sh
-# Runs ESLint and TypeScript typecheck before pushing, falling back to the main
-# worktree's node_modules/.bin when invoked from a git worktree.
+# Runs ESLint, TypeScript typecheck, and (when Rust files changed) cargo clippy
+# before pushing, falling back to the main worktree's node_modules/.bin and
+# target/ when invoked from a git worktree.
 set -e
 
 TOP=$(git rev-parse --show-toplevel)
+COMMON=$(git rev-parse --git-common-dir)
+case "$COMMON" in
+  /*) MAIN_ROOT=$(cd "$COMMON/.." && pwd) ;;
+  *) MAIN_ROOT=$(cd "$TOP/$COMMON/.." && pwd) ;;
+esac
+
 BIN="$TOP/node_modules/.bin"
-if [ ! -d "$BIN" ]; then
-  COMMON=$(git rev-parse --git-common-dir)
-  case "$COMMON" in
-    /*) MAIN_ROOT=$(cd "$COMMON/.." && pwd) ;;
-    *) MAIN_ROOT=$(cd "$TOP/$COMMON/.." && pwd) ;;
-  esac
-  if [ -d "$MAIN_ROOT/node_modules/.bin" ]; then
-    BIN="$MAIN_ROOT/node_modules/.bin"
-  fi
+if [ ! -d "$BIN" ] && [ -d "$MAIN_ROOT/node_modules/.bin" ]; then
+  BIN="$MAIN_ROOT/node_modules/.bin"
 fi
 
 if [ ! -x "$BIN/eslint" ] || [ ! -x "$BIN/tsc" ]; then
@@ -21,7 +21,35 @@ if [ ! -x "$BIN/eslint" ] || [ ! -x "$BIN/tsc" ]; then
   exit 1
 fi
 
-export PATH="$BIN:$PATH"
+export PATH="$BIN:$HOME/.cargo/bin:$PATH"
 cd "$TOP"
+
+ZERO=0000000000000000000000000000000000000000
+saw_ref=0
+rust_changed=0
+if [ ! -t 0 ]; then
+  while read -r _local_ref local_oid _remote_ref remote_oid; do
+    [ -n "$local_oid" ] || continue
+    saw_ref=1
+    [ "$local_oid" = "$ZERO" ] && continue
+    if [ "$remote_oid" = "$ZERO" ]; then
+      if [ -n "$(git log "$local_oid" --not --remotes --name-only --pretty=format: -- crates Cargo.toml Cargo.lock)" ]; then
+        rust_changed=1
+      fi
+    elif ! git diff --quiet "$remote_oid" "$local_oid" -- crates Cargo.toml Cargo.lock; then
+      rust_changed=1
+    fi
+  done
+fi
+
 eslint .
 tsc -p jsconfig.json
+
+if [ "$saw_ref" -eq 0 ] || [ "$rust_changed" -eq 1 ]; then
+  if command -v cargo >/dev/null 2>&1; then
+    if [ -z "${CARGO_TARGET_DIR:-}" ] && [ "$TOP" != "$MAIN_ROOT" ] && [ ! -d "$TOP/target" ] && [ -d "$MAIN_ROOT/target" ]; then
+      export CARGO_TARGET_DIR="$MAIN_ROOT/target"
+    fi
+    cargo clippy --locked --workspace --all-targets --quiet -- -D warnings
+  fi
+fi

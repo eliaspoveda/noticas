@@ -553,6 +553,7 @@ final class SharingDialogs {
 
         UiStyle.showConfirmDialog(ctx, p, fonts, title, msg, "Cancel", actionLabel, true, () -> {
             try {
+                if (onDone != null) onDone.run();
                 host.runShareAction(new JSONObject()
                         .put("type", isOwner ? "delete_shared_category" : "leave_category")
                         .put("sharedCategoryId", scId), r -> {
@@ -563,7 +564,6 @@ final class SharingDialogs {
                     host.notice(isOwner
                             ? "Category deleted for everyone. You can restore it from Recently deleted."
                             : "You left the category. Everyone else still has it.");
-                    if (onDone != null) onDone.run();
                 });
             } catch (JSONException ignored) {}
         });

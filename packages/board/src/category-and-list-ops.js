@@ -21,7 +21,7 @@ export function createCategoryAndListOps(deps) {
     doc = document, app, dialog, categoryManager, narrow, store, undoHistory, toasts, selection,
     dispatch, showActionError, showLimitError, closeMenu, getShared, getBoardNavigation, getDragController,
     getCategoryManager, getSettingsController, getSharedCategoryMove, getConfirmLeaveCategory,
-    getConfirmDeleteSharedCategory, getTakeSharedLists, getClearEditedField,
+    getConfirmDeleteSharedCategory, getConfirmLeaveList, getTakeSharedLists, getClearEditedField,
     behindOtherTab, takeOtherTabWorkspace, renderApp, selectCategory, focusCategory,
     listTab, showList, trackListArrival, compactCategories, listMenuSelector, announce, pulse,
   } = deps;
@@ -681,10 +681,11 @@ export function createCategoryAndListOps(deps) {
       const deleteForAll = () => {
         if (dialog.open) settings.closeDialog(true);
         const message = p.categoryListDeleted(list.name, cat.name);
-        if (!dispatch({ type: 'list.delete', categoryId: cat.id, listId: list.id }, { message })) return;
+        const banner = { message, timed: true, wrap: true };
+        if (!dispatch({ type: 'list.delete', categoryId: cat.id, listId: list.id }, { message, banner })) return;
         pulse();
         playSound('listDelete');
-        settings.settingsTrigger()?.focus({ preventScroll: true });
+        if (!categoryManager.open) settings.settingsTrigger()?.focus({ preventScroll: true });
       };
       if (list.tasks.length === 0) return deleteForAll();
       settings.confirmAction({
@@ -697,6 +698,7 @@ export function createCategoryAndListOps(deps) {
       });
       return;
     }
+    if (list && shared && isSharedList(list)) return getConfirmLeaveList?.()(list.id, returnTo);
     if (kind === 'category' && shared && cat.lists.some(isSharedList)) return getConfirmDeleteSharedCategory()(cat.id, returnTo, doRemove);
     if (kind === 'list' && list.tasks.length === 0) return doRemove();
     settings.confirmAction({
@@ -776,7 +778,7 @@ export function createCategoryAndListOps(deps) {
       case 'list.unarchive': closeMenu(false); unarchiveList(id); return true;
       case 'list.undo-archive': undoArchiveList(toasts.forTarget(target)); return true;
       case 'category.delete': removeEntity('category', id, target); return true;
-      case 'list.delete': removeEntity('list', id); return true;
+      case 'list.delete': removeEntity('list', id, target); return true;
       case 'list.delete-completed': deleteCompletedTasks(id); return true;
       case 'list.undo-delete-completed': undoDeleteCompleted(toasts.forTarget(target)); return true;
       default: return false;

@@ -2,11 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-globalThis.CSS ??= { escape: value => String(value).replace(/[^a-zA-Z0-9_-]/g, '\\$&') };
+globalThis.CSS ??= { escape: value => String(value).replace(/[^a-zA-Z0-9_-]/g, '\\$&'), supports: () => false };
+globalThis.document ??= {
+  documentElement: { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } },
+  addEventListener() {},
+  querySelector: () => null,
+  querySelectorAll: () => [],
+};
+globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
 
 const { createBoardStore } = await import('../src/board-store.js');
+const { createCategoryAndListOps } = await import('../src/category-and-list-ops.js');
 const { createShareDialogsController } = await import('../src/share-dialogs-controller.js');
 const { createRemindersAndSharesBridge } = await import('../src/reminders-and-shares-bridge.js');
+const { createToasts } = await import('../src/toasts.js');
 
 function createMockDialog() {
   const listeners = new Map();
@@ -22,9 +31,11 @@ function createMockDialog() {
       controls.clear();
     },
     querySelector(selector) {
-      if (selector === '#confirm-category-leave' && html.includes('id="confirm-category-leave"')) {
-        if (!controls.has(selector)) controls.set(selector, { disabled: false, onclick: null });
-        return controls.get(selector);
+      for (const id of ['confirm-category-leave', 'confirm-list-leave', 'list-delete-everyone', 'confirm-share-delete']) {
+        if (selector === `#${id}` && html.includes(`id="${id}"`)) {
+          if (!controls.has(selector)) controls.set(selector, { disabled: false, onclick: null });
+          return controls.get(selector);
+        }
       }
       return null;
     },
@@ -292,4 +303,225 @@ test('remindersAndSharesBridge defers notified tasks and incoming shares while #
   assert.equal(finishes.length, 2);
   assert.equal(finishes[1][0], 'second');
   assert.ok(finishes[1][1]);
+});
+
+test('toasts automatically host inside #category-manager when shown or staged while it is open', () => {
+  const categoryManager = createMockDialog();
+  const home = {
+    children: [],
+    append(node) { node.parentElement = home; },
+  };
+  const actions = {
+    parentElement: categoryManager,
+    before(node) { node.parentElement = categoryManager; node.nextElementSibling = actions; },
+  };
+  categoryManager.querySelector = selector => (selector === '.dialog-actions' ? actions : null);
+  const notification = {
+    parentElement: home,
+    nextElementSibling: null,
+    children: [],
+    insertBefore(node) {
+      if (!this.children.includes(node)) this.children.push(node);
+    },
+  };
+  const prevCreateElement = globalThis.document.createElement;
+  globalThis.document.createElement = () => ({
+    className: '',
+    innerHTML: '',
+    getAnimations: () => [],
+    addEventListener() {},
+    remove() {},
+    matches: () => false,
+    contains: () => false,
+  });
+  try {
+    const toasts = createToasts({
+      notification,
+      app: home,
+      categoryManager,
+      reducedMotion: () => true,
+      hideTooltip() {},
+      placeOutgoingSurface() {},
+      fallbackFocus: () => null,
+      managerFocus: () => null,
+    });
+
+    // Toast shown before manager opens stays on the board even after manager opens.
+    const boardToast = { message: 'Board notice' };
+    toasts.show(boardToast);
+    assert.equal(boardToast.inCategoryManager, false);
+    categoryManager.open = true;
+    toasts.render();
+    assert.equal(notification.parentElement, home);
+
+    // Toast shown while manager is open is hosted inside #category-manager.
+    const managerToast = { message: 'Deleted category' };
+    toasts.show(managerToast);
+    assert.equal(managerToast.inCategoryManager, true);
+    assert.equal(notification.parentElement, categoryManager);
+
+    // Staged banner while manager is open also defaults inCategoryManager to true.
+    const staged = { message: 'Deleted list', undoAction: 'undo' };
+    toasts.stage(staged);
+    assert.equal(staged.inCategoryManager, true);
+    staged.stopTimer?.();
+  } finally {
+    globalThis.document.createElement = prevCreateElement;
+  }
+});
+
+test('shareDialogsController syncs state, rerenders, and confirms on shared category and list deletion/leave', async () => {
+  const dialog = createMockDialog();
+
+  const state = {
+    selectedId: 'cat-shared',
+    categories: [
+      { id: 'cat-shared', name: 'Shared Cat', sharedCategoryId: 'sc-1', sharedCategory: { owner: 'owner-1' }, lists: [] },
+      {
+        id: 'cat-personal',
+        name: 'Personal',
+        lists: [
+          { id: 'list-owned', name: 'Owned Shared', sharedId: 'sl-owned', shared: { owner: 'owner-1' }, tasks: [] },
+          { id: 'list-joined', name: 'Joined Shared', sharedId: 'sl-joined', shared: { owner: 'other-1' }, tasks: [] },
+        ],
+      },
+    ],
+  };
+
+  const confirmed = [];
+  const returnTargets = [];
+  let appRenders = 0;
+
+  const store = { state, menu: null, sharedBehind: false };
+  const shared = {
+    categoryDeletePlan: () => Promise.resolve({ kept: [], lost: [] }),
+    deleteCategoryForEveryone: async () => {
+      state.categories = state.categories.filter(cat => cat.id !== 'cat-shared');
+    },
+    heirs: () => Promise.resolve([]),
+    handoverRequest: () => Promise.resolve(null),
+    deleteForEveryone: async () => {
+      state.categories[0].lists = state.categories[0].lists.filter(list => list.id !== 'list-owned');
+      return false;
+    },
+    leave: async () => {
+      state.categories[0].lists = state.categories[0].lists.filter(list => list.id !== 'list-joined');
+    },
+  };
+
+  const controller = createShareDialogsController({
+    announce() {},
+    closeDialog() { dialog.open = false; delete dialog.dataset.shareEntity; },
+    confirmAction() {},
+    confirmChange(message) { confirmed.push(message); },
+    current: () => state.categories[0],
+    dialog,
+    dispatch: () => true,
+    openDialog(content, returnTo) { dialog.innerHTML = String(content); dialog.open = true; returnTargets.push(returnTo); },
+    renderApp() { appRenders++; },
+    shared,
+    showActionError() {},
+    takeSharedLists: () => { store.sharedBehind = false; return true; },
+    toasts: { show() {} },
+    store,
+    getAccount: () => ({ id: 'owner-1', name: 'Owner' }),
+    clearPendingListBatch() {},
+  });
+
+  const trigger = { id: 'manager-btn' };
+
+  // 1. Owner deletes shared category.
+  controller.confirmLeaveCategory('cat-shared', trigger);
+  await new Promise(resolve => setImmediate(resolve));
+  await dialog.querySelector('#confirm-category-leave').onclick();
+  assert.equal(appRenders, 1);
+  assert.equal(confirmed.length, 1);
+  assert.equal(returnTargets.at(-1), trigger);
+
+  // 2. Owner deletes standalone shared list.
+  controller.confirmLeaveList('list-owned', trigger);
+  await new Promise(resolve => setImmediate(resolve));
+  dialog.querySelector('#list-delete-everyone').onclick();
+  await dialog.querySelector('#confirm-share-delete').onclick();
+  assert.equal(appRenders, 2);
+  assert.equal(confirmed.length, 2);
+  assert.equal(returnTargets.at(-1), trigger);
+
+  // 3. Member leaves standalone shared list.
+  controller.confirmLeaveList('list-joined', trigger);
+  await dialog.querySelector('#confirm-list-leave').onclick();
+  assert.equal(appRenders, 3);
+  assert.equal(confirmed.length, 3);
+  assert.equal(returnTargets.at(-1), trigger);
+});
+
+test('categoryAndListOps shows a timed banner for shared-category list deletion and delegates standalone shared lists', () => {
+  const dialog = createMockDialog();
+  const categoryManager = createMockDialog();
+  categoryManager.open = true;
+
+  const state = {
+    selectedId: 'cat-shared',
+    categories: [{
+      id: 'cat-shared',
+      name: 'Shared Cat',
+      sharedCategoryId: 'sc-1',
+      lists: [
+        { id: 'list-in-cat', name: 'Groceries', sharedId: 'sl-1', shared: { category: 'sc-1', owner: 'owner-1' }, tasks: [] },
+        { id: 'list-alone', name: 'Standalone', sharedId: 'sl-2', shared: { owner: 'owner-1' }, tasks: [] },
+      ],
+    }],
+  };
+
+  const dispatched = [];
+  const leftLists = [];
+
+  const ops = createCategoryAndListOps({
+    doc: { querySelector: () => null, getElementById: () => null },
+    app: { querySelector: () => null, querySelectorAll: () => [] },
+    dialog,
+    categoryManager,
+    narrow: { matches: false },
+    store: { state, current: () => state.categories[0], menu: null, openArchivedListId: null },
+    undoHistory: { batch: (_label, fn) => fn(), withoutRecording: fn => fn(), reconcileToastUndo() {}, lastToken: () => 1 },
+    toasts: { dismiss() {}, dismissUndo() {}, forTarget: () => null, findUndo: () => null },
+    selection: { getPendingListBatch: () => null, clearPendingListBatch() {}, takePendingListBatch: () => null },
+    dispatch(action, options) { dispatched.push({ action, options }); return true; },
+    showActionError() {},
+    showLimitError() {},
+    closeMenu() {},
+    showMenu() {},
+    getShared: () => ({}),
+    getBoardNavigation: () => null,
+    getDragController: () => null,
+    getCategoryManager: () => ({ renderCategoryManager() {} }),
+    getSettingsController: () => ({ closeDialog() {}, confirmAction() {}, settingsTrigger: () => null }),
+    getSharedCategoryMove: () => () => false,
+    getConfirmLeaveCategory: () => () => {},
+    getConfirmDeleteSharedCategory: () => () => {},
+    getConfirmLeaveList: () => (id, returnTo) => leftLists.push({ id, returnTo }),
+    getTakeSharedLists: () => () => false,
+    getClearEditedField: () => () => {},
+    behindOtherTab: () => false,
+    takeOtherTabWorkspace: () => false,
+    renderApp() {},
+    selectCategory() {},
+    focusCategory() {},
+    listTab: () => null,
+    showList() {},
+    trackListArrival() {},
+    compactCategories: () => false,
+    listMenuSelector: () => '',
+    announce() {},
+    pulse() {},
+  });
+
+  const trigger = { id: 'delete-btn' };
+  assert.equal(ops.handleAction('list.delete', 'list-in-cat', trigger), true);
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0].action.type, 'list.delete');
+  assert.equal(dispatched[0].options.banner.timed, true);
+
+  assert.equal(ops.handleAction('list.delete', 'list-alone', trigger), true);
+  assert.deepEqual(leftLists, [{ id: 'list-alone', returnTo: trigger }]);
 });

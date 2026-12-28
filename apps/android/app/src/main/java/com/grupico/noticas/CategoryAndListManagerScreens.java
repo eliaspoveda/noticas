@@ -176,17 +176,13 @@ final class CategoryAndListManagerScreens {
         // A change redraws the manager in place, as the web's renderCategoryManager does, instead of reopening it.
         FrameLayout bodyHost = new FrameLayout(ctx);
         final Runnable[] render = new Runnable[1];
-        // It redraws once the core has answered a change, not on a guess at how long that takes.
-        final boolean[] awaiting = {false};
         render[0] = () -> {
             bodyHost.removeAllViews();
-            bodyHost.addView(factory.build(ctx, host, () -> slideDown[0].run(), () -> awaiting[0] = true));
+            bodyHost.addView(factory.build(ctx, host, () -> slideDown[0].run(), () -> {}));
         };
         render[0].run();
         Runnable onBoard = () -> {
-            if (!awaiting[0]) return;
-            awaiting[0] = false;
-            render[0].run();
+            if (cancelManagerDrag == null) render[0].run();
         };
         host.watchBoard(onBoard);
         shell.addView(bodyHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -842,7 +838,21 @@ final class CategoryAndListManagerScreens {
         };
         rv.setAdapter(adapter);
 
-        helperRef[0] = attachManagerDragHelper(rv, adapter, items, () -> items.size() > 1, refreshSelf,
+        helperRef[0] = attachManagerDragHelper(rv, adapter, items, () -> items.size() > 1, () -> {
+            items.clear();
+            JSONArray now = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
+            for (int i = 0; now != null && i < now.length(); i++) {
+                JSONObject c = now.optJSONObject(i);
+                if (c == null || !categoryId.equals(c.optString("id"))) continue;
+                JSONArray ls = c.optJSONArray("lists");
+                for (int j = 0; ls != null && j < ls.length(); j++) {
+                    JSONObject l = ls.optJSONObject(j);
+                    if (l != null && !ArchivedCategories.isArchivedList(l)) items.add(l);
+                }
+                break;
+            }
+            adapter.notifyDataSetChanged();
+        },
                 (draggedId, draggedTo) -> {
                     try {
                         JSONObject move = new JSONObject()

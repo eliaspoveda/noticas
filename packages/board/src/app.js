@@ -343,6 +343,7 @@ categoryListOps = createCategoryAndListOps({
   getSharedCategoryMove: () => shareDialogs.sharedCategoryMove,
   getConfirmLeaveCategory: () => shareDialogs.confirmLeaveCategory,
   getConfirmDeleteSharedCategory: () => shareDialogs.confirmDeleteSharedCategory,
+  getConfirmLeaveList: () => shareDialogs.confirmLeaveList,
   getTakeSharedLists: () => shareInvites.takeSharedLists,
   getClearEditedField: () => taskNoteOps?.clearEditedField,
   behindOtherTab: persistence.behindOtherTab, takeOtherTabWorkspace: persistence.takeOtherTabWorkspace,
@@ -557,6 +558,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (store.listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
   categoryManagerController.syncSidebar();
+  if (categoryManager.open && !partialLists && !categoryManagerController.isDragging()) {
+    categoryManagerController.renderCategoryManager();
+  }
   toasts.render();
   const board = document.querySelector('#board'), tabs = document.querySelector('.category-tabs');
   if (tabs && !keepNavigation && !partialLists) categoryManagerController.revealCategoryTab(tabs, categoryScroll);

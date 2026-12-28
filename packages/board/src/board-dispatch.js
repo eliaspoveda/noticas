@@ -419,6 +419,7 @@ export function createBoardDispatcher(deps) {
     playSound('undo');
     if (categoryManager.open) {
       if (deleted.kind === 'category') getCategoryManager().renderCategoryManager?.(deleted.entity.id, 'category.rename');
+      else if (deleted.kind === 'list') getCategoryManager().renderCategoryManager?.(deleted.entity.id, 'list.rename-dialog');
       else getCategoryManager().managerCloseButton()?.focus();
       return;
     }

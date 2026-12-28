@@ -1,4 +1,4 @@
-import { prefersReducedMotion, pulseDuration, pulseOut, pulsePeak, pulseSettle } from './motion.js';
+import { prefersReducedMotion, pulseDuration, pulseElement, pulseOut, pulsePeak, pulseSettle } from './motion.js';
 
 const inlinePadding = element => {
   const style = getComputedStyle(element);
@@ -98,11 +98,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   }
 
   function pulseIcon(icon) {
-    icon?.animate([
-      { transform: 'scale(1)', easing: PULSE_OUT },
-      { transform: 'scale(1.16)', offset: PULSE_PEAK, easing: PULSE_SETTLE },
-      { transform: 'scale(1)' },
-    ], { duration: PULSE_DURATION });
+    pulseElement(icon);
   }
 
   // Runs before the menu opens, so aria-expanded still says whether this tap opens it or closes it.

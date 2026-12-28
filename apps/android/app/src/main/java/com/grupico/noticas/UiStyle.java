@@ -59,6 +59,20 @@ final class UiStyle {
     static final Interpolator SHEET_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
     static final Interpolator EASE_EXIT = SHEET_EXIT;
     static final Interpolator EASE_MOVE = new PathInterpolator(.4f, 0f, .2f, 1f);
+    static final Interpolator PULSE_OUT = new PathInterpolator(.2f, .7f, .3f, 1f);
+
+    /** Matches web pulseElement (motion.js): quick swell to 1.16x in 90ms, then 250ms settle back to rest. */
+    static void pulseIcon(View icon) {
+        if (icon == null || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        icon.animate().cancel();
+        icon.setScaleX(1f);
+        icon.setScaleY(1f);
+        icon.animate().scaleX(1.16f).scaleY(1.16f).setDuration(90)
+                .setInterpolator(PULSE_OUT)
+                .withEndAction(() -> icon.animate().scaleX(1f).scaleY(1f).setDuration(250)
+                        .setInterpolator(EASE_MOVE).start())
+                .start();
+    }
 
     static final class Fonts {
         final Typeface regular;

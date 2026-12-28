@@ -551,15 +551,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 4));
         button.setMinimumHeight(UiStyle.dp(ctx, 48));
         button.setContentDescription("Add task or note");
-        button.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onQuickAdd(listId);
-        });
-
         NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 20f, palette.quietIcon);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 18);
         button.addView(plus, ilp);
+
+        button.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            UiStyle.pulseIcon(plus);
+            listener.onQuickAdd(listId);
+        });
 
         TextView addLabel = new TextView(ctx);
         addLabel.setText("Add");

@@ -54,12 +54,49 @@ test('typing is blocked in task fields but allowed in search and dialogs', () =>
   assert.equal(blocksStaleEdit({ type: 'beforeinput', target: element({ '#editor': element() }) }), false);
 });
 
-test('the category menu stays closed, and other events pass through', () => {
-  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-tab': element() }) }), true);
-  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-title-trigger': element() }) }), true);
-  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-title-trigger': element(), input: element() }) }), false);
+test('board context menus stay closed, while touch, selected text, and non-menu targets pass through', () => {
+  const hasContextMenu = target => Boolean(target.closest('.category-tab, .category-bar-tab, [data-task]') && !target.closest('a, input'));
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-tab': element() }) }, { hasContextMenu }), true);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-bar-tab': element() }) }, { hasContextMenu }), true);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '[data-task]': element() }) }, { hasContextMenu }), true);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', pointerType: 'touch', target: element({ '[data-task]': element() }) }, { hasContextMenu }), false);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '[data-task]': element(), a: element() }) }, { hasContextMenu }), false);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element() }, { hasContextMenu }), false);
   assert.equal(blocksStaleEdit({ type: 'pointerdown', target: element({ '[data-task]': element() }) }), false);
   assert.equal(blocksStaleEdit({ type: 'click', target: null }), false);
+});
+
+test('stale contextmenu lets selected text open the browser menu for copying', () => {
+  const listeners = {};
+  let selection = { isCollapsed: true, containsNode: () => true };
+  const root = {
+    defaultView: { getSelection: () => selection },
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+  };
+  let nudges = 0;
+  attachStaleTabGuard({
+    isStale: () => true,
+    onBlocked: () => { nudges += 1; },
+    hasContextMenu: target => Boolean(target.closest('[data-task]')),
+    root,
+  });
+
+  const fire = () => {
+    const event = {
+      type: 'contextmenu',
+      target: element({ '[data-task]': 'self' }),
+      prevented: false,
+      stopped: false,
+      preventDefault() { this.prevented = true; },
+      stopImmediatePropagation() { this.stopped = true; },
+    };
+    listeners.contextmenu(event);
+    return event;
+  };
+
+  assert.deepEqual([fire().prevented, nudges], [true, 1]);
+  selection = { isCollapsed: false, containsNode: () => true };
+  assert.deepEqual([fire().prevented, nudges], [false, 1]);
 });
 
 test('the guard only steps in while the tab is out of date', () => {

@@ -13,6 +13,7 @@ globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
 
 const { createBoardStore } = await import('../src/board-store.js');
 const { createCategoryAndListOps } = await import('../src/category-and-list-ops.js');
+const { createBoardMenus } = await import('../src/board-menus.js');
 const { createShareDialogsController } = await import('../src/share-dialogs-controller.js');
 const { createRemindersAndSharesBridge } = await import('../src/reminders-and-shares-bridge.js');
 const { createToasts } = await import('../src/toasts.js');
@@ -524,4 +525,166 @@ test('categoryAndListOps shows a timed banner for shared-category list deletion 
 
   assert.equal(ops.handleAction('list.delete', 'list-alone', trigger), true);
   assert.deepEqual(leftLists, [{ id: 'list-alone', returnTo: trigger }]);
+});
+
+test('boardMenus.contextMenuTarget resolves both sidebar .category-tab and narrow .category-bar-tab', () => {
+  const menus = createBoardMenus({
+    doc: /** @type {any} */ ({}),
+    narrow: /** @type {any} */ ({ matches: true }),
+    account: {},
+    store: { state: { selectedId: 'cat-1', categories: [] } },
+    selection: {},
+    overlayHistory: {},
+    getShared: () => null,
+    getCategoryBar: () => null,
+    markOverdueMenuRows() {},
+    compactCategories: () => true,
+  });
+
+  const barTab = { dataset: { id: 'cat-2' } };
+  const target = {
+    closest(selector) {
+      return selector.includes('.category-bar-tab') ? barTab : null;
+    },
+  };
+  assert.deepEqual(menus.contextMenuTarget(/** @type {any} */ (target)), {
+    kind: 'category',
+    id: 'cat-2',
+    trigger: barTab,
+  });
+});
+
+test('boardMenus shows Move to category on desktop, preserves right-click point, hides Sort by on unavailable lists, and offers Complete/Reopen on task batches', () => {
+  const prevDoc = globalThis.document;
+  const prevInnerWidth = globalThis.innerWidth;
+  const prevInnerHeight = globalThis.innerHeight;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  try {
+    const mounted = [];
+    const makeEl = tag => {
+      const attrs = new Map();
+      const classes = new Set();
+      return {
+        tagName: tag.toUpperCase(),
+        style: {},
+        dataset: {},
+        innerHTML: '',
+        offsetWidth: 200,
+        offsetHeight: 160,
+        isConnected: true,
+        inert: false,
+        classList: {
+          add: (...names) => names.forEach(n => classes.add(n)),
+          remove: (...names) => names.forEach(n => classes.delete(n)),
+          contains: n => classes.has(n),
+        },
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: k => attrs.get(k) ?? null,
+        addEventListener() {},
+        remove() {},
+        focus() {},
+        matches: () => false,
+        closest: () => null,
+        querySelector: () => null,
+        getAnimations: () => [],
+        animate: () => ({ finished: Promise.resolve(), cancel() {} }),
+      };
+    };
+    const mockDoc = {
+      documentElement: { style: { getPropertyValue: () => '' } },
+      body: { append: (...nodes) => mounted.push(...nodes) },
+      createElement: makeEl,
+    };
+    globalThis.document = /** @type {any} */ (mockDoc);
+    globalThis.innerWidth = 1280;
+    globalThis.innerHeight = 800;
+    globalThis.getComputedStyle = /** @type {any} */ (() => ({ opacity: '1', transform: 'none' }));
+
+    const state = {
+      selectedId: 'cat-1',
+      categories: [
+        {
+          id: 'cat-1',
+          name: 'Work',
+          lists: [
+            {
+              id: 'list-1',
+              name: 'Today',
+              tasks: [
+                { id: 't1', title: 'Open 1', done: false },
+                { id: 't2', title: 'Done 1', done: true },
+                { id: 'n1', title: '', details: 'A note', kind: 'note', done: false },
+              ],
+            },
+            { id: 'list-2', name: 'Unavailable', unavailable: 'loading', tasks: [] },
+          ],
+        },
+        { id: 'cat-2', name: 'Home', lists: [] },
+      ],
+    };
+    const store = createBoardStore({
+      initialState: state,
+      storage: { getItem: () => null, setItem() {}, removeItem() {} },
+      listPreferencePrefix: 'test.menu.',
+    });
+    const card = { dataset: { task: 't1', listId: 'list-1' }, classList: { add() {}, remove() {} } };
+    const selectedIds = ['t1', 't2', 'n1'];
+    const menus = createBoardMenus({
+      doc: /** @type {any} */ (mockDoc),
+      narrow: /** @type {any} */ ({ matches: false }),
+      account: {},
+      store,
+      selection: {
+        taskMenuBatch: () => selectedIds,
+        selectedTaskIdsInOrder: () => selectedIds,
+        clearSelection() {},
+      },
+      overlayHistory: { trackOverlayHistory() {}, releaseOverlayHistory() {} },
+      getShared: () => null,
+      getCategoryBar: () => null,
+      markOverdueMenuRows() {},
+      compactCategories: () => false,
+    });
+
+    const listTrigger = {
+      id: '',
+      dataset: { id: 'list-1' },
+      isConnected: true,
+      matches: () => false,
+      closest: () => null,
+      getAttribute: () => 'List options',
+      setAttribute() {},
+      getBoundingClientRect: () => ({ left: 100, right: 130, top: 40, bottom: 70, width: 30, height: 30 }),
+      focus() {},
+    };
+    menus.showMenu('list', 'list-1', /** @type {any} */ (listTrigger), { x: 240, y: 180 });
+    assert.match(store.menu.element.innerHTML, /data-action="list\.move-picker"[^>]*aria-haspopup="menu"[^>]*>.*Move to category…/);
+    assert.match(store.menu.element.innerHTML, /Sort by/);
+
+    // Opening Move to category… preserves the right-click point.
+    menus.handleAction('list.move-picker', 'list-1', /** @type {any} */ (listTrigger));
+    assert.equal(store.menu.kind, 'category-picker');
+    assert.deepEqual(store.menu.point, { x: 240, y: 180 });
+
+    // Unavailable lists omit both Sort by and Move to category….
+    menus.showMenu('list', 'list-2', /** @type {any} */ ({ ...listTrigger, dataset: { id: 'list-2' } }));
+    assert.doesNotMatch(store.menu.element.innerHTML, /Sort by/);
+    assert.doesNotMatch(store.menu.element.innerHTML, /list\.move-picker/);
+
+    // Multi-selected task batch offers Complete and Reopen for open and completed tasks.
+    const taskTrigger = {
+      ...listTrigger,
+      matches: sel => sel === '.task-title>[data-action="task.menu"]',
+      closest: sel => (sel === '.task' ? card : null),
+    };
+    menus.showMenu('task', null, /** @type {any} */ (taskTrigger));
+    assert.match(store.menu.element.innerHTML, /data-action="task\.menu-toggle"[^>]*data-done="true"[^>]*>.*Complete 1 task/);
+    assert.match(store.menu.element.innerHTML, /data-action="task\.menu-toggle"[^>]*data-done="false"[^>]*>.*Reopen 1 task/);
+    store.clearTimers();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.innerWidth = prevInnerWidth;
+    globalThis.innerHeight = prevInnerHeight;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+  }
 });

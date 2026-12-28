@@ -154,7 +154,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     event.stopImmediatePropagation();
   };
   const contextMenu = event => {
-    if (event.target.closest('.category-bar-tab')) event.preventDefault();
+    if ((event.pointerType === 'touch' || press) && event.target.closest('.category-bar-tab')) event.preventDefault();
   };
   bar.addEventListener('pointerdown', pointerDown);
   bar.addEventListener('pointermove', pointerMove);

@@ -517,6 +517,45 @@ export function createTaskAndNoteOps(deps) {
     if (cleared) setTimeout(() => celebrateClearedList(listId), celebrateAt);
   }
 
+  function toggleTasks(itemIds, completed) {
+    settleTaskStatus?.();
+    const { selectedId } = store.state;
+    const targets = itemIds.map(id => {
+      const found = store.locateTask(id);
+      return found && found.category.id === selectedId && !isNote(found.task) && canTurnItems(found.list) ? found : null;
+    }).filter(Boolean);
+    const changing = targets.filter(({ task }) => Boolean(task.done) !== completed);
+    if (!changing.length) return;
+    const listIds = new Set();
+    undoHistory.batch(completed ? 'Complete tasks' : 'Reopen tasks', () => {
+      for (const { list, task } of changing) {
+        const latest = store.findTask(list.id, task.id);
+        if (!latest || isNote(latest) || Boolean(latest.done) === completed) continue;
+        if (dispatch({ type: 'task.toggle', listId: list.id, taskId: task.id }, { render: false, message: '' })) {
+          listIds.add(list.id);
+        }
+      }
+    });
+    if (!listIds.size) return;
+    const changed = changing.filter(({ list, task }) => Boolean(store.findTask(list.id, task.id)?.done) === completed).length;
+    const firstListId = [...listIds][0];
+    const firstReopened = !completed ? changing.find(({ list, task }) => !store.findTask(list.id, task.id)?.done)?.task.id : null;
+    const focus = firstReopened ? `[data-task="${CSS.escape(firstReopened)}"]`
+      : firstListId ? `[data-list="${CSS.escape(firstListId)}"] .completed-toggle` : null;
+    selection.clearSelection();
+    renderApp(focus, { listIds: [...listIds] });
+    announce(completed ? p.tasksCompleted(changed) : p.tasksReopened(changed));
+    if (completed) pulse('confirm');
+    playSound(completed ? 'complete' : 'reopen');
+    if (completed) {
+      const cleared = [...listIds].filter(listId => isListCleared(listId));
+      if (cleared.length) {
+        playSound('clearedRun', CLEARED_PAUSE);
+        for (const listId of cleared) setTimeout(() => celebrateClearedList(listId), CLEARED_PAUSE);
+      }
+    }
+  }
+
   // ---- Task <-> Note conversion ----
 
   const savedItems = (list, task) => ({
@@ -1133,6 +1172,13 @@ export function createTaskAndNoteOps(deps) {
       case 'task.open': openTaskScreen(task); return true;
       case 'note.open': openNote({ card: task, atTitle: event.detail > 0 && Boolean(target.closest('h3')) }); return true;
       case 'note.undo-convert': undoConversion(toasts.forTarget(target)); return true;
+      case 'task.menu-toggle': {
+        const batch = activeMenu?.batch;
+        const ids = selection.selectedTaskIdsInOrder();
+        closeMenu(false);
+        if (batch) toggleTasks(ids.length ? ids : batch, target.dataset.done === 'true');
+        return true;
+      }
       case 'task.menu-kind': {
         const trigger = activeMenu?.trigger, batch = activeMenu?.batch, kind = target.dataset.kind;
         if (batch && kind) {
@@ -1162,7 +1208,7 @@ export function createTaskAndNoteOps(deps) {
     handleAction, settleTaskStatus: () => settleTaskStatus?.(), getArrivingDestinations: () => settleTaskStatus?.destinations,
     clearEditedField, markAddedTasks, restoreAddedTaskPulses,
     moveTask, previewTaskChildren, dropTaskBatch, carryTaskToCategory, dropTaskFromCategory, finishConversion,
-    isListCleared, celebrateClearedList, moveTaskToList, moveTasksToList, undoTaskMove, toggleTask,
+    isListCleared, celebrateClearedList, moveTaskToList, moveTasksToList, undoTaskMove, toggleTask, toggleTasks,
     turnItemKind, turnItemsKind, undoConversion, openTaskScreen, openNote, deleteTask, deleteTasks,
     editTaskField, addTask, openCard, openCardImage, restoreCardImage, undoPictureMove,
   };

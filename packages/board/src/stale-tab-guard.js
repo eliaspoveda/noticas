@@ -22,9 +22,10 @@ const typingAllowed = '.task-search, #task-search-screen, #editor';
 
 /**
  * Whether an event would start or continue an edit.
- * @param {{ type: string, key?: string, ctrlKey?: boolean, metaKey?: boolean, target: { closest(selector: string): any } | null }} event
+ * @param {{ type: string, key?: string, ctrlKey?: boolean, metaKey?: boolean, pointerType?: string, target: { closest(selector: string): any } | null }} event
+ * @param {{ hasContextMenu?: (target: any) => boolean }} [options]
  */
-export function blocksStaleEdit({ type, key, ctrlKey, metaKey, target }) {
+export function blocksStaleEdit({ type, key, ctrlKey, metaKey, pointerType, target }, { hasContextMenu } = {}) {
   if (!target?.closest) return false;
   if (type === 'click') {
     const action = target.closest('[data-action]')?.dataset?.action;
@@ -32,7 +33,7 @@ export function blocksStaleEdit({ type, key, ctrlKey, metaKey, target }) {
     // A plain click on a card opens it for editing; links in task text still open.
     return Boolean(target.closest('[data-task]')) && !target.closest('a');
   }
-  if (type === 'contextmenu') return Boolean(target.closest('.category-tab, .category-title-trigger')) && !target.closest('input');
+  if (type === 'contextmenu') return pointerType !== 'touch' && Boolean(hasContextMenu?.(target));
   if (type === 'pointerdown') return Boolean(target.closest('[data-drag], .list-title-drag'));
   if (type === 'paste' || type === 'drop' || type === 'dblclick') return !target.closest(typingAllowed);
   if (type === 'keydown') {
@@ -51,11 +52,16 @@ export function blocksStaleEdit({ type, key, ctrlKey, metaKey, target }) {
 }
 
 /**
- * @param {{ isStale: () => boolean, onBlocked: () => void, root?: Document }} options
+ * @param {{ isStale: () => boolean, onBlocked: () => void, hasContextMenu?: (target: any) => boolean, root?: Document }} options
  */
-export function attachStaleTabGuard({ isStale, onBlocked, root = document }) {
+export function attachStaleTabGuard({ isStale, onBlocked, hasContextMenu, root = document }) {
   const guard = event => {
-    if (!isStale() || !blocksStaleEdit(event)) return;
+    if (!isStale()) return;
+    if (event.type === 'contextmenu') {
+      const textSelection = root.defaultView?.getSelection?.();
+      if (textSelection && !textSelection.isCollapsed && textSelection.containsNode(event.target, true)) return;
+    }
+    if (!blocksStaleEdit(event, { hasContextMenu })) return;
     event.preventDefault();
     // Runs first and stops the board's own handlers, including other capturing ones.
     event.stopImmediatePropagation();

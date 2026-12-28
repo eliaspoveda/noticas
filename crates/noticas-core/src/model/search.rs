@@ -44,9 +44,19 @@ fn fold_accents_lower(s: &str) -> String {
     }
     let mut out = String::with_capacity(s.len());
     for c in s.nfd() {
-        if !is_combining_diacritic(c) {
-            for lc in c.to_lowercase() {
-                out.push(lc);
+        if is_combining_diacritic(c) {
+            continue;
+        }
+        match c {
+            '\u{2019}' | '\u{2018}' | '\u{02BC}' => out.push('\''),
+            '\u{0142}' | '\u{0141}' => out.push('l'),
+            '\u{00F8}' | '\u{00D8}' => out.push('o'),
+            '\u{0111}' | '\u{0110}' => out.push('d'),
+            '\u{00DF}' | '\u{1E9E}' => out.push_str("ss"),
+            _ => {
+                for lc in c.to_lowercase() {
+                    out.push(lc);
+                }
             }
         }
     }
@@ -99,6 +109,27 @@ fn parse_search_terms(folded_query: &str) -> Vec<SearchTerm> {
                 i = c + 1;
                 continue;
             }
+            let mut rest_words: Vec<Vec<char>> = Vec::new();
+            let mut cur: Vec<char> = Vec::new();
+            for &ch in &chars[(i + 1)..] {
+                if is_js_whitespace(ch) {
+                    if !cur.is_empty() {
+                        rest_words.push(std::mem::take(&mut cur));
+                    }
+                } else {
+                    cur.push(ch);
+                }
+            }
+            if !cur.is_empty() {
+                rest_words.push(cur);
+            }
+            if !rest_words.is_empty() {
+                terms.push(SearchTerm {
+                    exact: false,
+                    words: rest_words,
+                });
+            }
+            break;
         }
         let mut end = i;
         while end < len && !is_js_whitespace(chars[end]) {

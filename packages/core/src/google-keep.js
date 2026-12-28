@@ -255,7 +255,10 @@ export function parseGoogleKeep(source) {
           skippedAttachments += 1;
           continue;
         }
-        if (!normalized.hasAttachment(dir, filePath)) continue;
+        if (!normalized.hasAttachment(dir, filePath)) {
+          skippedAttachments += 1;
+          continue;
+        }
         if (attachments.length < MAX_IMAGES_PER_ITEM) {
           attachments.push({ dir, filePath, mimetype });
         } else {

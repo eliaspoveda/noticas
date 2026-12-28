@@ -41,8 +41,27 @@ final class SharedTask {
 
     // A link ends before punctuation that follows it in a sentence, like "see https://example.org."
     private static String trimLink(String link) {
-        String end = link.replaceAll("[.,;:!?'\"]+$", "");
-        if (end.endsWith(")") && !end.contains("(")) end = end.substring(0, end.length() - 1);
+        String end = link;
+        while (!end.isEmpty()) {
+            String prev = end;
+            end = end.replaceAll("[.,;:!?'\"\\u201D\\u2019\\u2026*_~`]+$", "");
+            int open = 0, close = 0;
+            for (int i = 0; i < end.length(); i++) {
+                char c = end.charAt(i);
+                if (c == '(' || c == '[' || c == '{') open++;
+                else if (c == ')' || c == ']' || c == '}') close++;
+            }
+            while (!end.isEmpty() && close > open) {
+                char c = end.charAt(end.length() - 1);
+                if (c == ')' || c == ']' || c == '}') {
+                    end = end.substring(0, end.length() - 1);
+                    close--;
+                } else {
+                    break;
+                }
+            }
+            if (end.equals(prev)) break;
+        }
         return end;
     }
 
@@ -74,9 +93,17 @@ final class SharedTask {
         Matcher m = LINK.matcher(trimmed);
         while (m.find()) found.add(trimLink(m.group()));
         List<String> links = new ArrayList<>(found);
-        // Drop each link with the separator apps put before it, like "Page title - https://…".
-        String marked = LINK.matcher(trimmed).replaceAll("\u0000");
-        String spaced = marked.replaceAll("[ \\t]*(?:[-–—|:•][ \\t]*)?\u0000[ \\t]*", " ");
+        // Drop each link (keeping trailing punctuation outside the link, and dropping wrapping brackets around it)
+        // along with the separator apps put before it, like "Page title - https://…".
+        StringBuffer markedBuf = new StringBuffer();
+        Matcher rm = LINK.matcher(trimmed);
+        while (rm.find()) {
+            String raw = rm.group();
+            boolean keepCloseParen = raw.substring(trimLink(raw).length()).contains(")");
+            rm.appendReplacement(markedBuf, Matcher.quoteReplacement(keepCloseParen ? "\u0000)" : "\u0000"));
+        }
+        rm.appendTail(markedBuf);
+        String spaced = markedBuf.toString().replaceAll("[ \\t]*\\(\\s*\u0000\\s*\\)[ \\t]*|[ \\t]*(?:[-–—|:•][ \\t]*)?\u0000[ \\t]*", " ");
         StringBuilder lines = new StringBuilder();
         for (String line : spaced.split("\\r?\\n", -1)) {
             if (lines.length() > 0) lines.append('\n');

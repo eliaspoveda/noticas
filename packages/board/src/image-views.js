@@ -913,6 +913,8 @@ export function attachImageField({ field, scope, addButton: given = null, librar
   scope.addEventListener('paste', event => {
     const files = imageFiles(event.clipboardData);
     if (!files.length) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable=""], [contenteditable="true"]')
+        && event.clipboardData?.getData('text/plain')) return;
     event.preventDefault();
     void add(files);
   }, { signal });

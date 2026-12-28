@@ -100,14 +100,18 @@ export function editImage({ url, returnTo = null }) {
       /** @type {CanvasRenderingContext2D} */ (copy.getContext('2d')).drawImage(canvas, 0, 0);
       return copy;
     };
+    let historyEvicted = false;
     const remember = () => {
       history.push(snapshot());
-      if (history.length > UNDO_STEPS) history.shift();
+      if (history.length > UNDO_STEPS) {
+        history.shift();
+        historyEvicted = true;
+      }
       changed();
     };
     function changed() {
       undoButton.disabled = !history.length;
-      saveButton.disabled = !history.length;
+      saveButton.disabled = !history.length && !historyEvicted;
     }
     function replaceWith(/** @type {HTMLCanvasElement} */ source) {
       canvas.width = source.width;

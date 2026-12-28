@@ -35,7 +35,7 @@ function toggleLines(field) {
   const next = lines.map(line => {
     if (remove) return line.replace(/^(\s*)• /, '$1');
     if (!line.trim() && lines.length > 1) return line;
-    return line.replace(/^(\s*)(?:[-*] )?/, `$1${BULLET}`);
+    return line.replace(/^(\s*)(?:[-*•] )?/, `$1${BULLET}`);
   }).join('\n');
   // One line keeps the caret at its end; several stay selected, to toggle back.
   replace(field, start, end, next);

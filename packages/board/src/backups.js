@@ -1,6 +1,6 @@
 import {
   GoogleKeepFileError, GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isZip,
-  parseGoogleKeep, parseGoogleTasks, parseBackup, readBackupFile, readGoogleKeepFile, readGoogleTasksFile, serializeBackup, workspaceImages,
+  localDate, parseGoogleKeep, parseGoogleTasks, parseBackup, readBackupFile, readGoogleKeepFile, readGoogleTasksFile, serializeBackup, workspaceImages,
 } from './core.js';
 import { describeRepeat } from './reminder-format.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -48,7 +48,7 @@ export function createBackups({
   // `name` is what the file is called before its date; a backup by default.
   function download(backup, suffix = '', onSaved, saved = t.backupDownloaded, name = 'noticas-backup') {
     const zip = typeof backup !== 'string';
-    const date = new Date().toISOString().slice(0, 10);
+    const date = localDate();
     const filename = `${name}-${date}${suffix ? '-' + suffix : ''}.${zip ? 'zip' : 'json'}`;
     if (exportToFiles?.(backup, filename, () => { onSaved?.(); confirm?.(saved); })) return;
     const url = URL.createObjectURL(new Blob([backup], { type: zip ? 'application/zip' : 'application/json' }));

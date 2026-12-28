@@ -75,11 +75,29 @@ fn prompt_tty(label: &str, hidden: bool) -> Result<String, String> {
                     continue;
                 }
                 if b >= b' ' {
-                    let c = b as char;
-                    chars.push(c);
-                    if !hidden {
-                        let _ = write!(stderr, "{c}");
-                        let _ = stderr.flush();
+                    let seq_len = if b < 0x80 {
+                        1
+                    } else if (0xC0..=0xDF).contains(&b) {
+                        2
+                    } else if (0xE0..=0xEF).contains(&b) {
+                        3
+                    } else if (0xF0..=0xF7).contains(&b) {
+                        4
+                    } else {
+                        continue;
+                    };
+                    if seq_len > 1 && stdin.read_exact(&mut buf[1..seq_len]).is_err() {
+                        let _ = writeln!(stderr);
+                        break Err("Cancelled.".to_string());
+                    }
+                    if let Ok(s) = std::str::from_utf8(&buf[..seq_len]) {
+                        for c in s.chars() {
+                            chars.push(c);
+                            if !hidden {
+                                let _ = write!(stderr, "{c}");
+                                let _ = stderr.flush();
+                            }
+                        }
                     }
                 }
             }
@@ -121,6 +139,18 @@ fn shared_lists_state(shared_on: bool, count: usize) -> String {
         };
         format!("Off: commands and AI agents don’t show or change {what}{kept}. To let them, run `noticas scope shared on` at a terminal. That question keeps out an AI app that has only the Noticas tools; one that can run commands or change files as you on this computer can turn it on without you.")
     }
+}
+
+fn local_ymd(now_ms: i64) -> (i32, u32, u32) {
+    let secs = now_ms.div_euclid(1000) as libc::time_t;
+    // SAFETY: localtime_r initializes `tm` from `secs`.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ptr = unsafe { libc::localtime_r(&secs, &mut tm) };
+    if ptr.is_null() {
+        let (y, m, d, _, _, _) = epoch_ms_to_ymd_hm(now_ms);
+        return (y, m, d);
+    }
+    (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
 }
 
 fn is_read_only_command(argv: &[String]) -> bool {
@@ -412,7 +442,10 @@ fn run(argv: &[String]) -> Result<(), String> {
         "backup" => {
             let rest = &argv[1..];
             let restoring = rest.first().map(|s| s.as_str()) == Some("restore");
-            if (restoring && rest.len() != 2) || (!restoring && rest.len() > 1) {
+            if (restoring && rest.len() != 2)
+                || (!restoring && rest.len() > 1)
+                || rest.iter().any(|arg| arg.starts_with('-'))
+            {
                 return Err("Usage: noticas backup [<file>] | noticas backup restore <file>".to_string());
             }
             let _lock = FolderLock::acquire(&folder, 60_000)?;
@@ -506,7 +539,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                 let out_path = if let Some(p) = rest.first() {
                     PathBuf::from(p)
                 } else {
-                    let (y, m, d, _, _, _) = epoch_ms_to_ymd_hm(now);
+                    let (y, m, d) = local_ymd(now);
                     let ext = if backup.zip { "zip" } else { "json" };
                     std::env::current_dir()
                         .unwrap_or_else(|_| PathBuf::from("."))

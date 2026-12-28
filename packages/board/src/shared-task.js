@@ -6,8 +6,13 @@ const DETAILS_LIMIT = 10000;
 
 // A link ends before punctuation that follows it in a sentence, like "see https://example.org."
 function trimLink(link) {
-  let end = link.replace(/[.,;:!?'"]+$/, '');
-  if (end.endsWith(')') && !end.includes('(')) end = end.slice(0, -1);
+  let end = link;
+  for (;;) {
+    const prev = end;
+    end = end.replace(/[.,;:!?'"”’…*_~`]+$/, '');
+    while (/[)\]}]$/.test(end) && (end.match(/[)\]}]/g)?.length || 0) > (end.match(/[([{]/g)?.length || 0)) end = end.slice(0, -1);
+    if (end === prev) break;
+  }
   return end;
 }
 
@@ -26,9 +31,10 @@ function linkTitle(link) {
 export function sharedTask(text) {
   const trimmed = text.trim();
   const links = [...new Set((trimmed.match(LINK) ?? []).map(trimLink))];
-  // Drop each link with the separator apps put before it, like "Page title - https://…".
-  const words = trimmed.replace(LINK, '\0')
-    .replace(/[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
+  // Drop each link (keeping any trailing punctuation outside the link, and dropping wrapping brackets around it)
+  // along with the separator apps put before it, like "Page title - https://…".
+  const words = trimmed.replace(LINK, match => (match.slice(trimLink(match).length).includes(')') ? '\0)' : '\0'))
+    .replace(/[ \t]*\(\s*\0\s*\)[ \t]*|[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
     .split(/\r?\n/).map(line => line.trim()).join('\n').trim();
   if (!words) {
     // A lone link goes on the details line, as any link does, and names the task by its site and path, so the task

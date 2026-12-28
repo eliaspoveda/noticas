@@ -36,7 +36,13 @@ import java.util.regex.Pattern;
 final class Links {
     private Links() {}
 
-    private static final Pattern PATTERN = Pattern.compile("(?:https?://|www\\.)[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PATTERN = Pattern.compile("(?:https?://|www\\.)[^\\s<>\"]+", Pattern.CASE_INSENSITIVE);
+
+    private static boolean isTrailingPunct(char c) {
+        return c == '.' || c == ',' || c == '!' || c == '?' || c == ':' || c == ';'
+                || c == '\'' || c == '"' || c == '\u201D' || c == '\u2019' || c == '\u2026'
+                || c == '*' || c == '_' || c == '~' || c == '`';
+    }
 
     static final class Found {
         final int start;
@@ -61,29 +67,26 @@ final class Links {
             String raw = m.group();
             int end = raw.length();
             while (end > 0) {
-                char c = raw.charAt(end - 1);
-                if (c == '.' || c == ',' || c == '!' || c == '?' || c == ':' || c == ';') {
-                    end--;
-                } else {
-                    break;
+                int prev = end;
+                while (end > 0 && isTrailingPunct(raw.charAt(end - 1))) end--;
+                // A closing bracket belongs to the address only when the address opened one.
+                int openCount = 0;
+                int closeCount = 0;
+                for (int i = 0; i < end; i++) {
+                    char c = raw.charAt(i);
+                    if (c == '(' || c == '[' || c == '{') openCount++;
+                    else if (c == ')' || c == ']' || c == '}') closeCount++;
                 }
-            }
-            // A closing bracket belongs to the address only when the address opened one.
-            int openCount = 0;
-            int closeCount = 0;
-            for (int i = 0; i < end; i++) {
-                char c = raw.charAt(i);
-                if (c == '(' || c == '[' || c == '{') openCount++;
-                else if (c == ')' || c == ']' || c == '}') closeCount++;
-            }
-            while (end > 0 && closeCount > openCount) {
-                char c = raw.charAt(end - 1);
-                if (c == ')' || c == ']' || c == '}') {
-                    end--;
-                    closeCount--;
-                } else {
-                    break;
+                while (end > 0 && closeCount > openCount) {
+                    char c = raw.charAt(end - 1);
+                    if (c == ')' || c == ']' || c == '}') {
+                        end--;
+                        closeCount--;
+                    } else {
+                        break;
+                    }
                 }
+                if (end == prev) break;
             }
             if (end <= 0) continue;
             String url = end == raw.length() ? raw : raw.substring(0, end);

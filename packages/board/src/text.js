@@ -894,11 +894,17 @@ function websiteAddress(url) {
 // The website addresses in a text: only explicit HTTP(S) and www ones, never HTML or executable protocols. Each is
 // where it starts, how long it is as written, and the address it opens, or null when it isn't one after all.
 function* findLinks(value) {
-  const pattern = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+  const pattern = /(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+  const trailing = /[.,!?:;'"”’…*_~`]+$/;
   for (const match of value.matchAll(pattern)) {
-    let url = match[0].replace(/[.,!?:;]+$/, '');
-    while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[([{]/g)?.length || 0)) url = url.slice(0, -1);
-    yield { index: match.index, url, parsed: websiteAddress(url) };
+    let url = match[0];
+    for (;;) {
+      const prev = url;
+      url = url.replace(trailing, '');
+      while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[([{]/g)?.length || 0)) url = url.slice(0, -1);
+      if (url === prev) break;
+    }
+    if (url) yield { index: match.index, url, parsed: websiteAddress(url) };
   }
 }
 

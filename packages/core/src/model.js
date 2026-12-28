@@ -73,11 +73,20 @@ function isAscii(text) {
   return true;
 }
 
+const FOLD_SPECIAL = {
+  '\u2019': "'", '\u2018': "'", '\u02BC': "'",
+  '\u0142': 'l', '\u0141': 'L',
+  '\u00F8': 'o', '\u00D8': 'O',
+  '\u0111': 'd', '\u0110': 'D',
+  '\u00DF': 'ss', '\u1E9E': 'ss',
+};
+
 function foldAccents(text) {
   if (isAscii(text)) return text;
   let out = '';
   for (const ch of text.normalize('NFD')) {
-    if (!isCombiningDiacritic(ch.charCodeAt(0))) out += ch;
+    if (isCombiningDiacritic(ch.charCodeAt(0))) continue;
+    out += Object.hasOwn(FOLD_SPECIAL, ch) ? FOLD_SPECIAL[ch] : ch;
   }
   return out;
 }
@@ -164,6 +173,9 @@ function parseSearchTerms(foldedQuery) {
         i = close + 1;
         continue;
       }
+      const rest = foldedQuery.slice(i + 1).split(/\s+/u).filter(Boolean);
+      if (rest.length) terms.push({ exact: false, words: rest });
+      break;
     }
     let end = i;
     while (end < len && !/\s/u.test(foldedQuery[end])) end++;

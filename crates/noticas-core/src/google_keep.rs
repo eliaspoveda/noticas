@@ -431,6 +431,7 @@ pub fn parse_google_keep_bytes(bytes: &[u8]) -> CoreResult<ParsedGoogleKeep> {
                     continue;
                 }
                 let Some(zip_entry_name) = find_attachment(&entry.dir, file_path) else {
+                    skipped_attachments += 1;
                     continue;
                 };
                 if attachment_entries.len() < MAX_IMAGES_PER_ITEM {

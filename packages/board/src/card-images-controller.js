@@ -221,7 +221,9 @@ function openCardImage(card, imageId, event) {
 // The task and note editors take their own pastes.
 document.addEventListener('paste', event => {
   const files = imageFiles(event.clipboardData);
-  const card = files.length && event.target instanceof Element ? event.target.closest('#app :is([data-task],.task-draft>.task)') : null;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, [contenteditable=""], [contenteditable="true"]') && event.clipboardData?.getData('text/plain')) return;
+  const card = files.length && target ? target.closest('#app :is([data-task],.task-draft>.task)') : null;
   if (!card) return;
   const draft = card.closest('.task-draft');
   event.preventDefault();

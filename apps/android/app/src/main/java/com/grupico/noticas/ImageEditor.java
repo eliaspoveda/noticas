@@ -308,9 +308,11 @@ final class ImageEditor {
             cornerDot.setColor(Color.WHITE);
         }
 
+        private boolean historyEvicted;
+
         boolean canUndo() { return !history.isEmpty(); }
 
-        boolean changed() { return canUndo() || isCropped(); }
+        boolean changed() { return canUndo() || historyEvicted || isCropped(); }
 
         boolean isCropped() {
             return crop.left > 0.001f || crop.top > 0.001f || crop.right < 0.999f || crop.bottom < 0.999f;
@@ -321,7 +323,10 @@ final class ImageEditor {
             Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, true);
             if (copy == null) return;
             history.push(copy);
-            while (history.size() > UNDO_STEPS) history.removeLast().recycle();
+            while (history.size() > UNDO_STEPS) {
+                history.removeLast().recycle();
+                historyEvicted = true;
+            }
         }
 
         private void replace(Bitmap next) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#7AA2F7</color>
+    <color name="brand">#2546E8</color>
     <color name="workspace_background">#F2F3F6</color>
     <style name="Theme.Noticas" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/workspace_background</item>

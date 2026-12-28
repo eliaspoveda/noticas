@@ -105,8 +105,8 @@
 }
 .landing-layout { display:grid; gap:var(--space-14); align-items:center; width:var(--landing-width); margin:auto; isolation:isolate }
 .landing-copy { display:grid; gap:var(--space-8); container-type:inline-size }
-.signin-brand { display:flex; align-items:center; gap:var(--space-2-5); margin:0; font-size:var(--text-3xl); line-height:1.1; letter-spacing:0; font-weight:600 }
-.signin-brand img { flex:none; width:36px; height:36px }
+.signin-brand { display:flex; align-items:center; gap:var(--space-2-5); margin:0; font-family:var(--font-sans); font-size:var(--text-3xl); line-height:1.1; letter-spacing:-0.012em; font-weight:600 }
+.signin-brand img { flex:none; width:36px; height:36px; border-radius:var(--radius-brand) }
 /* On phones the brand steps back, so the headline and the two buttons lead. */
 @media (width <= 600px) {
   .signin-brand { gap:var(--space-2); font-size:var(--text-xl) }
@@ -156,8 +156,8 @@
   padding-block-start:env(safe-area-inset-top)
 }
 .android-landing-brand { display:flex; flex:1 0 auto; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-3); text-align:center }
-.android-landing-brand img { width:72px; height:72px; margin-block-end:var(--space-2) }
-.android-landing-brand h1 { margin:0; font-size:36px; line-height:1.1; letter-spacing:0; font-weight:700 }
+.android-landing-brand img { width:72px; height:72px; margin-block-end:var(--space-2); border-radius:var(--radius-brand) }
+.android-landing-brand h1 { margin:0; font-family:var(--font-sans); font-size:36px; line-height:1.1; letter-spacing:-0.012em; font-weight:600 }
 .android-landing-brand p { margin:0; color:var(--muted); font-size:var(--text-xl); line-height:1.4 }
 .android-landing-brand em { font-style:normal; color:var(--accent-text) }
 .android-landing-actions { display:grid; gap:var(--space-3) }

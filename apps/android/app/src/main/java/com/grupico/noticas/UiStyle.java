@@ -120,8 +120,19 @@ final class UiStyle {
         return loadVariableFont(ctx, R.font.jetbrains_mono, "monospace", Typeface.MONOSPACE);
     }
 
+    private static volatile Typeface cachedBrandWordmark;
+
     static Typeface loadSansFont(Context ctx) {
         return loadVariableFont(ctx, R.font.inter, "sans-serif", Typeface.SANS_SERIF);
+    }
+
+    /** Inter SemiBold (600) for the "Noticas" wordmark beside the logo, regardless of board font override. */
+    static Typeface loadBrandWordmarkFont(Context ctx) {
+        Typeface cached = cachedBrandWordmark;
+        if (cached != null) return cached;
+        Typeface loaded = Typeface.create(loadSansFont(ctx), 600, false);
+        cachedBrandWordmark = loaded;
+        return loaded;
     }
 
     private UiStyle() {}

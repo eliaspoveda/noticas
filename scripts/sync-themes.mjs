@@ -25,6 +25,7 @@ const jsKey = id => (/^[a-z]+$/.test(id) ? id : `'${id}'`);
 // shows more in some themes than others, so most set their own; theme-contrast.test.mjs has the least that shows.
 const highlightStrength = theme => theme.strengths?.highlight ?? (theme.mode === 'dark' ? 7 : 10);
 const px = n => (n === 0 ? '0px' : `${n}px`);
+const brandRadius = control => (control <= 0 ? '0%' : control <= 6 ? '13.333%' : '21.667%');
 
 const SURFACE_CSS_MAP = [
   ['radiusControl', '--theme-radius-control', px],
@@ -87,6 +88,7 @@ function renderCssThemes() {
     for (const [key, cssVar, format] of SURFACE_CSS_MAP) {
       if (sf[key] !== undefined) surfaceExtras.push(`${cssVar}:${format(sf[key])}`);
     }
+    if (sf.radiusControl) surfaceExtras.push(`--theme-radius-brand:${brandRadius(sf.radiusControl)}`);
     if (sf.chosenEdge === false) {
       surfaceExtras.push('--theme-chosen-line:transparent', '--theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent)');
     }
@@ -111,7 +113,7 @@ function renderCssThemes() {
 function renderCssCorners() {
   return Object.entries(corners).map(([name, r]) => [
     `:root[data-corners="${name}"],:root[data-corners="${name}"] [data-palette] {`,
-    `  --radius-control:${px(r.radiusControl)}; --radius-card:${px(r.radiusCard)}; --radius-panel:${px(r.radiusPanel)}; --radius-chip:${px(r.radiusChip)}; --radius-check:${px(r.radiusCheck)}`,
+    `  --radius-control:${px(r.radiusControl)}; --radius-card:${px(r.radiusCard)}; --radius-panel:${px(r.radiusPanel)}; --radius-chip:${px(r.radiusChip)}; --radius-check:${px(r.radiusCheck)}; --radius-brand:${brandRadius(r.radiusControl)}`,
     '}',
   ].join('\n')).join('\n');
 }

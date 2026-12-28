@@ -137,14 +137,15 @@ final class AuthViews {
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER);
 
-        View mark = NoticasIcons.brandMarkView(ctx, 72);
+        View mark = NoticasIcons.brandMarkView(ctx, 72, palette);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 72), UiStyle.dp(ctx, 72));
         mlp.bottomMargin = UiStyle.dp(ctx, 20);
         hero.addView(mark, mlp);
 
         TextView title = new TextView(ctx);
         title.setText("Noticas");
-        title.setTypeface(fonts.bold);
+        title.setTypeface(UiStyle.loadBrandWordmarkFont(ctx));
+        title.setLetterSpacing(-0.012f);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
         title.setTextColor(palette.foreground);
         title.setGravity(Gravity.CENTER);
@@ -351,13 +352,14 @@ final class AuthViews {
             home.setGravity(Gravity.CENTER_VERTICAL);
             home.setPadding(dp(8), 0, dp(8), 0);
             home.setContentDescription("Noticas home");
-            View mark = NoticasIcons.brandMarkView(ctx, 24);
+            View mark = NoticasIcons.brandMarkView(ctx, 24, p);
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(24), dp(24));
             mlp.rightMargin = dp(8);
             home.addView(mark, mlp);
             TextView brand = new TextView(ctx);
             brand.setText("Noticas");
-            brand.setTypeface(fonts.semiBold);
+            brand.setTypeface(UiStyle.loadBrandWordmarkFont(ctx));
+            brand.setLetterSpacing(-0.012f);
             brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             brand.setTextColor(p.foreground);
             brand.setIncludeFontPadding(false);

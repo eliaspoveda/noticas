@@ -492,21 +492,21 @@ public final class NoticasIcons {
         }
     }
 
-    /** Noticas sharp square brand mark (`packages/board/favicon.svg`): #7AA2F7 square + #1A1B26 checkmark. */
-    static View brandMarkView(Context ctx, int sizeDp) {
+    /** Noticas brand mark (`packages/board/favicon.svg`): #2546E8 tile + white mark, clipped to the active corner style. */
+    static View brandMarkView(Context ctx, int sizeDp, ThemePalette palette) {
+        final float cornerRatio = palette == null || palette.surfaceStyle.radiusControlDp <= 0f ? 0f
+                : palette.surfaceStyle.radiusControlDp <= 6f ? (3.2f / 24f) : (5.2f / 24f);
         return new View(ctx) {
             private final float density = ctx.getResources().getDisplayMetrics().density;
-            private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Path check = new Path();
+            private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path mark = new Path();
 
             {
-                fill.setStyle(Paint.Style.FILL);
-                fill.setColor(0xFF7AA2F7);
-                stroke.setStyle(Paint.Style.STROKE);
-                stroke.setColor(0xFF1A1B26);
-                stroke.setStrokeCap(Paint.Cap.SQUARE);
-                stroke.setStrokeJoin(Paint.Join.MITER);
+                bg.setStyle(Paint.Style.FILL);
+                bg.setColor(0xFF2546E8);
+                fg.setStyle(Paint.Style.FILL);
+                fg.setColor(0xFFFFFFFF);
             }
 
             @Override
@@ -518,14 +518,24 @@ public final class NoticasIcons {
             @Override
             protected void onDraw(Canvas canvas) {
                 int size = Math.min(getWidth(), getHeight());
-                float scale = size / 24f;
-                canvas.drawRect(0, 0, size, size, fill);
-                stroke.setStrokeWidth(3f * scale);
-                check.reset();
-                check.moveTo(6.4f * scale, 12.4f * scale);
-                check.lineTo(10.1f * scale, 16.1f * scale);
-                check.lineTo(17.6f * scale, 7.9f * scale);
-                canvas.drawPath(check, stroke);
+                float s = size / 24f;
+                float r = size * cornerRatio;
+                canvas.drawRoundRect(0f, 0f, size, size, r, r, bg);
+                mark.reset();
+                mark.moveTo(4.5f * s, 4.5f * s);
+                mark.lineTo(13.5f * s, 4.5f * s);
+                mark.lineTo(13.5f * s, 16.5f * s);
+                mark.lineTo(16.5f * s, 16.5f * s);
+                mark.lineTo(16.5f * s, 4.5f * s);
+                mark.lineTo(19.5f * s, 4.5f * s);
+                mark.lineTo(19.5f * s, 19.5f * s);
+                mark.lineTo(10.5f * s, 19.5f * s);
+                mark.lineTo(10.5f * s, 7.5f * s);
+                mark.lineTo(7.5f * s, 7.5f * s);
+                mark.lineTo(7.5f * s, 19.5f * s);
+                mark.lineTo(4.5f * s, 19.5f * s);
+                mark.close();
+                canvas.drawPath(mark, fg);
             }
         };
     }

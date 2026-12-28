@@ -225,7 +225,7 @@
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
   --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial; --theme-yellow-text:initial;
   --theme-radius-control:initial; --theme-radius-card:initial; --theme-radius-panel:initial;
-  --theme-radius-chip:initial; --theme-radius-check:initial;
+  --theme-radius-chip:initial; --theme-radius-check:initial; --theme-radius-brand:initial;
   --theme-font:initial; --theme-font-scale:initial;
   --theme-paper-fill:initial; --theme-surface-fill:initial; --theme-panel-fill:initial;
   --theme-chrome-fill:initial; --theme-primary-bg:initial;
@@ -276,6 +276,7 @@
   --radius-panel:var(--theme-radius-panel,0px);
   --radius-chip:var(--theme-radius-chip,0px);
   --radius-check:var(--theme-radius-check,0px);
+  --radius-brand:var(--theme-radius-brand,0%);
   --font:var(--theme-font,var(--font-mono));
   --font-scale:var(--theme-font-scale,0px);
   --paper-fill:var(--theme-paper-fill,var(--paper));
@@ -323,13 +324,13 @@
 /* User overrides for window/surface corners. Without data-corners, each theme sets its own via --theme-radius-*. */
 /* @generated:corners:start */
 :root[data-corners="sharp"],:root[data-corners="sharp"] [data-palette] {
-  --radius-control:0px; --radius-card:0px; --radius-panel:0px; --radius-chip:0px; --radius-check:0px
+  --radius-control:0px; --radius-card:0px; --radius-panel:0px; --radius-chip:0px; --radius-check:0px; --radius-brand:0%
 }
 :root[data-corners="rounded"],:root[data-corners="rounded"] [data-palette] {
-  --radius-control:6px; --radius-card:6px; --radius-panel:6px; --radius-chip:4px; --radius-check:4px
+  --radius-control:6px; --radius-card:6px; --radius-panel:6px; --radius-chip:4px; --radius-check:4px; --radius-brand:13.333%
 }
 :root[data-corners="rounder"],:root[data-corners="rounder"] [data-palette] {
-  --radius-control:12px; --radius-card:12px; --radius-panel:16px; --radius-chip:6px; --radius-check:4px
+  --radius-control:12px; --radius-card:12px; --radius-panel:16px; --radius-chip:6px; --radius-check:4px; --radius-brand:21.667%
 }
 /* @generated:corners:end */
 /* User overrides for typography. Without data-font, each theme sets its own via --theme-font*. */
@@ -354,7 +355,7 @@
   --theme-foreground:light-dark(#12151e,#e8eaf0);
   --theme-accent:light-dark(#2546e8,#8ea4ff);
   --theme-accent-text:light-dark(#2546e8,#8ea4ff);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px;
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-radius-brand:21.667%;
   --theme-scroll-shadow-color:light-dark(rgb(0 0 0 / 14%),rgb(0 0 0 / 50%));
   --theme-font:var(--font-sans); --theme-font-scale:1px
 }
@@ -365,7 +366,7 @@
   --theme-foreground:#12151e;
   --theme-red:#b8232f; --theme-yellow:#f6c851; --theme-green:#17704a;
   --theme-red-text:#b1202c; --theme-green-text:#156844; --theme-quiet-strength:53%; --theme-open-category-strength:7%;
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="catppuccin-latte"] {
   --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
@@ -408,7 +409,7 @@
   --theme-foreground:#5b2c4a;
   --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
   --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="violet-light"] {
   --theme-accent:#6d4aff; --theme-selection:#e2dbff; --theme-muted:#c5c9f8;
@@ -420,7 +421,7 @@
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
   --theme-sidebar-background:#221e3e; --theme-sidebar-foreground:#ffffff; --theme-sidebar-text:#bdbcc5; --theme-sidebar-selection:#413e59;
   --theme-sidebar-line:#1b1340; --theme-sidebar-accent-text:#ad9aff; --theme-sidebar-red:#f5385a; --theme-sidebar-highlight:color-mix(in srgb,#ffffff 8%,transparent);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #dee1fb,0 8px 24px rgb(0 0 0 / 16%); --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #dee1fb,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="noticas-dark"] {
   --theme-accent:#8ea4ff; --theme-selection:#232b4d; --theme-muted:#2a2e39;
@@ -428,7 +429,7 @@
   --theme-foreground:#e8eaf0;
   --theme-red:#ff8d8a; --theme-yellow:#edc264; --theme-green:#74d3a0;
   --theme-primary-ink:#0d0f14; --theme-detail-strength:68%; --theme-quiet-strength:44%; --theme-highlight-strength:8%;
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="violet-dark"] {
   --theme-accent:#8a6eff; --theme-selection:#343140; --theme-muted:#4a4658;
@@ -438,7 +439,7 @@
   --theme-accent-text:#a18bff; --theme-red-text:#f8748c; --theme-green-text:#4bb99d; --theme-quiet-strength:40%; --theme-highlight-strength:7%;
   --theme-primary-fill:#6d4aff; --theme-primary-ink:#ffffff; --theme-primary-pressed:#6243e6;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
@@ -558,7 +559,7 @@
   --theme-foreground:#cacccc;
   --theme-red:#565d60; --theme-yellow:#d9dbdc; --theme-green:#9fa5a9;
   --theme-accent-text:#899194; --theme-red-text:#e46772; --theme-quiet-strength:43%; --theme-highlight-strength:9%;
-  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px; --theme-radius-brand:13.333%
 }
 [data-palette="starship"] {
   --theme-accent:#ff9f0a; --theme-selection:#3a3a3c; --theme-muted:#8e8e93;

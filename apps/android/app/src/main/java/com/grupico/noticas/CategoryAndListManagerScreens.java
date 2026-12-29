@@ -377,7 +377,7 @@ final class CategoryAndListManagerScreens {
                     draggedId = items.get(from).optString("id");
                     draggedFrom = from;
                 }
-                Collections.swap(items, from, to);
+                items.add(to, items.remove(from));
                 adapter.notifyItemMoved(from, to);
                 draggedTo = to;
                 return true;

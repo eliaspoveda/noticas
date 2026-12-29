@@ -286,8 +286,12 @@ public final class MainActivity extends Activity
         UiStyle.exactText(getWindow().getDecorView());
         rootContainer.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> applyTypingState());
 
-        pendingIntent = getIntent();
-        intentWhileAway = true;
+        boolean fromHistory = getIntent() != null
+                && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (savedInstanceState == null && !fromHistory) {
+            pendingIntent = getIntent();
+            intentWhileAway = true;
+        }
         loadLocalAndRender(true);
     }
 
@@ -1497,7 +1501,8 @@ public final class MainActivity extends Activity
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
         long nowMs = System.currentTimeMillis();
-        int archivedCount = ArchivedCategories.totalCount(cats);
+        JSONArray allCats = board != null ? board.optJSONArray("categories") : cats;
+        int archivedCount = ArchivedCategories.totalCount(allCats != null ? allCats : cats);
         StringBuilder sig = new StringBuilder();
         boolean sharedCat = currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty();
         sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName)
@@ -2379,7 +2384,7 @@ public final class MainActivity extends Activity
     private long pagedAt = -1;
 
     private String visibleListId() {
-        JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+        JSONArray lists = currentCategory != null ? ArchivedCategories.shownLists(currentCategory, openArchivedListId) : null;
         JSONObject l = lists != null ? lists.optJSONObject(currentListIndex) : null;
         return l != null ? l.optString("id") : null;
     }
@@ -2424,7 +2429,7 @@ public final class MainActivity extends Activity
                 if (x < at[0] + margin) dir = -1;
                 else if (x > at[0] + boardRecycler.getWidth() - margin) dir = 1;
             }
-            JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+            JSONArray lists = currentCategory != null ? ArchivedCategories.shownLists(currentCategory, openArchivedListId) : null;
             int next = currentListIndex + dir;
             if (dir == 0) {
                 edgeArmed = true;
@@ -2467,7 +2472,7 @@ public final class MainActivity extends Activity
 
     private void showListForCarry(String listId) {
         if (!startCarry()) return;
-        JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+        JSONArray lists = currentCategory != null ? ArchivedCategories.shownLists(currentCategory, openArchivedListId) : null;
         int index = lists != null ? indexOfListOrMinus(lists, listId) : -1;
         if (index < 0) return;
         if (hapticsEnabled) boardRecycler.performHapticFeedback(UiStyle.haptic("step"));
@@ -2895,12 +2900,31 @@ public final class MainActivity extends Activity
      * Opens the new item filled in with what was shared, in the list it was shared to, the last list a share was saved
      * to, the list on screen, or the first category with a list; the person can pick another list in the sheet.
      */
+    private boolean isActiveShareTarget(String listId) {
+        if (listId == null || board == null) return false;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return false;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c == null || ArchivedCategories.isArchived(c)) continue;
+            JSONArray lists = c.optJSONArray("lists");
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) {
+                    return !ArchivedCategories.isArchivedList(l);
+                }
+            }
+        }
+        return false;
+    }
+
     private void showSharedItem(String text, String pickedListId, List<ImageShrinker.Shrunk> images, boolean returnAfter) {
         if (board == null) return;
-        String listId = pickedListId != null && findListObj(pickedListId) != null ? pickedListId : null;
+        String listId = pickedListId != null && isActiveShareTarget(pickedListId) ? pickedListId : null;
         if (listId == null) {
             for (String id : SharedTask.recentLists(this)) {
-                if (findListObj(id) != null) { listId = id; break; }
+                if (isActiveShareTarget(id)) { listId = id; break; }
             }
         }
         if (listId == null) listId = listOnScreen();
@@ -2941,19 +2965,21 @@ public final class MainActivity extends Activity
         JSONArray cats = board.optJSONArray("categories");
         if (cats == null) return null;
         String sel = board.optString("selectedId");
-        JSONObject firstWithLists = null;
+        JSONObject firstActiveList = null;
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
-            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
-            if (lists == null || lists.length() == 0) continue;
-            if (firstWithLists == null) firstWithLists = c;
+            if (c == null) continue;
+            JSONArray shown = ArchivedCategories.shownLists(c, openArchivedListId);
+            if (shown.length() == 0) continue;
+            if (firstActiveList == null && !ArchivedCategories.isArchived(c)) {
+                firstActiveList = shown.optJSONObject(0);
+            }
             if (sel.equals(c.optString("id"))) {
-                JSONObject l = lists.optJSONObject(Math.max(0, Math.min(currentListIndex, lists.length() - 1)));
+                JSONObject l = shown.optJSONObject(Math.max(0, Math.min(currentListIndex, shown.length() - 1)));
                 return l != null ? l.optString("id") : null;
             }
         }
-        JSONObject l = firstWithLists != null ? firstWithLists.optJSONArray("lists").optJSONObject(0) : null;
-        return l != null ? l.optString("id") : null;
+        return firstActiveList != null ? firstActiveList.optString("id") : null;
     }
 
     private String categoryIdOfList(String listId) {
@@ -3891,6 +3917,12 @@ public final class MainActivity extends Activity
                     JSONObject list = findListObj(id);
                     if (list == null) return null;
                     String name = list.optString("name");
+                    if (ArchivedCategories.isArchivedList(list)) {
+                        List<JSONObject> restore = new ArrayList<>();
+                        restore.add(new JSONObject().put("type", "undo").put("id", id));
+                        restore.add(new JSONObject().put("type", "list.archive").put("id", id));
+                        return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoWithAll(restore));
+                    }
                     return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
                 }
                 case "list.move": {
@@ -3923,7 +3955,22 @@ public final class MainActivity extends Activity
                     JSONObject cat = findCategoryObj(id);
                     if (cat == null) return null;
                     String name = cat.optString("name");
-                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                    List<JSONObject> restore = new ArrayList<>();
+                    restore.add(new JSONObject().put("type", "undo").put("id", id));
+                    JSONArray catLists = cat.optJSONArray("lists");
+                    if (catLists != null) {
+                        for (int i = 0; i < catLists.length(); i++) {
+                            JSONObject l = catLists.optJSONObject(i);
+                            if (l != null && ArchivedCategories.isArchivedList(l)) {
+                                restore.add(new JSONObject().put("type", "list.archive").put("id", l.optString("id")));
+                            }
+                        }
+                    }
+                    if (ArchivedCategories.isArchived(cat)) {
+                        restore.add(new JSONObject().put("type", "category.archive").put("id", id));
+                    }
+                    return () -> toasts.showUndo("“" + name + "” deleted.",
+                            restore.size() == 1 ? () -> undoDelete(id) : () -> undoWithAll(restore));
                 }
                 case "category.archive": {
                     // Undo unarchives it, and opens it again if it was the open one.
@@ -3932,6 +3979,15 @@ public final class MainActivity extends Activity
                     String message = ArchivedCategories.archivedMessage(cat.optString("name"), ArchivedCategories.reminders(cat));
                     List<JSONObject> restore = new ArrayList<>();
                     restore.add(new JSONObject().put("type", "category.unarchive").put("id", id));
+                    JSONArray catLists = cat.optJSONArray("lists");
+                    if (catLists != null) {
+                        for (int i = 0; i < catLists.length(); i++) {
+                            JSONObject l = catLists.optJSONObject(i);
+                            if (l != null && ArchivedCategories.isArchivedList(l)) {
+                                restore.add(new JSONObject().put("type", "list.archive").put("id", l.optString("id")));
+                            }
+                        }
+                    }
                     if (board != null && id.equals(board.optString("selectedId"))) {
                         restore.add(new JSONObject().put("type", "category.select").put("id", id));
                     }
@@ -4591,14 +4647,27 @@ public final class MainActivity extends Activity
             UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Keep?", body.toString(),
                     "Cancel", "Import", false,
                     () -> ioPool.execute(() -> {
-                        String storedImagesJson = storeGoogleKeepImages(bytes, imageEntries);
-                        applyImport(NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson), importedToast);
+                        int[] skipped = new int[2];
+                        String storedImagesJson = storeGoogleKeepImages(bytes, imageEntries, skipped);
+                        String raw = NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson);
+                        JSONObject parsed = parseCoreJson(raw);
+                        JSONObject imported = parsed != null ? parsed.optJSONObject("imported") : null;
+                        int actualLists = imported != null ? imported.optInt("lists", lists) : lists;
+                        int actualItems = imported != null ? imported.optInt("items", totalItems) : totalItems;
+                        String toast = "Imported " + actualLists + (actualLists == 1 ? " list (" : " lists (")
+                                + actualItems + (actualItems == 1 ? " item)." : " items).");
+                        int dropped = skipped[0] + skipped[1];
+                        if (dropped > 0) {
+                            toast += " " + dropped + (dropped == 1 ? " image" : " images")
+                                    + " couldn’t be imported" + (skipped[1] > 0 ? " (storage full)." : ".");
+                        }
+                        applyImport(raw, toast);
                     }));
         });
     }
 
     /** Extracts, shrinks, and stores image attachments from a Google Keep .zip, returning `{ entryName: ImageRef }` JSON. */
-    private String storeGoogleKeepImages(byte[] zipBytes, JSONArray imageEntries) {
+    private String storeGoogleKeepImages(byte[] zipBytes, JSONArray imageEntries, int[] skippedOut) {
         if (imageEntries == null || imageEntries.length() == 0) return "{}";
         java.util.Set<String> wanted = new java.util.HashSet<>();
         for (int i = 0; i < imageEntries.length(); i++) {
@@ -4617,12 +4686,21 @@ public final class MainActivity extends Activity
             while ((entry = zis.getNextEntry()) != null) {
                 String name = entry.getName();
                 if (!wanted.contains(name)) continue;
-                if (storedCount >= MAX_IMAGE_FILES || usedBytes >= maxBytes) break;
+                if (storedCount >= MAX_IMAGE_FILES || usedBytes >= maxBytes) {
+                    if (skippedOut != null) skippedOut[1]++;
+                    continue;
+                }
                 byte[] raw = readStreamBounded(zis, MAX_KEEP_IMAGE_ENTRY_BYTES);
-                if (raw == null || raw.length == 0) continue;
+                if (raw == null || raw.length == 0) {
+                    if (skippedOut != null) skippedOut[0]++;
+                    continue;
+                }
                 try {
                     ImageShrinker.Shrunk shrunk = ImageShrinker.shrinkBytes(raw);
-                    if (usedBytes + shrunk.jpeg.length > maxBytes) continue;
+                    if (usedBytes + shrunk.jpeg.length > maxBytes) {
+                        if (skippedOut != null) skippedOut[1]++;
+                        continue;
+                    }
                     JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(
                             storageDir, shrunk.jpeg, shrunk.width, shrunk.height));
                     if (res != null && res.optBoolean("ok")) {
@@ -4632,9 +4710,14 @@ public final class MainActivity extends Activity
                             imageRepo.putBytes(ref.optString("id"), shrunk.jpeg);
                             storedCount++;
                             usedBytes += shrunk.jpeg.length;
+                        } else if (skippedOut != null) {
+                            skippedOut[0]++;
                         }
+                    } else if (skippedOut != null) {
+                        skippedOut[0]++;
                     }
                 } catch (IOException | RuntimeException | JSONException ignored) {
+                    if (skippedOut != null) skippedOut[0]++;
                     // Skip unreadable images rather than aborting the Keep import.
                 }
             }

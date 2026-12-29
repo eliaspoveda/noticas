@@ -739,10 +739,15 @@ fn merge_and_save_shared_list(
             }));
         }
         if merged.content.is_none() {
-            let _ = crate::recovery::keep(ctx.dir, &ctx.acc.id, local_list, now);
+            let kept = crate::recovery::keep(ctx.dir, &ctx.acc.id, local_list, now);
+            let tail = if kept {
+                "Your version is in Recovery copies."
+            } else {
+                "This device had no room to save a recovery copy."
+            };
             push_notice(json!({
                 "message": format!(
-                    "Your changes to “{shown_name}” couldn’t be combined with the others’. Your version is in Recovery copies."
+                    "Your changes to “{shown_name}” couldn’t be combined with the others’. {tail}"
                 )
             }));
         }

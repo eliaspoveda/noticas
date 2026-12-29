@@ -40,7 +40,7 @@ final class Links {
 
     private static boolean isTrailingPunct(char c) {
         return c == '.' || c == ',' || c == '!' || c == '?' || c == ':' || c == ';'
-                || c == '\'' || c == '"' || c == '\u201D' || c == '\u2019' || c == '\u2026'
+                || c == '\'' || c == '"' || c == '\u201D' || c == '\u2019' || c == '\u00BB' || c == '\u2026'
                 || c == '*' || c == '_' || c == '~' || c == '`';
     }
 

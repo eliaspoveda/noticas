@@ -863,7 +863,7 @@ final class PopoverMenus {
                 if (from < 0 || to < 0) return false;
                 if (dragFrom == -1) dragFrom = from;
                 dragTo = to;
-                Collections.swap(items, from, to);
+                items.add(to, items.remove(from));
                 adapter.notifyItemMoved(from, to);
                 return true;
             }

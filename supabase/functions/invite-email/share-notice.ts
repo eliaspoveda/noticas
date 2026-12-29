@@ -78,7 +78,7 @@ ${lines.map(line => `    <p>${escapeHTML(line)}</p>`).join('\n')}
  * try again, and `deliver` is never called for it.
  */
 export async function sendShareNotice(store: NoticeStore, { push, deliver }: { push: Push | null, deliver: Deliver },
-  request: NoticeRequest, site: string): Promise<{ sent: false | 'push' | 'email' }> {
+  request: NoticeRequest, site: string, now = Date.now()): Promise<{ sent: false | 'push' | 'email' }> {
   const notice = await store.claim(request);
   if (!notice) return { sent: false };
   let sent: false | 'push' | 'email' = false;
@@ -96,9 +96,10 @@ export async function sendShareNotice(store: NoticeStore, { push, deliver }: { p
       if (gone.length) await store.forget(gone).catch(() => {});
       if (subscriptions === null || gone.length < subscriptions.length) nobody = false;
     }
+    const hourBucket = Math.floor(now / 3_600_000);
     if (!sent && goesByEmail(request.kind) && await deliver({
       to: notice.recipient_email, ...noticeMessage(request.kind, notice.other_email, site, request.callerName),
-      key: `noticas-notice/${request.kind}/${request.listId}/${notice.recipient_id}`,
+      key: `noticas-notice/${request.kind}/${request.listId}/${notice.recipient_id}/${hourBucket}`,
     })) sent = 'email';
   } finally {
     if (!sent && !nobody) await store.release(request);

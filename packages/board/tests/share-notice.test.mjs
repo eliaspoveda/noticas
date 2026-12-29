@@ -45,11 +45,13 @@ test('an account no browser of which takes the push gets an email, which says wh
       const store = fakeStore(notice, subscriptions);
       const mails = [];
       const deliver = async mail => { mails.push(mail); return true; };
-      assert.deepEqual(await sendShareNotice(store, { push, deliver }, { ...request, kind }, site), { sent: 'email' });
+      const fixedNow = 1_800_000_000_000;
+      const bucket = Math.floor(fixedNow / 3_600_000);
+      assert.deepEqual(await sendShareNotice(store, { push, deliver }, { ...request, kind }, site, fixedNow), { sent: 'email' });
       const [mail] = mails;
       assert.equal(mail.to, 'pat@example.com');
       assert.equal(mail.subject, { accepted: 'Your invite on Noticas was accepted', ready: 'Your shared list on Noticas is ready', asked: 'Will you take over a list on Noticas?' }[kind]);
-      assert.equal(mail.key, `noticas-notice/${kind}/${listId}/pat-id`);
+      assert.equal(mail.key, `noticas-notice/${kind}/${listId}/pat-id/${bucket}`);
       assert.equal(mail.replyTo, undefined);
       for (const body of [mail.text, mail.html]) {
         assert.ok(body.includes('sam@example.com') && body.includes(site));
@@ -87,9 +89,13 @@ test('the notice of a request to take over a list says who asks, that it is open
   const asked = { ...request, kind: 'asked', userId: 'pat-id', callerName: 'Sam Lee' };
   const mails = [];
   const store = fakeStore(notice);
-  assert.deepEqual(await sendShareNotice(store, { push: null, deliver: async mail => { mails.push(mail); return true; } }, asked, site), { sent: 'email' });
-  const [mail] = mails;
-  assert.equal(mail.key, `noticas-notice/asked/${listId}/pat-id`);
+  const fixedNow = 1_800_000_000_000;
+  const bucket = Math.floor(fixedNow / 3_600_000);
+  assert.deepEqual(await sendShareNotice(store, { push: null, deliver: async mail => { mails.push(mail); return true; } }, asked, site, fixedNow), { sent: 'email' });
+  assert.deepEqual(await sendShareNotice(store, { push: null, deliver: async mail => { mails.push(mail); return true; } }, asked, site, fixedNow + 3_600_000), { sent: 'email' });
+  const [mail, laterMail] = mails;
+  assert.equal(mail.key, `noticas-notice/asked/${listId}/pat-id/${bucket}`);
+  assert.equal(laterMail.key, `noticas-notice/asked/${listId}/pat-id/${bucket + 1}`);
   assert.equal(mail.subject, 'Will you take over a list on Noticas?');
   assert.ok(mail.text.startsWith('Sam Lee (sam@example.com) asks you to take over a list they share with you'));
   assert.ok(mail.text.includes('Open Noticas to answer. The request is open for 7 days.'));

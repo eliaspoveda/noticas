@@ -112,7 +112,9 @@ export async function sendPush(subscription: PushSubscriptionKeys, message: stri
     Urgency: urgency,
   };
   if (topic) headers.Topic = topic;
-  const response = await fetcher(subscription.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(10000) });
+  const response = await fetcher(subscription.endpoint, {
+    method: 'POST', headers, body, redirect: 'manual', signal: AbortSignal.timeout(10000),
+  });
   await response.body?.cancel();
   return response.status;
 }

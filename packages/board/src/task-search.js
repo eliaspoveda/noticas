@@ -212,7 +212,26 @@ export function createTaskSearch({
       /** @type {HTMLElement | null} */ (results.querySelector('[data-action="search.open"]'))?.click();
     };
     form.onkeydown = event => {
-      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      if (event.isComposing) return;
+      if (event.key === 'Tab' && !fullScreen() && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        const focusables = [.../** @type {NodeListOf<HTMLElement>} */ (
+          form.querySelectorAll('input:not([disabled]):not([hidden]), button:not([disabled]):not([hidden]), a[href], [tabindex]:not([tabindex="-1"])')
+        )].filter(el => !el.closest('[hidden], [inert]') && el.getClientRects().length > 0);
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const current = /** @type {HTMLElement | null} */ (document.activeElement);
+          if (event.shiftKey && (current === first || !form.contains(current))) {
+            event.preventDefault();
+            last.focus({ preventScroll: true });
+          } else if (!event.shiftKey && (current === last || !form.contains(current))) {
+            event.preventDefault();
+            first.focus({ preventScroll: true });
+          }
+        }
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
           || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       const matches = [.../** @type {NodeListOf<HTMLElement>} */ (results.querySelectorAll('.search-result'))];
       if (!matches.length) return;

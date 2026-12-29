@@ -116,6 +116,7 @@ export function createBoardMenus(deps) {
     const label = acceptingShare ? t.inviteAcceptTo
       : choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
       : fromTab ? p.menu(trigger.querySelector('.category-name')?.textContent ?? '')
+      : kind === 'category' ? t.categoryOptions
       : kind === 'task' ? (trigger.getAttribute('aria-label') ?? '') : kind === 'task-move' ? t.moveToList : 'List options';
     el.setAttribute('aria-label', label);
 

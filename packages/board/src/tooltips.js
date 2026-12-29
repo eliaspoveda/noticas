@@ -1,4 +1,5 @@
 import { keyboardFocus } from './focus.js';
+import { phoneLayout } from './platform.js';
 
 export function attachTooltips() {
   let tooltip;
@@ -70,6 +71,7 @@ export function attachTooltips() {
     hide();
   });
   document.addEventListener('focusin', event => {
+    if (window.matchMedia?.(phoneLayout)?.matches) return;
     const control = event.target.closest('[data-tooltip]');
     if (control && event.target.matches(keyboardFocus)) show(control, control.closest('dialog') ? 200 : 0);
   });

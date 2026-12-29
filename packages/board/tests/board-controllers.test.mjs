@@ -668,6 +668,10 @@ test('boardMenus shows Move to category on desktop, preserves right-click point,
     assert.doesNotMatch(store.menu.element.innerHTML, /Sort by/);
     assert.doesNotMatch(store.menu.element.innerHTML, /list\.move-picker/);
 
+    // Category heading menu uses Category options as its accessible label rather than List options.
+    menus.showMenu('category', 'cat-1', /** @type {any} */ ({ ...listTrigger, id: 'category-menu', dataset: { id: 'cat-1' } }));
+    assert.equal(store.menu.element.getAttribute('aria-label'), 'Category options');
+
     // Multi-selected task batch offers Complete and Reopen for open and completed tasks.
     const taskTrigger = {
       ...listTrigger,

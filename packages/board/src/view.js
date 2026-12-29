@@ -130,7 +130,7 @@ function categoryBarHTML(state, cat, loading = false) {
   if (categories.length < 2) return '';
   // Each tab shows its icon; the names are for screen readers, since the title above names the open category.
   const tabs = categories.map(category => `<button type="button" class="category-bar-tab${isArchivedCategory(category) ? ' category-bar-tab-archived' : ''}" data-action="category.select"
-      data-id="${category.id}"${category.id === cat?.id ? ' aria-current="true"' : ''}><span class="category-bar-tab-content">
+      data-id="${category.id}" aria-label="${e(category.name)}"${category.id === cat?.id ? ' aria-current="true"' : ''}><span class="category-bar-tab-content">
       ${categoryIconHTML(category)}<span class="category-name">${e(category.name)}</span></span></button>`).join('');
   return `<nav class="category-bar" aria-label="${t.categories}"${loading ? ' inert' : ''}>
     <span class="category-bar-indicator" aria-hidden="true" hidden></span>

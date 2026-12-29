@@ -147,6 +147,7 @@ export function confirmOver(host, {
   const confirmation = document.createElement('dialog');
   confirmation.className = className ? `discard-confirmation ${className}` : 'discard-confirmation';
   confirmation.setAttribute('role', 'alertdialog');
+  confirmation.setAttribute('aria-modal', 'true');
   confirmation.setAttribute('aria-labelledby', `${id}-title`);
   confirmation.setAttribute('aria-describedby', `${id}-description`);
   confirmation.innerHTML = compactDialogHTML(title,

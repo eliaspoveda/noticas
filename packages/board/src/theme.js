@@ -81,7 +81,7 @@ function applyAppearance(next) {
   if (next.font === 'theme') delete root.dataset.font;
   else root.dataset.font = next.font;
   const { background } = themeAppearance();
-  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = background;
+  for (const meta of /** @type {NodeListOf<HTMLMetaElement>} */ (document.querySelectorAll('meta[name="theme-color"]'))) meta.content = background;
   document.dispatchEvent(new Event('noticas-themechange'));
 }
 

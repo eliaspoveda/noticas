@@ -8,7 +8,8 @@ import { changes } from './changelog.js';
 import { changesHTML } from './whats-new.js';
 
 export function aboutHTML(dialogOptions) {
-  const version = document.querySelector('meta[name="noticas-version"]').content;
+  const version = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="noticas-version"]'))?.content ?? '';
+  const update = isAndroid ? androidUpdate() : null;
   // The Android app opens links in the browser itself; on the web they open in a new tab.
   const newTab = isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"';
   const showDownload = Boolean(account.id);
@@ -19,8 +20,8 @@ export function aboutHTML(dialogOptions) {
   const details = `<div class="settings-page about-page">
     <section>
       <dl class="about-details">
-        <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>${isAndroid && androidUpdate() ? `
-        <div><dt>${t.newVersion}</dt><dd><a href="${e(androidUpdate().url)}">${e(p.androidUpdate(androidUpdate().version))}</a></dd></div>` : ''}
+        <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>${update ? `
+        <div><dt>${t.newVersion}</dt><dd><a href="${e(update.url)}">${e(p.androidUpdate(update.version))}</a></dd></div>` : ''}
         <div><dt>${t.madeBy}</dt><dd><a href="https://grupico.com"${newTab}>Grupico</a></dd></div>
         <div><dt>${t.price}</dt><dd>${t.priceNow}</dd></div>
         <div><dt>${t.license}</dt><dd>

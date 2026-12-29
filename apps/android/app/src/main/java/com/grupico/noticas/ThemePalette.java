@@ -309,7 +309,7 @@ public final class ThemePalette {
                 0xFF2546e8, 0xFF2546e8, 0xFFffffff, 0xFFb1202c, 0xFF17704a, 0xFF156844,
                 0xFFf6c851, 0xFF211600,
                 70, 90, 85, 53, 10, 7,
-                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
+                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false));
         put(m, "catppuccin-latte", "Catppuccin Latte", false,
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFeff1f5, 0xFFb90a31, 0xFF40a02b, 0xFF1b6a03,
@@ -340,7 +340,7 @@ public final class ThemePalette {
                 0xFFec4d8f, 0xFFba1459, 0xFFffffff, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
                 80, 90, 85, 59, 12, 10,
-                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
+                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false));
         put(m, "violet-light", "Violet Light", false,
                 0xFFffffff, 0xFFf1f3fd, 0xFFf1f3fd, 0xFFe2dbff, 0xFFc5c9f8, 0xFF0c0c14,
                 0xFF6d4aff, 0xFF6441e6, 0xFFffffff, 0xFFb02841, 0xFF1ea885, 0xFF14735b,
@@ -355,7 +355,7 @@ public final class ThemePalette {
                 0xFF8ea4ff, 0xFF8ea4ff, 0xFF0d0f14, 0xFFff8d8a, 0xFF74d3a0, 0xFF74d3a0,
                 0xFFedc264, 0xFF211600,
                 68, 90, 85, 44, 8, 0,
-                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans", 0, false));
+                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false));
         put(m, "violet-dark", "Violet Dark", true,
                 0xFF1f1f1f, 0xFF151515, 0xFF303030, 0xFF343140, 0xFF4a4658, 0xFFffffff,
                 0xFF8a6eff, 0xFFa18bff, 0xFF1f1f1f, 0xFFf8748c, 0xFF1ea885, 0xFF4bb99d,

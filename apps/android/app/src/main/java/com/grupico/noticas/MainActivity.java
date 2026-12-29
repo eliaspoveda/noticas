@@ -1702,9 +1702,15 @@ public final class MainActivity extends Activity
             heading.setSingleLine(true);
             heading.setEllipsize(TextUtils.TruncateAt.END);
             heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, hasCategory ? 12 : 8), 0);
+            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, hasCategory ? 4 : 8), 0);
             titleTrigger.addView(heading, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            if (hasCategory) {
+                NoticasIcons.IconView chevron = new NoticasIcons.IconView(this, "chevron-down", 16f, palette.quietIcon);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(this, 16), UiStyle.dp(this, 16));
+                clp.rightMargin = UiStyle.dp(this, 8);
+                titleTrigger.addView(chevron, clp);
+            }
 
             titleArea.addView(titleTrigger, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 44)));

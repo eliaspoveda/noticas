@@ -392,6 +392,8 @@ final class TaskAndNoteScreens {
                 if (imm != null && titleInput.hasFocus()) imm.restartInput(titleInput);
             }
             slideDecoCheck(decoCheck, !isNote);
+            drlp.leftMargin = isNote ? 0 : UiStyle.dp(ctx, 38);
+            detailsRow.setLayoutParams(drlp);
             showCheckboxTool(checkboxBtn, !isNote, p);
             renderStagedImages[0].run();
             renderReminderRow[0].run();
@@ -1171,6 +1173,8 @@ final class TaskAndNoteScreens {
             }
             menuBtn.setContentDescription(isNote ? "Note options" : "Task options");
             slideTitleCheck(cb, !isNote);
+            drlp.leftMargin = isNote ? 0 : UiStyle.dp(ctx, 38);
+            detailsRow.setLayoutParams(drlp);
             showCheckboxTool(checkboxBtn, !isNote, p);
             if (!host.isTabletMode()) {
                 UiStyle.cardPageParts(dialog, isNote ? null : cb, titleInput, detailsInput);

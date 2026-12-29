@@ -660,6 +660,13 @@ final class CategoryAndListManagerScreens {
                 elp.rightMargin = UiStyle.dp(ctx, 8);
                 row.addView(edit, elp);
 
+                // Share sits beside Archive and Delete when signed in.
+                if (BuildConfig.AUTHENTICATED && host.isSignedIn()) {
+                    boolean isSharedCat = !cat.optString("sharedCategoryId").isEmpty();
+                    String shareDesc = (isSharedCat ? "Sharing " : "Share ") + cat.optString("name");
+                    addRowIconButton(ctx, row, "people", shareDesc, p, () -> host.openCategorySharing(cat));
+                }
+
                 // Archive sits beside Delete while another category stays in use.
                 if (items.size() > 1) {
                     addRowIconButton(ctx, row, "archive", "Archive " + cat.optString("name"), p, () -> {

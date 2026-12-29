@@ -1041,8 +1041,8 @@ final class AccountSettingsScreens {
             if (envelope[0] != null && formRef[0] != null) {
                 UiStyle.showConfirmDialog(ctx, formRef[0].p, formRef[0].fonts,
                         "Recovery code isn’t active yet",
-                        "This code won’t work until you choose Save recovery code. Leave without activating it?",
-                        "Stay", "Leave without saving", true, () -> {
+                        "This code won’t work until you choose Activate recovery code. Leave without activating it?",
+                        "Stay", "Leave without activating", true, () -> {
                             envelope[0] = null;
                             proceed.run();
                         });
@@ -1051,7 +1051,7 @@ final class AccountSettingsScreens {
             proceed.run();
         };
         SettingsAndScreens.leaveGuards.put(dlg, confirmLeave);
-        AccountForm f = new AccountForm(ctx, host, "Recovery code", "Save recovery code", false,
+        AccountForm f = new AccountForm(ctx, host, "Recovery code", "Activate recovery code", false,
                 () -> confirmLeave.accept(() -> popPage(ctx, host, container, stack, dlg)),
                 () -> confirmLeave.accept(dlg::dismiss));
         formRef[0] = f;
@@ -1095,12 +1095,12 @@ final class AccountSettingsScreens {
         generate.setEnabled(false);
         generate.setAlpha(.4f);
         f.add(generate, f.dp(40), dp12);
-        // The new code, with Copy code beside it, and "I saved my recovery code".
+        // The generated code, with Copy code beside it, and "I’ve saved this recovery code".
         LinearLayout fields = new LinearLayout(ctx);
         fields.setOrientation(LinearLayout.VERTICAL);
-        TextView save = f.text("Save this code in your password manager before continuing.", 13, p.muted, 1.6f);
+        TextView save = f.text("We generated this recovery code for you. Save it somewhere safe, like your password manager—you won’t be able to view it again after leaving.", 13, p.muted, 1.6f);
         fields.addView(save);
-        TextView codeLabel = f.text("New recovery code", 13, p.foreground, 1.3f);
+        TextView codeLabel = f.text("Your generated recovery code", 13, p.foreground, 1.3f);
         codeLabel.setTypeface(f.fonts.medium);
         LinearLayout.LayoutParams cll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cll.topMargin = f.dp(13);
@@ -1113,19 +1113,19 @@ final class AccountSettingsScreens {
         code.setSingleLine(true);
         code.setKeyListener(null);
         code.setTextIsSelectable(true);
-        code.setTypeface(f.fonts.regular);
+        code.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         code.setTextColor(p.foreground);
         code.setPadding(f.dp(12), 0, f.dp(12), 0);
-        code.setBackground(UiStyle.controlBox(ctx, p, 0, p.fieldLine, 1f));
+        code.setBackground(UiStyle.controlBox(ctx, p, p.card, p.fieldLine, 1f));
         codeRow.addView(code, new LinearLayout.LayoutParams(0, f.dp(50), 1f));
         TextView copyCode = new TextView(ctx);
         copyCode.setText("Copy code");
-        copyCode.setTypeface(f.fonts.regular);
+        copyCode.setTypeface(f.fonts.medium);
         copyCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         copyCode.setTextColor(p.foreground);
-        copyCode.setPaintFlags(copyCode.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         copyCode.setGravity(Gravity.CENTER);
-        copyCode.setPadding(f.dp(4), 0, f.dp(4), 0);
+        copyCode.setPadding(f.dp(12), 0, f.dp(12), 0);
+        copyCode.setBackground(UiStyle.controlBox(ctx, p, 0, p.line, 1f));
         LinearLayout.LayoutParams ccl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, f.dp(44));
         ccl.leftMargin = f.dp(8);
         codeRow.addView(copyCode, ccl);
@@ -1134,10 +1134,10 @@ final class AccountSettingsScreens {
         LinearLayout pref = new LinearLayout(ctx);
         pref.setPadding(0, f.dp(12), 0, 0);
         pref.setBackground(topRule(p.line));
-        TextView prefText = f.text("I saved my recovery code", 13, p.foreground, 1.3f);
+        TextView prefText = f.text("I’ve saved this recovery code", 13, p.foreground, 1.3f);
         pref.addView(prefText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         SquareCheck savedBox = new SquareCheck(ctx, p.foreground, p.fieldLine, p.background, p.surfaceStyle.radiusCheckDp);
-        savedBox.setContentDescription("I saved my recovery code");
+        savedBox.setContentDescription("I’ve saved this recovery code");
         LinearLayout.LayoutParams sbl = new LinearLayout.LayoutParams(f.dp(20), f.dp(20));
         sbl.leftMargin = f.dp(20);
         sbl.topMargin = f.dp(3);

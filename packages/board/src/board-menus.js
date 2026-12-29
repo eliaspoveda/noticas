@@ -265,8 +265,7 @@ export function createBoardMenus(deps) {
         ? button('list.manage', t.manageLists, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
         : '';
       el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? t.renameList : t.renameCategory, 'edit', '', attrs))
-        + shareCategory + archive + manageCategoriesItem
-        + listShareItem
+        + shareCategory + listShareItem + archive + manageCategoriesItem
         + (kind === 'list' && !list?.unavailable && store.destinationCategories(null).filter((/** @type {any} */ cat) => cat.id !== state.selectedId).length
           ? button('list.move-picker', t.moveToCategoryMenu, 'move', '', `${attrs} aria-haspopup="menu"`) : '')
         + manageListsItem

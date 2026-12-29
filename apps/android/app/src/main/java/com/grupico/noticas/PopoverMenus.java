@@ -390,12 +390,6 @@ final class PopoverMenus {
             m.item("edit", 18f, "Rename list", onRename);
         }
 
-        if (onArchiveToggle != null) {
-            boolean archivedList = ArchivedCategories.isArchivedList(list);
-            m.item(archivedList ? "unarchive" : "archive", 18f,
-                    archivedList ? "Unarchive" : "Archive list", onArchiveToggle);
-        }
-
         if (authenticated && !unavailable) {
             if (inSharedCategory) {
                 String catName = "Shared category";
@@ -409,10 +403,16 @@ final class PopoverMenus {
                         }
                     }
                 }
-                m.item("people", 18f, "Shared with “" + catName + "”…", onShare);
+                m.item("people", 18f, "Shared with “" + catName + "”", onShare);
             } else {
-                m.item("people", 18f, isShared ? "Sharing…" : "Share list…", onShare);
+                m.item("people", 18f, isShared ? "Sharing" : "Share list", onShare);
             }
+        }
+
+        if (onArchiveToggle != null) {
+            boolean archivedList = ArchivedCategories.isArchivedList(list);
+            m.item(archivedList ? "unarchive" : "archive", 18f,
+                    archivedList ? "Unarchive" : "Archive list", onArchiveToggle);
         }
 
         JSONArray cats = board != null
@@ -439,7 +439,7 @@ final class PopoverMenus {
         }
 
         if (isShared && !inSharedCategory) {
-            m.dangerItem("trash", 18f, isOwner ? "Delete list…" : "Leave list…", true, onLeaveSharedList);
+            m.dangerItem("trash", 18f, isOwner ? "Delete list" : "Leave list", true, onLeaveSharedList);
         } else {
             m.dangerItem("trash", 18f, "Delete list", true, onDeleteList);
         }
@@ -465,9 +465,9 @@ final class PopoverMenus {
         m.item("edit", 18f, "Edit category", onRename);
 
         if (authenticated) {
-            m.item("people", 18f, isShared ? "Sharing…" : "Share category…", onShare);
+            m.item("people", 18f, isShared ? "Sharing" : "Share category", onShare);
             if (isShared) {
-                m.item("trash", 18f, "Recently deleted lists…", onDeletedLists);
+                m.item("trash", 18f, "Recently deleted lists", onDeletedLists);
             }
         }
 
@@ -489,7 +489,7 @@ final class PopoverMenus {
         }
 
         m.divider();
-        m.dangerItem("trash", 18f, isShared && !isOwner ? "Leave category…" : "Delete category", true, onDelete);
+        m.dangerItem("trash", 18f, isShared && !isOwner ? "Leave category" : "Delete category", true, onDelete);
         m.show(anchor, 220, false);
     }
 

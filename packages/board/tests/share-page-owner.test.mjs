@@ -73,7 +73,7 @@ test('the share dialogs show You (Owner), inline invite row, Stop sharing for mu
 
   const memberList = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: false, people: null, from: 'Pat' });
   assert.match(memberList, /Only the owner can add or remove people\./);
-  assert.match(memberList, /id="share-leave">Leave list…/);
+  assert.match(memberList, /id="share-leave">Leave list</);
 
   const unsharedCat = shareCategoryDialogHTML({ category: { name: 'Home' }, shared: false, owner: true, people: null, askName: true });
   assert.doesNotMatch(unsharedCat, /class="share-caveat"/);
@@ -86,5 +86,5 @@ test('the share dialogs show You (Owner), inline invite row, Stop sharing for mu
 
   const memberCat = shareCategoryDialogHTML({ category: { name: 'Home' }, shared: true, owner: false, people: null, from: 'Pat' });
   assert.match(memberCat, /Only the owner can add or remove people\./);
-  assert.match(memberCat, /id="share-leave">Leave category…/);
+  assert.match(memberCat, /id="share-leave">Leave category</);
 });

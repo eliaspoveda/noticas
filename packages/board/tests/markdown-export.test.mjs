@@ -50,6 +50,24 @@ test('lines that look like Markdown headings, quotes, dividers or checkboxes sho
   assert.ok(fileText(files, 'Personal/Home.md').includes('- [ ] Task  \n  \\> quoted\n'));
 });
 
+test('raw HTML tags and scriptable links in details are escaped while plain comparisons and https links stay intact', () => {
+  const details = 'a < b and 1 < 2\n<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[click](javascript:alert(1))\n[pic](<data:text/html,hi>)\n[ok](https://noticas.org)';
+  let state = transition(exampleWorkspace(), { type: 'list.add', categoryId: 'personal', id: 'safe', name: 'Safe' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'safe', id: 'n1', kind: 'note', title: 'Escaped', details });
+  const md = fileText(markdownFiles(state), 'Personal/Safe/Escaped.md');
+  assert.equal(md, [
+    '# Escaped',
+    '',
+    'a < b and 1 < 2  ',
+    '\\<script>alert(1)\\</script>  ',
+    '\\<img src=x onerror=alert(1)>  ',
+    '[click]\\(javascript:alert(1))  ',
+    '[pic]\\(\\<data:text/html,hi>)  ',
+    '[ok](https://noticas.org)',
+    '',
+  ].join('\n'));
+});
+
 test('a list’s notes are a folder with a file for each note, its lines and bullets kept', () => {
   let state = exampleWorkspace();
   state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal' });

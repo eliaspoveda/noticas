@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
   emptyState, GoogleTasksFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleTasks, parseGoogleTasks,
@@ -16,17 +16,20 @@ const done = (title, completed, extra = {}) => ({ id: title, title, status: 'com
 // A zip with one entry, as Google Takeout makes it.
 function zipOf(name, text, { deflate = true } = {}) {
   const data = Buffer.from(text);
+  const sum = crc32(data);
   const body = deflate ? deflateRawSync(data) : data;
   const file = Buffer.from(name);
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50, 0);
   local.writeUInt16LE(deflate ? 8 : 0, 8);
+  local.writeUInt32LE(sum, 14);
   local.writeUInt32LE(body.length, 18);
   local.writeUInt32LE(data.length, 22);
   local.writeUInt16LE(file.length, 26);
   const central = Buffer.alloc(46);
   central.writeUInt32LE(0x02014b50, 0);
   central.writeUInt16LE(deflate ? 8 : 0, 10);
+  central.writeUInt32LE(sum, 16);
   central.writeUInt32LE(body.length, 20);
   central.writeUInt32LE(data.length, 24);
   central.writeUInt16LE(file.length, 28);

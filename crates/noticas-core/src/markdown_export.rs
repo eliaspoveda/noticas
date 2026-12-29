@@ -254,6 +254,57 @@ fn literal_line(line: &str) -> String {
         }
     }
 
+    // 4. Escape scriptable Markdown link schemes (`](\s*<?(?:javascript|vbscript|data):` -> `]\(...`).
+    if s.contains("](") {
+        let mut out = String::with_capacity(s.len() + 4);
+        let mut i = 0;
+        while i < s.len() {
+            if s[i..].starts_with("](") {
+                let after_paren = &s[i + 2..];
+                let ws_len = after_paren.len() - after_paren.trim_start().len();
+                let mut rest = &after_paren[ws_len..];
+                if let Some(stripped) = rest.strip_prefix('<') {
+                    rest = stripped;
+                }
+                let lower: String = rest.chars().take(11).flat_map(|c| c.to_lowercase()).collect();
+                if lower.starts_with("javascript:")
+                    || lower.starts_with("vbscript:")
+                    || lower.starts_with("data:")
+                {
+                    out.push_str("]\\(");
+                    i += 2;
+                    continue;
+                }
+            }
+            let ch = s[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        s = out;
+    }
+
+    // 5. Escape raw HTML tags (`<(?=[a-zA-Z!/])` -> `\<`) so plain text stays plain text in Markdown viewers.
+    if s.contains('<') {
+        let bytes = s.as_bytes();
+        let mut out = String::with_capacity(s.len() + 8);
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'<'
+                && i + 1 < bytes.len()
+                && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'!' || bytes[i + 1] == b'/')
+            {
+                out.push('\\');
+                out.push('<');
+                i += 1;
+            } else {
+                let ch = s[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        s = out;
+    }
+
     s
 }
 
@@ -968,5 +1019,15 @@ mod tests {
             }),
             "2026-12-08 (Every 2 days, until 2027-01-01)"
         );
+    }
+
+    #[test]
+    fn raw_html_and_scriptable_links_in_details_are_escaped() {
+        assert_eq!(literal_line("a < b and 1 < 2"), "a < b and 1 < 2");
+        assert_eq!(literal_line("<script>alert(1)</script>"), "\\<script>alert(1)\\</script>");
+        assert_eq!(literal_line("<img src=x onerror=alert(1)>"), "\\<img src=x onerror=alert(1)>");
+        assert_eq!(literal_line("[click](javascript:alert(1))"), "[click]\\(javascript:alert(1))");
+        assert_eq!(literal_line("[pic](<data:text/html,hi>)"), "[pic]\\(\\<data:text/html,hi>)");
+        assert_eq!(literal_line("[ok](https://noticas.org)"), "[ok](https://noticas.org)");
     }
 }

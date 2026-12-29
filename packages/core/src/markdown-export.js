@@ -49,11 +49,14 @@ const inline = text => text.replace(/[\\`*_[\]<>]/g, '\\$&').replace(/\s*\n\s*/g
 // gets a blank line before it, or Markdown would take it as more of the last item.
 const listItem = line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
 // Lines Markdown would turn into a heading, quote, divider or checkbox show as typed, as they do in Noticas.
+// Raw HTML tags and scriptable link schemes are escaped so plain text stays plain text in Markdown viewers.
 // Bullets typed as '- ' or '* ' stay lists, since Noticas shows those as bullets too.
 const literalLine = line => line
   .replace(/^(\s*)(#{1,6}(?:\s|$)|>)/, '$1\\$2')
   .replace(/^(\s*)([-*_=])((?:\s*\2){2,}\s*)$/, '$1\\$2$3')
-  .replace(/^(\s*[-*+]\s+)\[([ xX])\]/, '$1\\[$2]');
+  .replace(/^(\s*[-*+]\s+)\[([ xX])\]/, '$1\\[$2]')
+  .replace(/\](\(\s*<?(?:javascript|vbscript|data):)/gi, ']\\$1')
+  .replace(/<(?=[a-zA-Z!/])/g, '\\<');
 const textLines = text => text.replace(/\r\n?/g, '\n').trim().split('\n').map(line => literalLine(line.replace(/^(\s*)• /, '$1- ').trimEnd()));
 const paragraphs = text => withBreaks(textLines(text));
 

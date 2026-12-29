@@ -149,7 +149,7 @@ export function readZip(bytes) {
         } else {
           throw new ZipError('This .zip file could not be read.');
         }
-        if (expectedCrc !== 0 && crc32(out) !== expectedCrc) throw new ZipError('This .zip file could not be read.');
+        if (crc32(out) !== expectedCrc) throw new ZipError('This .zip file could not be read.');
         return out;
       },
     });

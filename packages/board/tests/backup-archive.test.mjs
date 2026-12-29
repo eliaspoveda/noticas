@@ -1,7 +1,7 @@
 // A backup with its pictures: the .zip a workspace with images is exported as, and reading it back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
   transition, newImage, createBackupFile, readBackupFile, readZip, zipFiles, isZip, parseBackup, readGoogleTasksFile,
@@ -71,14 +71,17 @@ test('a backup unzipped and zipped again, compressed and inside a folder, is sti
   const enc = new TextEncoder();
   for (const file of deflated) {
     const name = enc.encode(file.name);
+    const sum = crc32(file.raw);
     const local = new Uint8Array(30 + name.length + file.packed.length);
     const lv = new DataView(local.buffer);
     lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(8, 8, true);
+    lv.setUint32(14, sum, true);
     lv.setUint32(18, file.packed.length, true); lv.setUint32(22, file.raw.length, true); lv.setUint16(26, name.length, true);
     local.set(name, 30); local.set(file.packed, 30 + name.length);
     const central = new Uint8Array(46 + name.length);
     const cv = new DataView(central.buffer);
     cv.setUint32(0, 0x02014b50, true); cv.setUint16(10, 8, true);
+    cv.setUint32(16, sum, true);
     cv.setUint32(20, file.packed.length, true); cv.setUint32(24, file.raw.length, true); cv.setUint16(28, name.length, true);
     cv.setUint32(42, offset, true); central.set(name, 46);
     parts.push(local); directory.push(central);
@@ -133,4 +136,16 @@ test('nested images folders do not overwrite top-level backup images', async () 
   files.push({ name: `other/images/${a.id}.jpg`, bytes: jpeg(120, 99) });
   const read = await readBackupFile(zipFiles(files));
   assert.deepEqual(await read.pictures.get(a.id)(), jpeg(120, 7));
+});
+
+test('readZip rejects a non-empty entry whose header CRC-32 is zero', async () => {
+  const bytes = zipFiles([{ name: 'hello.txt', bytes: new TextEncoder().encode('hello') }]);
+  // Zero out CRC-32 in both local file header (offset 14) and central directory header.
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  view.setUint32(14, 0, true);
+  for (let i = 0; i <= bytes.length - 46; i++) {
+    if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 16, 0, true);
+  }
+  const [entry] = readZip(bytes);
+  await assert.rejects(entry.read(), /could not be read/);
 });

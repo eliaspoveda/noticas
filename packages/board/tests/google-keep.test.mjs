@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
   GoogleKeepFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleKeep, 
@@ -13,11 +13,13 @@ function zipOfEntries(entries, { deflate = true } = {}) {
   let offset = 0;
   for (const [name, content] of entries) {
     const data = Buffer.isBuffer(content) ? content : Buffer.from(content);
+    const sum = crc32(data);
     const body = deflate ? deflateRawSync(data) : data;
     const file = Buffer.from(name);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(deflate ? 8 : 0, 8);
+    local.writeUInt32LE(sum, 14);
     local.writeUInt32LE(body.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(file.length, 26);
@@ -26,6 +28,7 @@ function zipOfEntries(entries, { deflate = true } = {}) {
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(deflate ? 8 : 0, 10);
+    central.writeUInt32LE(sum, 16);
     central.writeUInt32LE(body.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(file.length, 28);

@@ -4,6 +4,7 @@
 import { prefersReducedMotion } from './motion.js';
 
 export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
+  /** @type {Animation | null} */
   let slide = null;
   let lift = 0;
   let waiting = true;
@@ -21,7 +22,9 @@ export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
   // A hardware keyboard, or one that never opens, still shows the sheet.
   const fallback = setTimeout(() => release(), 400);
 
-  document.addEventListener('noticas-keyboardmove', ({ detail: { from, to, duration, easing } }) => {
+  document.addEventListener('noticas-keyboardmove', event => {
+    const { from, to, duration, easing: rawEasing } = /** @type {CustomEvent} */ (event).detail;
+    let easing = rawEasing;
     if (![from, to, duration].every(Number.isFinite)) return;
     if (!CSS.supports('transition-timing-function', easing)) easing = 'ease-out';
     slide?.cancel();

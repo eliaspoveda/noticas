@@ -55,7 +55,8 @@ function keepTitleOneLine(field) {
   field.setSelectionRange(before.length, before.length);
 }
 document.addEventListener('input', event => {
-  if (!event.target.matches?.('textarea')) return;
-  keepTitleOneLine(event.target);
-  syncPromptValue(event.target);
+  const target = /** @type {HTMLTextAreaElement | null} */ (event.target);
+  if (!target?.matches?.('textarea')) return;
+  keepTitleOneLine(target);
+  syncPromptValue(target);
 }, true);

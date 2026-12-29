@@ -4,6 +4,7 @@
 //
 // `menus-on-hover` hides a task's menu button until its row is hovered. With no touchscreen it is always on; with one,
 // it follows the pointer last used, and a drag doesn't change it.
+/** @type {MediaQueryList | null} */
 let mouseOnly = null;
 let mouse = false;
 let dragging = false;

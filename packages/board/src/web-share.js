@@ -13,7 +13,7 @@ export async function receiveWebShare(review, unavailable) {
       const cache = await caches.open('noticas-shares');
       const key = new URL(`share-target/${id}`, document.baseURI);
       const response = await cache.match(key);
-      if (response && Date.parse(response.headers.get('Expires')) > Date.now()) {
+      if (response && Date.parse(response.headers.get('Expires') ?? '') > Date.now()) {
         const text = await response.text();
         await new Promise(resolve => review(text, resolve));
       } else unavailable();

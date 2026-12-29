@@ -7,6 +7,7 @@ const key = 'noticas.week-start.v1';
 export const weekStartChoices = ['monday', 'sunday'];
 const days = { monday: 1, sunday: 0 };
 
+/** @type {Map<string, number> | null} */
 let zoneDays = null;
 
 /** The first day of the week in the time zone's country, or null when the zone does not name one. */
@@ -25,7 +26,7 @@ export function zoneWeekStart(timeZone) {
 /** The first day of the week in the language's region, or null when the browser cannot tell. */
 export function languageWeekStart(language) {
   try {
-    const locale = new Intl.Locale(language);
+    const locale = /** @type {any} */ (new Intl.Locale(language));
     const info = locale.getWeekInfo?.() ?? locale.weekInfo;
     if (info?.firstDay) return info.firstDay % 7;
   } catch { /* No usable language tag. */ }
@@ -39,6 +40,7 @@ function regionWeekStart() {
   return zoneWeekStart(timeZone) ?? languageWeekStart(navigator.language) ?? 1;
 }
 
+/** @type {string | null} */
 let session = null;
 
 // Regions that start on Saturday or Friday get Sunday, the nearer of the two days on offer.
@@ -50,7 +52,7 @@ function regionWeekStartChoice() {
 export function weekStartChoice() {
   let value = session;
   try { value = window.localStorage.getItem(key) ?? session; } catch { /* Use this session's choice. */ }
-  return weekStartChoices.includes(value) ? value : regionWeekStartChoice();
+  return value && weekStartChoices.includes(value) ? value : regionWeekStartChoice();
 }
 
 export function weekStart() {

@@ -46,16 +46,27 @@
     "packages/board/src/list-records.js",
     "packages/board/src/list-scroll.js",
     "packages/board/src/motion.js",
+    "packages/board/src/mouse-hover.js",
     "packages/board/src/note-clamp.js",
     "packages/board/src/note-screen.js",
     "packages/board/src/overlay-history.js",
     "packages/board/src/platform.js",
+    "packages/board/src/regional-zone.js",
     "packages/board/src/release-update.js",
+    "packages/board/src/reminder-format.js",
     "packages/board/src/reminder-push.js",
     "packages/board/src/self-service-auth.js",
+    "packages/board/src/sign-up-claim.js",
     "packages/board/src/stale-tab-guard.js",
     "packages/board/src/task-search.js",
     "packages/board/src/theme.js",
-    "packages/board/src/undo-history.js"
+    "packages/board/src/time-format.js",
+    "packages/board/src/time-format-zones.js",
+    "packages/board/src/undo-history.js",
+    "packages/board/src/version.js",
+    "packages/board/src/web-share.js",
+    "packages/board/src/week-start.js",
+    "packages/board/src/week-start-zones.js",
+    "packages/board/src/whats-new.js"
   ]
 }

@@ -55,14 +55,15 @@ export function accountMenuHTML({ recoveryCodeSetUp = null, syncStatus = null } 
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
-export function blockedPeopleHTML(people) {
-  const rows = people === null ? `<li class="share-person"><small>${t.blockedPeopleLoading}</small></li>`
+export function blockedPeopleHTML(people, error = '') {
+  const rows = error ? ''
+    : people === null ? `<li class="share-person"><small>${t.blockedPeopleLoading}</small></li>`
     : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span>
         <button type="button" class="text-button" data-unblock-person="${e(person.id)}">${t.unblock}</button></li>`).join('')
     : `<li class="share-person"><small>${t.blockedPeopleEmpty}</small></li>`;
   const body = `<p class="dialog-description">${t.blockedPeopleIntro}</p>
-    <ul class="share-people" aria-label="${t.blockedPeopleTitle}">${rows}</ul>
-    <p role="alert" class="danger-text share-error" hidden></p>`;
+    ${rows ? `<ul class="share-people" aria-label="${t.blockedPeopleTitle}">${rows}</ul>` : ''}
+    <p role="alert" class="danger-text share-error"${error ? '' : ' hidden'}>${e(error)}</p>`;
   return compactDialogHTML(t.blockedPeopleTitle, body, null, { headerBack: true });
 }
 

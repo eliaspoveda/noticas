@@ -141,7 +141,9 @@ export function createCategoryAndListOps(deps) {
       message, undoAction: 'list.undo-move', listMove: moves.find(move => move.listId === carried.listId) ?? moves[0],
       ...(ids.length > 1 && { listMoves: moves }),
     };
-    let at = Math.max(0, Math.min(index, target.lists.length));
+    const visible = isArchivedCategory(target) ? target.lists : target.lists.filter(list => !isArchivedList(list));
+    const anchor = visible[index];
+    let at = anchor ? target.lists.indexOf(anchor) : (visible.length ? target.lists.indexOf(visible.at(-1)) + 1 : 0);
     let movedCount = 0;
     undoHistory.batch('Move lists', () => {
       for (const [i, listId] of ids.entries()) {
@@ -263,8 +265,9 @@ export function createCategoryAndListOps(deps) {
     closeMenu(false);
     const reminders = cat.lists.reduce((n, list) => n + list.tasks.filter(task => !task.done && task.reminder).length, 0);
     const message = p.archived(cat.name, reminders);
+    const archivedListIds = cat.lists.filter(isArchivedList).map(list => list.id);
     const banner = {
-      message, undoAction: 'category.undo-archive', archiveUndo: { categoryId: id, selected: state.selectedId === id }, wrap: true,
+      message, undoAction: 'category.undo-archive', archiveUndo: { categoryId: id, selected: state.selectedId === id, archivedListIds }, wrap: true,
       inCategoryManager: categoryManager.open,
     };
     if (!dispatch({ type: 'category.archive', categoryId: id }, { message, banner })) return;
@@ -289,9 +292,19 @@ export function createCategoryAndListOps(deps) {
   function undoArchive(banner) {
     const undo = banner?.archiveUndo;
     if (!undo) return;
-    const restored = undoHistory.withoutRecording(() => unarchiveCategory(undo.categoryId, {
-      select: undo.selected, banner, recordHistory: false,
-    }));
+    const restored = undoHistory.withoutRecording(() => {
+      if (!unarchiveCategory(undo.categoryId, { select: undo.selected, banner, recordHistory: false })) return false;
+      if (undo.archivedListIds?.length) {
+        let rearchived = false;
+        for (const listId of undo.archivedListIds) {
+          if (dispatch({ type: 'list.archive', categoryId: undo.categoryId, listId }, { render: false, recordHistory: false })) {
+            rearchived = true;
+          }
+        }
+        if (rearchived) renderApp();
+      }
+      return true;
+    });
     if (restored) undoHistory.reconcileToastUndo(banner.historyToken);
   }
 
@@ -659,7 +672,13 @@ export function createCategoryAndListOps(deps) {
     }
     const doRemove = (message = p.deleted(entity.name)) => {
       if (dialog.open) settings.closeDialog(true);
-      const banner = { message, undoAction: 'undo', deletedId: entity.id, inCategoryManager: categoryManager.open };
+      const archivedListIds = kind === 'category' ? cat.lists.filter(isArchivedList).map(l => l.id) : [];
+      const banner = {
+        message, undoAction: 'undo', deletedId: entity.id, inCategoryManager: categoryManager.open,
+        ...(kind === 'list' && isArchivedList(list) && { archivedList: { categoryId: cat.id, listId: list.id } }),
+        ...(kind === 'category' && archivedListIds.length && { archivedListIds }),
+        ...(kind === 'category' && isArchivedCategory(cat) && { archivedCategory: true }),
+      };
       const index = store.state.categories.indexOf(cat);
       const fadeTab = kind === 'category' ? captureOutgoingCategoryTab(cat.id) : null;
       if (!dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: banner.message, banner })) return;

@@ -46,3 +46,16 @@ test('a share goes to the list picked in the share sheet, or else the last list 
   assert.equal(shareListId(categories, ['deleted']), undefined);
   assert.equal(shareListId(categories, []), undefined);
 });
+
+test('quoted and guillemet links trim cleanly and shareListId skips archived lists/categories (#74, #87)', () => {
+  assert.deepEqual(sharedTask('read "https://a.com/x" today'), { title: 'read today', details: 'https://a.com/x' });
+  assert.deepEqual(sharedTask('‘https://a.com/x’'), { title: 'a.com/x', details: 'https://a.com/x' });
+  assert.deepEqual(sharedTask('«https://a.com/x»'), { title: 'a.com/x', details: 'https://a.com/x' });
+  assert.deepEqual(sharedTask('Look (see https://a.com) now'), { title: 'Look (see) now', details: 'https://a.com' });
+
+  const categories = [
+    { id: 'c1', archivedAt: 1000, lists: [{ id: 'l-archived-cat' }] },
+    { id: 'c2', lists: [{ id: 'l-archived', archivedAt: 1000 }, { id: 'l-active' }] },
+  ];
+  assert.equal(shareListId(categories, ['l-archived-cat', 'l-archived', 'l-active']), 'l-active');
+});

@@ -281,18 +281,24 @@ export function createTaskAndNoteOps(deps) {
     if (!batch || batch.primaryId !== primaryId) return [];
     const index = batch.order.indexOf(primaryId);
     const touched = new Set();
+    const movedIds = [primaryId];
     let anchor = primaryId, moved = 0;
     const place = (taskId, anchorId, before) => {
       const fromCategory = store.state.categories.find(cat => cat.id === batch.categoryId);
       const lists = placeTaskBeside(taskId, anchorId, before, findTaskIn(fromCategory, taskId) ? fromCategory : store.current(), record);
       if (!lists) return false;
       lists.forEach(id => touched.add(id));
+      movedIds.push(taskId);
       moved += 1;
       return true;
     };
     for (const taskId of batch.order.slice(index + 1)) if (place(taskId, anchor, false)) anchor = taskId;
     for (const taskId of batch.order.slice(0, index)) place(taskId, primaryId, true);
-    if (moved) announce(`${moved + 1} tasks moved.`);
+    if (moved) {
+      const items = movedIds.map(id => store.locateTask(id)?.task).filter(Boolean);
+      const noun = items.length && items.every(isNote) ? 'notes' : items.length && items.every(item => !isNote(item)) ? 'tasks' : 'items';
+      announce(`${moved + 1} ${noun} moved.`);
+    }
     return [...touched];
   }
 
@@ -419,6 +425,7 @@ export function createTaskAndNoteOps(deps) {
     const moves = banner?.taskMoves;
     if (!moves?.length) return;
     let restored = 0;
+    const restoredIds = [];
     undoHistory.withoutRecording(() => {
       for (const { taskId, categoryId, listId, ...origin } of [...moves].reverse()) {
         const from = store.locateTask(taskId);
@@ -427,10 +434,13 @@ export function createTaskAndNoteOps(deps) {
         const { restore, ...slot } = origin;
         if (dispatch(restore ? { type: 'task.restore', categoryId, listId, ...restore } : {
           type: 'task.move', taskId, categoryId: from.category.id, listId: from.list.id, toCategoryId: categoryId, toListId: listId, ...slot,
-        }, { render: false, dismissBanner: banner, recordHistory: false })) restored++;
+        }, { render: false, dismissBanner: banner, recordHistory: false })) {
+          restored++;
+          restoredIds.push(taskId);
+        }
       }
     });
-    if (!restored) return showActionError('Those tasks are no longer where they were moved to.');
+    if (!restored) return showActionError('Those items are no longer where they were moved to.');
     undoHistory.reconcileToastUndo(banner.historyToken);
     const homeId = moves[0].categoryId;
     const reveal = () => {
@@ -441,7 +451,12 @@ export function createTaskAndNoteOps(deps) {
     };
     if (homeId !== store.state.selectedId) selectCategory(homeId, reveal);
     else { renderApp(); reveal(); }
-    announce(restored > 1 ? `${restored} tasks moved back.` : 'Task moved back.');
+    const restoredItems = restoredIds.map(id => store.locateTask(id)?.task).filter(Boolean);
+    const allNotes = restoredItems.length > 0 && restoredItems.every(isNote);
+    const allTasks = restoredItems.length > 0 && restoredItems.every(item => !isNote(item));
+    announce(restored > 1
+      ? `${restored} ${allNotes ? 'notes' : allTasks ? 'tasks' : 'items'} moved back.`
+      : allNotes ? 'Note moved back.' : 'Task moved back.');
     pulse('confirm');
     playSound('undo');
   }

@@ -26,7 +26,7 @@ const SHARE_ANSWER_TIME = 6000;
  *   images: any,
  *   narrow: MediaQueryList,
  *   noticesChanged: () => void,
- *   openAccountDetails: (action: string, content: string) => void,
+ *   openAccountDetails: (action: string, content: string, direction?: string) => void,
  *   openBackupsPanel: (action: string, content: string) => void,
  *   openDialog: (content: string | Node, returnTo?: any) => void,
  *   openSettingsSurface: (content: string | Node, direction?: string, options?: any) => void,
@@ -629,11 +629,12 @@ export function createShareInvitesController(deps) {
     if (!shared) return;
     /** @type {any[] | null} */
     let people = null;
+    let loadError = '';
     let busy = false;
     const entityKey = 'blocked-people';
     const here = () => dialog.open && dialog.dataset.shareEntity === entityKey;
-    const draw = () => {
-      openAccountDetails('account.blocked', blockedPeopleHTML(people));
+    const draw = (direction = 'none') => {
+      openAccountDetails('account.blocked', blockedPeopleHTML(people, loadError), direction);
       dialog.dataset.shareEntity = entityKey;
       dialog.querySelectorAll('[data-unblock-person]').forEach(btn => {
         btn.addEventListener('click', async () => {
@@ -647,7 +648,7 @@ export function createShareInvitesController(deps) {
             const person = (people ?? []).find(each => each.id === senderId);
             await shared.unblockSender(senderId);
             people = (people ?? []).filter(each => each.id !== senderId);
-            if (here()) draw();
+            if (here()) draw('none');
             confirmChange(person ? p.personUnblocked(person.name || person.email) : t.personUnblocked);
           } catch (error) {
             if (here() && alert) { alert.textContent = sharingError(error); alert.hidden = false; }
@@ -657,17 +658,13 @@ export function createShareInvitesController(deps) {
         });
       });
     };
-    draw();
+    draw('forward');
     try {
       people = await shared.blockedSenders();
-      if (here()) draw();
+      if (here()) draw('none');
     } catch (error) {
-      people = [];
-      if (here()) {
-        draw();
-        const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('.share-error'));
-        if (alert) { alert.textContent = sharingError(error); alert.hidden = false; }
-      }
+      loadError = sharingError(error);
+      if (here()) draw('none');
     }
   }
 

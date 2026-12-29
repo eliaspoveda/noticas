@@ -552,8 +552,13 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         if (draft.date.slice(0, 7) !== month) month = draft.date.slice(0, 7);
         if (draft.repeat) {
           draft.repeat.start = draft.date;
-          if (draft.repeat.unit === 'week' && draft.repeat.weekdays?.length === 1) {
-            draft.repeat.weekdays = [weekdayOf(draft.date)];
+          if (draft.repeat.unit === 'week') {
+            if (draft.repeat.weekdays?.length === 1) {
+              draft.repeat.weekdays = [weekdayOf(draft.date)];
+            } else if (draft.repeat.weekdays?.length > 1 && !draft.repeat.weekdays.includes(weekdayOf(draft.date))) {
+              draft.date = focusDate = firstOccurrence(draft.repeat);
+              if (draft.date.slice(0, 7) !== month) month = draft.date.slice(0, 7);
+            }
           }
         }
         showError(dateView, '');

@@ -9,7 +9,7 @@ function trimLink(link) {
   let end = link;
   for (;;) {
     const prev = end;
-    end = end.replace(/[.,;:!?'"”’…*_~`]+$/, '');
+    end = end.replace(/[.,;:!?'"”’»…*_~`]+$/, '');
     while (/[)\]}]$/.test(end) && (end.match(/[)\]}]/g)?.length || 0) > (end.match(/[([{]/g)?.length || 0)) end = end.slice(0, -1);
     if (end === prev) break;
   }
@@ -31,10 +31,12 @@ function linkTitle(link) {
 export function sharedTask(text) {
   const trimmed = text.trim();
   const links = [...new Set((trimmed.match(LINK) ?? []).map(trimLink))];
-  // Drop each link (keeping any trailing punctuation outside the link, and dropping wrapping brackets around it)
+  // Drop each link (keeping any trailing punctuation outside the link, and dropping wrapping quotes/brackets around it)
   // along with the separator apps put before it, like "Page title - https://…".
-  const words = trimmed.replace(LINK, match => (match.slice(trimLink(match).length).includes(')') ? '\0)' : '\0'))
-    .replace(/[ \t]*\(\s*\0\s*\)[ \t]*|[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
+  const words = trimmed.replace(LINK, match => `\0${match.slice(trimLink(match).length).replace(/[^)\]}"'”’»]/g, '')}`)
+    .replace(/[ \t]*(?:\(\s*\0\s*\)|\[\s*\0\s*\]|\{\s*\0\s*\}|"\s*\0\s*"|'\s*\0\s*'|“\s*\0\s*”|‘\s*\0\s*’|«\s*\0\s*»)[ \t]*|[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
+    .replace(/[ \t]+([)\]}])/g, '$1')
+    .replace(/([([{])[ \t]+/g, '$1')
     .split(/\r?\n/).map(line => line.trim()).join('\n').trim();
   if (!words) {
     // A lone link goes on the details line, as any link does, and names the task by its site and path, so the task
@@ -56,12 +58,16 @@ export function sharedTask(text) {
 // Something shared to Noticas goes to the list it was shared to, or else the last list something shared was saved to
 // that still exists. Undefined leaves the choice to the board: the list on screen.
 /**
- * @param {readonly { lists: readonly { id: string }[] }[]} categories
+ * @param {readonly { archivedAt?: number, lists: readonly { id: string, archivedAt?: number }[] }[]} categories
  * @param {readonly string[]} recentListIds the lists shared to, most recent first
  * @param {string} [listId] the list picked in the share sheet
  */
 export function shareListId(categories, recentListIds, listId) {
   if (listId) return listId;
-  const ids = new Set(categories.flatMap(category => category.lists.map(list => list.id)));
+  const ids = new Set(
+    categories
+      .filter(category => !category.archivedAt)
+      .flatMap(category => category.lists.filter(list => !list.archivedAt).map(list => list.id)),
+  );
   return recentListIds.find(id => ids.has(id));
 }

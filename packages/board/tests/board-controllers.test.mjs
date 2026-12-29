@@ -674,11 +674,11 @@ test('boardMenus shows Move to category on desktop, preserves right-click point,
     assert.equal(store.menu.element.getAttribute('aria-label'), 'Category options');
     assert.doesNotMatch(store.menu.element.innerHTML, /data-action="category\.archived"/);
 
-    // On narrow/mobile viewports, the category menu exposes Archived when archived categories or lists exist.
+    // Category menu omits Archived on narrow/mobile viewports too (Archived lives in Settings, sidebar, and More).
     store.state.categories[1].archivedAt = 1000;
     narrow.matches = true;
     menus.showMenu('category', 'cat-1', /** @type {any} */ ({ ...listTrigger, id: 'category-menu', dataset: { id: 'cat-1' } }));
-    assert.match(store.menu.element.innerHTML, /data-action="category\.archived"[^>]*>.*Archived/);
+    assert.doesNotMatch(store.menu.element.innerHTML, /data-action="category\.archived"/);
     narrow.matches = false;
     delete store.state.categories[1].archivedAt;
 

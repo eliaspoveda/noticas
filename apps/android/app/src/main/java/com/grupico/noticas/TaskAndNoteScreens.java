@@ -131,7 +131,7 @@ final class TaskAndNoteScreens {
         String trimmed = rawDetails != null ? rawDetails.trim() : "";
         if (trimmed.isEmpty()) return new String[]{"", ""};
         int nl = trimmed.indexOf('\n');
-        String first = (nl >= 0 ? trimmed.substring(0, nl) : trimmed).trim();
+        String first = (nl >= 0 ? trimmed.substring(0, nl) : trimmed).trim().replaceFirst("^(?:\\u2022|[-*])\\s+", "");
         String rest = nl >= 0 ? trimmed.substring(nl + 1) : "";
         String overflow = "";
         if (first.length() > TITLE_LIMIT) {

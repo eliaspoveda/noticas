@@ -569,12 +569,17 @@ final class ShareListDialog {
 
     private void confirmRemove(JSONObject person) {
         String who = person(person.optString("name"), person.optString("email"));
-        boolean pending = "pending".equals(person.optString("state"));
-        String bodyText = pending
-                ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
-                : category
+        String state = person.optString("state");
+        String bodyText;
+        if ("pending".equals(state) || "invited".equals(state)) {
+            bodyText = "The invite to “" + listName + "” for " + who + " will be cancelled. They are not told.";
+        } else if ("missing".equals(state)) {
+            bodyText = "Remove " + who + " from the sharing list for “" + listName + "”? They are not told.";
+        } else {
+            bodyText = category
                     ? who + " will lose access to “" + listName + "” and every list in it, and they will go from their board."
                     : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.";
+        }
         UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?", bodyText, "Cancel", "Remove", true, () -> {
             try {
                 removing = true;

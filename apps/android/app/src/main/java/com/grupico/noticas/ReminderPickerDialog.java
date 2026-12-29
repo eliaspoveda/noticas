@@ -399,6 +399,19 @@ final class ReminderPickerDialog {
                                     if (wds != null && wds.length() == 1) {
                                         selectedRepeat[0].put("weekdays",
                                                 new org.json.JSONArray().put(cellDate.getDayOfWeek().getValue() % 7));
+                                    } else if (wds != null && wds.length() > 1) {
+                                        java.util.Set<Integer> allowed = new java.util.HashSet<>();
+                                        for (int wi = 0; wi < wds.length(); wi++) allowed.add(wds.optInt(wi));
+                                        if (!allowed.contains(cellDate.getDayOfWeek().getValue() % 7)) {
+                                            for (int step = 1; step < 7; step++) {
+                                                LocalDate candidate = cellDate.plusDays(step);
+                                                if (allowed.contains(candidate.getDayOfWeek().getValue() % 7)) {
+                                                    selectedDate[0] = candidate;
+                                                    shownMonth[0] = YearMonth.from(candidate);
+                                                    break;
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             } catch (JSONException ignored) {}

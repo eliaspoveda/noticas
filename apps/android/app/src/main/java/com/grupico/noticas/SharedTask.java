@@ -44,7 +44,7 @@ final class SharedTask {
         String end = link;
         while (!end.isEmpty()) {
             String prev = end;
-            end = end.replaceAll("[.,;:!?'\"\\u201D\\u2019\\u2026*_~`]+$", "");
+            end = end.replaceAll("[.,;:!?'\"\\u201D\\u2019\\u00BB\\u2026*_~`]+$", "");
             int open = 0, close = 0;
             for (int i = 0; i < end.length(); i++) {
                 char c = end.charAt(i);
@@ -99,11 +99,14 @@ final class SharedTask {
         Matcher rm = LINK.matcher(trimmed);
         while (rm.find()) {
             String raw = rm.group();
-            boolean keepCloseParen = raw.substring(trimLink(raw).length()).contains(")");
-            rm.appendReplacement(markedBuf, Matcher.quoteReplacement(keepCloseParen ? "\u0000)" : "\u0000"));
+            String suffix = raw.substring(trimLink(raw).length()).replaceAll("[^)\\]}\"'\\u201D\\u2019\\u00BB]", "");
+            rm.appendReplacement(markedBuf, Matcher.quoteReplacement("\u0000" + suffix));
         }
         rm.appendTail(markedBuf);
-        String spaced = markedBuf.toString().replaceAll("[ \\t]*\\(\\s*\u0000\\s*\\)[ \\t]*|[ \\t]*(?:[-–—|:•][ \\t]*)?\u0000[ \\t]*", " ");
+        String spaced = markedBuf.toString()
+                .replaceAll("[ \\t]*(?:\\(\\s*\u0000\\s*\\)|\\[\\s*\u0000\\s*\\]|\\{\\s*\u0000\\s*\\}|\"\\s*\u0000\\s*\"|'\\s*\u0000\\s*'|\\u201C\\s*\u0000\\s*\\u201D|\\u2018\\s*\u0000\\s*\\u2019|\\u00AB\\s*\u0000\\s*\\u00BB)[ \\t]*|[ \\t]*(?:[-–—|:•][ \\t]*)?\u0000[ \\t]*", " ")
+                .replaceAll("[ \\t]+([)\\]}])", "$1")
+                .replaceAll("([(\\[{])[ \\t]+", "$1");
         StringBuilder lines = new StringBuilder();
         for (String line : spaced.split("\\r?\\n", -1)) {
             if (lines.length() > 0) lines.append('\n');

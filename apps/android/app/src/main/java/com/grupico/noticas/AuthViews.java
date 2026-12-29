@@ -951,7 +951,9 @@ final class AuthViews {
                     if (r.has("notice")) { signIn(email, r.optString("notice")); return; }
                     org.json.JSONObject session = r.optJSONObject("session");
                     if (session == null) { setAlert("Something went wrong. Try again."); return; }
-                    if (recovering && r.optBoolean("hasPasswordKey")) choosePassword(session, email, r.optBoolean("trustedDevice"));
+                    if (recovering && r.optBoolean("hasPasswordKey")) {
+                        choosePassword(session, email, r.optBoolean("trustedDevice"), r.optBoolean("hasRecovery", true));
+                    }
                     else if (!recovering) emailVerified(session, email, isSignUpFlow);
                     else firstPassword(session, email, null, false);
                 });
@@ -1104,55 +1106,63 @@ final class AuthViews {
         }
 
         /** choosePassword: a new password after a reset code, keeping the notes with this device's key or the recovery code. */
-        void choosePassword(org.json.JSONObject session, String email, boolean trusted) {
+        void choosePassword(org.json.JSONObject session, String email, boolean trusted, boolean hasRecovery) {
             Runnable leave = leaving(session, email);
             begin(() -> { leave.run(); return true; });
-            heading("New password");
+            heading(trusted || hasRecovery ? "New password" : "No recovery code set up");
             description(trusted
                     ? "This device can recover your tasks and notes when you reset your password."
-                    : "Your tasks and notes are encrypted, so this device needs your recovery code to unlock them with your new password.");
-            EditText code = null;
-            if (!trusted) {
-                addLabel("Recovery code");
-                code = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-                code.setAutofillHints((String[]) null);
-                code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-                fields().addView(code, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-                checked.add(new Object[]{code, "recoveryCode"});
-                lastField = code;
+                    : hasRecovery
+                        ? "Your tasks and notes are encrypted, so this device needs your recovery code to unlock them with your new password."
+                        : "Your tasks and notes are encrypted, and this account doesn’t have a recovery code set up.");
+            if (trusted || hasRecovery) {
+                EditText code = null;
+                if (!trusted) {
+                    addLabel("Recovery code");
+                    code = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                    code.setAutofillHints((String[]) null);
+                    code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+                    fields().addView(code, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+                    checked.add(new Object[]{code, "recoveryCode"});
+                    lastField = code;
+                }
+                EditText[] pw = newPasswords("New password");
+                messages();
+                TextView[] submit = new TextView[1];
+                final EditText codeRef = code;
+                Runnable go = () -> {
+                    String problem = fieldProblem();
+                    if (problem == null) problem = mismatch(pw);
+                    setAlert(problem);
+                    if (problem != null) return;
+                    run(submit[0], "Saving password…", "step", json("type", "reset_password", "session", session,
+                            "email", email, "password", pw[0].getText().toString(),
+                            "recoveryCode", codeRef != null ? codeRef.getText().toString().trim() : ""), r -> {
+                        if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
+                        signIn(r.optString("email", email), r.optString("notice"));
+                    });
+                };
+                submit[0] = primary("Save new password", go);
+                submitOnDone(pw[1], go);
+            } else {
+                messages();
             }
-            EditText[] pw = newPasswords("New password");
-            messages();
-            TextView[] submit = new TextView[1];
-            final EditText codeRef = code;
-            Runnable go = () -> {
-                String problem = fieldProblem();
-                if (problem == null) problem = mismatch(pw);
-                setAlert(problem);
-                if (problem != null) return;
-                run(submit[0], "Saving password…", "step", json("type", "reset_password", "session", session,
-                        "email", email, "password", pw[0].getText().toString(),
-                        "recoveryCode", codeRef != null ? codeRef.getText().toString().trim() : ""), r -> {
-                    if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
-                    signIn(r.optString("email", email), r.optString("notice"));
-                });
-            };
-            submit[0] = primary("Save new password", go);
-            submitOnDone(pw[1], go);
             actions("Back to sign in", leave, null);
             if (!trusted) {
                 LinearLayout fallback = new LinearLayout(ctx);
                 fallback.setOrientation(LinearLayout.VERTICAL);
                 fallback.setPadding(0, dp(20), 0, 0);
                 fallback.setBackground(topRule(p.line));
-                TextView title = new TextView(ctx);
-                title.setText("Don’t have your recovery code?");
-                title.setTypeface(fonts.semiBold);
-                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                title.setTextColor(p.foreground);
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tlp.bottomMargin = dp(4);
-                fallback.addView(title, tlp);
+                if (hasRecovery) {
+                    TextView title = new TextView(ctx);
+                    title.setText("Don’t have your recovery code?");
+                    title.setTypeface(fonts.semiBold);
+                    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    title.setTextColor(p.foreground);
+                    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    tlp.bottomMargin = dp(4);
+                    fallback.addView(title, tlp);
+                }
                 TextView detail = hintText("Reset your password on a device where you can already open Noticas, or delete your account and start over.", 13, p.muted);
                 LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 dlp.bottomMargin = dp(8);

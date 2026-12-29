@@ -261,11 +261,19 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
             let user_id = user.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let trusted_device = kind == "verify_recovery"
                 && crate::keystore::read_trusted_device_key(&dir_path(storage_dir), user_id).is_some();
+            let has_recovery = if kind == "verify_recovery" && has_key && !trusted_device {
+                match client.get_recovery_code(&session_token(&session), user_id) {
+                    Ok(None) => false,
+                    Ok(Some(_)) | Err(_) => true,
+                }
+            } else {
+                true
+            };
             let password = field("password");
             if kind == "verify_signup" && password.chars().count() >= MIN_PASSWORD_LEN {
                 return claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &password, None);
             }
-            json!({ "ok": true, "session": session, "hasPasswordKey": has_key, "trustedDevice": trusted_device }).to_string()
+            json!({ "ok": true, "session": session, "hasPasswordKey": has_key, "trustedDevice": trusted_device, "hasRecovery": has_recovery }).to_string()
         }
         // A verified sign-up (or recovery for an account without a password envelope) that still has no password of its own.
         "first_password" => {

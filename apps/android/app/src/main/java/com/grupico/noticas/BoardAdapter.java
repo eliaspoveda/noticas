@@ -1145,6 +1145,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             && imageIds(a.images).equals(imageIds(b.images))
                             && a.completedCount == b.completedCount
                             && a.completedExpanded == b.completedExpanded
+                            && a.isViewer == b.isViewer
                             && a.canMoveUp == b.canMoveUp
                             && a.canMoveDown == b.canMoveDown;
                 }
@@ -2144,6 +2145,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             Row prevSub = null;
             for (int i = 0; i < list.size(); i++) {
                 Row r = list.get(i);
+                if (r.isViewer) continue;
                 if (!r.isSubtask) {
                     prevSub = null;
                     if (!r.done && (r.type == ITEM_TASK || r.type == ITEM_NOTE)) {
@@ -2174,7 +2176,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
             if (rowPos < 0) return;
             Row row = rows.get(rowPos);
-            if (row.done || (row.type != ITEM_TASK && row.type != ITEM_NOTE)) return;
+            if (row.isViewer || row.done || (row.type != ITEM_TASK && row.type != ITEM_NOTE)) return;
             List<Row> siblings = new ArrayList<>();
             int idx = -1;
             String parentId = "";
@@ -2920,7 +2922,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (dragFrom == -1) dragFrom = from;
                     dragTo = to;
                     if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
-                    Collections.swap(rows, from, to);
+                    rows.add(to, rows.remove(from));
                     notifyItemMoved(from, to);
                     syncCardCorners(rv, draggedView, !carried.isEmpty());
                     return true;

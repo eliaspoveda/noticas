@@ -95,13 +95,25 @@ pub(crate) fn import_google_keep_impl(
         Ok(r) => r,
         Err(e) => return err_json(&e.to_string()),
     };
+    let imported_lists = result.lists;
+    let imported_items = result.notes + result.tasks;
     crate::images::note_change(&dir, &store.workspace, &result.workspace);
     store.workspace = result.workspace;
     store.pending = true;
     if let Err(e) = write_local_store(&dir, &store) {
         return err_json(&e);
     }
-    ok_board_response(&dir, &store, acc.as_ref(), "pending")
+    let raw = ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    if let Ok(mut obj) = serde_json::from_str::<serde_json::Value>(&raw) {
+        if let Some(map) = obj.as_object_mut() {
+            map.insert(
+                "imported".to_string(),
+                json!({ "lists": imported_lists, "items": imported_items }),
+            );
+            return obj.to_string();
+        }
+    }
+    raw
 }
 
 /// Previews a Google Tasks import (.zip or Tasks.json) against the current workspace without saving anything:

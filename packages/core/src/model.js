@@ -755,6 +755,7 @@ export function shownCategories({ categories, selectedId }) {
 }
 export const archivedCategories = ({ categories }) => categories.filter(isArchivedCategory);
 /** The lists a category shows on the board: those not archived, then the open archived one if any. */
+/** @param {any} category @param {string | null} [openArchivedListId] */
 export function shownLists(category, openArchivedListId = null) {
   if (!category) return [];
   if (isArchivedCategory(category)) return category.lists;

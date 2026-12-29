@@ -19,6 +19,7 @@ export function appearanceHTML() {
   return baseAppearanceHTML({ headerBack: true });
 }
 
+/** @param {{ recoveryCodeSetUp?: boolean | null, syncStatus?: { action: string, label: string, danger?: boolean } | null }} [options] */
 export function accountMenuHTML({ recoveryCodeSetUp = null, syncStatus = null } = {}) {
   const recoveryStatus = recoveryCodeSetUp === false ? t.recoveryCodeNotSetUp : '';
   const emailValue = account.emailChangeUnfinished ? t.finishEmailChange : (account.email || '');

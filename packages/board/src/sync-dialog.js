@@ -259,21 +259,21 @@ export function showSyncDialog(options) {
         const choices = new Map(list.map(({ id }, i) => {
           const group = `sync-change-${i}`;
           const choice = fields.get(group);
-          return [id, choice === 'combine' ? { text: fields.get(`${group}-text`).trim() } : choice];
+          return [id, choice === 'combine' ? { text: String(fields.get(`${group}-text`) ?? '').trim() } : choice];
         }));
         try {
           const result = review ? sync.resolveMerge(choices, conflict) : sync.resolveDiffs(choices, conflict);
           if (result === 'review') showSyncDialog(options);
           else if (result) { close(); resolved?.(); }
           else showError(resolveError(sync));
-        } catch (error) { showError(error.message); }
+        } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
       };
     } else for (const choice of ['device', 'cloud']) {
       dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
         try {
           if (sync.resolve(choice, conflict)) { close(); resolved?.(); }
           else showError(resolveError(sync));
-        } catch (error) { showError(error.message); }
+        } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
       };
     }
   }

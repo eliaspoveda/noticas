@@ -52,6 +52,7 @@ const hasAnyTask = workspace => Boolean(
  * @param {string | null} [openArchivedListId]
  * @returns {{ kind: 'none' } | { kind: 'lists', listIds: string[] } | { kind: 'full' }}
  */
+/** @param {any} before @param {any} after @param {string | null} [openArchivedListId] */
 export function boardDiff(before, after, openArchivedListId = null) {
   if (before === after) return { kind: 'none' };
   if (!before?.categories?.length || !after?.categories?.length) return { kind: 'full' };

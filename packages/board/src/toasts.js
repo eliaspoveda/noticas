@@ -19,7 +19,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   // Undo needs time to read what happened, decide and reach the button; a confirmation only needs reading.
   const undoToastDuration = 6_000;
   const timedToastDuration = 3_000;
+  /** @type {any} */
   let toast = null;
+  /** @type {any[]} */
   let undoToasts = [];
 
   function show(entry) {
@@ -178,7 +180,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     function update() {
       if (events.signal.aborted) return;
       const focused = document.activeElement;
-      if (document.hidden || hovering || (element.contains(focused) && focused.matches(keyboardFocus))) {
+      if (document.hidden || hovering || (focused && element.contains(focused) && focused.matches(keyboardFocus))) {
         pause();
       } else if (timeout === undefined) {
         startedAt = performance.now();

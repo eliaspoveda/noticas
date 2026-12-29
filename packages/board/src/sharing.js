@@ -109,6 +109,10 @@ const handoverUntil = expires => new Date(expires).toLocaleDateString(undefined,
  * `error` then says. `request` is the owner's open request, as core's `handoverRequest` gives it, which the
  * screen shows in place of asking: whom it waits for and until when, with a way to cancel it.
  */
+/**
+ * @param {any} list
+ * @param {{ heirs?: any[] | null, request?: any, error?: string }} [options]
+ */
 export function listDeleteOwnedHTML(list, { heirs, request = null, error = '' } = {}) {
   const alert = `<p role="alert" class="danger-text share-error"${error ? '' : ' hidden'}>${e(error)}</p>`;
   const quiet = `<button type="button" class="text-button danger-text share-delete" id="list-delete-everyone">${t.shareDeleteForEveryone}</button>`;
@@ -181,6 +185,7 @@ export const categoryHandOverScope = (heir, failed, target) => heir ? p.category
  * Each shared list with what can happen to it, one fieldset a list, for the screen that deletes a category.
  * `entries` are category-delete.js's; `picks`, `heirs` and `failure` as categoryDeleteSharedHTML takes them.
  */
+/** @param {any[]} entries @param {{ picks: any, heirs: any, failure?: any }} options */
 function sharedListFieldsHTML(entries, { picks, heirs, failure = null }) {
   const everyoneScope = readable => readable ? t.categoryDeleteEveryoneScope : t.categoryDeleteEveryoneScopeUnread;
   return entries.map(({ list, owns, readable, choices, targets }, index) => {
@@ -217,6 +222,7 @@ function sharedListFieldsHTML(entries, { picks, heirs, failure = null }) {
  * about, by its ID, and why (`message`). `categories` is `accountSharedCategories`: a shared category is said once,
  * with its lists, and none of its lists is asked about, since a category doesn't change hands.
  */
+/** @param {{ stake: any, categories?: { owned: any[], joined: any[] }, heirs: any, requests: any, failure?: any }} options */
 export function accountDeleteSharedHTML({ stake, categories = { owned: [], joined: [] }, heirs, requests, failure = null }) {
   const { owned, joined } = stake;
   const summary = [
@@ -251,6 +257,7 @@ export function accountDeleteSharedHTML({ stake, categories = { owned: [], joine
  * `failed` for one that couldn't be found out; `own` the category's own lists and tasks, which Undo brings back; `failure` which list didn't
  * go through, by its ID, and why (`message`).
  */
+/** @param {{ category: any, entries: any[], picks: any, heirs: any, own: any, failure?: any, error?: string }} options */
 export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own, failure = null, error = '' }) {
   const fields = sharedListFieldsHTML(entries, { picks, heirs, failure });
   const intro = `${own.lists ? `<p class="dialog-description">${e(p.categoryDeleteOwnScope(own.lists, own.items))}</p>` : ''}
@@ -298,6 +305,9 @@ const hasRepeatingReminder = category => (category?.lists ?? []).some(listHasRep
  * why a category nobody else is in could not become its owner's own again, `{ reason, over }`. `check` is what
  * stands in the way of sharing one that is not shared yet, `{ tooLarge }`: the names of its lists too large to share.
  */
+/**
+ * @param {{ category: any, shared: boolean, owner: boolean, people: any, from?: string, askName?: boolean, notice?: string, highlight?: string, room?: any, check?: any, removing?: boolean }} options
+ */
 export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', askName = false, notice = '', highlight = '', room = null, check = null, removing = false }) {
   const tooLarge = !shared && check?.tooLarge.length ? check.tooLarge : null;
   // The same states as on a list's page, said of a category.
@@ -323,6 +333,7 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
  * owner, `plan` says which lists their Recently deleted has room for (`kept`) and which would be gone for good
  * (`lost`), each `{ name }`; null while that is read, when the delete can't be confirmed yet.
  */
+/** @param {any} category @param {boolean} owner @param {{ kept: any[], lost: any[] } | null} [plan] */
 export function categoryLeaveHTML(category, owner, plan = undefined) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-category-leave"${owner && plan === null ? ' disabled' : ''}>${owner ? t.categoryDeleteEveryoneConfirm : t.categoryLeaveConfirm}</button>`;

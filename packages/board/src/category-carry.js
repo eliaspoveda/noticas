@@ -30,7 +30,7 @@ export const categoryIdOf = tab => tab.dataset.category ?? tab.dataset.id;
 export function blinkCategory(id) {
   // Without motion, an opened category just opens.
   if (prefersReducedMotion()) return;
-  for (const tab of document.querySelectorAll('.category-tab, .category-bar-tab')) {
+  for (const tab of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.category-tab, .category-bar-tab'))) {
     if (categoryIdOf(tab) !== id) continue;
     tab.classList.remove('category-opened');
     void tab.offsetWidth;
@@ -44,6 +44,7 @@ export function blinkCategory(id) {
 
 // Lights the tab under a dragged item and, once it has been held there long enough, calls open(tab).
 export function createCategoryHover(open) {
+  /** @type {HTMLElement | null} */
   let tab = null;
   let timer;
   function clear() {

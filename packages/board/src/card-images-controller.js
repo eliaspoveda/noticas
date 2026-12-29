@@ -223,7 +223,7 @@ document.addEventListener('paste', event => {
   const files = imageFiles(event.clipboardData);
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('input, textarea, [contenteditable=""], [contenteditable="true"]') && event.clipboardData?.getData('text/plain')) return;
-  const card = files.length && target ? target.closest('#app :is([data-task],.task-draft>.task)') : null;
+  const card = /** @type {HTMLElement | null} */ (files.length && target ? target.closest('#app :is([data-task],.task-draft>.task)') : null);
   if (!card) return;
   const draft = card.closest('.task-draft');
   event.preventDefault();

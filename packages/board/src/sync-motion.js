@@ -96,12 +96,13 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
   const listShift = new Map();
   const board = app.querySelector('#board');
 
-  for (const element of app.querySelectorAll('.list[data-list]')) {
+  for (const element of /** @type {NodeListOf<HTMLElement>} */ (app.querySelectorAll('.list[data-list]'))) {
     const id = element.dataset.list;
+    if (!id) continue;
     const old = before.lists.get(id);
     if (!motion) continue;
     if (!old) {
-      if (changes.addedLists.has(id)) animations.push(element.animate({ opacity: [0, 1] }, enterTiming));
+      if (changes.addedLists.has(id)) animations.push(element.animate({ opacity: [0, 1] }, /** @type {KeyframeAnimationOptions} */ (enterTiming)));
       continue;
     }
     const rect = element.getBoundingClientRect();
@@ -113,13 +114,14 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
 
   let cues = 0;
   const cue = host => { if (cues++ < cueLimit) addCue(host, onCue); };
-  for (const element of app.querySelectorAll('.list [data-task]')) {
+  for (const element of /** @type {NodeListOf<HTMLElement>} */ (app.querySelectorAll('.list [data-task]'))) {
     const id = element.dataset.task;
+    if (!id) continue;
     const old = before.tasks.get(id);
     const rect = element.getBoundingClientRect();
     if (changes.addedTasks.has(id)) {
       if (motion && hasSize(rect)) {
-        animations.push(element.animate({ opacity: [0, 1], transform: ['translateY(4px)', 'none'] }, enterTiming));
+        animations.push(element.animate({ opacity: [0, 1], transform: ['translateY(4px)', 'none'] }, /** @type {KeyframeAnimationOptions} */ (enterTiming)));
       }
       cue(element);
       continue;

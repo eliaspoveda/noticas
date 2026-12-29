@@ -210,6 +210,7 @@ export function settleDragGhost(ghost, rect, reducedMotion, settle, easing = eas
   ghost.classList.add('drag-ghost-settling');
   const duration = 160;
   const landing = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+  /** @type {Keyframe[]} */
   const frames = [{ transform, easing }, { transform: landing, offset: duration / (duration + hold) }];
   if (hold) frames.push({ transform: landing });
   const animation = ghost.animate(frames, { duration: duration + hold, fill: 'forwards' });

@@ -64,11 +64,14 @@ const describeReminder = reminder => !reminder ? 'No reminder'
 function settle(previous, current, latest) {
   return same(current, latest) || same(latest, previous) || !same(current, previous) ? current : latest;
 }
+const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
+const own = (obj, key) => obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
 // Entries with an ID, or the values of a map, combined one by one.
 function settleEach(previous = {}, current = {}, latest = {}) {
   const merged = {};
   for (const key of new Set([...Object.keys(current), ...Object.keys(latest)])) {
-    const value = settle(previous[key], current[key], latest[key]);
+    if (unsafeKeys.has(key)) continue;
+    const value = settle(own(previous, key), own(current, key), own(latest, key));
     if (value !== undefined) merged[key] = value;
   }
   return merged;
@@ -483,19 +486,20 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
       const title = name(fromDevice.item);
       const parent = value(`parent:${id}`, title, fieldNames.parent, before?.parent, fromDevice.parent, fromCloud.parent,
         parentId => name(local.records.get(parentId)?.item ?? remote.records.get(parentId)?.item ?? { name: 'Workspace' }));
-      const keys = sortFieldKeys(new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]));
+      const keys = sortFieldKeys(new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)].filter(field => !unsafeKeys.has(field))));
       const pointer = isPointer(fromDevice) || isPointer(fromCloud);
+      const pointerMap = fromDevice.kind === 'category' ? categoryPointerFields : pointerFields;
       const fields = Object.fromEntries(keys.map(field => [field, stamps.has(field)
-        ? mergeStamp(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
-        : pointer ? ((fromDevice.kind === 'category' ? categoryPointerFields : pointerFields)[field] ?? settle)(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        ? mergeStamp(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
+        : pointer ? (Object.hasOwn(pointerMap, field) ? pointerMap[field] : settle)(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
         // The note that a list's shared list is being made, or still has to be deleted, is not the person's
         // wording either: two devices that each wrote one are not asked which to keep.
-        : field === 'sharing' ? settle(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
-        : field === 'completedOrder' ? mergeCompletedOrder(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
-        : field === 'reminder' ? mergeReminder(id, title, before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        : field === 'sharing' ? settle(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
+        : field === 'completedOrder' ? mergeCompletedOrder(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
+        : field === 'reminder' ? mergeReminder(id, title, own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
         : value(`field:${id}:${field}`, title,
           Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
-          before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],
+          own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field),
           field === 'images' ? describeImages : field === 'kind' ? describeKind : undefined)]).filter(([, merged]) => merged !== undefined));
       // An open task has no place among the completed, whichever device's answer left it open.
       if (fields.done === false && fromDevice.fields.completedOrder !== fromCloud.fields.completedOrder) delete fields.completedOrder;
@@ -593,8 +597,8 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   const knownTopKeys = new Set(['version', 'categories', 'selectedId', 'trash', 'haptics', 'updatedAt']);
   const extraTop = {};
   for (const key of new Set([...Object.keys(device), ...Object.keys(cloud)])) {
-    if (knownTopKeys.has(key)) continue;
-    const mergedExtra = settle(base?.[key], device[key], cloud[key]);
+    if (knownTopKeys.has(key) || unsafeKeys.has(key)) continue;
+    const mergedExtra = settle(own(base, key), own(device, key), own(cloud, key));
     if (mergedExtra !== undefined) extraTop[key] = mergedExtra;
   }
   const mergedUpdatedAt = Math.max(device.updatedAt ?? 0, cloud.updatedAt ?? 0) || undefined;

@@ -463,3 +463,28 @@ test('subtasks survive when one collaborator deletes a parent task while another
     assert.equal(item(merged.content, 'invites').parentId, 'party');
   }
 });
+
+test('readSharedList and mergeSharedList ignore __proto__, constructor, and prototype keys', () => {
+  const payload = JSON.parse(
+    '{"version":1,"name":"Shop","__proto__":{"polluted":true},"tasks":[{"id":"milk","title":"Milk","details":"","done":false,"__proto__":{"polluted":true},"constructor":{"bad":1},"at":{"__proto__":999,"title":1000}}],"trash":[]}',
+  );
+  const parsed = readSharedList(payload, T);
+  assert.equal(Object.getPrototypeOf(parsed), Object.prototype);
+  assert.equal(Object.hasOwn(parsed, '__proto__'), false);
+  assert.equal(parsed.polluted, undefined);
+  assert.equal(Object.getPrototypeOf(parsed.tasks[0]), Object.prototype);
+  assert.equal(Object.hasOwn(parsed.tasks[0], '__proto__'), false);
+  assert.equal(Object.hasOwn(parsed.tasks[0], 'constructor'), false);
+  assert.equal(parsed.tasks[0].polluted, undefined);
+  assert.equal(Object.hasOwn(parsed.tasks[0].at ?? {}, '__proto__'), false);
+
+  const base = list([task('milk', { title: 'Milk' })]);
+  const evilCloud = JSON.parse(JSON.stringify(base));
+  Object.defineProperty(evilCloud.tasks[0], '__proto__', { value: { injected: true }, enumerable: true, configurable: true });
+  const merged = merge(base, base, evilCloud);
+  assert.ok(merged.content);
+  assert.equal(Object.getPrototypeOf(merged.content.tasks[0]), Object.prototype);
+  assert.equal(merged.content.tasks[0].injected, undefined);
+  assert.equal(({}).polluted, undefined);
+  assert.equal(({}).injected, undefined);
+});

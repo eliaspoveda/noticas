@@ -501,3 +501,18 @@ test('renaming a repeating task before completing it keeps the new title on the 
   assert.equal(open2.length, 1);
   assert.equal(open2[0].title, 'Pay rent 950');
 });
+
+test('mergeWorkspace ignores __proto__, constructor, and prototype keys on top-level and reminder maps', () => {
+  const base = exampleWorkspace();
+  const device = JSON.parse(JSON.stringify(base));
+  const cloud = JSON.parse(JSON.stringify(base));
+  Object.defineProperty(cloud, '__proto__', { value: { polluted: true }, enumerable: true, configurable: true });
+  cloud.categories[0].lists[0].reminders = JSON.parse('{"__proto__":{"date":"2026-06-01"},"constructor":{"date":"2026-06-02"}}');
+  const merged = mergeWorkspace(base, device, cloud);
+  assert.equal(merged.issues, undefined);
+  assert.ok(merged.workspace);
+  assert.equal(Object.getPrototypeOf(merged.workspace), Object.prototype);
+  assert.equal(Object.hasOwn(merged.workspace, '__proto__'), false);
+  assert.equal(merged.workspace.polluted, undefined);
+  assert.equal(({}).polluted, undefined);
+});

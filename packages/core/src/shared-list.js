@@ -37,12 +37,13 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 // `kind` was a list's, when a list was for tasks or for notes (convertNotesLists).
 const knownFields = new Set(['version', 'name', 'kind', 'tasks', 'trash', 'at']);
+const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 // The fields of an item that hold what a person wrote. Text that loses a clash is kept; a tick or a date is not.
 const textFields = new Set(['title', 'details']);
 
 /** When a field of an item was last changed. An item's `at._` stands for every field without a time of its own. */
 const timeOf = (item, field) => item.at?.[field] ?? item.at?._ ?? 0;
-const fieldsOf = item => Object.keys(item).filter(field => field !== 'id' && field !== 'at');
+const fieldsOf = item => Object.keys(item).filter(field => field !== 'id' && field !== 'at' && !unsafeKeys.has(field));
 const edited = (item, original) => [...new Set([...fieldsOf(item), ...fieldsOf(original)])].some(field => !same(item[field], original[field]));
 
 /** Whether contents fit a shared list: its number of items and the size of its row. */
@@ -58,6 +59,7 @@ function times(value, now) {
   if (!isObject(value)) return undefined;
   const at = {};
   for (const [field, time] of Object.entries(value)) {
+    if (unsafeKeys.has(field)) continue;
     if (Number.isSafeInteger(time) && time >= 0) at[field] = Math.min(time, now);
   }
   return Object.keys(at).length ? at : undefined;
@@ -66,7 +68,7 @@ function times(value, now) {
 function readItem(value, now) {
   if (!isObject(value) || typeof value.title !== 'string' || typeof value.details !== 'string') throw new InvalidSharedListError();
   // A reminder is each person's own and is never kept in the shared list.
-  const { reminder, at: _, ...item } = value;
+  const item = Object.fromEntries(Object.entries(value).filter(([field]) => field !== 'reminder' && field !== 'at' && !unsafeKeys.has(field)));
   const at = times(value.at, now);
   return at ? { ...item, at } : item;
 }
@@ -112,7 +114,7 @@ export function readSharedList(value, now = trustedStamp(Date.now())) {
   fitItems(tasks, now);
   const list = { id: 'list', name: value.name, tasks };
   if (!validateList(list, trash)) throw new InvalidSharedListError();
-  const unknown = Object.fromEntries(Object.entries(value).filter(([field]) => !knownFields.has(field)));
+  const unknown = Object.fromEntries(Object.entries(value).filter(([field]) => !knownFields.has(field) && !unsafeKeys.has(field)));
   const at = times(value.at, now);
   const content = { ...unknown, version: 1, name: value.name, tasks, trash, ...(at && { at }) };
   content.version = sharedListVersion(content);
@@ -152,7 +154,7 @@ export function stampSharedList(previous, next, now = trustedStamp(Date.now())) 
     }
     return at ? { ...item, at } : item;
   });
-  const unknown = Object.fromEntries(Object.entries(previous ?? {}).filter(([field]) => !knownFields.has(field)));
+  const unknown = Object.fromEntries(Object.entries(previous ?? {}).filter(([field]) => !knownFields.has(field) && !unsafeKeys.has(field)));
   const { at: _, ...content } = next;
   let at = previous?.at;
   if (previous && next.name !== previous.name) at = { ...at, name: Math.max(now, (previous.at?.name ?? 0) + 1) };

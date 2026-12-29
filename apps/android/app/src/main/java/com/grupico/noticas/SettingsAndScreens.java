@@ -1385,7 +1385,7 @@ final class SettingsAndScreens {
     // ---- About Sub-Page ----
 
     // About Noticas (about.js): the version, who makes it, the price, the license and the source, each a muted term
-    // above its value, then the price note.
+    // above its value.
     private static View buildAboutPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         ThemePalette p = host.palette();
@@ -1441,17 +1441,6 @@ final class SettingsAndScreens {
             vlp.topMargin = UiStyle.dp(ctx, 2);
             body.addView(value, vlp);
         }
-        TextView note = new TextView(ctx);
-        note.setText("The cloud version may become paid later to cover the cost of running it. You’ll hear well ahead, "
-                + "and you can always export your workspace or host Noticas yourself.");
-        note.setTypeface(fonts.regular);
-        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        note.setTextColor(p.muted);
-        UiStyle.cssLines(note, 12 * 1.5f);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = UiStyle.dp(ctx, 12);
-        body.addView(note, nlp);
 
         LinearLayout getApp = settingsRow(ctx, p, fonts, "download", "Get the app", null, false, () -> {
             try {

@@ -813,7 +813,6 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 .about-details dt { color:var(--muted); font-size:var(--text-sm) }
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
-.about-price-note { margin:var(--space-3) 0 0; font-size:var(--text-sm); line-height:1.5 }
 .whats-new-list { display:grid; gap:var(--space-4); margin:0; padding:0; list-style:none; line-height:1.45 }
 .whats-new-list h3 { margin:0 0 var(--space-1); color:var(--muted); font-size:var(--text-sm); font-weight:500 }
 .whats-new-list ul { display:grid; gap:var(--space-2); margin:0; padding-inline-start:var(--space-4) }

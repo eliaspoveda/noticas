@@ -31,7 +31,6 @@ export function aboutHTML(dialogOptions) {
           <a href="https://github.com/eliaspoveda/noticas"${newTab}>${t.sourceCodeLink}</a>
         </dd></div>
       </dl>
-      <p class="dialog-description about-price-note">${t.priceNote}</p>
     </section>${actions ? `
     <section class="settings-actions">${actions}</section>` : ''}
   </div>`;

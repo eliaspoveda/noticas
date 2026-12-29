@@ -170,7 +170,6 @@ export const copy = {
   about: 'About', aboutNoticas: 'About Noticas', version: 'Version', madeBy: 'Made by', license: 'License', price: 'Price',
   noticasLicense: 'GNU AGPL-3.0', sourceCode: 'Source code', sourceCodeLink: 'github.com/eliaspoveda/noticas',
   priceNow: 'Free',
-  priceNote: 'The cloud version may become paid later to cover the cost of running it. You’ll hear well ahead, and you can always export your workspace or host Noticas yourself.',
   account: 'Noticas account', accountTitle: 'Account',
   accountSessionExpired: 'This session has ended. Sign in again to use this account.',
   reviewChanges: 'Review changes',

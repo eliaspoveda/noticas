@@ -2,7 +2,7 @@
 
 A board for tasks and notes, for web and Android, with an end-to-end encrypted workspace that syncs across devices and works offline.
 
-Use [Noticas on the web](https://noticas.org) or install the Android APK (Android 11+). Noticas is free; the hosted version may become paid later, with plenty of notice. You can always export your workspace or host it yourself under the [AGPL-3.0](LICENSE.md).
+Use [Noticas on the web](https://noticas.org) or install the Android APK (Android 11+). Noticas is free and open source under the [AGPL-3.0](LICENSE.md), and you can always export your workspace or host it yourself.
 
 ## Layout
 

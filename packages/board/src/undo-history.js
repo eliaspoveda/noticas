@@ -328,7 +328,10 @@ function buildHistoryEntry(before, action, after) {
         .map((/** @type {any} */ c) => c?.id)
         .filter((/** @type {any} */ id) => id && after.categories.some((/** @type {any} */ c) => c.id === id));
       if (!addedIds.length) return null;
-      const undoActions = [...addedIds].reverse().map(id => ({ type: 'category.delete', categoryId: id }));
+      const undoActions = [
+        ...[...addedIds].reverse().map(id => ({ type: 'category.delete', categoryId: id })),
+        ...(before.selectedId ? [{ type: 'category.select', categoryId: before.selectedId }] : []),
+      ];
       const redoActions = addedIds.map(id => ({ type: 'undo', deletedId: id }));
       return {
         label: 'Import',
@@ -364,9 +367,17 @@ function buildHistoryEntry(before, action, after) {
       const prev = locate(before, { categoryId: catId });
       if (!prev.category) return null;
       if (!after.trash?.some((/** @type {any} */ entry) => entry.entity?.id === prev.category.id)) return null;
+      const archivedListIds = prev.category.lists
+        .filter((/** @type {any} */ l) => l.archivedAt)
+        .map((/** @type {any} */ l) => l.id);
+      const undoActions = [
+        { type: 'undo', deletedId: prev.category.id },
+        ...archivedListIds.map(listId => ({ type: 'list.archive', categoryId: prev.category.id, listId })),
+        ...(prev.category.archivedAt ? [{ type: 'category.archive', categoryId: prev.category.id }] : []),
+      ];
       return {
         label: 'Delete category',
-        undo: { type: 'undo', deletedId: prev.category.id },
+        undo: undoActions.length === 1 ? undoActions[0] : undoActions,
         redo: { type: 'category.delete', categoryId: prev.category.id },
       };
     }

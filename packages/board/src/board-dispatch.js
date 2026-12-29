@@ -185,7 +185,11 @@ export function createBoardDispatcher(deps) {
     const previousTabs = animateLayout && animateListSlide && compact
       ? /** @type {HTMLElement | null} */ (fadingList ? doc.querySelector('.list-tabs-outgoing') : app.querySelector('.list-tabs')) : null;
     const tabsBefore = previousTabs ? captureListTabs(previousTabs) : null;
-    const lists = deletingList && compact ? store.current()?.lists : null;
+    const leavingList = (deletingList || action.type === 'list.archive') && compact;
+    const activeCat = store.current();
+    const lists = leavingList && activeCat
+      ? (isArchivedCategory(activeCat) ? activeCat.lists : activeCat.lists.filter((/** @type {any} */ list) => !isArchivedList(list) || list.id === store.openArchivedListId))
+      : null;
     const deletedIndex = lists?.findIndex((/** @type {any} */ list) => list.id === action.listId) ?? -1;
     const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id
       : action.type === 'list.move' && action.selectDestination ? action.listId : restoringId;
@@ -431,9 +435,23 @@ export function createBoardDispatcher(deps) {
     }
     const deleted = store.state.trash.find((/** @type {any} */ entry) => entry.entity.id === banner.deletedId);
     if (!deleted) return;
-    const restoredOk = undoHistory.withoutRecording(() => dispatch(
-      { type: 'undo', deletedId: banner.deletedId }, { dismissBanner: banner, recordHistory: false },
-    ));
+    const restoredOk = undoHistory.withoutRecording(() => {
+      const hasArchiveRestore = Boolean(banner.archivedList || banner.archivedListIds?.length || banner.archivedCategory);
+      if (!dispatch({ type: 'undo', deletedId: banner.deletedId }, { dismissBanner: banner, recordHistory: false, ...(hasArchiveRestore && { render: false }) })) return false;
+      if (banner.archivedList) {
+        dispatch({ type: 'list.archive', categoryId: banner.archivedList.categoryId, listId: banner.archivedList.listId }, { render: false, recordHistory: false });
+      }
+      if (banner.archivedListIds?.length) {
+        for (const listId of banner.archivedListIds) {
+          dispatch({ type: 'list.archive', categoryId: deleted.entity.id, listId }, { render: false, recordHistory: false });
+        }
+      }
+      if (banner.archivedCategory) {
+        dispatch({ type: 'category.archive', categoryId: deleted.entity.id }, { render: false, recordHistory: false });
+      }
+      if (hasArchiveRestore) renderApp();
+      return true;
+    });
     if (!restoredOk) return;
     undoHistory.reconcileToastUndo(banner.historyToken);
     pulse('confirm');

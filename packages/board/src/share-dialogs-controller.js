@@ -171,8 +171,15 @@ export function createShareDialogsController(deps) {
         if (here()) draw();
         announce(outcome.message);
       };
-      const listed = people?.find(person => person.email === email);
-      if (getSharedId() && already(listed)) return toldAlready(listed);
+      let listed = people?.find(person => person.email === email);
+      if (getSharedId() && already(listed)) {
+        const refreshed = await loadMembers().catch(() => null);
+        if (refreshed?.loaded) {
+          people = refreshed.people ?? [];
+          listed = people.find(person => person.email === email);
+        }
+        if (already(listed)) return toldAlready(listed);
+      }
       if (ownName.trim()) {
         const problem = await getAccount().setName(ownName);
         if (problem) {
@@ -307,9 +314,11 @@ export function createShareDialogsController(deps) {
       invitedMessage: (person, answer) => person?.state === 'pending'
         ? (person.emailed ? t.shareInvitedEmailedCategory : t.shareInvitedPendingCategory)
         : answer === 'pending' ? t.shareInvitedPendingCategory : t.shareInvited,
-      removeConfirmBody: (person, name) => person.state === 'pending'
-        ? p.shareCancelScope(person.email, name)
-        : p.shareRemoveCategoryScope(p.person(person.name, person.email), name),
+      removeConfirmBody: (person, name) => person.state === 'pending' || person.state === 'invited'
+        ? p.shareCancelScope(p.person(person.name, person.email), name)
+        : person.state === 'missing'
+          ? p.shareRemoveDeclinedScope(p.person(person.name, person.email), name)
+          : p.shareRemoveCategoryScope(p.person(person.name, person.email), name),
       stopConfirmBody: name => p.shareStopSharingCategoryScope(name),
       onLeave: () => confirmLeaveCategory(categoryId, returnTo),
       async runRemove(person) {
@@ -492,12 +501,18 @@ export function createShareDialogsController(deps) {
         return { answer, fetchedPeople, reloadIfNull: false };
       },
       invitedMessage: person => person?.state !== 'pending' ? t.shareInvited : person.emailed ? t.shareInvitedEmailed : t.shareInvitedPending,
-      removeConfirmBody: (person, name) => person.state === 'pending'
-        ? p.shareCancelScope(person.email, name)
-        : p.shareRemoveScope(p.person(person.name, person.email), name),
+      removeConfirmBody: (person, name) => person.state === 'pending' || person.state === 'invited'
+        ? p.shareCancelScope(p.person(person.name, person.email), name)
+        : person.state === 'missing'
+          ? p.shareRemoveDeclinedScope(p.person(person.name, person.email), name)
+          : p.shareRemoveScope(p.person(person.name, person.email), name),
       stopConfirmBody: name => p.shareStopSharingListScope(name),
       onLeave: () => confirmLeaveList(listId),
       async runRemove(person) {
+        if (sharedId && !shared.pins(sharedId)) {
+          sharedId = null;
+          return { own: true, message: t.shareRemovedLast };
+        }
         const done = await shared.remove(sharedId, person.id);
         const own = done && !shared.pins(sharedId);
         if (own) sharedId = null;

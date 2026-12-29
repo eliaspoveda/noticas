@@ -1908,8 +1908,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .share-people { margin:0 0 var(--space-3); padding:0; list-style:none }
 /* The address stays on one line while it fits: what doesn't fit beside it goes to a second line with Remove. */
 .share-person { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--space-1) var(--space-2-5); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
+.share-person:has(> small:only-child) { justify-content:flex-start }
 .share-person span { flex:1 0 auto; max-width:100%; overflow-wrap:anywhere }
-.share-person small { flex-shrink:0; margin-left:auto; color:var(--muted) }
+.share-person small { flex-shrink:0; color:var(--muted) }
+.share-person small:not(:only-child) { margin-left:auto }
 .share-person .share-status {
   padding:2px var(--space-2); border:1px solid var(--line); border-radius:var(--radius-chip);
   font-size:var(--text-xs); line-height:1.3; color:var(--muted); background:var(--panel)

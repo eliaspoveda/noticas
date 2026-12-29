@@ -362,3 +362,50 @@ test('undoHistory preserves done subtasks (#13), subtask parentId (#15), subtask
   runRecorded(history, get, set, { type: 'workspace.delete-completed' });
   assert.equal(history.canUndo(), false);
 });
+
+test('QA round 2 fixes: #73 bullet stripping, #75 subtask->note ordering, #76 category.delete archive restore, #81 import undo selection', () => {
+  let state = exampleWorkspace();
+  const history = createUndoHistory();
+  const get = () => state;
+  const set = next => { state = next; };
+  const cat = state.categories[0];
+  const list = cat.lists[0];
+
+  // #73: untitled bulleted note converted to task strips leading bullet marker.
+  state = transition(state, { type: 'task.add', categoryId: cat.id, listId: list.id, id: 'n-bullet', kind: 'note', title: '', details: '• milk\n• eggs' });
+  state = transition(state, { type: 'task.kind', categoryId: cat.id, listId: list.id, taskId: 'n-bullet', kind: 'task' });
+  const promoted = state.categories[0].lists[0].tasks.find(t => t.id === 'n-bullet');
+  assert.equal(promoted.title, 'milk');
+  assert.equal(promoted.details, '• eggs');
+
+  // #75: turning first subtask into a note moves it after remaining sibling subtasks so they stay attached.
+  state = transition(state, { type: 'task.add', categoryId: cat.id, listId: list.id, id: 'p75', title: 'Parent 75' });
+  state = transition(state, {
+    type: 'task.edit', categoryId: cat.id, listId: list.id, taskId: 'p75',
+    subtasks: [{ id: 's75a', title: 'Sub A', details: '' }, { id: 's75b', title: 'Sub B', details: '' }],
+  });
+  state = transition(state, { type: 'task.kind', categoryId: cat.id, listId: list.id, taskId: 's75a', kind: 'note' });
+  const tasks = state.categories[0].lists[0].tasks;
+  const idxP = tasks.findIndex(t => t.id === 'p75');
+  const idxB = tasks.findIndex(t => t.id === 's75b');
+  const idxA = tasks.findIndex(t => t.id === 's75a');
+  assert.equal(idxB, idxP + 1, 'remaining subtask stays directly after parent');
+  assert.ok(idxA > idxB, 'converted note moves after remaining sibling subtasks');
+  assert.equal(tasks[idxB].parentId, 'p75');
+
+  // #76: deleting a category with an archived list and undoing keeps the list archived.
+  const secondListId = cat.lists[1].id;
+  state = transition(state, { type: 'list.archive', categoryId: cat.id, listId: secondListId });
+  runRecorded(history, get, set, { type: 'category.delete', categoryId: cat.id });
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(isArchivedList(state.categories.find(c => c.id === cat.id).lists.find(l => l.id === secondListId)), true);
+
+  // #81: undoing category.import returns to the previously selected category.
+  const prevSelected = state.selectedId;
+  runRecorded(history, get, set, {
+    type: 'category.import',
+    categories: [{ id: 'imp-cat', name: 'Imported', icon: 'folder', lists: [{ id: 'imp-l', name: 'L', tasks: [] }] }],
+  });
+  state = applyActions(state, history.popUndo().undo);
+  assert.equal(state.selectedId, prevSelected);
+});

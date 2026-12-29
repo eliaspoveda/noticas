@@ -12,12 +12,12 @@ const editable = 'input:not([disabled]):not([hidden])';
 // an error to show, or nothing once it has moved on.
 export function accountForm({ open, setPending, title, body, submit, submitClass = 'primary-button', submitId = '', pendingLabel = t.accountWorking, action }) {
   const content = `${body}
-    <p class="signin-error danger-text" role="alert"></p>`;
+    <p class="signin-error danger-text" role="alert" data-form-error></p>`;
   const actions = `<button type="submit"${submitId ? ` id="${submitId}"` : ''} class="${submitClass}">${submit}</button>`;
   const dialog = open(compactDialogHTML(title, `<div class="signin-fields">${content}</div>`, actions, { form: true, headerBack: true }));
   const form = dialog.querySelector('form');
   prepareAccountForm(form);
-  const alert = form.querySelector('.signin-error[role="alert"]');
+  const alert = form.querySelector('[data-form-error]');
   const button = form.querySelector('[type="submit"]');
   const back = dialog.querySelector('[data-action="dialog.back"]');
   const isCurrent = () => form.isConnected && dialog.open;
@@ -73,9 +73,12 @@ export function showChangePassword({ open, setPending, done }) {
     body: `<p class="signin-hint">${t.changePasswordDetail}</p>
       <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
       ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword', action: forgot })}
+      <p class="signin-error danger-text current-password-error" role="alert"></p>
       ${newPasswordFields({ id: 'new-password', label: t.newPassword, name: 'newPassword' })}`,
     async action(fields, isCurrent) {
       const matchHint = form.querySelector('.password-match');
+      const currentError = form.querySelector('.current-password-error');
+      if (currentError) currentError.textContent = '';
       const mismatch = passwordMismatch(fields, 'newPassword');
       if (mismatch) {
         if (matchHint) matchHint.textContent = '';
@@ -84,13 +87,23 @@ export function showChangePassword({ open, setPending, done }) {
       const error = await account.changePassword?.({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
       if (error) {
         if (matchHint) matchHint.textContent = '';
-        fields.currentPassword.setAttribute('aria-invalid', 'true');
+        if (error === t.passwordRejected && currentError) {
+          fields.currentPassword.setAttribute('aria-invalid', 'true');
+          currentError.textContent = error;
+          fields.currentPassword.focus();
+          fields.currentPassword.select?.();
+          return '';
+        }
         return error;
       }
       if (isCurrent()) done(t.passwordChanged);
     },
   });
-  form.elements.currentPassword?.addEventListener('input', () => form.elements.currentPassword.removeAttribute('aria-invalid'));
+  form.elements.currentPassword?.addEventListener('input', () => {
+    form.elements.currentPassword.removeAttribute('aria-invalid');
+    const currentError = form.querySelector('.current-password-error');
+    if (currentError) currentError.textContent = '';
+  });
   const forgotButton = form.querySelector('[data-forgot-password]');
   if (forgotButton) forgotButton.onclick = () => showResetPassword({ open, setPending });
 }

@@ -253,8 +253,8 @@ export function createSettingsController(deps) {
     openSettingsSurface(content, 'forward', { onBack: () => settings(action) });
   }
 
-  function openAccountDetails(action, content) {
-    openSettingsSurface(content, 'forward', { onBack: () => showAccountMenu(action) });
+  function openAccountDetails(action, content, direction = 'forward') {
+    openSettingsSurface(content, direction, { onBack: () => showAccountMenu(action) });
   }
 
   function showImageUsage() {
@@ -410,7 +410,12 @@ export function createSettingsController(deps) {
     closeDialog(true);
     renderApp();
     focusCategory();
-    confirmChange(t.googleKeepImported(count(plan.lists, 'list'), count(plan.notes + plan.tasks, 'item')));
+    const droppedImages = (prepared?.skippedImages ?? 0) + (prepared?.quotaSkipped ?? 0);
+    const baseMsg = t.googleKeepImported(count(plan.lists, 'list'), count(plan.notes + plan.tasks, 'item'));
+    const imageNote = droppedImages > 0
+      ? ` ${count(droppedImages, 'image')} couldn’t be imported${prepared?.quotaSkipped ? ' (storage full)' : ''}.`
+      : '';
+    confirmChange(`${baseMsg}${imageNote}`);
     if (prepared?.pictures.size) {
       images.collectSoon();
       void images.restore(prepared.pictures).then(() => imageViews.refresh()).catch(() => {});

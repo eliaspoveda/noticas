@@ -754,6 +754,7 @@ export const phrases = {
   shareStopSharingListScope: list => `Everyone else will lose access to “${list}”, and it will become your own list again.`,
   shareStopSharingCategoryScope: category => `Everyone else will lose access to “${category}” and every list in it, and it will become your own category again.`,
   shareCancelScope: (email, list) => `The invite to “${list}” for ${email} will be cancelled. They are not told.`,
+  shareRemoveDeclinedScope: (who, list) => `Remove ${who} from the sharing list for “${list}”? They are not told.`,
   shareRemoveCategoryScope: (who, category) => `${who} will lose access to “${category}” and every list in it, and they will go from their board.`,
   shareRemoveScope: (who, list) => `${who} will lose access to “${list}”, and it will go from their board. They are told that it is no longer shared with them.`,
   listLeaveTitle: list => `Leave “${list}”?`,
@@ -895,7 +896,7 @@ function websiteAddress(url) {
 // where it starts, how long it is as written, and the address it opens, or null when it isn't one after all.
 function* findLinks(value) {
   const pattern = /(?:https?:\/\/|www\.)[^\s<>"]+/gi;
-  const trailing = /[.,!?:;'"”’…*_~`]+$/;
+  const trailing = /[.,!?:;'"”’»…*_~`]+$/;
   for (const match of value.matchAll(pattern)) {
     let url = match[0];
     for (;;) {

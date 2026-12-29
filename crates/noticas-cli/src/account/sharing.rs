@@ -1277,9 +1277,15 @@ fn flush_pending_shared_list(
             PendingFlushOutcome::Done
         }
         SharedSaveOutcome::Refused42501 => {
+            let bpath = backup_shared_value_as_not_uploaded(
+                env.ctx.folder,
+                flush.short_lid,
+                &pend,
+                env.now,
+            );
             env.store.remove(sid);
             state.notices.push(format!(
-                "The server refused the changes to the shared list {} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command.",
+                "The server refused the changes to the shared list {} that earlier commands left waiting on this computer, so they are not in the list. This computer’s copy is in {bpath}. The list is read again with the next command.",
                 flush.short_lid
             ));
             PendingFlushOutcome::RefusedReadCloud

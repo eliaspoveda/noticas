@@ -328,12 +328,24 @@ fn run(argv: &[String]) -> Result<(), String> {
                     _ => return Err("Usage: noticas scope [set <category>... | all | shared on | shared off]".to_string()),
                 }
             }
+            let repairing = matches!(rest.first().map(|s| s.as_str()), Some("set" | "all" | "shared"));
             let mut lock = Some(FolderLock::acquire(&folder, 60_000)?);
-            let mut opened = open_for_scope(&folder, &config)?;
+            let mut scope = if repairing {
+                read_scope_config(&folder).unwrap_or_default()
+            } else {
+                read_scope_config(&folder)?
+            };
+            let mut opened = open_workspace_with_options(
+                &folder,
+                &config,
+                OpenOptions {
+                    secrets_cache: None,
+                    hydrate_shared: scope.shared_lists,
+                },
+            )?;
             for n in &opened.notices {
                 eprintln!("noticas: {n}");
             }
-            let mut scope = read_scope_config(&folder)?;
             let mut scount = opened.shared_lists_count();
 
             if let Some(first) = rest.first().map(|s| s.as_str()) {
@@ -343,8 +355,9 @@ fn run(argv: &[String]) -> Result<(), String> {
                         write_scope_config(&folder, &scope)?;
                     }
                     "set" => {
-                        let vis_ws = opened.visible_workspace(&folder)?;
-                        let cats: Vec<(String, String)> = vis_ws
+                        let cats: Vec<(String, String)> = opened
+                            .sync_record
+                            .workspace
                             .categories
                             .iter()
                             .map(|c| (c.id.clone(), c.name.clone()))
@@ -541,9 +554,15 @@ fn run(argv: &[String]) -> Result<(), String> {
                 } else {
                     let (y, m, d) = local_ymd(now);
                     let ext = if backup.zip { "zip" } else { "json" };
-                    std::env::current_dir()
-                        .unwrap_or_else(|_| PathBuf::from("."))
-                        .join(format!("noticas-backup-{y:04}-{m:02}-{d:02}.{ext}"))
+                    let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                    let base = format!("noticas-backup-{y:04}-{m:02}-{d:02}");
+                    let mut candidate = dir.join(format!("{base}.{ext}"));
+                    let mut n = 2u32;
+                    while candidate.exists() {
+                        candidate = dir.join(format!("{base}-{n}.{ext}"));
+                        n += 1;
+                    }
+                    candidate
                 };
                 write_output_bytes(&out_path, &backup.bytes)?;
                 let mut obj = Map::new();

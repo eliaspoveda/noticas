@@ -126,7 +126,7 @@ pub fn read_scope_config(folder: &Path) -> Result<ScopeConfig, String> {
         Err(e) => return Err(format!("Could not read {}: {e}", path.display())),
     };
     serde_json::from_str(&text)
-        .map_err(|e| format!("Could not read {}: {e}. Fix or remove it before running Noticas.", path.display()))
+        .map_err(|e| format!("Could not read {}: {e}. Fix it or run `noticas scope set <category>...` to replace it.", path.display()))
 }
 
 pub fn write_scope_config(folder: &Path, cfg: &ScopeConfig) -> Result<(), String> {

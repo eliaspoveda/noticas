@@ -1501,6 +1501,7 @@ impl OpenWorkspace {
         let mut workspace_offline = false;
         let mut workspace_dirty_from_overflow = false;
         let mut ws_uploaded_split: Option<Workspace> = None;
+        let mut any_saved = false;
 
         for target in ordered_targets {
             match target {
@@ -1593,6 +1594,7 @@ impl OpenWorkspace {
                             if rescue_shared_overflow(folder, &rescue, &mut next_full, &mut sync_notes) {
                                 workspace_dirty_from_overflow = true;
                             }
+                            any_saved = true;
                         }
                         SharedSaveOutcome::LostAdoptCloud {
                             cloud,
@@ -1634,8 +1636,13 @@ impl OpenWorkspace {
                                     &mut workspace_offline,
                                 );
                             }
+                            let tail = if any_saved {
+                                "Earlier changes in this command were already saved; check the board before retrying."
+                            } else {
+                                "Run the command again."
+                            };
                             return Err(format!(
-                                "The shared list {} was changed on another device at the same moment, in a way that could not be combined. This computer’s copy is in {backup_path}. Run the command again.",
+                                "The shared list {} was changed on another device at the same moment, in a way that could not be combined. This computer’s copy is in {backup_path}. {tail}",
                                 ps.short_lid
                             ));
                         }
@@ -1657,8 +1664,13 @@ impl OpenWorkspace {
                         }
                         SharedSaveOutcome::Refused42501 => {
                             store.remove(&sid);
+                            let tail = if any_saved {
+                                "Earlier changes in this command were saved, but remaining changes were not."
+                            } else {
+                                "Remaining changes were not saved."
+                            };
                             return Err(format!(
-                                "The server refused the change to the shared list {}, so it was not made. Anything else the command changed was saved.",
+                                "The server refused the change to the shared list {}, so it was not made. {tail}",
                                 ps.short_lid
                             ));
                         }
@@ -1680,6 +1692,7 @@ impl OpenWorkspace {
                     match res {
                         CommitWsResult::Uploaded => {
                             ws_uploaded_split = Some(self.sync_record.workspace.clone());
+                            any_saved = true;
                         }
                         CommitWsResult::OfflineTransient | CommitWsResult::OfflineBlocked => {
                             mark_downstream(

@@ -38,8 +38,9 @@ export function accountForm({ open, setPending, title, body, submit, submitClass
       for (const control of controls) control.disabled = 'locked' in control.dataset;
       button.textContent = submit;
     }
-    if (!error || !isCurrent()) return;
-    alert.textContent = error;
+    if (!isCurrent()) return;
+    if (error) alert.textContent = error;
+    if (!error && !form.querySelector('[aria-invalid="true"]')) return;
     const field = form.querySelector('[aria-invalid="true"]') || form.querySelector(editable);
     field?.focus();
     field?.select?.();
@@ -81,17 +82,21 @@ export function showChangePassword({ open, setPending, done }) {
       if (currentError) currentError.textContent = '';
       const mismatch = passwordMismatch(fields, 'newPassword');
       if (mismatch) {
-        if (matchHint) matchHint.textContent = '';
+        if (matchHint) {
+          matchHint.textContent = '';
+          matchHint.classList.remove('is-met', 'is-wrong');
+        }
         return mismatch;
       }
       const error = await account.changePassword?.({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
       if (error) {
-        if (matchHint) matchHint.textContent = '';
+        if (matchHint) {
+          matchHint.textContent = '';
+          matchHint.classList.remove('is-met', 'is-wrong');
+        }
         if (error === t.passwordRejected && currentError) {
           fields.currentPassword.setAttribute('aria-invalid', 'true');
           currentError.textContent = error;
-          fields.currentPassword.focus();
-          fields.currentPassword.select?.();
           return '';
         }
         return error;

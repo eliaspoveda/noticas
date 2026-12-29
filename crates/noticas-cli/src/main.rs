@@ -328,7 +328,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                     _ => return Err("Usage: noticas scope [set <category>... | all | shared on | shared off]".to_string()),
                 }
             }
-            let repairing = matches!(rest.first().map(|s| s.as_str()), Some("set" | "all" | "shared"));
+            let repairing = matches!(rest.first().map(|s| s.as_str()), Some("set" | "all"));
             let mut lock = Some(FolderLock::acquire(&folder, 60_000)?);
             let mut scope = if repairing {
                 read_scope_config(&folder).unwrap_or_default()

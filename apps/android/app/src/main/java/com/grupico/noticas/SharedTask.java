@@ -104,7 +104,7 @@ final class SharedTask {
         }
         rm.appendTail(markedBuf);
         String spaced = markedBuf.toString()
-                .replaceAll("[ \\t]*(?:\\(\\s*\u0000\\s*\\)|\\[\\s*\u0000\\s*\\]|\\{\\s*\u0000\\s*\\}|\"\\s*\u0000\\s*\"|'\\s*\u0000\\s*'|\\u201C\\s*\u0000\\s*\\u201D|\\u2018\\s*\u0000\\s*\\u2019|\\u00AB\\s*\u0000\\s*\\u00BB)[ \\t]*|[ \\t]*(?:[-–—|:•][ \\t]*)?\u0000[ \\t]*", " ")
+                .replaceAll("[ \\t]*(?:\\(\\s*\u0000\\s*\\)|\\[\\s*\u0000\\s*\\]|\\{\\s*\u0000\\s*\\}|\"\u0000\"|'\u0000'|\\u201C\\s*\u0000\\s*\\u201D|\\u2018\\s*\u0000\\s*\\u2019|\\u00AB\\s*\u0000\\s*\\u00BB)[ \\t]*|[ \\t]*(?:[-–—|:•][ \\t]*)?\u0000[ \\t]*", " ")
                 .replaceAll("[ \\t]+([)\\]}])", "$1")
                 .replaceAll("([(\\[{])[ \\t]+", "$1");
         StringBuilder lines = new StringBuilder();

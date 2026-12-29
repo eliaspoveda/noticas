@@ -34,7 +34,7 @@ export function sharedTask(text) {
   // Drop each link (keeping any trailing punctuation outside the link, and dropping wrapping quotes/brackets around it)
   // along with the separator apps put before it, like "Page title - https://…".
   const words = trimmed.replace(LINK, match => `\0${match.slice(trimLink(match).length).replace(/[^)\]}"'”’»]/g, '')}`)
-    .replace(/[ \t]*(?:\(\s*\0\s*\)|\[\s*\0\s*\]|\{\s*\0\s*\}|"\s*\0\s*"|'\s*\0\s*'|“\s*\0\s*”|‘\s*\0\s*’|«\s*\0\s*»)[ \t]*|[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
+    .replace(/[ \t]*(?:\(\s*\0\s*\)|\[\s*\0\s*\]|\{\s*\0\s*\}|"\0"|'\0'|“\s*\0\s*”|‘\s*\0\s*’|«\s*\0\s*»)[ \t]*|[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
     .replace(/[ \t]+([)\]}])/g, '$1')
     .replace(/([([{])[ \t]+/g, '$1')
     .split(/\r?\n/).map(line => line.trim()).join('\n').trim();

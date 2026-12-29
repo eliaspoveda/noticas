@@ -483,7 +483,22 @@ pub fn parse_google_keep_bytes(bytes: &[u8]) -> CoreResult<ParsedGoogleKeep> {
             )
         } else if let Some(first_label) = labels.first() {
             let name = list_name_of(first_label);
-            (format!("label:{}", name.to_lowercase()), name, 1u8)
+            let lower = name.to_lowercase();
+            if lower == KEEP_UNLABELED_LIST.to_lowercase() {
+                (
+                    "__unlabeled__".to_string(),
+                    KEEP_UNLABELED_LIST.to_string(),
+                    0u8,
+                )
+            } else if lower == KEEP_ARCHIVE_LIST.to_lowercase() {
+                (
+                    "__archive__".to_string(),
+                    KEEP_ARCHIVE_LIST.to_string(),
+                    2u8,
+                )
+            } else {
+                (format!("label:{lower}"), name, 1u8)
+            }
         } else {
             (
                 "__unlabeled__".to_string(),
@@ -1136,5 +1151,47 @@ mod tests {
         assert_eq!(travel.tasks[0].images.as_ref().unwrap().len(), 1);
         assert_eq!(travel.tasks[0].created, Some(1700000000000));
         assert_eq!(travel.tasks[0].edited, Some(1700000500000));
+    }
+
+    #[test]
+    fn merges_notes_and_archive_labels_into_default_lists() {
+        let unlabeled = serde_json::json!({
+            "title": "Unlabeled note",
+            "textContent": "Plain",
+            "isArchived": false,
+            "isTrashed": false
+        });
+        let labeled_notes = serde_json::json!({
+            "title": "Labeled note",
+            "textContent": "In Notes label",
+            "labels": [{ "name": "Notes" }],
+            "isArchived": false,
+            "isTrashed": false
+        });
+        let labeled_archive = serde_json::json!({
+            "title": "Labeled archive",
+            "textContent": "In Archive label",
+            "labels": [{ "name": "Archive from Keep" }],
+            "isArchived": false,
+            "isTrashed": false
+        });
+        let archived = serde_json::json!({
+            "title": "Archived note",
+            "textContent": "Actually archived",
+            "isArchived": true,
+            "isTrashed": false
+        });
+        let zip_bytes = make_zip(&[
+            ("Takeout/Keep/a.json", unlabeled.to_string().as_bytes()),
+            ("Takeout/Keep/b.json", labeled_notes.to_string().as_bytes()),
+            ("Takeout/Keep/c.json", labeled_archive.to_string().as_bytes()),
+            ("Takeout/Keep/d.json", archived.to_string().as_bytes()),
+        ]);
+        let parsed = parse_google_keep_bytes(&zip_bytes).unwrap();
+        assert_eq!(parsed.lists.len(), 2);
+        assert_eq!(parsed.lists[0].name, "Notes");
+        assert_eq!(parsed.lists[0].groups.len(), 2);
+        assert_eq!(parsed.lists[1].name, "Archive from Keep");
+        assert_eq!(parsed.lists[1].groups.len(), 2);
     }
 }

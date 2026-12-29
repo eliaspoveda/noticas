@@ -49,6 +49,8 @@ test('a share goes to the list picked in the share sheet, or else the last list 
 
 test('quoted and guillemet links trim cleanly and shareListId skips archived lists/categories (#74, #87)', () => {
   assert.deepEqual(sharedTask('read "https://a.com/x" today'), { title: 'read today', details: 'https://a.com/x' });
+  assert.deepEqual(sharedTask('say "hi" https://a.com/x "bye"'), { title: 'say "hi" "bye"', details: 'https://a.com/x' });
+  assert.deepEqual(sharedTask("say 'hi' https://a.com/x 'bye'"), { title: "say 'hi' 'bye'", details: 'https://a.com/x' });
   assert.deepEqual(sharedTask('‘https://a.com/x’'), { title: 'a.com/x', details: 'https://a.com/x' });
   assert.deepEqual(sharedTask('«https://a.com/x»'), { title: 'a.com/x', details: 'https://a.com/x' });
   assert.deepEqual(sharedTask('Look (see https://a.com) now'), { title: 'Look (see) now', details: 'https://a.com' });

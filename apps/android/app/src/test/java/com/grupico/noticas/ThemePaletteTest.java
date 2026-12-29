@@ -110,7 +110,9 @@ public final class ThemePaletteTest {
         assertEquals(noticas.foreground, noticas.buttonInk);
         assertEquals(noticas.accent, noticas.panelBorder);
         assertEquals(2f, noticas.surfaceStyle.panelBorderDp, 0.001f);
-        assertEquals(0f, noticas.surfaceStyle.panelElevationDp, 0.001f);
+        assertEquals(6f, noticas.surfaceStyle.panelElevationDp, 0.001f);
+        ThemePalette omarchy = ThemePalette.byId("tokyo-night");
+        assertEquals(0f, omarchy.surfaceStyle.panelElevationDp, 0.001f);
     }
 
     @Test

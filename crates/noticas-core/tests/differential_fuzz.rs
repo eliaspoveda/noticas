@@ -1966,3 +1966,260 @@ fn differential_shared_list_overflow_shedding_category_reminders_and_search() {
         }
     }
 }
+
+#[test]
+fn differential_edge_cases_shared_reminders_trash_undo_imports() {
+    let mut js = JsOracle::spawn();
+    let owner = "edge-owner";
+    let base_now = 1_800_000_000_000i64;
+    let day_ms = 86_400_000i64;
+
+    // 1. Multi-step transition parity: subtasks, repeating reminders (leap year / month-end),
+    //    trash/restore of task+subtasks, list, and category, archive/unarchive, trash delete & empty.
+    let steps = vec![
+        (json!({ "type": "category.add", "id": "c-edge", "name": "Edge Cases", "icon": "star" }), base_now + 100),
+        (json!({ "type": "list.add", "categoryId": "c-edge", "id": "l-rem", "name": "Reminders" }), base_now + 200),
+        (json!({ "type": "list.add", "categoryId": "c-edge", "id": "l-trash", "name": "Trash Bin" }), base_now + 300),
+        // Parent + subtasks
+        (json!({ "type": "task.add", "categoryId": "c-edge", "listId": "l-trash", "id": "p-1", "title": "Parent" }), base_now + 400),
+        (json!({ "type": "task.subtask.add", "categoryId": "c-edge", "listId": "l-trash", "taskId": "p-1", "parentId": "p-1", "id": "sub-1", "title": "Child 1" }), base_now + 500),
+        (json!({ "type": "task.subtask.add", "categoryId": "c-edge", "listId": "l-trash", "taskId": "p-1", "parentId": "p-1", "id": "sub-2", "title": "Child 2" }), base_now + 600),
+        // Delete parent (takes subtasks into trash) -> restore via undo
+        (json!({ "type": "task.delete", "categoryId": "c-edge", "listId": "l-trash", "taskId": "p-1", "id": "p-1" }), base_now + 700),
+        (json!({ "type": "undo", "deletedId": "p-1" }), base_now + 800),
+        // Delete entire list -> restore via undo
+        (json!({ "type": "list.delete", "categoryId": "c-edge", "listId": "l-trash", "id": "l-trash" }), base_now + 900),
+        (json!({ "type": "undo", "deletedId": "l-trash" }), base_now + 1000),
+        // Archive & unarchive list and category
+        (json!({ "type": "list.archive", "categoryId": "c-edge", "listId": "l-trash", "id": "l-trash" }), base_now + 1100),
+        (json!({ "type": "list.unarchive", "categoryId": "c-edge", "listId": "l-trash", "id": "l-trash" }), base_now + 1200),
+        (json!({ "type": "category.archive", "categoryId": "c-edge", "id": "c-edge" }), base_now + 1300),
+        (json!({ "type": "category.unarchive", "categoryId": "c-edge", "id": "c-edge" }), base_now + 1400),
+        // Delete category -> restore via undo
+        (json!({ "type": "category.delete", "categoryId": "c-edge", "id": "c-edge" }), base_now + 1500),
+        (json!({ "type": "undo", "deletedId": "c-edge" }), base_now + 1600),
+        // Repeating task across month-end & leap-year boundaries
+        (json!({
+            "type": "task.add", "categoryId": "c-edge", "listId": "l-rem", "id": "rep-leap",
+            "title": "Monthly Jan 31",
+            "reminder": { "date": "2024-01-31", "time": "09:00", "repeat": { "every": 1, "unit": "month", "start": "2024-01-31" } }
+        }), base_now + 1700),
+        (json!({
+            "type": "task.toggle", "categoryId": "c-edge", "listId": "l-rem", "taskId": "rep-leap", "id": "rep-leap",
+            "nextId": "rep-leap-2", "now": "2024-01-31T10:00:00Z"
+        }), base_now + 1800),
+        (json!({
+            "type": "task.toggle", "categoryId": "c-edge", "listId": "l-rem", "taskId": "rep-leap-2", "id": "rep-leap-2",
+            "nextId": "rep-leap-3", "now": "2024-02-29T10:00:00Z"
+        }), base_now + 1900),
+        // Yearly leap-day repeat
+        (json!({
+            "type": "task.add", "categoryId": "c-edge", "listId": "l-rem", "id": "rep-year",
+            "title": "Leap day",
+            "reminder": { "date": "2024-02-29", "repeat": { "every": 1, "unit": "year", "start": "2024-02-29" } }
+        }), base_now + 2000),
+        (json!({
+            "type": "task.toggle", "categoryId": "c-edge", "listId": "l-rem", "taskId": "rep-year", "id": "rep-year",
+            "nextId": "rep-year-2", "now": "2024-02-29T12:00:00Z"
+        }), base_now + 2100),
+        // Delete a task, advance time past 30-day trash expiry, and delete another task
+        (json!({ "type": "task.delete", "categoryId": "c-edge", "listId": "l-trash", "taskId": "sub-2", "id": "sub-2" }), base_now + 2200),
+        (json!({ "type": "task.delete", "categoryId": "c-edge", "listId": "l-trash", "taskId": "sub-1", "id": "sub-1" }), base_now + 31 * day_ms),
+        // Permanently remove one trash entry, then empty trash
+        (json!({ "type": "trash.purge", "id": "sub-1", "deletedId": "sub-1" }), base_now + 31 * day_ms + 100),
+        (json!({ "type": "task.delete", "categoryId": "c-edge", "listId": "l-trash", "taskId": "p-1", "id": "p-1" }), base_now + 31 * day_ms + 200),
+        (json!({ "type": "trash.purge" }), base_now + 31 * day_ms + 300),
+    ];
+
+    let mut rs_ws = initial_state(Some(owner));
+    for (idx, (action, now_ms)) in steps.iter().enumerate() {
+        rs_ws = noticas_core::model::transition(&rs_ws, action, *now_ms)
+            .unwrap_or_else(|e| panic!("Rust transition step {idx} ({action}) failed: {e}"));
+    }
+    let js_steps: Vec<Value> = steps
+        .iter()
+        .map(|(a, ms)| json!({ "action": a, "nowMs": ms }))
+        .collect();
+    let js_res = js.call(json!({
+        "op": "transition_sequence",
+        "owner": owner,
+        "steps": js_steps,
+    }));
+    assert_eq!(js_res["valid"], Value::Bool(true));
+    assert!(noticas_core::model::validate_state(&rs_ws));
+    assert_eq!(
+        canonicalize_json(&serde_json::to_value(&rs_ws).unwrap()),
+        canonicalize_json(&js_res["workspace"]),
+        "edge-case transition sequence diverged between Rust and JS"
+    );
+
+    // 2. Shared list edge cases: clash with replaced-text trash entry, concurrent note/task conversion,
+    //    image unioning, subtask survival when parent deleted, and clock skew stamping.
+    let img_a = json!({ "id": "00000000-0000-4000-8000-000000000001", "key": "k".repeat(43), "width": 100, "height": 100 });
+    let img_b = json!({ "id": "00000000-0000-4000-8000-000000000002", "key": "m".repeat(43), "width": 200, "height": 150 });
+    let sl_base = json!({
+        "version": 1,
+        "name": "Shared Edge",
+        "tasks": [
+            { "id": "t-clash", "title": "Original", "details": "Base details", "done": false, "at": { "_": 1000 } },
+            { "id": "t-parent", "title": "Parent", "details": "", "done": false, "at": { "_": 1000 } },
+            { "id": "t-child", "title": "Child", "details": "", "done": false, "parentId": "t-parent", "at": { "_": 1000 } },
+            { "id": "t-img", "title": "Photo", "details": "", "done": false, "at": { "_": 1000 } },
+        ],
+        "trash": []
+    });
+    let sl_dev = json!({
+        "version": 1,
+        "name": "Shared Edge",
+        "tasks": [
+            { "id": "t-clash", "title": "Device Title", "details": "Device details", "done": false, "at": { "_": 1000, "title": 2000, "details": 1500 } },
+            { "id": "t-child", "title": "Child Edited", "details": "", "done": false, "parentId": "t-parent", "at": { "_": 1000, "title": 2500 } },
+            { "id": "t-img", "title": "Photo", "details": "", "done": false, "images": [img_a], "at": { "_": 1000, "images": 2000 } },
+        ],
+        "trash": [
+            { "kind": "task", "entity": { "id": "t-parent", "title": "Parent", "details": "", "done": false, "at": { "_": 1000 } }, "index": 1, "deleted": 2100 }
+        ]
+    });
+    let sl_cloud = json!({
+        "version": 2,
+        "name": "Shared Edge Renamed",
+        "at": { "name": 2600 },
+        "tasks": [
+            { "id": "t-clash", "kind": "note", "title": "Cloud Title", "details": "Cloud details", "done": false, "at": { "_": 1000, "kind": 2200, "title": 1900, "details": 2300 } },
+            { "id": "t-parent", "title": "Parent", "details": "", "done": false, "at": { "_": 1000 } },
+            { "id": "t-child", "title": "Child", "details": "", "done": false, "parentId": "t-parent", "at": { "_": 1000 } },
+            { "id": "t-img", "title": "Photo", "details": "", "done": false, "images": [img_b], "at": { "_": 1000, "images": 2100 } },
+        ],
+        "trash": []
+    });
+    let sl_cases = vec![
+        json!({ "base": sl_base, "device": sl_dev, "cloud": sl_cloud, "nowMs": 3000 }),
+        json!({ "base": sl_base, "device": sl_cloud, "cloud": sl_dev, "nowMs": 3000 }),
+    ];
+    let js_sl_res = js.call(json!({ "op": "merge_shared_list_batch", "cases": sl_cases }));
+    let js_sl_arr = js_sl_res["results"].as_array().unwrap();
+    for (idx, (c, j_res)) in sl_cases.iter().zip(js_sl_arr.iter()).enumerate() {
+        let r_res = merge_shared_list(Some(&c["base"]), &c["device"], &c["cloud"], 3000);
+        let mut r_map = serde_json::Map::new();
+        r_map.insert("content".to_string(), r_res.content.unwrap_or(Value::Null));
+        if !r_res.clashes.is_empty() {
+            r_map.insert("clashes".to_string(), serde_json::to_value(&r_res.clashes).unwrap());
+        }
+        if !r_res.overflow.is_empty() {
+            r_map.insert("overflow".to_string(), serde_json::to_value(&r_res.overflow).unwrap());
+        }
+        let r_val = Value::Object(r_map);
+        assert_eq!(
+            canonicalize_json(&r_val),
+            canonicalize_json(j_res),
+            "shared list edge-case merge {idx} diverged between Rust and JS"
+        );
+    }
+
+    // 3. Google Tasks edge-case import parity: cycle in parent links, untitled parent with child,
+    //    non-http links dropped, duplicate/missing positions.
+    let gtasks_edge = serde_json::to_string(&json!({
+        "items": [
+            {
+                "title": "Edge Import",
+                "items": [
+                    { "id": "cyc-a", "title": "Cycle A", "parent": "cyc-b", "status": "needsAction", "position": "0001" },
+                    { "id": "cyc-b", "title": "Cycle B", "parent": "cyc-a", "status": "needsAction", "position": "0002" },
+                    { "id": "self-p", "title": "Self Parent", "parent": "self-p", "status": "needsAction", "position": "0003" },
+                    { "id": "untitled-p", "title": "", "notes": "", "status": "needsAction", "position": "0004" },
+                    { "id": "rescued", "title": "Rescued", "parent": "untitled-p", "status": "needsAction", "position": "0001",
+                      "links": [
+                          { "description": "Bad JS", "link": "javascript:alert(1)" },
+                          { "description": "Good", "link": "https://noticas.org" }
+                      ]
+                    },
+                    { "id": "hidden-t", "title": "Hidden", "hidden": true, "status": "needsAction" },
+                    { "id": "deleted-t", "title": "Deleted", "deleted": true, "status": "needsAction" }
+                ]
+            }
+        ]
+    }))
+    .unwrap();
+    let rs_gt = noticas_core::google_tasks::parse_google_tasks(&gtasks_edge, 0).unwrap();
+    let rs_gt_val: Value = Value::Array(
+        rs_gt
+            .iter()
+            .map(|l| {
+                json!({
+                    "name": l.name,
+                    "groups": l.groups.iter().map(|g| {
+                        g.iter().map(|t| json!({
+                            "title": t.title,
+                            "details": t.details,
+                            "done": t.done,
+                            "isSubtask": t.parent_id.is_some(),
+                            "reminder": t.reminder,
+                        })).collect::<Vec<_>>()
+                    }).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    );
+    let js_gt = js.call(json!({ "op": "parse_google_tasks", "json": gtasks_edge }));
+    assert_eq!(
+        canonicalize_json(&rs_gt_val),
+        canonicalize_json(&js_gt["lists"]),
+        "edge-case parse_google_tasks diverged between Rust and JS"
+    );
+
+    // 4. Google Keep edge-case import parity: checklist, archived, trashed, duplicate/non-http annotations
+    let keep_edge = serde_json::to_string(&json!({
+        "title": "Packing",
+        "listContent": [
+            { "text": "Passport", "isChecked": true },
+            { "text": "Charger", "isChecked": false },
+            { "text": "   ", "isChecked": false }
+        ],
+        "labels": [{ "name": "Travel" }, { "name": "2027" }],
+        "annotations": [
+            { "title": "Site", "url": "https://noticas.org" },
+            { "title": "Dup", "url": "https://noticas.org" },
+            { "title": "Bad", "url": "javascript:alert(1)" }
+        ],
+        "isPinned": true,
+        "isArchived": false,
+        "isTrashed": false,
+        "createdTimestampUsec": 1_700_000_000_000_000i64,
+        "userEditedTimestampUsec": 1_700_000_001_000_000i64
+    }))
+    .unwrap();
+    let keep_zip = noticas_core::backup::zip_files(
+        &[("Takeout/Keep/packing.json", keep_edge.as_bytes())],
+        base_now,
+    )
+    .unwrap();
+    let rs_keep = noticas_core::google_keep::parse_google_keep_bytes(&keep_zip).unwrap();
+    let rs_keep_val: Value = Value::Array(
+        rs_keep
+            .lists
+            .iter()
+            .map(|l| {
+                json!({
+                    "name": l.name,
+                    "groups": l.groups.iter().map(|g| {
+                        g.iter().map(|item| json!({
+                            "isNote": item.is_note,
+                            "title": item.title,
+                            "details": item.details,
+                            "done": item.done,
+                            "isSubtask": item.parent_id.is_some(),
+                            "created": item.created,
+                            "edited": item.edited,
+                        })).collect::<Vec<_>>()
+                    }).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    );
+    let js_keep = js.call(json!({ "op": "parse_google_keep", "notes": [keep_edge] }));
+    assert_eq!(
+        canonicalize_json(&rs_keep_val),
+        canonicalize_json(&js_keep["lists"]),
+        "edge-case parse_google_keep diverged between Rust and JS"
+    );
+}

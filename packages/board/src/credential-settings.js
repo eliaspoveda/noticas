@@ -59,7 +59,7 @@ export function showAccountName({ open, setPending, done }) {
   const hadName = Boolean(account.name);
   accountForm({ open, setPending, title: t.accountNameTitle, submit: t.accountNameSave, body: accountNameFieldHTML(),
     async action(fields, isCurrent) {
-      const error = await account.setName(fields.name.value);
+      const error = await account.setName?.(fields.name.value);
       if (error) return error;
       if (isCurrent()) done(account.name ? t.accountNameSaved : hadName ? t.accountNameRemoved : '');
     },
@@ -81,7 +81,7 @@ export function showChangePassword({ open, setPending, done }) {
         if (matchHint) matchHint.textContent = '';
         return mismatch;
       }
-      const error = await account.changePassword({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
+      const error = await account.changePassword?.({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
       if (error) {
         if (matchHint) matchHint.textContent = '';
         fields.currentPassword.setAttribute('aria-invalid', 'true');
@@ -98,11 +98,11 @@ export function showChangePassword({ open, setPending, done }) {
 // Resetting from Settings signs out here and continues on the sign-in page, where this device's key
 // keeps the notes unlocked, so a forgotten password doesn't need the recovery code.
 async function showResetPassword({ open, setPending }) {
-  const notesKept = await account.canRecoverNotes?.();
+  const notesKept = await /** @type {any} */ (account).canRecoverNotes?.();
   accountForm({ open, setPending, title: t.resetPassword, submit: t.sendResetCode,
     body: `<p class="signin-hint">${e(p.resetPasswordSignOut(account.email || ''))}</p>
       <p class="signin-hint">${notesKept ? t.resetPasswordNotesKept : t.resetPasswordNotesLocked}</p>`,
-    action: () => account.resetPassword(),
+    action: () => account.resetPassword?.(),
   });
 }
 
@@ -115,7 +115,7 @@ export function showChangeEmail({ open, setPending, done }) {
       <input id="new-email" name="newEmail" type="email" autocomplete="email" spellcheck="false" autocapitalize="off" required>
       ${passwordField({ id: 'change-email-password' })}`,
     async action(fields, isCurrent) {
-      const { error, pending } = await account.requestEmailChange({ email: fields.newEmail.value, password: fields.password.value });
+      const { error, pending } = (await account.requestEmailChange?.({ email: fields.newEmail.value, password: fields.password.value })) ?? {};
       if (error) return error;
       if (isCurrent()) confirmEmailCodes({ open, setPending, done, pending });
     },
@@ -130,7 +130,7 @@ function confirmEmailCodes({ open, setPending, done, pending }) {
         ${codeInput(`email-code-${index}`, `code${index}`)}`).join('')}`,
     async action(fields, isCurrent) {
       const codes = Object.fromEntries(addresses.map((address, index) => [address, fields[`code${index}`].value]));
-      const error = await account.confirmEmailChange(pending, codes);
+      const error = await account.confirmEmailChange?.(pending, codes);
       if (!isCurrent()) return;
       addresses.forEach((address, index) => {
         const input = fields[`code${index}`];
@@ -154,7 +154,7 @@ function showFinishEmailChange({ open, setPending, done, error = '' }) {
       <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
       ${passwordField({ id: 'finish-email-password' })}`,
     async action(fields, isCurrent) {
-      const failure = await account.finishEmailChange({ password: fields.password.value });
+      const failure = await account.finishEmailChange?.({ password: fields.password.value });
       if (failure) return failure;
       if (isCurrent()) done(t.emailChanged);
     },

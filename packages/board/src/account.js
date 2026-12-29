@@ -1,6 +1,26 @@
 import { copy as t } from './text.js';
 
 // The authenticated entry point sets this when opening the active account.
+/**
+ * @type {{
+ *   id: string | null, email: string, name: string, initial: string, client: any,
+ *   verifySession: ((...args: any[]) => any) | null,
+ *   signOut: ((...args: any[]) => any) | null,
+ *   deleteAccount: ((...args: any[]) => any) | null,
+ *   closeWorkspace: ((...args: any[]) => any) | null,
+ *   beforeSignOut: ((...args: any[]) => any) | null,
+ *   prepareToLeave: ((...args: any[]) => any) | null,
+ *   hasUnsyncedWork: ((...args: any[]) => any) | null,
+ *   changePassword: ((...args: any[]) => any) | null,
+ *   resetPassword: ((...args: any[]) => any) | null,
+ *   canRecoverNotes: ((...args: any[]) => any) | null,
+ *   requestEmailChange: ((...args: any[]) => any) | null,
+ *   confirmEmailChange: ((...args: any[]) => any) | null,
+ *   finishEmailChange: ((...args: any[]) => any) | null,
+ *   emailChangeUnfinished: boolean,
+ *   setName: ((...args: any[]) => any) | null,
+ * }}
+ */
 export const account = {
   id: null, email: '', name: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
   prepareToLeave: null, hasUnsyncedWork: null, changePassword: null, resetPassword: null, canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,

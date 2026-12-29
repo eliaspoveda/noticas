@@ -52,6 +52,7 @@ export function syncSidebarResize(root = document) {
  * its empty space does; `onChange` runs after each width it takes.
  */
 export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
+  /** @type {{ pointerId: number, x: number, rtl: boolean, widest: number, edge: number, collapsed: boolean, width: number, start: { collapsed: boolean, width: number, chosen: number } } | null} */
   let drag = null;
   let snapTimer = 0;
   const root = document.documentElement;
@@ -101,7 +102,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
     const next = draggedSidebar(drag.edge + moved, drag.widest);
     if (next.collapsed !== drag.collapsed) {
       drag.collapsed = next.collapsed;
-      if (!next.collapsed) {
+      if (!next.collapsed && next.width !== undefined) {
         drag.width = next.width;
         setSidebarWidth(next.width, { keep: false });
       }
@@ -109,7 +110,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
       onChange();
       return;
     }
-    if (next.collapsed || next.width === drag.width) return;
+    if (next.collapsed || next.width === undefined || next.width === drag.width) return;
     drag.width = next.width;
     show(next.width, false);
   };
@@ -123,7 +124,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
   };
 
   document.addEventListener('pointerdown', event => {
-    const handle = event.target.closest?.(handleSelector);
+    const handle = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (event.target)?.closest?.(handleSelector) ?? null);
     if (!handle || event.button !== 0 || drag) return;
     event.preventDefault();
     handle.focus({ preventScroll: true });
@@ -143,13 +144,13 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
   });
   // Double-clicking the edge puts back the standard width, opening the sidebar if it was collapsed.
   document.addEventListener('dblclick', event => {
-    if (!event.target.closest?.(handleSelector)) return;
+    if (!/** @type {Element | null} */ (event.target)?.closest?.(handleSelector)) return;
     event.preventDefault();
     show(sidebarWidths.standard, true);
     if (sidebarCollapsed()) onCollapse(false);
   });
   document.addEventListener('keydown', event => {
-    const handle = event.target.closest?.(handleSelector);
+    const handle = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (event.target)?.closest?.(handleSelector) ?? null);
     if (!handle || drag || event.altKey || event.ctrlKey || event.metaKey) return;
     const collapsed = sidebarCollapsed();
     const width = shownSidebarWidth();

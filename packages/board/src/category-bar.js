@@ -24,17 +24,18 @@ const HOLD_SLOP = 10;
 
 // Opening the More menu gives the same pulse as a newly opened category: one haptic tick (onMore) as its highlight
 // swells in and its icon grows, both peaking together, then settling.
+/** @param {HTMLElement} bar @param {{ onChange: () => void, onSelect?: () => void, onHold?: (tab: HTMLElement) => any, onMore?: () => void }} options */
 export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, onMore = () => {} }) {
-  const tabs = [...bar.querySelectorAll('.category-bar-tab')];
-  const more = bar.querySelector('#category-bar-more');
-  const indicator = bar.querySelector('.category-bar-indicator');
+  const tabs = /** @type {HTMLElement[]} */ ([...bar.querySelectorAll('.category-bar-tab')]);
+  const more = /** @type {HTMLElement} */ (bar.querySelector('#category-bar-more'));
+  const indicator = /** @type {HTMLElement} */ (bar.querySelector('.category-bar-indicator'));
   let hiddenIds = new Set();
 
   const selectedTab = () => tabs.find(tab => tab.hasAttribute('aria-current'));
 
   // Where the highlight goes: the open tab's icon box, measured from the bar's inline start.
   function indicatorBox() {
-    const content = selectedTab()?.firstElementChild;
+    const content = /** @type {HTMLElement | null} */ (selectedTab()?.firstElementChild ?? null);
     if (!content || content.offsetParent === null) return null;
     const barBox = bar.getBoundingClientRect();
     const box = content.getBoundingClientRect();
@@ -65,7 +66,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
       if (selected && !shown.includes(selected)) shown = [...shown.slice(0, count - 1), selected];
     }
     const visible = new Set(shown);
-    const focused = document.activeElement;
+    const focused = /** @type {HTMLElement | null} */ (document.activeElement);
     for (const tab of tabs) tab.hidden = !visible.has(tab);
     if (focused?.hidden && bar.contains(focused)) (more.hidden ? selected : more)?.focus({ preventScroll: true });
     placeIndicator();
@@ -114,6 +115,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     pulseIcon(more.querySelector('svg'));
   };
 
+  /** @type {{ id: number, x: number, y: number, timer: ReturnType<typeof setTimeout> } | null} */
   let press = null;
   let suppressClick = false;
   const endPress = () => {
@@ -135,7 +137,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     };
   };
   const pointerMove = event => {
-    if (press?.id === event.pointerId
+    if (press && press.id === event.pointerId
       && Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP) endPress();
   };
   // The tap that ends a hold doesn't also open the category, and the browser's own long-press menu stays away.

@@ -224,3 +224,12 @@ test('Non-Keep files and empty Keep exports throw GoogleKeepFileError', async ()
     importGoogleKeep(workspace, parseGoogleKeep(notes));
   }, WorkspaceLimitError);
 });
+
+test('unlabeled notes and a label named "Notes" merge into one list (#91)', () => {
+  const unlabeled = JSON.stringify({ title: 'Plain', textContent: 'hello' });
+  const labeledNotes = JSON.stringify({ title: 'Labeled', textContent: 'world', labels: [{ name: 'Notes' }] });
+  const parsed = parseGoogleKeep([unlabeled, labeledNotes]);
+  assert.equal(parsed.lists.length, 1);
+  assert.equal(parsed.lists[0].name, 'Notes');
+  assert.equal(parsed.lists[0].groups.length, 2);
+});

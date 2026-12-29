@@ -631,7 +631,7 @@ function toNote(item, now) {
 
 function promoteDetailsToTitle(rawDetails) {
   const [first, ...rest] = String(rawDetails ?? '').trim().split('\n');
-  let title = first.trim();
+  let title = first.trim().replace(/^(?:•|[-*])\s+/, '');
   let overflow = '';
   if (title.length > TITLE_LIMIT) {
     const cut = title.lastIndexOf(' ', TITLE_LIMIT);
@@ -673,10 +673,22 @@ export function fitItems(items, now) {
 function setItemKind(list, item, kind, now) {
   if (kind === 'note') {
     if (isNote(item)) return;
+    const wasSubtaskOf = item.parentId;
     for (const child of list.tasks) if (child.parentId === item.id) delete child.parentId;
     toNote(item, now);
     item.created = now;
     item.edited = now;
+    if (wasSubtaskOf) {
+      const index = list.tasks.indexOf(item);
+      if (index !== -1) {
+        let after = index;
+        while (after + 1 < list.tasks.length && list.tasks[after + 1].parentId === wasSubtaskOf) after++;
+        if (after > index) {
+          list.tasks.splice(index, 1);
+          list.tasks.splice(after, 0, item);
+        }
+      }
+    }
   } else if (isNote(item)) toTask(item);
 }
 

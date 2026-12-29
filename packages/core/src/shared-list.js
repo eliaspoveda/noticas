@@ -237,13 +237,27 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
     return item;
   }
 
+  const trashedChildren = content => new Map(
+    (content?.trash ?? []).flatMap(entry => (entry.children ?? []).map(child => [child.id, child])),
+  );
+  const localTrashedChildren = trashedChildren(device);
+  const remoteTrashedChildren = trashedChildren(cloud);
+
   const merged = new Map();
   for (const id of new Set([...remote.keys(), ...local.keys()])) {
     const before = original.get(id), mine = local.get(id), theirs = remote.get(id);
     if (mine && theirs) merged.set(id, mergeItem(id, before, mine, theirs));
     // Added on one side, or edited there while the other deleted it: the edit wins and the item stays.
-    else if (mine) { if (!before || edited(mine, before)) merged.set(id, { ...mine }); }
-    else if (!before || edited(theirs, before)) merged.set(id, { ...theirs });
+    // If the deleting side also edited the subtask before deleting its parent, merge those edits too.
+    else if (mine) {
+      if (!before || edited(mine, before)) {
+        const trashed = remoteTrashedChildren.get(id);
+        merged.set(id, trashed && before && edited(trashed, before) ? mergeItem(id, before, mine, trashed) : { ...mine });
+      }
+    } else if (!before || edited(theirs, before)) {
+      const trashed = localTrashedChildren.get(id);
+      merged.set(id, trashed && before && edited(trashed, before) ? mergeItem(id, before, trashed, theirs) : { ...theirs });
+    }
   }
   // If a parent task survived an edit-vs-delete conflict, keep its subtasks from the surviving side
   // unless they were deleted individually (as their own trash entry) on the other side.

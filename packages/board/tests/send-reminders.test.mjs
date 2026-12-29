@@ -28,7 +28,7 @@ test('each due reminder goes to every browser of its account', async () => {
   assert.deepEqual(sent.map(item => item.endpoint.split('/').pop()).sort(), ['desk', 'laptop', 'phone']);
   assert.deepEqual(sent.find(item => item.endpoint.endsWith('desk')).message,
     { v: 1, owner: 'ben', id: 'b'.padEnd(43, 'x'), due: now, payload: 'v1.AAAAAAAAAAAAAAAA.abc' });
-  assert.deepEqual(sent[0].options, { ttl: 3600, urgency: 'high', topic: sent[0].message.id.slice(0, 32) });
+  assert.deepEqual(sent[0].options, { ttl: 86400, urgency: 'high', topic: sent[0].message.id.slice(0, 32) });
   assert.deepEqual(result, { reminders: 2, late: 0, sent: 3, failed: 0, forgotten: 0, retrying: 0 });
 });
 

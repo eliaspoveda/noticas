@@ -57,7 +57,7 @@ export async function sendDueReminders(store: Store, vapid: VapidKeys,
           if (gone.has(subscription.endpoint)) return;
           // Topic lets the push service replace an undelivered copy of the same reminder.
           const status = await send(subscription, reminderMessage(reminder), vapid,
-            { ttl: 3600, urgency: 'high', topic: reminder.id.slice(0, 32) }).catch(() => 0);
+            { ttl: 86400, urgency: 'high', topic: reminder.id.slice(0, 32) }).catch(() => 0);
           if (status >= 200 && status < 300) result.sent++;
           else if (status === 404 || status === 410) gone.add(subscription.endpoint);
           else {

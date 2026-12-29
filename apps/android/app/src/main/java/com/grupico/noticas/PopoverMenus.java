@@ -452,7 +452,7 @@ final class PopoverMenus {
             View anchor, JSONObject category, boolean canArchive, boolean authenticated, String accountId,
             String listWidth, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onArchiveToggle, Runnable onShare,
-            Runnable onDeletedLists, Runnable onManageCategories, Runnable onArchived,
+            Runnable onDeletedLists, Runnable onManageCategories,
             Consumer<String> onListWidth, Runnable onDelete) {
         if (category == null) return;
         Context ctx = anchor.getContext();
@@ -464,11 +464,6 @@ final class PopoverMenus {
         MenuBuilder m = MenuBuilder.scrollable(ctx, p, fonts);
         m.item("edit", 18f, "Edit category", onRename);
 
-        if (archived || canArchive) {
-            m.item(archived ? "unarchive" : "archive", 18f,
-                    archived ? "Unarchive" : "Archive category", onArchiveToggle);
-        }
-
         if (authenticated) {
             m.item("people", 18f, isShared ? "Sharing…" : "Share category…", onShare);
             if (isShared) {
@@ -476,12 +471,13 @@ final class PopoverMenus {
             }
         }
 
-        if (onManageCategories != null) {
-            m.item("grip", 18f, "Manage categories", onManageCategories);
+        if (archived || canArchive) {
+            m.item(archived ? "unarchive" : "archive", 18f,
+                    archived ? "Unarchive" : "Archive category", onArchiveToggle);
         }
 
-        if (onArchived != null) {
-            m.item("archive", 18f, "Archived", onArchived);
+        if (onManageCategories != null) {
+            m.item("grip", 18f, "Manage categories", onManageCategories);
         }
 
         if (onListWidth != null) {

@@ -261,14 +261,11 @@ export function createBoardMenus(deps) {
       const manageCategoriesItem = menuCategory
         ? button('category.manage', t.manageCategories, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
         : '';
-      const archivedCategoriesItem = menuCategory && narrow.matches && (archivedCategories(state).length + archivedLists(state).length > 0)
-        ? button('category.archived', t.archivedCategories, 'archive', '', 'role="menuitem" aria-haspopup="dialog"')
-        : '';
       const manageListsItem = kind === 'list' && narrow.matches
         ? button('list.manage', t.manageLists, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
         : '';
       el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? t.renameList : t.renameCategory, 'edit', '', attrs))
-        + archive + shareCategory + manageCategoriesItem + archivedCategoriesItem
+        + shareCategory + archive + manageCategoriesItem
         + listShareItem
         + (kind === 'list' && !list?.unavailable && store.destinationCategories(null).filter((/** @type {any} */ cat) => cat.id !== state.selectedId).length
           ? button('list.move-picker', t.moveToCategoryMenu, 'move', '', `${attrs} aria-haspopup="menu"`) : '')

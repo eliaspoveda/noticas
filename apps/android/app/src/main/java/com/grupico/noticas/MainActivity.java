@@ -3804,7 +3804,6 @@ public final class MainActivity extends Activity
         final JSONObject cat = target;
         boolean archived = ArchivedCategories.isArchived(cat);
         boolean canArchive = !archived && unarchivedCount > 1;
-        int archivedTotal = ArchivedCategories.count(allCats) + ArchivedCategories.archivedLists(allCats).size();
         PopoverMenus.showCategoryOptionsMenu(
                 anchor, cat, canArchive, signedIn, accountId, listWidthForCategory(categoryId), palette, fonts,
                 () -> SettingsAndScreens.showCategoryEditorDialog(this, this, cat, null, null),
@@ -3818,7 +3817,6 @@ public final class MainActivity extends Activity
                 () -> openCategorySharing(cat),
                 () -> openCategoryDeletedLists(cat),
                 this::onManageCategories,
-                archivedTotal > 0 ? () -> SettingsAndScreens.showArchivedCategories(this, this, null) : null,
                 isTabletMode() ? width -> setListWidthForCategory(categoryId, width) : null,
                 () -> confirmDeleteCategory(cat, null));
     }

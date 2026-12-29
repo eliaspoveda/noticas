@@ -190,3 +190,19 @@ test('parseGoogleTasks preserves subtasks of untitled parents and flattens depth
   );
   assert.equal(validateState(result.workspace), true);
 });
+
+test('deeply nested Google Tasks parent chains flatten without stack overflow', () => {
+  const depth = 5000;
+  const items = Array.from({ length: depth }, (_, i) => ({
+    id: `t-${i}`,
+    title: `Task ${i}`,
+    status: 'needsAction',
+    position: String(i).padStart(6, '0'),
+    ...(i > 0 ? { parent: `t-${i - 1}` } : {}),
+  }));
+  const parsed = parseGoogleTasks(JSON.stringify({ items: [{ title: 'Deep', items }] }));
+  assert.equal(parsed[0].groups.length, 1);
+  assert.equal(parsed[0].groups[0].length, depth);
+  assert.equal(parsed[0].groups[0][0].title, 'Task 0');
+  assert.equal(parsed[0].groups[0][depth - 1].title, `Task ${depth - 1}`);
+});

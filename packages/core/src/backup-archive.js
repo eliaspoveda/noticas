@@ -189,7 +189,8 @@ export function backupImages(workspace, shared = []) {
 }
 
 const jsonName = /(?:^|\/)noticas-backup\.json$/;
-const imageName = /(?:^|\/)images\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.jpg$/;
+const imageName = /^images\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.jpg$/;
+const MAX_BACKUP_IMAGES_TOTAL_BYTES = 100 * 1024 * 1024;
 
 /**
  * Reads a backup file, the .json or the .zip. `pictures` has a reader for each image the backup refers to
@@ -217,9 +218,16 @@ export async function readBackupFile(bytes) {
   const referenced = backupImages(workspace, shared);
   const folder = json.name.slice(0, -BACKUP_JSON_NAME.length);
   const pictures = new Map();
+  let totalImageBytes = 0;
   for (const file of files) {
     const id = file.name.startsWith(folder) ? imageName.exec(file.name.slice(folder.length))?.[1] : null;
-    if (id && referenced.has(id) && file.size > 0 && file.size <= MAX_IMAGE_BYTES) pictures.set(id, () => file.read(MAX_IMAGE_BYTES));
+    if (!id || !referenced.has(id) || pictures.has(id) || file.size <= 0 || file.size > MAX_IMAGE_BYTES) continue;
+    const remaining = MAX_BACKUP_IMAGES_TOTAL_BYTES - totalImageBytes;
+    if (remaining <= 0) break;
+    const cap = Math.min(MAX_IMAGE_BYTES, remaining);
+    if (file.size > cap) continue;
+    totalImageBytes += file.size;
+    pictures.set(id, () => file.read(cap));
   }
   return { workspace, shared, pictures };
 }

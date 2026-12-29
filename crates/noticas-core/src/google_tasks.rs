@@ -85,7 +85,7 @@ fn clean(value: Option<&Value>) -> String {
 /// Parses an ISO 8601 / RFC 3339 timestamp string into UTC epoch milliseconds (0 if invalid).
 fn parse_iso_timestamp_ms(s: &str) -> i64 {
     let s = s.trim();
-    if s.len() < 10 {
+    if !s.is_ascii() || s.len() < 10 {
         return 0;
     }
     let date_part = &s[..10];
@@ -1027,5 +1027,25 @@ mod tests {
         let rem = task.reminder.as_ref().unwrap();
         assert_eq!(rem.date, "2026-12-08");
         assert_eq!(rem.time.as_deref(), Some("09:30"));
+    }
+
+    #[test]
+    fn non_ascii_timestamps_do_not_panic() {
+        assert_eq!(parse_iso_timestamp_ms("2026-12-08😀T14:30:00Z"), 0);
+        assert_eq!(parse_iso_timestamp_ms("😀😀😀😀😀😀"), 0);
+        assert_eq!(parse_iso_timestamp_ms("2026-12-08T14:30:00+😀0:00"), 0);
+        let raw = export_of(vec![(
+            "Unicode",
+            vec![open_task(
+                "Safe",
+                json!({
+                    "updated": "2026-12-08😀T14:30:00Z",
+                    "scheduled_time": [{ "start": "😀😀😀😀😀😀", "current": true }]
+                }),
+            )],
+        )]);
+        let parsed = parse_google_tasks(&raw, 0).unwrap();
+        assert_eq!(parsed[0].groups[0][0].title, "Safe");
+        assert!(parsed[0].groups[0][0].reminder.is_none());
     }
 }

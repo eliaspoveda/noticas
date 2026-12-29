@@ -125,3 +125,12 @@ test('backups with invalid UTF-8 bytes are rejected instead of silently replaced
   const badZip = zipFiles([{ name: 'noticas-backup.json', bytes: badJson }]);
   await assert.rejects(readBackupFile(badZip), /The backup file could not be read/);
 });
+
+test('nested images folders do not overwrite top-level backup images', async () => {
+  const { state, a } = workspaceWithImages();
+  const made = await createBackupFile(state, async image => image.id === a.id ? jpeg(120, 7) : null);
+  const files = await Promise.all(readZip(made.bytes).map(async file => ({ name: file.name, bytes: await file.read() })));
+  files.push({ name: `other/images/${a.id}.jpg`, bytes: jpeg(120, 99) });
+  const read = await readBackupFile(zipFiles(files));
+  assert.deepEqual(await read.pictures.get(a.id)(), jpeg(120, 7));
+});

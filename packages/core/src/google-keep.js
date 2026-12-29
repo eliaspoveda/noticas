@@ -13,6 +13,8 @@ import { isZip, readZip } from './backup-archive.js';
 // A Keep Takeout .zip often includes photos, so allow up to the same 128 MB cap as Noticas backups.
 export const MAX_GOOGLE_KEEP_FILE_BYTES = 128 * 1024 * 1024;
 const MAX_GOOGLE_KEEP_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_GOOGLE_KEEP_TOTAL_JSON_BYTES = 64 * 1024 * 1024;
+const MAX_GOOGLE_KEEP_JSON_ENTRIES = 10_000;
 export const MAX_GOOGLE_KEEP_IMAGE_BYTES = 20 * 1024 * 1024;
 export const GOOGLE_KEEP_CATEGORY = 'Google Keep';
 export const KEEP_UNLABELED_LIST = 'Notes';
@@ -149,14 +151,24 @@ async function unzipKeepExport(bytes) {
     return null;
   };
 
+  if (jsonEntries.length > MAX_GOOGLE_KEEP_JSON_ENTRIES) {
+    throw new GoogleKeepFileError('The Google Takeout file could not be opened. Download it again and try once more.');
+  }
+
   const decoder = new TextDecoder();
   /** @type {Array<{ json: string, dir: string }>} */
   const notes = [];
+  let totalJsonBytes = 0;
   for (const entry of jsonEntries) {
-    let text;
-    try { text = decoder.decode(await entry.read(MAX_GOOGLE_KEEP_JSON_BYTES)); }
+    const remaining = MAX_GOOGLE_KEEP_TOTAL_JSON_BYTES - totalJsonBytes;
+    if (remaining <= 0) {
+      throw new GoogleKeepFileError('The Google Takeout file could not be opened. Download it again and try once more.');
+    }
+    let data;
+    try { data = await entry.read(Math.min(MAX_GOOGLE_KEEP_JSON_BYTES, remaining)); }
     catch { throw new GoogleKeepFileError('The Google Takeout file could not be opened. Download it again and try once more.'); }
-    notes.push({ json: text, dir: dirOf(entry.name) });
+    totalJsonBytes += data.byteLength;
+    notes.push({ json: decoder.decode(data), dir: dirOf(entry.name) });
   }
 
   return {

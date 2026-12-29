@@ -16,7 +16,7 @@ pub const BACKUP_VERSION: u64 = 1;
 pub const MAX_IMAGE_BYTES: usize = 1_000_000;
 pub const BASE_BACKUP_JSON_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_SHARED_BACKUP_ENTRY_BYTES: usize = 512 * 1024;
-pub const MAX_BACKUP_JSON_INFLATE: usize = 64 * 1024 * 1024;
+pub const MAX_BACKUP_JSON_INFLATE: usize = 128 * 1024 * 1024;
 pub const MAX_BACKUP_IMAGES_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 
 /// Maximum UTF-8 JSON bytes allowed for a backup carrying `shared_count` shared lists.
@@ -886,12 +886,9 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
             continue;
         }
         let rel = &entry.name[folder.len()..];
-        let img_part = if let Some(s) = rel.strip_prefix("images/") {
-            Some(s)
-        } else {
-            rel.rsplit_once("/images/").map(|(_, s)| s)
+        let Some(fname) = rel.strip_prefix("images/") else {
+            continue;
         };
-        let Some(fname) = img_part else { continue };
         let Some(id) = fname.strip_suffix(".jpg") else {
             continue;
         };

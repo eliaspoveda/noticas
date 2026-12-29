@@ -11,7 +11,7 @@ import { isZip, readZip } from './backup-archive.js';
 // A Takeout download is larger than a Noticas backup: Google adds links and IDs to every task.
 const MAX_GOOGLE_TASKS_FILE_BYTES = 32 * 1024 * 1024;
 // What the Tasks.json inside may inflate to.
-const MAX_GOOGLE_TASKS_JSON_BYTES = 256 * 1024 * 1024;
+const MAX_GOOGLE_TASKS_JSON_BYTES = 64 * 1024 * 1024;
 const GOOGLE_TASKS_CATEGORY = 'Google Tasks';
 const LISTS_PER_CATEGORY = 30;
 const MAX_CATEGORIES = 25;
@@ -124,12 +124,17 @@ export function parseGoogleTasks(json) {
     const flattenDescendants = (parentTask, groupParentId) => {
       if (!parentTask.id) return [];
       const result = [];
-      for (const child of (children.get(parentTask.id) ?? []).sort(byPosition)) {
+      const stack = (children.get(parentTask.id) ?? []).slice().sort(byPosition).reverse();
+      while (stack.length) {
+        const child = stack.pop();
         if (child.id && visited.has(child.id)) continue;
         if (child.id) visited.add(child.id);
         const converted = convert(child, uid(), groupParentId);
         if (converted) result.push(converted);
-        result.push(...flattenDescendants(child, groupParentId));
+        if (child.id) {
+          const grandChildren = (children.get(child.id) ?? []).slice().sort(byPosition);
+          for (let i = grandChildren.length - 1; i >= 0; i -= 1) stack.push(grandChildren[i]);
+        }
       }
       return result;
     };

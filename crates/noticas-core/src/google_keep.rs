@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 
 pub const MAX_GOOGLE_KEEP_FILE_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_GOOGLE_KEEP_JSON_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_GOOGLE_KEEP_TOTAL_JSON_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_GOOGLE_KEEP_JSON_ENTRIES: usize = 10_000;
 pub const MAX_GOOGLE_KEEP_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 pub const GOOGLE_KEEP_CATEGORY: &str = "Google Keep";
 pub const KEEP_UNLABELED_LIST: &str = "Notes";
@@ -341,13 +343,30 @@ pub fn parse_google_keep_bytes(bytes: &[u8]) -> CoreResult<ParsedGoogleKeep> {
             }
         }
 
+        if json_entries.len() > MAX_GOOGLE_KEEP_JSON_ENTRIES {
+            return Err(CoreError::GoogleKeepFile(
+                "The Google Takeout file could not be opened. Download it again and try once more."
+                    .to_string(),
+            ));
+        }
+
+        let mut total_json_bytes: usize = 0;
         for entry in json_entries {
-            let data = extract_zip_entry(bytes, entry, MAX_GOOGLE_KEEP_JSON_BYTES).map_err(|_| {
+            let remaining = MAX_GOOGLE_KEEP_TOTAL_JSON_BYTES.saturating_sub(total_json_bytes);
+            if remaining == 0 {
+                return Err(CoreError::GoogleKeepFile(
+                    "The Google Takeout file could not be opened. Download it again and try once more."
+                        .to_string(),
+                ));
+            }
+            let cap = MAX_GOOGLE_KEEP_JSON_BYTES.min(remaining);
+            let data = extract_zip_entry(bytes, entry, cap).map_err(|_| {
                 CoreError::GoogleKeepFile(
                     "The Google Takeout file could not be opened. Download it again and try once more."
                         .to_string(),
                 )
             })?;
+            total_json_bytes = total_json_bytes.saturating_add(data.len());
             notes.push(KeepNoteEntry {
                 json: String::from_utf8_lossy(&data).into_owned(),
                 dir: dir_of(&entry.name),

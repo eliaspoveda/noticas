@@ -500,6 +500,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.setPadding(UiStyle.dp(ctx, 17), 0, 0, 0);
 
+        LinearLayout titleSlot = new LinearLayout(ctx);
+        titleSlot.setOrientation(LinearLayout.HORIZONTAL);
+        titleSlot.setGravity(Gravity.CENTER_VERTICAL);
+
         LinearLayout titleGroup = new LinearLayout(ctx);
         titleGroup.setOrientation(LinearLayout.HORIZONTAL);
         titleGroup.setGravity(Gravity.CENTER_VERTICAL);
@@ -513,7 +517,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         title.setEllipsize(TextUtils.TruncateAt.END);
         final int menuSize = UiStyle.dp(ctx, 44);
         titleGroup.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (isShared && !inSharedCategory) {
             NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 18f, palette.quietIcon);
@@ -527,7 +531,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             titleGroup.addView(people, plp);
         }
 
-        titleRow.addView(titleGroup, new LinearLayout.LayoutParams(
+        titleSlot.addView(titleGroup, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        titleRow.addView(titleSlot, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);

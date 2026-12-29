@@ -1580,15 +1580,15 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   .category-title-trigger:has(>input.category-title-input) { flex:1 1 auto }
   .category-title-trigger:has(>input.category-title-input)::after { content:none }
   /* The heading is hidden wherever tabs or the picker name the category, and is the title here.
-     A subtle chevron beside it signals that tapping the title opens the category menu (including Share). */
+     A subtle chevron beside it (::before on the trigger, ordered after the heading) signals that tapping opens the
+     category menu without breaking ellipsis truncation on long category names. */
   .category-heading {
-    position:static; flex:0 1 auto; display:inline-flex; align-items:center; gap:var(--space-1-5);
-    width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
+    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-1-5) 0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:44px; cursor:pointer; user-select:none
   }
-  .category-title-trigger:has(>.category-menu-button:not([hidden])) .category-heading::after {
-    content:""; flex:none; width:6px; height:6px; margin-block-end:3px;
+  .category-title-trigger:has(>.category-menu-button:not([hidden])):not(:has(>input.category-title-input))::before {
+    content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:var(--space-2-5); margin-block-end:2px;
     border:solid var(--muted); border-width:0 1.5px 1.5px 0; rotate:45deg
   }
   input.category-title-input[type="text"] {

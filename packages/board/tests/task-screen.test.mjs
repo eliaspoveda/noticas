@@ -853,3 +853,31 @@ test('a saved note opens in #task-screen, toggles checkbox in place via setKind,
     assert.equal(updates.some(a => a.type === 'task.edit' && !a.title && !a.details), false);
   } finally { dom.cleanup(); }
 });
+
+test('list and category names containing $ replacement sequences do not corrupt task screen markup', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const task = { id: 't1', title: 'Check', details: '', done: false };
+    const list = { id: 'l1', name: "List $' $` $$", tasks: [task] };
+    showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog),
+      task,
+      list,
+      lists: [list],
+      listGroups: [{ id: 'c1', name: "Cat $' $&", lists: [list] }],
+      update: () => true,
+      move: () => true,
+      restoreBoard: () => null,
+      onClose: () => {},
+      dismissOnBackdrop: () => {},
+      library: { url: async () => null },
+    });
+    const picker = dom.dialog.querySelector('button[data-action="task.pick-list"]');
+    assert.ok(picker);
+    assert.equal(picker.querySelectorAll('svg').length, 1);
+    const texts = picker.querySelectorAll('span').map(span => span.textContent).join(' ');
+    assert.equal(texts.includes('List $&#39; $` $$'), true);
+    assert.equal(texts.includes('Cat $&#39; $&amp;'), true);
+  } finally { dom.cleanup(); }
+});

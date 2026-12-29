@@ -250,3 +250,23 @@ test('Settings groups preferences and data cleanly while keeping Manage categori
   assert.match(storage, /data-action="storage\.emptyTrash"/);
   assert.doesNotMatch(storagePageHTML({ space }), /storage-actions/);
 });
+
+test('signOutAccount clears transient service-worker caches before completing sign-out', async () => {
+  const deleted = [];
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { delete: async name => { deleted.push(name); return true; } };
+  try {
+    let signedOut = false;
+    const error = await signOutAccount(
+      { signOut: async () => ({ error: null }) },
+      () => true,
+      () => { signedOut = true; },
+    );
+    assert.equal(error, null);
+    assert.equal(signedOut, true);
+    assert.deepEqual(deleted.sort(), ['noticas-reminder-actions', 'noticas-shares']);
+  } finally {
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});

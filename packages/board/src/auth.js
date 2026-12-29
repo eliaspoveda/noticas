@@ -1,6 +1,6 @@
 import { aboutHTML } from './about.js';
 import { appearanceHTML, attachThemePicker, updateThemePicker } from './appearance.js';
-import { account, accountInitial, endLogin, reauthenticate, signOutAccount } from './account.js';
+import { account, accountInitial, clearTransientCaches, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
@@ -185,6 +185,7 @@ async function clearAccountData(id) {
   try { await createImageStore(id).clear(); } catch { notice = 'local-data-remains'; }
   // The shared lists this device held, which are kept opened like the workspace.
   try { await clearRecords(id); } catch { notice = 'local-data-remains'; }
+  try { await clearTransientCaches(); } catch { /* Best-effort cache cleanup. */ }
   return notice;
 }
 

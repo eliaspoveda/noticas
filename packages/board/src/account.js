@@ -47,6 +47,13 @@ export function signOutPrompt({ pendingChanges = false, waitingImages = 0 } = {}
   return { unsynced, detail: unsynced ? t.signOutUnsynced : t.signOutDetail, confirm: unsynced ? t.signOutAnyway : t.signOut };
 }
 
+const transientCaches = ['noticas-shares', 'noticas-reminder-actions'];
+
+export async function clearTransientCaches() {
+  if (typeof caches === 'undefined') return;
+  await Promise.all(transientCaches.map(name => caches.delete(name).catch(() => {})));
+}
+
 // `beforeSignOut` can stop server-side work for this device while the session still works.
 export async function signOutAccount(auth, prepareToLeave, onSignedOut, beforeSignOut) {
   if (!prepareToLeave()) return t.accountSaveBeforeSignOut;
@@ -54,6 +61,7 @@ export async function signOutAccount(auth, prepareToLeave, onSignedOut, beforeSi
   try {
     const { error } = await auth.signOut({ scope: 'local' });
     if (!error) {
+      await clearTransientCaches();
       onSignedOut();
       return null;
     }

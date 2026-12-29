@@ -46,7 +46,7 @@ export function showTaskScreen({
   // its list sits above the title. A subtask's page links to its parent there instead, as its title may be long.
   const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
-    .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
+    .replace(`<span>${e(list.name)}</span>`, () => `<span>${placeOf(list)}</span>`);
   const sheetHeader = isDraft ? `<div class="task-screen-sheet-header">${listPicker}</div>` : '';
   const toolsHTML = `<div class="task-sheet-tools">${checkboxToolHTML(!asNote)}${imageAddHTML}${pageReminderHTML}</div>`;
   dialog.innerHTML = `

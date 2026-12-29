@@ -1438,19 +1438,28 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   [data-action="task.inline"] { display:none }
   :root {
     --board-gutter:var(--space-3);
-    --board-gap:var(--board-gutter); --board-snap:x mandatory;
+    --board-gap:0px; --board-snap:x mandatory;
     --list-width:100%; --list-header-touch:auto;
     /* Line the column edges and their content up with the topbar. */
     --list-inset:var(--space-3)
   }
-  /* list-navigation.js moves the board for horizontal touch swipes. */
-  .board { --board-side-padding:var(--board-gutter); touch-action:pan-y pinch-zoom }
+  /* list-navigation.js moves the board for horizontal touch swipes. Each list spans the viewport width and
+     carries the board gutter inside its scroller, matching Android's RecyclerView so the overlay scrollbar
+     sits outside the cards in the right gutter. */
+  .board { --board-side-padding:0px; touch-action:pan-y pinch-zoom }
+  .board>.empty-list-slot {
+    flex-basis:calc(100% - 2 * var(--board-gutter)); width:calc(100% - 2 * var(--board-gutter));
+    margin-inline:var(--board-gutter)
+  }
   /* Firefox reads touch-action only up to the nearest scroller, so a swipe starting on a list's tasks would
      ignore the board's and pan the board natively, cancelling the swipe partway. The list body repeats it. */
-  .list-body { touch-action:pan-y pinch-zoom }
-  /* Keep the list body flush inside its list so the Android-style overlay scrollbar stays visible and never clips. */
-  .list-body { margin-inline-end:calc(-1 * var(--list-inset)) }
-  .list-head { margin-inline-end:calc(-1 * var(--list-inset)) }
+  .list>.list-body {
+    touch-action:pan-y pinch-zoom;
+    margin-inline:calc(-1 * var(--list-inset)); padding-inline:var(--board-gutter)
+  }
+  .list-scrollbar-track { margin-inline-end:calc(-1 * var(--board-gutter)) }
+  .list-touch-scrollbar { inset-inline-end:3px }
+  .list-head { margin-inline:0 }
   /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
      the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }

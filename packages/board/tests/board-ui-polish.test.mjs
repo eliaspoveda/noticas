@@ -1148,6 +1148,13 @@ test('list scrollbars stay within the vertical bounds of the first and last card
   assert.match(chromeCss, /\.list-scrollbar-track\s*\{[^}]*inset-block-start:var\(--list-body-start,0px\)/);
   assert.match(chromeCss, /\.list-body::-webkit-scrollbar-track\s*\{\s*margin-block:var\(--list-body-start,0px\) var\(--list-body-end\)\s*\}/);
   assert.match(chromeCss, /\.list-body::-webkit-scrollbar-thumb\s*\{\s*border-block-width:0\s*\}/);
+  // Touch and mobile web scrollbars sit outside the list cards in the right gutter, matching Android.
+  assert.match(chromeCss, /\.list-body\s*\{\s*scrollbar-width:none;\s*scrollbar-gutter:auto;\s*padding-inline-end:var\(--list-scrollbar-width\)\s*\}/);
+  assert.match(chromeCss, /\.list-scrollbar-track\s*\{[^}]*margin-inline-end:calc\(-1 \* var\(--list-scrollbar-width\)\)/);
+  assert.match(dialogsCss, /\.board\s*\{\s*--board-side-padding:0px;\s*touch-action:pan-y pinch-zoom\s*\}/);
+  assert.match(dialogsCss, /\.list>\.list-body\s*\{\s*touch-action:pan-y pinch-zoom;\s*margin-inline:calc\(-1 \* var\(--list-inset\)\);\s*padding-inline:var\(--board-gutter\)\s*\}/);
+  assert.match(dialogsCss, /\.list-scrollbar-track\s*\{\s*margin-inline-end:calc\(-1 \* var\(--board-gutter\)\)\s*\}/);
+  assert.match(dialogsCss, /\.list-touch-scrollbar\s*\{\s*inset-inline-end:3px\s*\}/);
 
   const prevCSS = globalThis.CSS;
   const prevMatchMedia = globalThis.matchMedia;

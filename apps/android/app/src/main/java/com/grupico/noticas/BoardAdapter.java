@@ -500,6 +500,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.setPadding(UiStyle.dp(ctx, 17), 0, 0, 0);
 
+        LinearLayout titleGroup = new LinearLayout(ctx);
+        titleGroup.setOrientation(LinearLayout.HORIZONTAL);
+        titleGroup.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(ctx);
         title.setText(listName);
         title.setTypeface(fonts.bold);
@@ -508,8 +512,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         final int menuSize = UiStyle.dp(ctx, 44);
-        titleRow.addView(title, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleGroup.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (isShared && !inSharedCategory) {
             NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 18f, palette.quietIcon);
@@ -518,9 +522,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             people.setAlpha(unavailable ? 0.35f : 1f);
             people.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
             if (!unavailable) people.setOnClickListener(v -> listener.onListShare(listId));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(menuSize, menuSize);
-            titleRow.addView(people, plp);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 32));
+            plp.leftMargin = UiStyle.dp(ctx, 4);
+            titleGroup.addView(people, plp);
         }
+
+        titleRow.addView(titleGroup, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
         menu.setContentDescription("List options");

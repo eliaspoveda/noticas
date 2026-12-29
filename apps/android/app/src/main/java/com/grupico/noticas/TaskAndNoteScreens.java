@@ -1048,8 +1048,9 @@ final class TaskAndNoteScreens {
                 addSubRow.addView(newSub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 subtasksCol.addView(addSubRow);
 
-                // Once the subtask being typed has a title, Add subtask grows in under it for the next (task-screen.js
-                // showDraftAdd), and stays if the title is erased again. Pressing it saves this one and opens the next.
+                // Once the subtask being typed has a title, Add subtask grows in under it for the next, and hides
+                // again if the title is erased so two empty "Add subtask" rows never stack. Pressing it saves this
+                // one and opens the next.
                 LinearLayout nextRow = new LinearLayout(ctx);
                 nextRow.setOrientation(LinearLayout.HORIZONTAL);
                 nextRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1077,7 +1078,15 @@ final class TaskAndNoteScreens {
                     @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
                     @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
                     @Override public void afterTextChanged(Editable e) {
-                        if (nextRow.getVisibility() == View.VISIBLE || e.toString().trim().isEmpty()) return;
+                        boolean hasText = !e.toString().trim().isEmpty();
+                        if (!hasText) {
+                            if (nextRow.getVisibility() == View.VISIBLE) {
+                                nextRow.animate().cancel();
+                                nextRow.setVisibility(View.GONE);
+                            }
+                            return;
+                        }
+                        if (nextRow.getVisibility() == View.VISIBLE) return;
                         nextRow.setVisibility(View.VISIBLE);
                         nextRow.setAlpha(0f);
                         nextRow.setTranslationY(-UiStyle.dp(ctx, 8));

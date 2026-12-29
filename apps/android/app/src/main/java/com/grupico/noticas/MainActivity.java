@@ -2035,8 +2035,9 @@ public final class MainActivity extends Activity
         noticeKey = key;
         noticeBanner.removeAllViews();
         noticeBanner.setBackground(UiStyle.surfaceBox(
-                palette.card, 0, palette.selection, UiStyle.dp(this, 1), UiStyle.dp(this, palette.surfaceStyle.radiusPanelDp)));
-        noticeBanner.setPadding(UiStyle.dp(this, 16), 0, UiStyle.dp(this, 16), 0);
+                palette.background, 0, palette.fieldLine, UiStyle.dp(this, 1), UiStyle.dp(this, palette.surfaceStyle.radiusPanelDp)));
+        noticeBanner.setElevation(UiStyle.dp(this, 8));
+        noticeBanner.setPadding(UiStyle.dp(this, 16), UiStyle.dp(this, 2), UiStyle.dp(this, 16), UiStyle.dp(this, 2));
         // A titled banner's icon leads its title; what it means starts below the icon, at the banner's edge.
         if (icon != null && title == null) {
             NoticasIcons.IconView iv = new NoticasIcons.IconView(this, icon, 20f, palette.accentText);
@@ -2086,29 +2087,32 @@ public final class MainActivity extends Activity
             LinearLayout row = new LinearLayout(this);
             row.setTag("notice-actions");
             row.setOrientation(LinearLayout.HORIZONTAL);
-            int btnBorder = (palette.foreground & 0x00FFFFFF) | 0x66000000;
+            int btnFill = androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accent, 22);
+            int btnPressedFill = androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accent, 42);
+            int btnBorder = androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accentText, 115);
             for (int i = 0; i < actions.length; i++) {
                 TextView b = new TextView(this);
                 b.setText(actions[i]);
                 b.setTypeface(fonts.semiBold);
                 b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                b.setTextColor(palette.foreground);
+                b.setTextColor(palette.accentText);
                 b.setGravity(Gravity.CENTER);
                 b.setPadding(UiStyle.dp(this, 14), 0, UiStyle.dp(this, 14), 0);
-                b.setBackground(UiStyle.pressedBox(this, palette, 0, btnBorder, 1f,
-                        palette.hoverHighlight, palette.surfaceStyle.radiusControlDp));
+                b.setBackground(UiStyle.pressedBox(this, palette, btnFill, btnBorder, 1f,
+                        btnPressedFill, palette.surfaceStyle.radiusControlDp));
                 Runnable h = handlers[i];
                 b.setOnClickListener(v -> {
                     if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     h.run();
                 });
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 40));
+                        ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 38));
                 if (i > 0) blp.leftMargin = UiStyle.dp(this, 12);
                 row.addView(b, blp);
             }
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = UiStyle.dp(this, 2);
             rlp.bottomMargin = UiStyle.dp(this, 12);
             column.addView(row, rlp);
         }
@@ -2170,16 +2174,17 @@ public final class MainActivity extends Activity
         if (bannerVisible) {
             FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) noticeBanner.getLayoutParams();
             if (isTabletMode()) {
-                blp.width = Math.min(UiStyle.dp(this, 560),
+                blp.width = Math.min(UiStyle.dp(this, 460),
                         Math.max(UiStyle.dp(this, 240), getResources().getDisplayMetrics().widthPixels - UiStyle.dp(this, 36)));
                 blp.gravity = Gravity.BOTTOM | Gravity.START;
                 blp.leftMargin = UiStyle.dp(this, 18);
                 blp.rightMargin = UiStyle.dp(this, 18);
             } else {
-                blp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                blp.gravity = Gravity.BOTTOM;
-                blp.leftMargin = UiStyle.dp(this, 12);
-                blp.rightMargin = UiStyle.dp(this, 12);
+                blp.width = Math.min(UiStyle.dp(this, 420),
+                        Math.max(UiStyle.dp(this, 240), getResources().getDisplayMetrics().widthPixels - UiStyle.dp(this, 48)));
+                blp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                blp.leftMargin = UiStyle.dp(this, 24);
+                blp.rightMargin = UiStyle.dp(this, 24);
             }
             blp.bottomMargin = fabTop;
             noticeBanner.setLayoutParams(blp);

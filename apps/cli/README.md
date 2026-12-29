@@ -37,7 +37,7 @@ noticas help                  # every command
 - `noticas batch` runs several commands as one change.
 - `noticas image <id>` decrypts pictures into a private folder (or `--out`). Pictures are added in the apps.
 - Deleting moves things to the trash (`noticas trash`, `noticas restore`) for 30 days, up to the last 200 deletions.
-- A backup is saved before every change; the last 20 are kept, without pictures. `noticas backup` saves a `.zip` with them, and `noticas backup restore <file>` restores one.
+- A backup is saved before every change; the last 20 are kept, without pictures. `noticas backup` saves a backup (a `.zip` when there are pictures), and `noticas backup restore <file>` restores one.
 
 ## AI apps
 

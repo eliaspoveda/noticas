@@ -68,7 +68,6 @@
     "packages/board/src/mouse-hover.js",
     "packages/board/src/note-clamp.js",
     "packages/board/src/note-motion.js",
-    "packages/board/src/note-screen.js",
     "packages/board/src/overlay-history.js",
     "packages/board/src/password-field.js",
     "packages/board/src/platform.js",

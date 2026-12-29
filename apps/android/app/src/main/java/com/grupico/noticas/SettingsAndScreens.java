@@ -716,6 +716,13 @@ final class SettingsAndScreens {
         settingsBreak(ctx, p, body);
         body.addView(settingsRow(ctx, p, fonts, "Manage categories", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "categories")));
+        JSONArray boardCats = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
+        int archivedCount = ArchivedCategories.count(boardCats) + ArchivedCategories.archivedLists(boardCats).size();
+        if (archivedCount > 0) {
+            body.addView(settingsRow(ctx, p, fonts, "Archived",
+                    settingsValue(ctx, p, fonts, String.valueOf(archivedCount)), true,
+                    () -> showArchivedCategories(ctx, host, dlg::dismiss)));
+        }
         int trashCount = shownTrash(host.currentBoard(), ownedSharedLists(host)).length();
         body.addView(settingsRow(ctx, p, fonts, "Recently deleted",
                 trashCount > 0 ? settingsValue(ctx, p, fonts, String.valueOf(trashCount)) : null, true,

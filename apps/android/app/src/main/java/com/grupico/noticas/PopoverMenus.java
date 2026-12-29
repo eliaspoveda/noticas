@@ -452,7 +452,8 @@ final class PopoverMenus {
             View anchor, JSONObject category, boolean canArchive, boolean authenticated, String accountId,
             String listWidth, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onArchiveToggle, Runnable onShare,
-            Runnable onDeletedLists, Runnable onManageCategories, Consumer<String> onListWidth, Runnable onDelete) {
+            Runnable onDeletedLists, Runnable onManageCategories, Runnable onArchived,
+            Consumer<String> onListWidth, Runnable onDelete) {
         if (category == null) return;
         Context ctx = anchor.getContext();
         boolean archived = ArchivedCategories.isArchived(category);
@@ -477,6 +478,10 @@ final class PopoverMenus {
 
         if (onManageCategories != null) {
             m.item("grip", 18f, "Manage categories", onManageCategories);
+        }
+
+        if (onArchived != null) {
+            m.item("archive", 18f, "Archived", onArchived);
         }
 
         if (onListWidth != null) {

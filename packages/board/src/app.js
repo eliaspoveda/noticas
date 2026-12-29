@@ -299,7 +299,8 @@ settingsController = createSettingsController({
 });
 
 categoryManagerController = createCategoryManagerController({
-  doc: document, app, dialog, categoryManager, taskScreen, narrow, store,
+  doc: document, app, dialog, categoryManager, taskScreen, narrow, store, shared,
+  getAccount: () => account,
   getToasts: () => toasts, getCategoryBar: () => categoryBar,
   getDragController: dispatcher.getDragController, getListNavigation: () => listNavigation,
   getCategoryListOps: () => categoryListOps, getSettingsController: () => settingsController,

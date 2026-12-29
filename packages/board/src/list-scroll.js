@@ -10,7 +10,7 @@ const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)'
 const hasWebkitScrollbar = Boolean(globalThis.CSS?.supports?.('selector(::-webkit-scrollbar-thumb)'));
 const anyHoverQuery = globalThis.matchMedia?.('(any-hover: hover)');
 const forcedColorsNoneQuery = globalThis.matchMedia?.('(forced-colors: none)');
-const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (pointer: coarse)');
+const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (pointer: coarse), (width <= 720px), (pointer: coarse) and (height <= 540px)');
 /** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
 const touchScrollTimers = new WeakMap();
 // The space between a list's header and its first card (--space-2).

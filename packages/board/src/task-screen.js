@@ -346,12 +346,17 @@ export function showTaskScreen({
   });
   signal.addEventListener('abort', () => subtaskDrag.cancel(), { once: true });
 
-  // Once the subtask being typed has a title, Add subtask grows in under it for the next, as in the inline editor,
-  // and stays there, as the inline editor's line does, if the title is erased again.
-  function showDraftAdd() {
-    if (draftRow.hidden || !subtaskParentId || !addSubtask.hidden || !draft.value.trim()) return;
-    addSubtask.hidden = false;
-    growInSubtaskRow(addSubtask);
+  // Once the subtask being typed has a title, Add subtask grows in under it for the next, and hides again if the
+  // title is erased so two empty "Add subtask" rows never stack.
+  function syncDraftAdd() {
+    if (draftRow.hidden || !subtaskParentId) return;
+    if (draft.value.trim()) {
+      if (!addSubtask.hidden) return;
+      addSubtask.hidden = false;
+      growInSubtaskRow(addSubtask);
+    } else if (!addSubtask.hidden) {
+      addSubtask.hidden = true;
+    }
   }
 
   function clearDraft() {
@@ -565,7 +570,7 @@ export function showTaskScreen({
   // The keyboard's Enter key reads Next while there's a subtask to add.
   draft.addEventListener('input', () => {
     draft.enterKeyHint = draft.value.trim() ? 'next' : 'done';
-    showDraftAdd();
+    syncDraftAdd();
   }, { signal });
   draft.addEventListener('keydown', event => {
     if (event.isComposing) return;

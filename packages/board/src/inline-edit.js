@@ -103,15 +103,24 @@ export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {})
 
 function watchSubtaskInputs(group, events) {
   const inputs = [];
+  function pruneTrailingEmpty() {
+    while (inputs.length >= 2) {
+      const last = inputs.at(-1);
+      const prev = inputs.at(-2);
+      if (last.value.trim() || prev.value.trim() || last === document.activeElement) break;
+      inputs.pop();
+      last.closest('.task-subtask-prompt')?.remove();
+    }
+  }
   function addInput(animate = false) {
     group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
     const row = group.lastElementChild;
     const input = row.querySelector('textarea');
-    const index = inputs.length;
     inputs.push(input);
     input.removeAttribute('aria-describedby');
     input.setAttribute('aria-description', t.subtaskInputHelp);
     events.addInput(input, () => {
+      const index = inputs.indexOf(input);
       const next = inputs[index + 1];
       if (!next && !input.value.trim()) return false;
       focusSubtaskInput(next ?? addInput(true));
@@ -120,7 +129,9 @@ function watchSubtaskInputs(group, events) {
     input.addEventListener('input', () => {
       resizeTaskInput(input);
       if (input === inputs.at(-1) && input.value.trim()) addInput(true);
+      else pruneTrailingEmpty();
     }, { signal: events.signal });
+    input.addEventListener('blur', pruneTrailingEmpty, { signal: events.signal });
     resizeTaskInput(input);
     if (animate) growInSubtaskRow(row);
     return input;

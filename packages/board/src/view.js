@@ -578,17 +578,16 @@ export function listHTML(list, expanded, emptyHint = '') {
   const attrs = `data-id="${list.id}"`;
   // One that can't be shown now says why where its items would be.
   const unavailable = !list.unavailable ? '' : list.unavailable === 'loading' ? t.sharedLoading : list.unavailable === 'clash' ? t.sharedClash : t.sharedUnavailable;
-  // A list shared on its own says so with a button beside its options, which opens who it is shared with. Lists in a
-  // shared category omit it because every list in the category is shared and the category title already shows the icon.
+  // A list shared on its own says so with a people button right beside its title, matching shared categories. Lists in
+  // a shared category omit it because every list in the category is shared and the category title already shows the icon.
   const inCategory = typeof list.shared?.category === 'string';
   const sharedButton = list.sharedId && !inCategory ? button('list.share', t.sharedList, 'people', 'icon-button list-share-button',
     `aria-label="${t.sharedList}" data-tooltip="${t.sharedList}" ${attrs} aria-haspopup="dialog"${unavailable ? ' disabled' : ''}`) : '';
   return `<section id="board-list-${list.id}" class="list${isArchivedList(list) ? ' list-archived' : ''}" data-list="${list.id}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${isArchivedList(list) ? ' data-archived' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
-        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
+        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button>${sharedButton}</h2>
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
-      ${sharedButton}
       ${button('task.add', t.addItem, 'plus', 'task-add-button', `${attrs} aria-label="${t.addItemLabel}"${unavailable ? ' disabled' : ''}`)}
     </header>
     <div class="list-body">

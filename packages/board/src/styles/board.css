@@ -6,7 +6,7 @@
    without seams. */
 .task-list { gap:var(--space-2) }
 .list-card {
-  display:flex; flex-direction:column;
+  display:flex; flex-direction:column; overflow:clip;
   background:var(--surface-fill); border:var(--card-border); border-radius:var(--radius-card); box-shadow:var(--card-shadow)
 }
 .list-card-tasks { padding-block:var(--space-2) }
@@ -100,13 +100,15 @@ body.category-manager-open #desktop-category-manage,
    own size, because a dropped task lands on its highlight's box. */
 .list-card>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before,
 :is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))>.task-highlight::after {
-  content:''; position:absolute; inset-inline:0; height:var(--space-2); background:inherit; pointer-events:none
+  content:''; position:absolute; inset-inline:0; height:var(--space-2); background:inherit; background-color:inherit; pointer-events:none
 }
-.list-card>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before {
-  bottom:100%; border-start-start-radius:var(--radius-card); border-start-end-radius:var(--radius-card)
+.list-card>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before { bottom:100% }
+:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))>.task-highlight::after { top:100% }
+.list-card>.task:is(.task-editing,.task-edit-panel):not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before {
+  border-start-start-radius:var(--radius-card); border-start-end-radius:var(--radius-card)
 }
-:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))>.task-highlight::after {
-  top:100%; border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card)
+:is(.list-card,.completed-task-list)>.task:is(.task-editing,.task-edit-panel):not(.note):nth-last-child(1 of :not([hidden]))>.task-highlight::after {
+  border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card)
 }
 /* The row also takes the pointer across that reach, so hovering or clicking the card's edge is hovering or clicking
    the row the highlight shows there. Rows keep their boxes, so nothing moves when another task becomes first or last. */
@@ -253,7 +255,7 @@ body.category-manager-open #desktop-category-manage,
   padding-inline-start:calc(var(--list-inset) + 1px + var(--task-indent))
 }
 .task-drop-nesting-arrow {
-  position:absolute; inset-block-start:var(--task-row-padding);
+  position:absolute; inset-block-start:calc(var(--task-row-padding) - 2px);
   inset-inline-start:calc(var(--list-inset) + 1px);
   width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }

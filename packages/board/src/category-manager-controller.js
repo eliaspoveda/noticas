@@ -2,7 +2,7 @@
 // new/rename list sheet dialog, category/list arrival animations, and desktop sidebar controls.
 import {
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, archivedCategories, archivedLists, hasListTitleText,
-  inSharedCategory, isArchivedCategory, isArchivedList, isSharedList, uid,
+  inSharedCategory, isArchivedCategory, isArchivedList, isSharedCategory, isSharedList, uid,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -26,7 +26,7 @@ const CATEGORY_ADDED_MS = 900;
 
 export function createCategoryManagerController(deps) {
   const {
-    doc = document, app, dialog, categoryManager, taskScreen, narrow, store,
+    doc = document, app, dialog, categoryManager, taskScreen, narrow, store, shared, getAccount,
     getToasts, getCategoryBar, getDragController, getListNavigation, getCategoryListOps, getSettingsController,
     getRefreshStatus, getCloseMenu, getTrackOverlayHistory, getReleaseOverlayHistory,
     dispatch, selectCategory, focusCategory, categoryPickerTrigger, listTab, listMenuSelector, showList,
@@ -174,14 +174,18 @@ export function createCategoryManagerController(deps) {
       return;
     }
     const active = state.categories.filter(category => !isArchivedCategory(category));
+    const canShare = Boolean(shared && getAccount?.()?.id);
     const rows = active.map(category => {
       const { id, name } = category;
       const attrs = `data-id="${e(id)}"`;
+      const sharedCat = isSharedCategory(category);
+      const shareLabel = sharedCat ? t.sharing : t.shareCategory;
       return `<li data-managed-category="${e(id)}">
         ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', active.length === 1)}
         <button type="button" class="managed-category-edit" data-action="category.rename" ${attrs} aria-label="${e(`Edit ${name}`)}">
           ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
         </button>
+        ${canShare ? iconButton('category.share', `${shareLabel} ${name}`, 'people', `${attrs} aria-haspopup="dialog"`, shareLabel) : ''}
         ${active.length > 1 ? iconButton('category.archive', p.archiveName(name), 'archive', attrs, t.archiveCategory) : ''}
         ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
     });

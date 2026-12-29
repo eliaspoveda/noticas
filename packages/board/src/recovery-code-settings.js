@@ -19,16 +19,17 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     <p id="recovery-code-error" class="danger-text" role="alert" hidden></p>
     <button type="button" id="generate-recovery-code" class="secondary-button" disabled>Create recovery code</button>
     <div id="recovery-code-fields" hidden>
-      <p class="dialog-description">Save this code in your password manager before continuing.</p>
-      <label class="field-label" for="new-recovery-code">New recovery code</label>
+      <p class="dialog-description">We generated this recovery code for you. Save it somewhere safe, like your password manager—you won’t be able to view it again after leaving.</p>
+      <label class="field-label" for="new-recovery-code">Your generated recovery code</label>
       <div class="recovery-code-row">
-        <input id="new-recovery-code" type="text" readonly autocomplete="off" spellcheck="false">
-        <button type="button" id="copy-recovery-code" class="text-button">Copy code</button>
+        <input id="new-recovery-code" class="recovery-code-value" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="recovery-code-fields-hint">
+        <button type="button" id="copy-recovery-code" class="secondary-button">Copy code</button>
       </div>
-      <label class="preference" id="saved-recovery-code"><span>I saved my recovery code</span><input name="savedCode" type="checkbox" required></label>
+      <p id="recovery-code-fields-hint" class="sr-only">Read-only generated code. Copy and store it before activating.</p>
+      <label class="preference" id="saved-recovery-code"><span>I’ve saved this recovery code</span><input name="savedCode" type="checkbox" required></label>
     </div>`;
   open(compactDialogHTML(t.recoveryCode, content,
-    '<button type="submit" class="primary-button" hidden disabled>Save recovery code</button>',
+    '<button type="submit" class="primary-button" hidden disabled>Activate recovery code</button>',
     { form: true, wide: true, headerBack: true }));
   const form = dialog.querySelector('form');
   form.method = 'post';
@@ -73,8 +74,8 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
   let previous, envelope;
   setDirty?.(() => (envelope ? {
     title: 'Recovery code isn’t active yet',
-    body: 'This code won’t work until you choose Save recovery code. Leave without activating it?',
-    confirmLabel: 'Leave without saving',
+    body: 'This code won’t work until you choose Activate recovery code. Leave without activating it?',
+    confirmLabel: 'Leave without activating',
     cancelLabel: 'Stay',
   } : false));
 
@@ -108,8 +109,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     hideSaved();
     generate.hidden = true;
     fields.hidden = submit.hidden = submit.disabled = false;
-    input.focus();
-    input.select();
+    copy.focus();
   };
 
   copy.onclick = async () => {

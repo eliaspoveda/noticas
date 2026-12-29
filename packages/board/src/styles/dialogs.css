@@ -81,8 +81,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--ink))
 }
 #task-screen.task-sheet-note textarea[name="title"] { color:var(--ink); font-weight:700 }
-/* The description, its links and images start at the panel's edge, under the checkbox, as on a note's page. */
+/* On tasks, the description indents to line up with the title beside the checkbox; on notes it starts at the panel edge. */
 .task-screen-details { display:block; margin:var(--space-3) 0 0 }
+#task-screen:not(.task-sheet-note) .task-screen-details { margin-inline-start:var(--task-screen-indent) }
 /* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
 .task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
 /* A task's or note's links, as compact domain pills under its text, matching list-view cards. */
@@ -398,7 +399,11 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 @keyframes recovery-saved-pop { 0% { scale:.6 } 60% { scale:1.12 } 100% { scale:1 } }
 @media(forced-colors:active) { .recovery-saved { border-color:CanvasText } }
 .recovery-code-row>input { flex:1; min-width:0 }
-.recovery-code-row>button { flex:none; min-height:var(--control-lg); padding:0 var(--space-1); white-space:nowrap; text-decoration:underline }
+.recovery-code-row>input.recovery-code-value {
+  font-family:var(--font-mono); font-weight:600; letter-spacing:.04em;
+  background:var(--hover); border:1px dashed var(--field-line); cursor:default; user-select:all
+}
+.recovery-code-row>button { flex:none; min-height:var(--control-lg); padding:0 var(--space-3); white-space:nowrap }
 .compact-dialog-body>.danger-text { margin:0 }
 /* New list: a focused bottom sheet matching the new-task sheet, sliding up over the dimmed board. */
 #editor:has(>.new-list-page) {
@@ -572,16 +577,23 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 .completed-section.holds-search-target::details-content { transition:none }
 .task:focus-visible,.task.search-target:focus-visible { outline-offset:-2px }
 .search-target-cue {
-  position:absolute; z-index:-1; inset:-1px;
+  position:absolute; z-index:-1; inset:-1px 0;
   pointer-events:none; opacity:0;
   background:var(--search-target-cue-fill);
   border-inline-start:3px solid var(--search-match-fill)
+}
+.note>:is(.search-target-cue,.sync-change-cue) { inset:0; border-radius:var(--radius-card) }
+.list-card>.task:not(.note):nth-child(1 of :not([hidden]))>:is(.search-target-cue,.sync-change-cue) {
+  top:calc(-1 * var(--space-2) - 1px)
+}
+:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))>:is(.search-target-cue,.sync-change-cue) {
+  bottom:calc(-1 * var(--space-2) - 1px)
 }
 
 
 /* Changes from another device: new and edited rows keep a brief tint, removed rows fade where they were. */
 .sync-change-cue {
-  position:absolute; z-index:-1; inset:-1px;
+  position:absolute; z-index:-1; inset:-1px 0;
   pointer-events:none; opacity:0;
   background:var(--sync-change-cue-fill);
   border-inline-start:3px solid var(--accent)
@@ -992,7 +1004,7 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 body { --notice-bottom:calc(24px + var(--safe-area-bottom)) }
 #board-notices {
   position:fixed; z-index:3; bottom:var(--notice-bottom); left:max(var(--board-gutter),env(safe-area-inset-left));
-  --notice-width:560px;
+  --notice-width:460px;
   display:grid; justify-items:start; max-inline-size:min(var(--notice-width),calc(100vw - 2 * var(--board-gutter))); pointer-events:none
 }
 #board-notices>:not([hidden]) { pointer-events:auto }
@@ -1084,21 +1096,22 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
    .banner-wide: the corner widens for it, so its words take two lines, not three.
    .banner-action: a banner's action, a small outlined pill like a secondary button. */
 .banner {
-  align-items:center; gap:var(--space-1) var(--space-3); box-sizing:border-box; max-inline-size:100%;
-  padding-inline:var(--space-3) var(--space-1-5); border-radius:var(--radius-panel); background:var(--hover); color:var(--ink);
-  outline:1px solid var(--panel-line); outline-offset:-1px; font-size:var(--text-sm); line-height:1.4
+  align-items:center; gap:var(--space-2) var(--space-3); box-sizing:border-box; max-inline-size:100%;
+  padding-inline:var(--space-4) var(--space-2); border-radius:var(--radius-panel); background:var(--panel); color:var(--ink);
+  outline:1px solid var(--field-line); outline-offset:-1px; box-shadow:var(--panel-shadow);
+  font-size:var(--text-sm); line-height:1.45
 }
 .banner:not([hidden]) { display:flex }
-.banner-warning { background:var(--warning); color:var(--warning-ink); border-inline-start:3px solid var(--warning-accent) }
+.banner-warning { background:var(--warning); color:var(--warning-ink); border-inline-start:3px solid var(--warning-accent); outline-color:var(--panel-line) }
 .banner-warning .banner-action { border-color:var(--accent-text); background:var(--accent-tint); color:var(--accent-text) }
 .banner-warning .banner-action:hover { background:var(--accent-tint-strong) }
 .banner-question { padding-inline:var(--space-4) var(--space-3) }
-.banner-raised { outline:none; background:var(--panel); box-shadow:var(--panel-shadow); font-size:var(--text-md) }
+.banner-raised { outline:1px solid var(--field-line); outline-offset:-1px; background:var(--panel); box-shadow:var(--panel-shadow); font-size:var(--text-md) }
 #board-notices:has(>.banner-wide:not([hidden])) { --notice-width:900px }
 /* A dismiss button sits flush with the edge; a banner with no button keeps the same room on both sides of its text. */
-.banner:has(>.icon-button) { padding-inline-end:0 }
-.banner:not(:has(>button:not([hidden]))) { padding-inline-end:var(--space-3) }
-.banner>span { flex:0 1 auto; padding-block:var(--space-2-5); text-wrap:pretty }
+.banner:has(>.icon-button) { padding-inline-end:var(--space-1) }
+.banner:not(:has(>button:not([hidden]))) { padding-inline-end:var(--space-4) }
+.banner>span { flex:0 1 auto; padding-block:var(--space-3); text-wrap:pretty }
 /* A banner's title stands on its own line, larger, above what it means, which steps back in the quieter colour. */
 .banner>span:has(>strong) { color:var(--muted) }
 .banner>span>.banner-line { display:block }
@@ -1108,12 +1121,12 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .banner>span>strong>svg { flex:none; inline-size:20px; block-size:20px; color:var(--accent-text) }
 .banner>.icon-button { flex-shrink:0; align-self:stretch }
 .banner-action {
-  min-height:var(--control-sm); padding:var(--space-1) var(--space-3-5); border-radius:var(--radius-control);
-  border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent;
-  color:inherit; font-weight:600; white-space:nowrap
+  min-height:var(--control-sm); padding:var(--space-1-5) var(--space-3-5); border-radius:var(--radius-control);
+  border:1px solid color-mix(in srgb, var(--accent-text) 45%, transparent); background:var(--accent-tint);
+  color:var(--accent-text); font-weight:600; white-space:nowrap
 }
-.banner-action:hover { background:color-mix(in srgb, currentColor 10%, transparent) }
-.banner>.banner-action { flex-shrink:0; margin-block:var(--space-1-5) }
+.banner-action:hover { background:var(--accent-tint-strong) }
+.banner>.banner-action { flex-shrink:0; margin-block:var(--space-2) }
 :is(.banner,.storage-warning) button[hidden] { display:none }
 /* Up to date or offline, the sync notice steps back from the warning colours. */
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { background:var(--hover); color:var(--muted); border-inline-start:0 }
@@ -1435,9 +1448,8 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   /* Firefox reads touch-action only up to the nearest scroller, so a swipe starting on a list's tasks would
      ignore the board's and pan the board natively, cancelling the swipe partway. The list body repeats it. */
   .list-body { touch-action:pan-y pinch-zoom }
-  /* Where the scrollbar keeps a gutter, as in the Android app, it sits in the screen's margin, so the cards still
-     reach as far right as they do left. The board's gutter is wider than the scrollbar's. */
-  .list-body { margin-inline-end:calc(-1 * var(--list-inset) - var(--list-menu-gutter,0px)) }
+  /* Keep the list body flush inside its list so the Android-style overlay scrollbar stays visible and never clips. */
+  .list-body { margin-inline-end:calc(-1 * var(--list-inset)) }
   .list-head { margin-inline-end:calc(-1 * var(--list-inset)) }
   /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
      the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
@@ -1461,8 +1473,13 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
       calc(var(--list-card-end) - var(--list-scroll-remaining,100%))) round var(--radius-card))
   }
   body { --notice-bottom:calc(16px + max(var(--category-bar-space),var(--safe-area-bottom))) }
-  /* On phones the corner spans the screen above the category bar. */
-  #board-notices { right:max(var(--board-gutter),env(safe-area-inset-right)); justify-items:stretch; max-inline-size:none }
+  /* On phones the notice floats slightly narrower than the list cards behind it so it reads as a distinct overlay. */
+  #board-notices {
+    left:max(calc(var(--board-gutter) + var(--space-3)),env(safe-area-inset-left));
+    right:max(calc(var(--board-gutter) + var(--space-3)),env(safe-area-inset-right));
+    justify-items:center; max-inline-size:none
+  }
+  #board-notices>.banner { inline-size:min(100%, 420px) }
   .storage-warning:not([hidden]) {
     flex-direction:column; align-items:flex-start; gap:var(--space-3);
     padding:var(--space-4); border-radius:var(--radius-card); font-size:var(--text-md)
@@ -1473,15 +1490,15 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   /* A phone banner spans the screen's width: the message first, its action below where the thumb finds it, and the
      dismiss button beside the message. Without one, the message takes the whole width. */
   .banner {
-    grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:var(--space-1);
-    padding-inline:var(--space-4) 0
+    grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--space-2-5) var(--space-2);
+    padding:var(--space-3-5) var(--space-2) var(--space-3-5) var(--space-4)
   }
   .banner:not([hidden]) { display:grid }
   .banner:not(:has(>.icon-button)):not([hidden]) { padding-inline-end:var(--space-4) }
-  .banner>span { grid-column:1 / -1; padding-block:var(--space-2-5) }
+  .banner>span { grid-column:1 / -1; padding-block:0 }
   .banner:has(>.icon-button)>span { grid-column:1 }
-  .banner>.banner-action { grid-column:1; justify-self:start; min-height:var(--control-md); margin-block:0 var(--space-3) }
-  .banner>.icon-button { grid-column:2; grid-row:1; align-self:start; width:var(--control-xl); height:var(--control-xl) }
+  .banner>.banner-action { grid-column:1; justify-self:start; min-height:var(--control-md); margin-block:var(--space-1) 0 }
+  .banner>.icon-button { grid-column:2; grid-row:1; align-self:start; width:var(--control-md); height:var(--control-md); margin-block-start:calc(-1 * var(--space-1-5)) }
   /* A question's two answers sit side by side. */
   .banner-question { grid-template-columns:auto auto 1fr; column-gap:var(--space-3) }
   .banner-question>.banner-action { grid-column:auto }
@@ -1562,11 +1579,17 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   .category-title-trigger:has(>.category-menu-button[aria-expanded="true"])>.category-menu-button { color:var(--ink) }
   .category-title-trigger:has(>input.category-title-input) { flex:1 1 auto }
   .category-title-trigger:has(>input.category-title-input)::after { content:none }
-  /* The heading is hidden wherever tabs or the picker name the category, and is the title here. */
+  /* The heading is hidden wherever tabs or the picker name the category, and is the title here.
+     A subtle chevron beside it signals that tapping the title opens the category menu (including Share). */
   .category-heading {
-    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
+    position:static; flex:0 1 auto; display:inline-flex; align-items:center; gap:var(--space-1-5);
+    width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:44px; cursor:pointer; user-select:none
+  }
+  .category-title-trigger:has(>.category-menu-button:not([hidden])) .category-heading::after {
+    content:""; flex:none; width:6px; height:6px; margin-block-end:3px;
+    border:solid var(--muted); border-width:0 1.5px 1.5px 0; rotate:45deg
   }
   input.category-title-input[type="text"] {
     flex:1 1 auto; min-width:0; height:44px; margin:0; padding:0 var(--space-1) 0 var(--space-3);

@@ -288,7 +288,14 @@ export function parseGoogleKeep(source) {
       bucket = bucketFor('__archive__', KEEP_ARCHIVE_LIST, 2);
     } else if (labels.length) {
       const name = listNameOf(labels[0]);
-      bucket = bucketFor(`label:${name.toLocaleLowerCase()}`, name, 1);
+      const lower = name.toLocaleLowerCase();
+      if (lower === KEEP_UNLABELED_LIST.toLocaleLowerCase()) {
+        bucket = bucketFor('__unlabeled__', KEEP_UNLABELED_LIST, 0);
+      } else if (lower === KEEP_ARCHIVE_LIST.toLocaleLowerCase()) {
+        bucket = bucketFor('__archive__', KEEP_ARCHIVE_LIST, 2);
+      } else {
+        bucket = bucketFor(`label:${lower}`, name, 1);
+      }
     } else {
       bucket = bucketFor('__unlabeled__', KEEP_UNLABELED_LIST, 0);
     }

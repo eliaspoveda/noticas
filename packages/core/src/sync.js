@@ -312,22 +312,46 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   /** @param {string | null} [reason] */
   function archive(side, id, workspace, reason = null) {
     const storageId = `${recoveryPrefix}${side}.${id}`;
-    try {
-      pruneExpiredRecoveries();
-      if (storage.getItem(storageId) !== null) return;
-      const existing = storageKeysWithPrefix(recoveryPrefix).map(key => {
+    pruneExpiredRecoveries();
+    if (storage.getItem(storageId) !== null) return;
+    const listPrefix = `${recoveryPrefix}list.`;
+    const existing = storageKeysWithPrefix(recoveryPrefix)
+      .filter(key => !key.startsWith(listPrefix))
+      .map(key => {
         let savedAt = 0;
         try { savedAt = Number(JSON.parse(storage.getItem(key) ?? '{}')?.savedAt) || 0; } catch { /* Evict unreadable entries first. */ }
         return { key, savedAt };
       }).sort((a, b) => a.savedAt - b.savedAt);
+    const why = typeof reason === 'string' && reason ? { reason } : {};
+    const payload = JSON.stringify({ side, savedAt: Date.now(), ...why, backup: serializeBackup(workspace) });
+    const trimExcess = () => {
       while (existing.length >= MAX_RECOVERY_COPIES) {
         const oldest = existing.shift();
         if (oldest && typeof storage.removeItem === 'function') storage.removeItem(oldest.key);
         else break;
       }
-      const why = typeof reason === 'string' && reason ? { reason } : {};
-      storage.setItem(storageId, JSON.stringify({ side, savedAt: Date.now(), ...why, backup: serializeBackup(workspace) }));
-    } catch { /* Recovery copies are best-effort; never fail sync on storage quota errors. */ }
+    };
+    try {
+      storage.setItem(storageId, payload);
+      trimExcess();
+    } catch (error) {
+      if (existing.length < MAX_RECOVERY_COPIES || typeof storage.removeItem !== 'function') throw error;
+      const evicted = [];
+      while (existing.length >= MAX_RECOVERY_COPIES) {
+        const oldest = existing.shift();
+        if (!oldest) break;
+        evicted.push([oldest.key, storage.getItem(oldest.key)]);
+        storage.removeItem(oldest.key);
+      }
+      try {
+        storage.setItem(storageId, payload);
+      } catch (retryError) {
+        for (const [key, value] of evicted) {
+          if (value !== null) try { storage.setItem(key, value); } catch { /* Best-effort rollback. */ }
+        }
+        throw retryError;
+      }
+    }
   }
 
   /** @param {Record<string, any> | null} [round] */

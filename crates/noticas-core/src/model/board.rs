@@ -494,6 +494,20 @@ pub fn to_note(item: &mut Item, now_ms: i64) {
     }
 }
 
+fn strip_leading_bullet(s: &str) -> &str {
+    let rest = s
+        .strip_prefix('•')
+        .or_else(|| s.strip_prefix('-'))
+        .or_else(|| s.strip_prefix('*'));
+    if let Some(after) = rest {
+        let trimmed = after.trim_start();
+        if trimmed.len() < after.len() {
+            return trimmed;
+        }
+    }
+    s
+}
+
 pub fn to_task(item: &mut Item) {
     item.kind = None;
     item.created = None;
@@ -501,7 +515,7 @@ pub fn to_task(item: &mut Item) {
     if js_trim(&item.title).is_empty() {
         let trimmed = js_trim(&item.details).to_string();
         let mut lines = trimmed.split('\n');
-        let first = js_trim(lines.next().unwrap_or("")).to_string();
+        let first = strip_leading_bullet(js_trim(lines.next().unwrap_or(""))).to_string();
         let rest: Vec<&str> = lines.collect();
         let mut title = first;
         let mut overflow = String::new();
@@ -566,6 +580,7 @@ pub fn set_item_kind(tasks: &mut [Item], index: usize, note: bool, now_ms: i64) 
             return;
         }
         let id = target.id.clone();
+        let was_subtask_of = target.parent_id.clone();
         for child in tasks.iter_mut() {
             if child.parent_id.as_deref() == Some(id.as_str()) {
                 child.parent_id = None;
@@ -575,6 +590,17 @@ pub fn set_item_kind(tasks: &mut [Item], index: usize, note: bool, now_ms: i64) 
             to_note(item, now_ms);
             item.created = Some(now_ms);
             item.edited = Some(now_ms);
+        }
+        if let Some(parent_id) = was_subtask_of {
+            let mut after = index;
+            while after + 1 < tasks.len()
+                && tasks[after + 1].parent_id.as_deref() == Some(parent_id.as_str())
+            {
+                after += 1;
+            }
+            if after > index {
+                tasks[index..=after].rotate_left(1);
+            }
         }
     } else if is_note(target) {
         if let Some(item) = tasks.get_mut(index) {

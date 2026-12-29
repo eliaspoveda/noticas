@@ -140,11 +140,48 @@ pub fn merge_shared_list(
     }
     let mut clashes: Vec<PendingClash> = Vec::new();
 
+    let trashed_children = |content: &Value| -> HashMap<String, Item> {
+        let mut map = HashMap::new();
+        for entry in extract_trash(content) {
+            for child in entry.children.unwrap_or_default() {
+                map.insert(child.id.clone(), child);
+            }
+        }
+        map
+    };
+    let local_trashed_children = trashed_children(device);
+    let remote_trashed_children = trashed_children(cloud);
+
     for id in &all_ids {
         let before = base_tasks.get(id);
         let mine = dev_map.get(id);
         let theirs = cloud_map.get(id);
-        match (mine, theirs) {
+        let (eff_mine, eff_theirs) = match (mine, theirs) {
+            (Some(m), None) => {
+                let keep = before.is_none() || before.is_some_and(|b| items_edited(m, b));
+                let rt = if keep {
+                    remote_trashed_children
+                        .get(id)
+                        .filter(|t| before.is_some_and(|b| items_edited(t, b)))
+                } else {
+                    None
+                };
+                (Some(m), rt)
+            }
+            (None, Some(t)) => {
+                let keep = before.is_none() || before.is_some_and(|b| items_edited(t, b));
+                let lt = if keep {
+                    local_trashed_children
+                        .get(id)
+                        .filter(|m| before.is_some_and(|b| items_edited(m, b)))
+                } else {
+                    None
+                };
+                (lt, Some(t))
+            }
+            other => other,
+        };
+        match (eff_mine, eff_theirs) {
             (Some(m), Some(t)) => {
                 let m_fields = item_to_field_map(m);
                 let t_fields = item_to_field_map(t);

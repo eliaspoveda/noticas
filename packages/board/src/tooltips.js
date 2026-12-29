@@ -7,7 +7,8 @@ export function attachTooltips() {
   let timer;
 
   function hasKeyboardFocus() {
-    return trigger?.contains(document.activeElement) && document.activeElement.matches(keyboardFocus);
+    const active = document.activeElement;
+    return Boolean(active && trigger?.contains(active) && active.matches(keyboardFocus));
   }
 
   function hide(surface) {
@@ -62,18 +63,20 @@ export function attachTooltips() {
   }
 
   document.addEventListener('pointerover', event => {
-    const control = event.target.closest('[data-tooltip]');
+    const target = /** @type {Element | null} */ (event.target);
+    const control = target?.closest?.('[data-tooltip]');
     if (event.pointerType !== 'touch' && !event.buttons && control && control !== trigger) show(control, 350);
   });
   document.addEventListener('pointerout', event => {
-    if (!trigger?.contains(event.target) || trigger.contains(event.relatedTarget)
-        || tooltip?.contains(event.relatedTarget) || hasKeyboardFocus()) return;
+    if (!trigger?.contains(/** @type {Node | null} */ (event.target)) || trigger.contains(/** @type {Node | null} */ (event.relatedTarget))
+        || tooltip?.contains(/** @type {Node | null} */ (event.relatedTarget)) || hasKeyboardFocus()) return;
     hide();
   });
   document.addEventListener('focusin', event => {
     if (window.matchMedia?.(phoneLayout)?.matches) return;
-    const control = event.target.closest('[data-tooltip]');
-    if (control && event.target.matches(keyboardFocus)) show(control, control.closest('dialog') ? 200 : 0);
+    const target = /** @type {Element | null} */ (event.target);
+    const control = target?.closest?.('[data-tooltip]');
+    if (control && target?.matches(keyboardFocus)) show(control, control.closest('dialog') ? 200 : 0);
   });
   document.addEventListener('focusout', event => {
     if (trigger?.contains(event.target) && !trigger.contains(event.relatedTarget)) hide();

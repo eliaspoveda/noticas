@@ -38,17 +38,19 @@ export function offerInviteEmailStop({ endpoint }) {
   const token = new URL(location.href).searchParams.get(PARAM);
   if (token === null) return;
   const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-labelledby', 'invite-stop-title');
   const draw = result => {
     dialog.innerHTML = inviteEmailStopHTML(result);
-    dialog.querySelector('[data-invite-stop="close"]').onclick = () => dialog.close();
-    const confirm = dialog.querySelector('[data-invite-stop="confirm"]');
+    const closeButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-invite-stop="close"]'));
+    if (closeButton) closeButton.onclick = () => dialog.close();
+    const confirm = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-invite-stop="confirm"]'));
     if (confirm) {
       confirm.onclick = async () => {
         confirm.disabled = true;
         confirm.setAttribute('aria-busy', 'true');
         draw(await stopInviteEmails(token, { endpoint }));
-        dialog.querySelector('#invite-stop-title').focus();
+        /** @type {HTMLElement | null} */ (dialog.querySelector('#invite-stop-title'))?.focus();
       };
     }
   };

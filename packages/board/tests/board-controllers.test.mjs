@@ -626,9 +626,10 @@ test('boardMenus shows Move to category on desktop, preserves right-click point,
     });
     const card = { dataset: { task: 't1', listId: 'list-1' }, classList: { add() {}, remove() {} } };
     const selectedIds = ['t1', 't2', 'n1'];
+    const narrow = { matches: false };
     const menus = createBoardMenus({
       doc: /** @type {any} */ (mockDoc),
-      narrow: /** @type {any} */ ({ matches: false }),
+      narrow: /** @type {any} */ (narrow),
       account: {},
       store,
       selection: {
@@ -671,6 +672,15 @@ test('boardMenus shows Move to category on desktop, preserves right-click point,
     // Category heading menu uses Category options as its accessible label rather than List options.
     menus.showMenu('category', 'cat-1', /** @type {any} */ ({ ...listTrigger, id: 'category-menu', dataset: { id: 'cat-1' } }));
     assert.equal(store.menu.element.getAttribute('aria-label'), 'Category options');
+    assert.doesNotMatch(store.menu.element.innerHTML, /data-action="category\.archived"/);
+
+    // On narrow/mobile viewports, the category menu exposes Archived when archived categories or lists exist.
+    store.state.categories[1].archivedAt = 1000;
+    narrow.matches = true;
+    menus.showMenu('category', 'cat-1', /** @type {any} */ ({ ...listTrigger, id: 'category-menu', dataset: { id: 'cat-1' } }));
+    assert.match(store.menu.element.innerHTML, /data-action="category\.archived"[^>]*>.*Archived/);
+    narrow.matches = false;
+    delete store.state.categories[1].archivedAt;
 
     // Multi-selected task batch offers Complete and Reopen for open and completed tasks.
     const taskTrigger = {

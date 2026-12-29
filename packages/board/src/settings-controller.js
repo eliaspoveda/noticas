@@ -2,9 +2,9 @@
 // panels (Account, Appearance, Date & Time, Recently Deleted/trash, Data & Backups, Storage, About, Sign Out,
 // Delete Account, workspace restore, and Google Tasks/Keep imports).
 import {
-  IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES, hasImages, importGoogleKeep, importGoogleTasks,
-  isSharedList, prepareGoogleKeepImages, restoredWorkspace, sharedListsForBackup, withBackupSharedLists,
-  workspaceFill, workspaceSpace,
+  IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES, archivedCategories, archivedLists, hasImages,
+  importGoogleKeep, importGoogleTasks, isSharedList, prepareGoogleKeepImages, restoredWorkspace, sharedListsForBackup,
+  withBackupSharedLists, workspaceFill, workspaceSpace,
 } from './core.js';
 import { accountSharedCategories, accountSharedLists, ownedUnseen, takeOverUnderWay } from './category-delete.js';
 import { readRecoveryEnvelope } from './account-keys.js';
@@ -97,8 +97,8 @@ export function createSettingsController(deps) {
     return { fromSettings, beside, outgoing };
   }
 
-  function returnFromCategoryManager({ outgoing, beside }) {
-    settings('category.manage', { outgoing, fromManager: true, beside });
+  function returnFromCategoryManager({ outgoing, beside, returnAction = 'category.manage' }) {
+    settings(returnAction, { outgoing, fromManager: true, beside });
   }
 
   function openDialog(content, returnTo, direction, {
@@ -288,6 +288,7 @@ export function createSettingsController(deps) {
     openSettingsSurface(settingsHTML({
       haptics: state.haptics,
       trashCount: shownTrash(state, new Set(getOwnedSharedLists()())).length,
+      archivedCount: archivedCategories(state).length + archivedLists(state).length,
       imageUsage: images.synced ? images.lastUsage() : undefined,
       spaceUsed: workspaceFill(state),
     }), returnAction ? 'back' : undefined, { outgoing, navigating: fromManager, beside });

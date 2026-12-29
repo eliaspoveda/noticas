@@ -153,7 +153,7 @@ export function dateTimeHTML() {
 }
 
 // `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
-export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
+export function settingsHTML({ haptics, trashCount = 0, archivedCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
   const summary = storageSummary(spaceUsed, imageUsage);
   const dateTimeSummary = `${t.weekStarts[weekStartChoice()]} · ${t.timeFormats[timeFormatChoice()]}`;
   const profile = account.id ? `<section class="settings-actions">
@@ -190,6 +190,9 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
     </section>
     <section class="settings-actions">
       ${button('category.manage', t.manageCategories, null, '', 'aria-haspopup="dialog"')}
+      ${archivedCount ? `<button type="button" data-action="category.archived" aria-haspopup="dialog">
+        <span>${t.archivedCategories}</span><span class="settings-value">${archivedCount}</span>
+      </button>` : ''}
       <button type="button" data-action="settings.trash" aria-haspopup="dialog">
         <span>${t.recentlyDeleted}</span><span class="settings-value">${p.trashCount(trashCount)}</span>
       </button>

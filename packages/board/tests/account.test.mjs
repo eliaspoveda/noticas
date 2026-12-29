@@ -203,7 +203,10 @@ test('Settings groups preferences and data cleanly while keeping Manage categori
   assert.match(settings, /data-action="settings\.appearance"/);
   assert.match(settings, /data-action="settings\.dateTime"/);
   assert.match(settings, /data-action="category\.manage"/);
+  assert.doesNotMatch(settings, /data-action="category\.archived"/);
   assert.match(settings, /data-action="settings\.trash"/);
+  const withArchived = settingsHTML({ haptics: false, trashCount: 2, archivedCount: 3, spaceUsed: 0.1 });
+  assert.match(withArchived, /data-action="category\.archived"[^>]*>\s*<span>Archived<\/span><span class="settings-value">3<\/span>/);
   assert.match(settings, /data-action="settings\.backups"/);
   assert.match(settings, /data-action="settings\.about"/);
   assert.doesNotMatch(settings, /data-action="settings\.storage"/);

@@ -279,8 +279,9 @@ export function createCategoryManagerController(deps) {
     cancelCategoryManagerMotion();
     const beside = categoryManager.classList.contains('beside');
     const outgoing = !reduce.matches ? snapshotAccountPanel(categoryManager, categoryManager.getBoundingClientRect()) : null;
+    const returnAction = managerShowsArchived && !archivedFromManager ? 'category.archived' : 'category.manage';
     categoryManager.close();
-    getSettingsController().returnFromCategoryManager({ outgoing, beside });
+    getSettingsController().returnFromCategoryManager({ outgoing, beside, returnAction });
   }
 
   function closeCategoryManager({ animate = true } = {}) {
@@ -883,7 +884,7 @@ export function createCategoryManagerController(deps) {
     switch (action) {
       case 'category.add': getToasts().dismissUndo(); categoryNameDialog(null, target); return true;
       case 'category.manage': manageCategories({ trigger: activeMenu?.trigger || target }); return true;
-      case 'category.archived': manageCategories({ archived: true, trigger: target }); return true;
+      case 'category.archived': manageCategories({ archived: true, trigger: activeMenu?.trigger || target }); return true;
       case 'category.archived-view': switchCategoryManagerView(true); return true;
       case 'category.open-archived': closeCategoryManager(); selectCategory(id); return true;
       case 'category.manage-close': closeCategoryManager(); return true;

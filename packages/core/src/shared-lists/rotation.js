@@ -7,6 +7,12 @@ import {
 } from './helpers.js';
 
 /**
+ * @import { PinnedMember } from '../model.js'
+ * @import { SyncRound } from '../sync.js'
+ * @import { ProvenPerson, Row } from './state.js'
+ */
+
+/**
  * Epoch key rotation and owner grant-record reconciliation/upkeep for shared lists.
  * @param {import('./state.js').SharedListsContext} ctx
  * @returns {import('./state.js').SharedListsRotationMethods}
@@ -29,14 +35,14 @@ export function createSharedListsRotation(ctx) {
     const rows = round
       ? await ctx.listMembers({ round }, lists.get(sharedId), sharedId)
       : (await ctx.ask(client.from('noticas_list_members').select('user_id,epoch,role,wrapped_key,signature').eq('list_id', sharedId)) ?? []);
-    const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
+    const others = rows.filter((/** @type {Row} */ row) => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
     if (!others.length) return [];
     const [found, keys] = await Promise.all([ctx.ask(client.rpc('noticas_list_people_keys', { p_list_id: sharedId })), accountKeys()]);
     const pinned = pinnedMembers(sync.workspace);
     const people = [];
     for (const row of others) {
       const before = pinned.find(member => member.id === row.user_id);
-      const told = (found ?? []).find(each => each.user_id === row.user_id);
+      const told = (found ?? []).find((/** @type {Row} */ each) => each.user_id === row.user_id);
       const publicKey = before?.publicKey ?? told?.public_key;
       const email = before?.email ?? (typeof told?.email === 'string' ? told.email.trim().toLowerCase() : '');
       if (!isAccountPublicKey(publicKey) || !email) continue;
@@ -105,6 +111,7 @@ export function createSharedListsRotation(ctx) {
    * Resolves with whether the key was changed. False means not now: this device holds changes it has not sent,
    * someone saved in between, or the record is behind. Whatever made the change due is still there for the next
    * round to try again.
+   * @param {string} sharedId
    * @returns {Promise<boolean>}
    */
   function rotate(sharedId) {
@@ -125,7 +132,7 @@ export function createSharedListsRotation(ctx) {
         ctx.ask(client.from('noticas_list_invites').select('email,accepted_by').eq('list_id', sharedId)),
         accountKeys(),
       ]);
-      const onList = new Set((rows ?? []).map(row => row.user_id));
+      const onList = new Set((rows ?? []).map((/** @type {Row} */ row) => row.user_id));
       if ([...onList].some(id => id !== owner && !record.some(member => member.id === id))) {
         // Someone the owner's own signature gave the key to, whom the record has lost, is put back for the next
         // round; anyone else waits for the record to arrive from another of the owner's devices.
@@ -135,7 +142,8 @@ export function createSharedListsRotation(ctx) {
       const going = record.filter(member => member.removing);
       const staying = record.filter(member => !member.removing && onList.has(member.id));
       // People in the record who are neither on the list nor invited to it have gone on their own.
-      const asked = member => (invited ?? []).some(invite => invite.email === member.email || invite.accepted_by === member.id);
+      /** @param {PinnedMember} member */
+      const asked = member => (invited ?? []).some((/** @type {Row} */ invite) => invite.email === member.email || invite.accepted_by === member.id);
       const left = record.filter(member => !member.removing && !onList.has(member.id) && !asked(member));
       // The record lets go of the people who are off the list.
       const forget = () => {
@@ -159,11 +167,13 @@ export function createSharedListsRotation(ctx) {
       }
       const next = await newListKey(granted.epoch + 1);
       const grants = await Promise.all([{ id: owner, publicKey: keys.publicKey, role: 'owner' }, ...staying].map(async person => {
+        // Everyone who holds a grant now was recorded with their key and role.
+        const { publicKey, role } = /** @type {{ publicKey: string, role: string }} */ (person);
         const grant = await makeListGrant({
           listKey: next.key, signingKey: keys.signingKey, listId: sharedId, epoch: next.epoch, ownerId: owner, recipientId: person.id,
-          recipientPublicKey: person.publicKey, role: person.role,
+          recipientPublicKey: publicKey, role,
         });
-        return { user_id: person.id, role: person.role, wrapped_key: grant.wrappedKey, signature: grant.signature };
+        return { user_id: person.id, role, wrapped_key: grant.wrappedKey, signature: grant.signature };
       }));
       // The contents go up whole, so they are taken only when this device holds nothing the server lacks. They
       // are read here, after everything that takes time, and the server refuses them if someone saved since.
@@ -176,7 +186,7 @@ export function createSharedListsRotation(ctx) {
         p_id: sharedId, p_expected_revision: expected, p_new_revision: revision, p_new_epoch: next.epoch,
         p_ciphertext: await encryptSharedList(next.key, { listId: sharedId, revision, generation, epoch: next.epoch }, content),
         p_grants: grants, p_removed: going.map(member => member.id),
-      }).then(result => result, failure => ({ data: null, error: failure }));
+      }).then((/** @type {any} */ result) => result, (/** @type {unknown} */ failure) => ({ data: null, error: failure }));
       if (answer.error) {
         // The people on the list changed while this was being put together. The next round reads them again.
         if (answer.error.code === 'NS001') return false;
@@ -200,6 +210,7 @@ export function createSharedListsRotation(ctx) {
 
   // After each look at the server: a list of this account's whose key is due for a change gets one. It is due
   // when the server says someone has gone from it, and when the owner's record says someone is to be removed.
+  /** @param {string} sharedId */
   function considerRotation(sharedId) {
     const entry = lists.get(sharedId);
     if (!rotates || state.stopped || !entry || rotating.has(sharedId) || held.has(sharedId)) return;

@@ -40,7 +40,9 @@ const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status
  *   now?: () => number,
  *   category?: { epoch: () => number | null, floor?: () => number, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null>,
  *     other?: (epoch: number) => Promise<{ key: CryptoKey, role: string } | null>, opened?: (epoch: number, key: CryptoKey, revision: string) => void } | null,
- * } & Record<string, any>} options
+ *   online?: () => boolean, wake?: (delay?: number) => void, changed?: () => void, canUpload?: () => boolean,
+ *   applied?: (change: { content: SharedListContent | null, previous: SharedListContent | null, notes?: ReturnType<typeof import('./shared-list.js').mergeSharedList>, lost?: SharedListContent }) => void,
+ * }} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
  * `handedOver` on a pin is the owner before the pinned one and the epoch at which the list changed hands.
  * `heads` gives each list's row without its contents, for one round of checks. `raiseFloor` saves a higher epoch

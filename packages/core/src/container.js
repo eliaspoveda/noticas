@@ -40,7 +40,7 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
  *   online?: () => boolean,
  *   wake?: (delay?: number) => void,
  *   changed?: () => void,
- *   applied?: (change: { content: any, previous: any, notes?: Record<string, any>, lost?: any }) => void,
+ *   applied?: (change: { content: any, previous: any, notes?: any, lost?: any }) => void,
  *   uploaded?: (change: { revision: string, previous: string | null, content: any }) => void,
  *   canUpload?: () => boolean,
  *   permanent?: (error: any) => boolean,

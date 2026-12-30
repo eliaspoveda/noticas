@@ -4,6 +4,12 @@ import { isAccountPublicKey } from '../workspace-crypto.js';
 import { changeList, ms, pinnedOf, pointerOf, RENEW_AGAIN, SharedListError, sharedListError } from './helpers.js';
 
 /**
+ * @import { PinnedMember, SharedListPin } from '../model.js'
+ * @import { SharedPin } from '../shared-list-sync.js'
+ * @import { HandoverState, Heir, Row } from './state.js'
+ */
+
+/**
  * Handover following, repinning, takeover requests, renewals, accepting/declining/withdrawing handovers.
  * @param {import('./state.js').SharedListsContext} ctx
  * @returns {import('./state.js').SharedListsHandoverMethods}
@@ -16,6 +22,7 @@ export function createSharedListsHandovers(ctx) {
     renewed, yesTried, toldBlocked, endTried, toldNoRoom, rotating,
   } = state;
   let lastRequestsAt = -Infinity;
+  /** @type {object | null} */
   let lastRequestsRound = null;
 
   /**
@@ -23,6 +30,9 @@ export function createSharedListsHandovers(ctx) {
    * else on the list only who shared it changes. For the new owner the pointer takes the record of the people on
    * the list from the handover, and the person is told that the list is theirs: their devices change its key and
    * carry on with its invites from here.
+   * @param {string} sharedId
+   * @param {SharedPin} pin
+   * @param {PinnedMember[]} members
    */
   function repin(sharedId, pin, members) {
     repinned.set(sharedId, { pin, members });
@@ -32,12 +42,14 @@ export function createSharedListsHandovers(ctx) {
   }
 
   // Tried again with every look at the server until the workspace takes it.
+  /** @param {string} sharedId */
   function savePin(sharedId) {
     const waiting = repinned.get(sharedId);
     const before = pointerOf(sync.workspace, sharedId);
     if (!waiting || !before) return;
     const { pin, members } = waiting;
-    const done = shared => (shared.handedOver?.epoch ?? 0) >= pin.handedOver.epoch;
+    /** @param {SharedListPin} shared */
+    const done = shared => (shared.handedOver?.epoch ?? 0) >= (pin.handedOver?.epoch ?? 0);
     if (!done(before.shared)) {
       const mine = pin.owner === owner;
       const heir = members.find(member => member.id === pin.owner);
@@ -76,7 +88,8 @@ export function createSharedListsHandovers(ctx) {
    * The people this account can ask to take over a list it owns, the person longest on it first: those who have
    * accepted it and can edit, as the server names them, and only people the owner's record knows. Whether a list
    * fits in their limits is theirs to find out when they say yes, so nothing here says it.
-   * @returns {Promise<{ id: string, email: string, name: string, signingKey: string }[]>}
+   * @param {string} sharedId
+   * @returns {Promise<Heir[]>}
    */
   async function heirs(sharedId) {
     const pointer = ctx.owned(sharedId);
@@ -85,13 +98,17 @@ export function createSharedListsHandovers(ctx) {
       ctx.ask(client.rpc('noticas_list_heir', { p_list_id: sharedId })).then(found => found ?? []), ctx.names(sharedId),
     ]);
     const record = pinnedOf(ctx.owned(sharedId)).members ?? [];
-    return rows.flatMap(row => {
+    return rows.flatMap((/** @type {Row} */ row) => {
       const member = isAccountPublicKey(row?.signing_key) && record.find(each => each.id === row.user_id && !each.pending && !each.removing);
       return member ? [{ id: member.id, email: member.email, name: called.get(member.id) ?? '', signingKey: row.signing_key }] : [];
     });
   }
 
-  /** The first of `heirs`, the person longest on the list who can be asked, or null when nobody can. */
+  /**
+   * The first of `heirs`, the person longest on the list who can be asked, or null when nobody can.
+   * @param {string} sharedId
+   * @returns {Promise<Heir | null>}
+   */
   async function heir(sharedId) {
     return (await heirs(sharedId))[0] ?? null;
   }
@@ -101,7 +118,7 @@ export function createSharedListsHandovers(ctx) {
     if (!pending) {
       pending = ctx.ask(client.from('noticas_list_handover_requests')
         .select('list_id,from_owner,to_user,epoch,payload,signature,wrapped_challenge,expires_at,accepted_at,declined_at'))
-        .then(rows => new Map((rows ?? []).map(row => [row.list_id, row])));
+        .then(rows => new Map((rows ?? []).map((/** @type {Row} */ row) => [row.list_id, row])));
       requestRounds.set(round, pending);
     }
     return pending;
@@ -111,6 +128,8 @@ export function createSharedListsHandovers(ctx) {
    * The request to take over a list this account owns, as the server has it: who was asked (`to`, with their
    * `email` and `name`), until when (`expires`, in milliseconds), and whether they said yes (`accepted`), said no
    * (`declined`) or let it run out (`expired`). Null when there is none.
+   * @param {string} sharedId
+   * @returns {Promise<HandoverState | null>}
    */
   async function handoverRequest(sharedId) {
     lastRequestsAt = -Infinity;
@@ -135,10 +154,10 @@ export function createSharedListsHandovers(ctx) {
   async function ownedLists() {
     // A list in a shared category goes with its category, which doesn't change hands.
     const rows = await ctx.ask(client.from('noticas_shared_lists').select('id').eq('owner_id', owner).is('category_id', null));
-    return (rows ?? []).map(row => row.id);
+    return (rows ?? []).map((/** @type {Row} */ row) => row.id);
   }
 
-  /** Takes back the request to take over a list this account owns. */
+  /** Takes back the request to take over a list this account owns. @param {string} sharedId */
   async function withdrawHandover(sharedId) {
     lastRequestsAt = -Infinity;
     await ctx.ask(client.rpc('noticas_withdraw_list_handover', { p_list_id: sharedId }));
@@ -148,6 +167,7 @@ export function createSharedListsHandovers(ctx) {
 
   // Takes back a request that was declined or has run out, by the server's clock: one this device takes for run
   // out because its own clock is ahead stays. Resolves with whether it was taken back.
+  /** @param {string} sharedId @returns {Promise<boolean>} */
   async function endHandover(sharedId) {
     lastRequestsAt = -Infinity;
     const ended = await ctx.ask(client.rpc('noticas_withdraw_list_handover', { p_list_id: sharedId, p_ended: true }));
@@ -160,6 +180,7 @@ export function createSharedListsHandovers(ctx) {
 
   // Signs a handover of a list this account owns to `to`, at the epoch of the grant this device holds and with
   // the people in the owner's record, and gives it to the server as the list's request.
+  /** @param {string} sharedId @param {{ epoch: number }} granted @param {Heir} to @returns {Promise<any>} */
   async function sendRequest(sharedId, granted, to, renewing = false) {
     let handover;
     try {
@@ -174,7 +195,7 @@ export function createSharedListsHandovers(ctx) {
       p_list_id: sharedId, p_to: to.id, p_epoch: granted.epoch, p_payload: handover.payload, p_signature: handover.signature,
       p_wrapped_challenge: handover.wrappedChallenge,
       ...(renewing ? { p_renew: true } : {}),
-    }).then(answer => answer, failure => ({ error: failure }));
+    }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
     return error ?? null;
   }
 
@@ -189,6 +210,8 @@ export function createSharedListsHandovers(ctx) {
    * it checked. Asking someone else replaces an earlier request. The person is told, as a push or by email
    * (`notify`). Throws 'no-heir' when nobody can be asked, 'heir-changed' when `heirId` can't be asked now, and
    * 'not-now' when the list could not be brought to rest.
+   * @param {string} sharedId
+   * @param {string} heirId
    */
   async function askToTakeOver(sharedId, heirId) {
     const pointer = ctx.owned(sharedId);
@@ -231,8 +254,10 @@ export function createSharedListsHandovers(ctx) {
   }
 
   // Whether a handover names the people in the owner's record now.
+  /** @param {string} payload @param {PinnedMember[]} record */
   const namesRecord = (payload, record) => {
     try {
+      /** @param {PinnedMember[]} members */
       const key = members => members.map(member => member.pending === undefined ? `id:${member.id}` : `pending:${member.email}`).sort().join(',');
       return key(JSON.parse(payload).members) === key(record);
     } catch { return false; }
@@ -241,6 +266,7 @@ export function createSharedListsHandovers(ctx) {
   // The list has moved on from the handover of its request: its key changed, or its people. The owner's device
   // signs it again for the same person, which keeps the request's deadline and their yes, once the list is at
   // rest. One that can't be renewed now is tried again in a minute.
+  /** @param {string} sharedId @param {Row} row */
   async function renew(sharedId, row) {
     const entry = lists.get(sharedId);
     if (!entry || held.has(sharedId) || rotating.has(sharedId) || entry.due || ctx.takingOver(sharedId)) return;
@@ -263,6 +289,8 @@ export function createSharedListsHandovers(ctx) {
    * Checks a request to take over a list this account is on: the owner this device has pinned for the list
    * signed its handover exactly as it stands, to this account and the key it signs with, and produces this
    * account's co-signature and decrypted challenge. Throws otherwise.
+   * @param {string} sharedId
+   * @param {Row} row
    */
   async function checkRequest(sharedId, row) {
     const pin = ctx.pins(sharedId);
@@ -281,6 +309,7 @@ export function createSharedListsHandovers(ctx) {
   // Says yes to a request this device has checked, with the handover, owner's signature, and this account's
   // co-signature + decrypted challenge. Resolves with the server's answer: 'taken' when the list is this
   // account's now, 'waiting' when the owner's device has to sign it again.
+  /** @param {string} sharedId @param {Row} row @returns {Promise<string>} */
   async function sayYes(sharedId, row) {
     const accepted = await checkRequest(sharedId, row);
     taking.add(sharedId);
@@ -306,6 +335,8 @@ export function createSharedListsHandovers(ctx) {
    * waiting for a newer handover is sent again once the owner's device has signed one, after this device has
    * checked it, and again a minute later when it didn't go through. One their limits stop is told about once,
    * and goes through by itself once they have made room, while the request lasts.
+   * @param {string} sharedId
+   * @param {object | undefined} round
    */
   function considerHandover(sharedId, round, force = false) {
     if (!rotates || state.stopped || held.has(sharedId) || !lists.has(sharedId)) return;

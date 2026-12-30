@@ -4,6 +4,11 @@ import { serializeBackup } from '../workspace-backup.js';
 import { changeList, COPY, holderOf, listAsWorkspace, pointerOf, SETTLE_WAIT } from './helpers.js';
 
 /**
+ * @import { Item, List, SharedListContent } from '../model.js'
+ * @import { KeptCopy, ListEntry, MergeNotes, Pointer } from './state.js'
+ */
+
+/**
  * Gone-list handling, recovery copy creation & storage, sweep, merge settlement notices, and gone notices.
  * @param {import('./state.js').SharedListsContext} ctx
  * @returns {import('./state.js').SharedListsRecoveryMethods}
@@ -19,6 +24,7 @@ export function createSharedListsRecovery(ctx) {
   // itself. Of a list that was shared with this person nothing is kept, whether its owner deleted it for
   // everyone, took this person off it, or the person left it on another device; they are told when that takes
   // changes of theirs with it.
+  /** @param {string} sharedId @param {ListEntry} entry */
   async function drop(sharedId, entry) {
     const { container } = entry;
     await container.load();
@@ -45,6 +51,7 @@ export function createSharedListsRecovery(ctx) {
   // A list that was shared with this person has left their board: the copies this device kept of it along the way,
   // as before a change that took away more than its trash holds, go with it, and so do moves into it still to be
   // finished, since nothing of a list shared with someone stays with them once they are no longer on it.
+  /** @param {string} sharedId */
   function forgetCopies(sharedId) {
     for (const copy of sync.recoveries()) if (copy.sharedId === sharedId) sync.removeRecovery(copy.id);
     for (const copy of [...copies.values()]) if (copy.sharedId === sharedId) void removeCopy(copy.id);
@@ -54,8 +61,10 @@ export function createSharedListsRecovery(ctx) {
 
   // Whether the workspace holds as a list of the person's own, on the board or in the trash, the list that the
   // pointer of `entry` was: the pointer's list keeps its ID when the list is taken back or deleted for everyone.
+  /** @param {ListEntry} entry @returns {boolean} */
   function ownNow(entry) {
     if (!entry.listId) return false;
+    /** @param {List} list */
     const own = list => list.id === entry.listId && !isSharedList(list);
     const { categories, trash = [] } = sync.workspace;
     return categories.some(category => category.lists.some(own))
@@ -96,10 +105,12 @@ export function createSharedListsRecovery(ctx) {
 
   // `sharedId` names the shared list the copy was made of, so that the copy goes with it when the list leaves the
   // board of someone it was shared with.
+  /** @param {string} name @param {{ tasks: Item[] }} content @param {string} [sharedId] @returns {boolean} */
   function keepRecovery(name, content, sharedId) {
     try { return sync.keepListRecovery(crypto.randomUUID(), name, listAsWorkspace(name, content), sharedId); } catch { return false; }
   }
 
+  /** @param {string} id */
   async function removeCopy(id) {
     if (!id.startsWith(COPY)) return;
     await store.remove(id);
@@ -108,6 +119,7 @@ export function createSharedListsRecovery(ctx) {
 
   // A recovery copy of a whole list, which can be as large as the list: when there is no room for it beside the
   // workspace, it goes into the record store, where the list itself was kept.
+  /** @param {string} name @param {{ tasks: Item[] }} content @returns {Promise<boolean>} */
   async function keepCopy(name, content) {
     if (keepRecovery(name, content)) return true;
     const id = `${COPY}${crypto.randomUUID()}`;
@@ -122,7 +134,7 @@ export function createSharedListsRecovery(ctx) {
   /**
    * What a merge left out of a shared list is not dropped without a word.
    * @param {string} sharedId
-   * @param {{ notes?: any, lost?: any }} change
+   * @param {{ notes?: MergeNotes, lost?: SharedListContent }} change
    */
   function settle(sharedId, { notes, lost }) {
     const pointer = pointerOf(sync.workspace, sharedId);
@@ -148,6 +160,7 @@ export function createSharedListsRecovery(ctx) {
   // device holds, with anything that was still to upload, is kept among its recovery copies, and only then does
   // the list leave the board. With no room for the copy the list stays, shown as not available, the person is
   // told why, and it is tried again.
+  /** @param {string} sharedId */
   async function gone(sharedId) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
@@ -223,14 +236,16 @@ export function createSharedListsRecovery(ctx) {
 
   // The name of the shared category on this person's board that a list deleted for everyone was moved into, or null.
   // The copy there has the list's name and, where it had any, at least half of its items.
+  /** @param {SharedListContent} content @returns {Promise<string | null>} */
   async function movedInto(content) {
     if (!sync.workspace.categories.some(isSharedCategory)) return null;
     await ctx.categories.check({ round: {} }).catch(() => {});
     const titles = content.tasks.map(item => item.title);
     for (const category of sync.workspace.categories.filter(isSharedCategory)) {
       for (const list of category.lists.filter(isSharedList)) {
-        const { container } = ctx.open(list.sharedId);
+        const { container } = ctx.open(/** @type {Pointer} */ (list).sharedId);
         if (!container.content) await container.check({ round: {} }).catch(() => {});
+        /** @type {SharedListContent | null} */
         const found = container.content;
         if (found?.name !== content.name) continue;
         const there = new Set(found.tasks.map(item => item.title));
@@ -245,6 +260,7 @@ export function createSharedListsRecovery(ctx) {
   // when the owner's account went, 'handed_over' when someone took over a list this account owned, with that
   // person as `other`. The note is cleared once read. A null reason when there is none, as when the person left
   // the list themself, or when it can't be read.
+  /** @param {string} sharedId @returns {Promise<{ reason: string | null, other: string | null }>} */
   async function noticeGone(sharedId) {
     try {
       const row = await ctx.ask(client.from('noticas_list_notices').select('reason,other_user').eq('list_id', sharedId).eq('user_id', owner).maybeSingle());
@@ -254,6 +270,7 @@ export function createSharedListsRecovery(ctx) {
     } catch { return { reason: null, other: null }; }
   }
 
+  /** @param {string} sharedId */
   const reasonGone = async sharedId => (await noticeGone(sharedId)).reason;
 
   return { drop, forgetCopies, sweep, keepRecovery, removeCopy, keepCopy, settle, gone };

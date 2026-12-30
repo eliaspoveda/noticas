@@ -39,7 +39,7 @@ import { createImageAddQueue, imageViewerOpen, imagesHTML, pickImages, showImage
  * @property {(ids: string[], options?: { saved?: boolean }) => void} markAddedTasks
  * @property {(card: HTMLElement) => void} revealTask
  * @property {(kind: string) => void} pulse
- * @property {(name: string) => void} playSound
+ * @property {(name: 'add' | 'delete' | 'image') => void} playSound
  * @property {(listId: string) => string} addKindKey
  * @property {(key: string) => 'note' | 'task'} lastKind
  * @property {(key: string, kind: 'note' | 'task') => void} rememberKind

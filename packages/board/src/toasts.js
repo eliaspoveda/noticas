@@ -117,7 +117,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     renderToast();
   }
 
-  /** @param {Toast | null | undefined} banner @param {Toast | null | undefined} dismissed */
+  /** @param {Toast | null | undefined} banner @param {Toast | null} [dismissed] */
   function stage(banner, dismissed) {
     if ((toast?.error || banner) && !(toast?.kept && banner?.undoAction)) toast = null;
     if (dismissed) undoToasts = undoToasts.filter(entry => entry !== dismissed);
@@ -128,7 +128,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     else toast = banner;
   }
 
-  /** @param {Toast} banner @param {string | null | undefined} focus @param {Element | null} focused */
+  /** @param {Toast} banner @param {string | null} [focus] @param {Element | null} [focused] */
   function reveal(banner, focus, focused) {
     if (banner.undoAction ? !undoToasts.includes(banner) : toast !== banner) return false;
     banner.pending = false;

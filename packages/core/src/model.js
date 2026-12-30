@@ -487,6 +487,7 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
   }
   return results.sort((a, b) => a.rank - b.rank).map(({ rank, ...result }) => result);
 }
+/** Completed tasks, the last one completed first. @param {readonly Item[]} tasks */
 export function completedTasks(tasks) {
   return tasks.filter(task => task.done)
     .sort((a, b) => (b.completedOrder ?? 0) - (a.completedOrder ?? 0));

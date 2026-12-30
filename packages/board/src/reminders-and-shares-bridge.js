@@ -360,10 +360,10 @@ export function createRemindersAndSharesBridge(deps) {
     } else animateReminderRemoval(taskId, removed);
   }
 
-  /** @param {Toast} banner */
+  /** @param {Toast | null | undefined} banner */
   function restoreReminder(banner) {
     const restore = banner?.reminderRestore;
-    if (!restore) return;
+    if (!banner || !restore) return;
     const found = store.locateTask(restore.taskId);
     if (!found || found.task.reminder) {
       toasts.dismiss(banner);

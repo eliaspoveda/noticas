@@ -105,6 +105,7 @@
     "packages/board/src/sign-up-claim.js",
     "packages/board/src/sounds.js",
     "packages/board/src/stale-tab-guard.js",
+    "packages/board/src/startup.js",
     "packages/board/src/sync-changes.js",
     "packages/board/src/sync-dialog.js",
     "packages/board/src/sync-motion.js",

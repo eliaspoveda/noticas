@@ -940,7 +940,7 @@ public class MainActivity extends Activity
                     }
                     final JSONObject obj = parsed;
                     mainHandler.post(() -> {
-                        if (!isSessionCurrent(gen, authSessionGen)) return;
+                        if (gen != authSessionGen) return;
                         result.accept(obj);
                         if (obj.optBoolean("ok") && obj.optBoolean("signedIn")) {
                             authSessionGen++;
@@ -4408,10 +4408,6 @@ public class MainActivity extends Activity
         }
     }
 
-    static boolean isSessionCurrent(long capturedGen, long currentGen) {
-        return capturedGen == currentGen;
-    }
-
     private boolean runOnPool(ExecutorService pool, Runnable task) {
         return runOnPoolSafely(pool, task);
     }
@@ -4764,7 +4760,7 @@ public class MainActivity extends Activity
             String raw = NoticasCore.nativeGenerateRecoveryCode(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
-                if (!isSessionCurrent(gen, authSessionGen) || !signedIn) return;
+                if (gen != authSessionGen || !signedIn) return;
                 try {
                     onResult.accept(new JSONObject(raw));
                 } catch (JSONException e) {
@@ -4814,12 +4810,13 @@ public class MainActivity extends Activity
             JSONObject obj = coreResult(NoticasCore.nativeSyncBoard(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
+                if (gen != authSessionGen) return;
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
                 if (syncInFlightCount == 0) {
                     mainHandler.removeCallbacks(showSyncBarRunnable);
                     if (syncBar != null) syncBar.setShowing(false);
                 }
-                if (!isSessionCurrent(gen, authSessionGen) || !signedIn) {
+                if (!signedIn) {
                     if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
                     return;
                 }
@@ -5077,7 +5074,7 @@ public class MainActivity extends Activity
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             SharedTask.forget(getApplicationContext());
             mainHandler.post(() -> {
-                if (!isSessionCurrent(exitGen, authSessionGen)) return;
+                if (exitGen != authSessionGen) return;
                 clearSignedOutState();
                 offlineNoticeDismissed = false;
                 board = null;
@@ -5215,7 +5212,7 @@ public class MainActivity extends Activity
                 if (!obj.optBoolean("ok")) return;
                 long used = obj.optLong("used", 0L);
                 mainHandler.post(() -> {
-                    if (!isSessionCurrent(gen, authSessionGen) || !signedIn) return;
+                    if (gen != authSessionGen || !signedIn) return;
                     uiPrefs.edit().putLong(key, used).apply();
                     onUsage.accept(used);
                 });
@@ -5237,7 +5234,7 @@ public class MainActivity extends Activity
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString()));
             final JSONObject obj = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {
-                if (!isSessionCurrent(gen, authSessionGen)) return;
+                if (gen != authSessionGen) return;
                 if (obj.optBoolean("ok") && obj.has("board")) {
                     applyCoreResponse(obj);
                 }
@@ -5272,7 +5269,7 @@ public class MainActivity extends Activity
                         + (obj.optJSONArray("categoryOffers") != null ? obj.optJSONArray("categoryOffers").length() : 0)
                         + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
                 mainHandler.post(() -> {
-                    if (!isSessionCurrent(gen, authSessionGen) || !signedIn) return;
+                    if (gen != authSessionGen || !signedIn) return;
                     if (inviteBanner != null) inviteBanner.setOffers(obj);
                     checkRecoveryReminder();
                     if (count != pendingOffersCount) {

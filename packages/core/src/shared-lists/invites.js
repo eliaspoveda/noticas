@@ -827,12 +827,13 @@ export function createSharedListsInvites(ctx) {
       if (!first) throw new SharedListError('not-saved');
       // The list's folder goes with the list, so the pictures are copied out of it before anything is deleted.
       if (images?.take) {
-        const items = first.trash.find(each => each.entity.sharing?.id === sharedId && each.kind === 'list').entity.tasks;
+        const items = first.trash.flatMap(each => each.kind === 'list' && each.entity.sharing?.id === sharedId ? [each.entity] : [])[0].tasks;
         try { await images.take(items, sharedId); } catch (error) { throw sharedListError(error); }
       }
       // What this device had not sent is in the owner's trash with the rest: no recovery copy is made of it.
       if (entry) entry.kept = true;
       const before = sync.workspace;
+      /** @type {import('../model.js').Workspace | null} */
       let next = null;
       if (!ctx.edit(workspace => (next = trashed(workspace)) ?? workspace) || !next) {
         if (entry) entry.kept = false;

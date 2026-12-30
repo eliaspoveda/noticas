@@ -519,7 +519,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   // A cloud workspace that began as something else merges too: it then reads as having removed the starter lists.
   const mergeBase = () => record.base?.workspace ?? (record.revision === null ? (record.startedBlank ? emptyState() : initialState(owner)) : null);
 
-  function reviewCloud(workspace, revision, generation, updatedAt = null) {
+  function reviewCloud(workspace, revision, generation, updatedAt = /** @type {number | null} */ (null)) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
     const older = generation < record.generation;
     // An upload that was sent and never answered may or may not be under the cloud's copy, and nothing tells which.

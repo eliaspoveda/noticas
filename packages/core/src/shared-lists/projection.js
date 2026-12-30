@@ -613,11 +613,12 @@ export function createSharedListsProjection(ctx) {
     if (changedViewOnly(contents)) return false;
     const parted = !boardIds.size ? split0 : {
       ...split0,
-      categories: split0.categories.map(category => !category.lists.some(list => isSharedList(list) && boardIds.has(list.sharedId)) ? category : {
+      categories: split0.categories.map(category => !category.lists.some(list => list.sharedId !== undefined && boardIds.has(list.sharedId)) ? category : {
         ...category,
         lists: category.lists.map(list => {
-          const back = isSharedList(list) && list.reminders && boardIds.get(list.sharedId);
-          return back ? { ...list, reminders: Object.fromEntries(Object.entries(list.reminders).map(([id, reminder]) => [back.get(id) ?? id, reminder])) } : list;
+          const { sharedId, reminders } = list;
+          const back = sharedId !== undefined && reminders && boardIds.get(sharedId);
+          return back ? { ...list, reminders: Object.fromEntries(Object.entries(reminders).map(([id, reminder]) => [back.get(id) ?? id, reminder])) } : list;
         }),
       }),
     };

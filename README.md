@@ -27,7 +27,7 @@ npm ci
 npm run check
 ```
 
-`cargo test --release` runs Rust core, CLI, and JS ↔ Rust differential fuzz tests. `npm run check` runs ESLint, TypeScript (`packages/core` and the JSDoc-typed UI files in `jsconfig.json`), and JS/CLI/Android tests (which expect the compiled `noticas` binary). For Android, run `./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal test` in `apps/android`. CI runs all of these plus `deno check` on `supabase/functions/*/index.ts` on every push to `main` and every pull request.
+`cargo test --release` runs Rust core, CLI, and JS ↔ Rust differential fuzz tests. `npm run check` runs ESLint, TypeScript (`packages/core` and `packages/board`, through their JSDoc types), and JS/CLI/Android tests (which expect the compiled `noticas` binary). For Android, run `./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal test` in `apps/android`. CI runs all of these plus `deno check` on `supabase/functions/*/index.ts` on every push to `main` and every pull request.
 
 ## Web development
 

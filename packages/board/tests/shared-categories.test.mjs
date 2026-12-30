@@ -545,6 +545,14 @@ test('Delete for everyone keeps what Recently deleted has room for, says which l
 });
 
 // S27
+test('a category that leaves the board while its delete is being planned is reported as gone', async t => {
+  const { pat, hers, categoryId } = await shared(t);
+  afterNextRead(pat, 'noticas_shared_categories', () => {
+    hers.shared.edit(workspace => ({ ...workspace, categories: workspace.categories.filter(category => category.sharedCategoryId !== categoryId) }));
+  });
+  await rejectsWith(hers.shared.categoryDeletePlan(categoryId), 'missing');
+});
+
 test('a Delete for everyone whose answer is lost, or that stops before the server, is finished later and loses nothing', async t => {
   let clock = Date.now();
   const { server, pat, hers, categoryId } = await shared(t, { now: () => clock });

@@ -320,28 +320,55 @@ pub(super) fn sync_and_return_board_from(
     extra: &[(&str, Value)],
 ) -> Value {
     let now = trusted_stamp(now_unix_ms());
-    let _ = sync_workspace_row(
+    let mut has_conflict = false;
+    match sync_workspace_row(
         session.acc,
         session.ws_key,
         session.client,
         session.token,
         store,
         now,
-    );
-    let dirty = hydrate::hydrate_and_sync_shared(session, store, &snap, now);
-    if dirty {
-        store.pending = true;
-        let _ = sync_workspace_row(
-            session.acc,
-            session.ws_key,
-            session.client,
-            session.token,
-            store,
-            now,
-        );
+    ) {
+        Ok(()) => crate::conflict::clear(session.dir, &session.acc.id),
+        Err(SyncRowError::Conflict(mut c)) => {
+            c.account_id = session.acc.id.clone();
+            let _ = crate::conflict::write(session.dir, &c);
+            has_conflict = true;
+        }
+        Err(_) => {}
+    }
+    if !has_conflict {
+        let dirty = hydrate::hydrate_and_sync_shared(session, store, &snap, now);
+        if dirty {
+            store.pending = true;
+            match sync_workspace_row(
+                session.acc,
+                session.ws_key,
+                session.client,
+                session.token,
+                store,
+                now,
+            ) {
+                Ok(()) => crate::conflict::clear(session.dir, &session.acc.id),
+                Err(SyncRowError::Conflict(mut c)) => {
+                    c.account_id = session.acc.id.clone();
+                    let _ = crate::conflict::write(session.dir, &c);
+                    has_conflict = true;
+                }
+                Err(_) => {}
+            }
+        }
     }
     let _ = crate::commit_store(session.dir, store);
-    let base = ok_board_response(session.dir, store, Some(session.acc), "synced");
+    let sync_status =
+        if has_conflict || crate::conflict::read(session.dir, &session.acc.id).is_some() {
+            "conflict"
+        } else if store.pending {
+            "pending"
+        } else {
+            "synced"
+        };
+    let base = ok_board_response(session.dir, store, Some(session.acc), sync_status);
     let mut val: Value = serde_json::from_str(&base).unwrap_or_else(|_| json!({ "ok": true }));
     if !extra.is_empty() {
         if let Some(obj) = val.as_object_mut() {

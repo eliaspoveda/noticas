@@ -137,11 +137,11 @@ export function showChangePassword({ open, setPending, done }) {
 // Resetting from Settings signs out here and continues on the sign-in page, where this device's key
 // keeps the notes unlocked, so a forgotten password doesn't need the recovery code.
 async function showResetPassword({ open, setPending }) {
-  const notesKept = await /** @type {any} */ (account).canRecoverNotes?.();
+  const notesKept = await account.canRecoverNotes?.();
   accountForm({ open, setPending, title: t.resetPassword, submit: t.sendResetCode,
     body: `<p class="signin-hint">${e(p.resetPasswordSignOut(account.email || ''))}</p>
       <p class="signin-hint">${notesKept ? t.resetPasswordNotesKept : t.resetPasswordNotesLocked}</p>`,
-    action: () => account.resetPassword?.(),
+    action: async () => account.resetPassword?.(),
   });
 }
 

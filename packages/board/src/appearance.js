@@ -43,6 +43,7 @@ function themeCardsHTML(mode, appearance, omarchy) {
 
 // The mode first, then Noticas's own themes, then Omarchy's in a section that starts closed unless one is in use. Each
 // theme shows as a small board in its own colours: a list with Add task and two tasks.
+/** @param {import('./dialog-shell.js').DialogOptions} [dialogOptions] */
 export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '') {
   const appearance = currentAppearance();
   const content = `<div class="settings-page appearance-page">

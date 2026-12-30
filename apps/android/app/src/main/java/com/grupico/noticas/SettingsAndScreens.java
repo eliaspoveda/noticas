@@ -1049,9 +1049,11 @@ final class SettingsAndScreens {
             lbl.setTypeface(fonts.regular);
             lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, stacked ? 12 : 15);
             lbl.setTextColor(ink);
+            lbl.setGravity(Gravity.CENTER);
             lbl.setSingleLine(true);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
-            cell.addView(lbl);
+            cell.addView(lbl, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             cell.setOnClickListener(v -> {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (!selected) onPick.accept(id, v);

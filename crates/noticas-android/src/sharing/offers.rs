@@ -532,6 +532,13 @@ pub(super) fn handle_accept_offer(
                 ));
             };
             let owner_id = crow.owner_id.as_deref().unwrap_or("");
+            if known_owner_signing_key(&store.workspace, owner_id)
+                .is_some_and(|pinned| pinned != skey)
+            {
+                return Err(RemoteError::protocol_msg(
+                    "The owner's signing key does not match the key previously verified on this device.",
+                ));
+            }
             let epoch = crow.epoch.unwrap_or(1);
             let subj = GrantSubject {
                 list_id: cid,
@@ -704,6 +711,13 @@ pub(super) fn handle_accept_offer(
                 ));
             };
             let owner_id = lrow.owner_id.as_deref().unwrap_or("");
+            if known_owner_signing_key(&store.workspace, owner_id)
+                .is_some_and(|pinned| pinned != skey)
+            {
+                return Err(RemoteError::protocol_msg(
+                    "The owner's signing key does not match the key previously verified on this device.",
+                ));
+            }
             let g_epoch = grow.epoch.unwrap_or(1);
             let role = grow.role.as_deref().unwrap_or("editor");
             let subj = GrantSubject {

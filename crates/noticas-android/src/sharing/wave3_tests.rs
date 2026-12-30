@@ -1967,3 +1967,129 @@ fn sync_and_return_board_reports_pending_on_failure_and_persists_conflict() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn accept_offer_rejects_mismatched_pinned_owner_signing_key() {
+    let _serial = crate::hold_test_serial();
+    let owner_id = "11111111-1111-4111-8111-111111111111";
+    let recipient_id = "22222222-2222-4222-8222-222222222222";
+    let existing_sid = "33333333-3333-4333-8333-333333333333";
+    let new_sid = "44444444-4444-4444-8444-444444444444";
+
+    let real_owner = make_account(owner_id, "owner@test.local");
+    let spoofed_owner = make_account(owner_id, "owner@test.local");
+    let recipient = make_account(recipient_id, "recipient@test.local");
+
+    let (lkey, epoch) = new_list_key(1).unwrap();
+    let spoofed_grant = make_list_grant(
+        &lkey,
+        &spoofed_owner.keys.signing_key,
+        &GrantSubject {
+            list_id: new_sid,
+            epoch,
+            owner_id,
+            recipient_id,
+            recipient_public_key: &recipient.keys.public_key,
+            role: "editor",
+            kind: GrantKind::List,
+        },
+    )
+    .unwrap();
+    let lrev = random_uuid();
+    let list_content = stamp_shared_list(
+        None,
+        &List {
+            id: "tmp".to_string(),
+            name: "Spoofed".to_string(),
+            ..Default::default()
+        },
+        &[],
+        1_800_000_000_000,
+    );
+    let lct = encrypt_shared_list(&lkey, new_sid, &lrev, 1, epoch, &list_content).unwrap();
+    let spoofed_skey = spoofed_owner.keys.signing_public_key.clone();
+
+    let base_url = spawn_mock(move |_method, path, _body| {
+        if path.starts_with("/rest/v1/noticas_list_members") {
+            return (
+                200,
+                json!([{
+                    "list_id": new_sid,
+                    "user_id": recipient_id,
+                    "epoch": epoch,
+                    "role": "editor",
+                    "wrapped_key": spoofed_grant.wrapped_key,
+                    "signature": spoofed_grant.signature
+                }])
+                .to_string(),
+            );
+        }
+        if path.starts_with("/rest/v1/noticas_shared_lists") {
+            return (
+                200,
+                json!([{
+                    "id": new_sid,
+                    "owner_id": owner_id,
+                    "epoch": epoch,
+                    "revision": lrev,
+                    "ciphertext": lct
+                }])
+                .to_string(),
+            );
+        }
+        if path == "/rest/v1/rpc/noticas_list_owner_signing_key" {
+            return (200, json!(spoofed_skey).to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    // Recipient already has an existing shared list pinning real_owner's signing key.
+    let mut ws = initial_state(Some(recipient_id));
+    ws.categories[0].lists.push(List {
+        id: "pinned-local".to_string(),
+        name: "Existing".to_string(),
+        shared_id: Some(existing_sid.to_string()),
+        shared: Some(json!({
+            "owner": owner_id,
+            "signingKey": real_owner.keys.signing_public_key,
+            "epoch": 1
+        })),
+        ..Default::default()
+    });
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: Some(random_uuid()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+    let dir = std::env::temp_dir().join(format!("noticas-tofu-accept-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+
+    let res: Value = serde_json::from_str(&actions::execute_share_action(
+        &dir,
+        &recipient.acc,
+        &recipient.ws_key,
+        &client,
+        "tok",
+        &mut store,
+        &json!({
+            "type": "accept_offer",
+            "offerKind": "list",
+            "sharedId": new_sid,
+            "unnamed": false
+        }),
+    ))
+    .unwrap();
+    assert_eq!(res["ok"], json!(false), "must reject offer with mismatched pinned signing key");
+    assert!(
+        find_list_by_shared_id(&store.workspace, new_sid).is_none(),
+        "rejected offer must not be added to workspace"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

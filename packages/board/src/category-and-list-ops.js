@@ -13,9 +13,72 @@ import { blinkCategory } from './category-carry.js';
 import { playSound } from './sounds.js';
 import { reduce } from './board-motion.js';
 import { ease } from './motion.js';
+import { find, findAll, part } from './dom.js';
 
 export const ARCHIVED_ARRIVAL_KEY = '__archived__';
 
+/**
+ * @typedef {import('./board-store.js').Category} Category
+ * @typedef {import('./board-store.js').List} List
+ * @typedef {import('./board-store.js').FinishInlineEdit} FinishInlineEdit
+ * @typedef {import('./toasts.js').Toast} Toast
+ * @typedef {import('./toasts.js').ListMoveBack} ListMoveBack
+ * @typedef {import('./drag.js').CarriedList} CarriedList
+ *
+ * @typedef {object} CategoryAndListOpsDeps
+ * @property {Document} [doc]
+ * @property {HTMLElement} app
+ * @property {HTMLDialogElement} dialog
+ * @property {HTMLDialogElement} categoryManager
+ * @property {Pick<MediaQueryList, 'matches'>} narrow
+ * @property {import('./board-store.js').BoardStore} store
+ * @property {ReturnType<typeof import('./undo-history.js').createUndoHistory>} undoHistory
+ * @property {import('./toasts.js').Toasts} toasts
+ * @property {ReturnType<typeof import('./board-selection.js').createBoardSelection>} selection
+ * @property {import('./board-dispatch.js').Dispatch} dispatch
+ * @property {(message: string) => void} showActionError
+ * @property {(error: WorkspaceLimitError, action: import('./core.js').WorkspaceAction) => void} showLimitError
+ * @property {(restoreFocus?: boolean, options?: { animate?: boolean }) => void} closeMenu
+ * @property {(kind: string, id: string | null, trigger: HTMLElement) => void} showMenu
+ * @property {() => unknown} getShared Shared lists, when this device has them.
+ * @property {() => { reveal: (list: HTMLElement) => void } | null} getBoardNavigation
+ * @property {() => { resumeList: (carried: CarriedList) => boolean } | null} getDragController
+ * @property {() => {
+ *   renderCategoryManager: (focusId?: string, action?: string) => void,
+ *   managerCloseButton: () => HTMLElement | undefined,
+ *   animateArrival: (element: HTMLElement | null) => void,
+ *   newListPage: (categoryId: string, trigger: HTMLElement) => void,
+ *   renameListPage: (listId: string, trigger: HTMLElement) => void,
+ * }} getCategoryManager
+ * @property {() => {
+ *   closeDialog: (force?: boolean) => void,
+ *   confirmAction: (options: import('./dialogs.js').ConfirmActionOptions) => void,
+ *   settingsTrigger: () => HTMLElement | null,
+ * }} getSettingsController
+ * @property {() => (listIds: string[], source: Category, destination: Category, index?: number) => boolean} getSharedCategoryMove
+ * @property {() => (categoryId: string, returnTo?: HTMLElement | null) => void} getConfirmLeaveCategory
+ * @property {() => (categoryId: string, returnTo: HTMLElement | null | undefined, remove: (message?: string) => void) => void} getConfirmDeleteSharedCategory
+ * @property {() => (listId: string, returnTo?: HTMLElement | null) => void} getConfirmLeaveList
+ * @property {() => () => boolean} getTakeSharedLists
+ * @property {() => (() => void) | undefined} getClearEditedField
+ * @property {() => boolean} behindOtherTab
+ * @property {() => boolean} takeOtherTabWorkspace
+ * @property {import('./board-store.js').RenderApp} renderApp
+ * @property {import('./board-store.js').SelectCategory} selectCategory
+ * @property {import('./board-store.js').FocusCategory} focusCategory
+ * @property {(listId: string) => HTMLElement | null} listTab
+ * @property {import('./board-store.js').ShowList} showList
+ * @property {(arrival: Promise<unknown> | null | undefined, destination: string) => void} trackListArrival
+ * @property {() => boolean} compactCategories
+ * @property {(listId: string) => string} listMenuSelector
+ * @property {(text: string) => void} announce
+ * @property {import('./board-store.js').Pulse} pulse
+ */
+
+/** @param {Pick<List, 'tasks'>} list */
+const openReminders = list => list.tasks.filter(task => !task.done && task.reminder).length;
+
+/** @param {CategoryAndListOpsDeps} deps */
 export function createCategoryAndListOps(deps) {
   const {
     doc = document, app, dialog, categoryManager, narrow, store, undoHistory, toasts, selection,
@@ -26,10 +89,12 @@ export function createCategoryAndListOps(deps) {
     listTab, showList, trackListArrival, compactCategories, listMenuSelector, announce, pulse,
   } = deps;
 
+/** @type {(() => void) | null} */
   let settleListReturn = null;
 
   // ---- Category & list moves and batch list drops ----
 
+/** @param {string} categoryId @param {number} index @param {{ render?: boolean }} [options] */
   function moveCategory(categoryId, index, { render = true } = {}) {
     const { categories } = store.state;
     const from = categories.findIndex(c => c.id === categoryId);
@@ -37,21 +102,22 @@ export function createCategoryAndListOps(deps) {
     const others = categories.filter(cat => cat.id !== categoryId);
     const shown = others.filter(cat => !isArchivedCategory(cat));
     const anchor = shown[index];
-    const to = anchor ? others.indexOf(anchor) : others.indexOf(shown.at(-1)) + 1;
+    const to = anchor ? others.indexOf(anchor) : others.indexOf(shown[shown.length - 1]) + 1;
     if (to === from) return;
     const { name } = categories[from];
     dispatch({ type: 'category.move', categoryId, index: to }, { render, message: p.position(name, index, shown.length + 1) });
   }
 
+/** @param {string} listId @param {number} index @param {{ render?: boolean }} [options] */
   function moveList(listId, index, { render = false } = {}) {
     const cat = store.current();
     const lists = cat?.lists ?? [];
     const from = lists.findIndex(list => list.id === listId);
-    if (from < 0 || (!isArchivedCategory(cat) && isArchivedList(lists[from]))) return false;
+    if (!cat || from < 0 || (!isArchivedCategory(cat) && isArchivedList(lists[from]))) return false;
     const others = lists.filter(list => list.id !== listId);
     const visible = isArchivedCategory(cat) ? others : others.filter(list => !isArchivedList(list));
     const anchor = visible[index];
-    const to = anchor ? others.indexOf(anchor) : (visible.length ? others.indexOf(visible.at(-1)) + 1 : 0);
+    const to = anchor ? others.indexOf(anchor) : (visible.length ? others.indexOf(visible[visible.length - 1]) + 1 : 0);
     if (from === to) return true;
     const pendingBatch = selection.getPendingListBatch();
     const run = () => dispatch({ type: 'list.move', listId, index: to }, {
@@ -63,29 +129,40 @@ export function createCategoryAndListOps(deps) {
     return moved;
   }
 
+/**
+ * @param {string} listId
+ * @param {string} toCategoryId
+ * @param {Promise<unknown> | null} [arrival]
+ * @param {string[]} [batch]
+ * @param {string | null} [fromCategoryId]
+ */
   function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCategoryId = store.state.selectedId) {
     const sourceOf = () => store.state.categories.find(cat => cat.id === fromCategoryId);
+    /** @param {string} id */
+    const indexInSource = id => sourceOf()?.lists.findIndex(list => list.id === id) ?? -1;
     const source = sourceOf();
     const destination = store.state.categories.find(cat => cat.id === toCategoryId);
-    const index = source?.lists.findIndex(list => list.id === listId) ?? -1;
-    if (!destination || source?.id === destination.id || index < 0) return;
+    const index = indexInSource(listId);
+    if (!destination || !source || source.id === destination.id || index < 0) return;
     const pendingListBatch = selection.getPendingListBatch();
     const orderedIds = batch.length ? pendingListBatch?.primaryId === listId ? pendingListBatch.order : [listId, ...batch] : [listId];
     if (getSharedCategoryMove()(orderedIds, source, destination)) return;
     selection.clearPendingListBatch();
     const firstMovedName = source.lists[index].name;
+    /** @type {ListMoveBack[]} */
     const moves = [];
+    /** @type {Toast} */
     const moveToast = { message: '', undoAction: 'list.undo-move', listMove: null };
     const moved = undoHistory.batch('Move lists', () => {
       for (const id of orderedIds.slice(0, -1)) {
-        const from = sourceOf().lists.findIndex(list => list.id === id);
+        const from = indexInSource(id);
         const length = store.state.categories.find(cat => cat.id === toCategoryId)?.lists.length ?? 0;
         if (from < 0 || !dispatch({ type: 'list.move', listId: id, categoryId: source.id, toCategoryId, index: length },
           { render: false })) continue;
         moves.push({ listId: id, categoryId: destination.id, toCategoryId: source.id, index: from });
       }
-      const lastId = orderedIds.at(-1);
-      const lastIndex = sourceOf().lists.findIndex(list => list.id === lastId);
+      const lastId = orderedIds[orderedIds.length - 1];
+      const lastIndex = indexInSource(lastId);
       if (lastIndex >= 0) moves.push({ listId: lastId, categoryId: destination.id, toCategoryId: source.id, index: lastIndex });
       const message = moves.length > 1 ? `${moves.length} lists moved to “${destination.name}”.`
         : p.listMoved(firstMovedName, destination.name);
@@ -99,7 +176,7 @@ export function createCategoryAndListOps(deps) {
         message: `${message} Undo is available.`,
         banner: moveToast,
         arrival,
-        afterRender: () => app.querySelector('#board')?.focus({ preventScroll: true }),
+        afterRender: () => find(app, '#board')?.focus({ preventScroll: true }),
       });
     });
     if (!moved) {
@@ -110,6 +187,7 @@ export function createCategoryAndListOps(deps) {
     trackListArrival(arrival, toCategoryId);
   }
 
+/** @param {string} categoryId @param {CarriedList} carried */
   function carryListToCategory(categoryId, carried) {
     carried.categoryId ??= store.state.selectedId;
     let resumed = false;
@@ -118,53 +196,59 @@ export function createCategoryAndListOps(deps) {
     return resumed;
   }
 
+/** @param {CarriedList} carried @param {number} index */
   function dropListFromCategory(carried, index) {
     const sourceOf = () => store.state.categories.find(cat => cat.id === carried.categoryId);
-    const target = store.current();
-    if (!sourceOf() || !target || carried.categoryId === target.id) return null;
+    /** @param {string} id */
+    const indexInSource = id => sourceOf()?.lists.findIndex(list => list.id === id) ?? -1;
+    const source = sourceOf(), target = store.current();
+    if (!source || !target || carried.categoryId === target.id) return null;
     const pendingListBatch = selection.getPendingListBatch();
     const ids = (pendingListBatch?.primaryId === carried.listId ? pendingListBatch.order : [carried.listId, ...(carried.batch ?? [])])
-      .filter(id => sourceOf().lists.some(list => list.id === id));
-    if (getSharedCategoryMove()(ids, sourceOf(), target, index)) return null;
+      .filter(id => source.lists.some(list => list.id === id));
+    if (getSharedCategoryMove()(ids, source, target, index)) return null;
     selection.clearPendingListBatch();
     if (!ids.length) return null;
-    const names = new Map(sourceOf().lists.map(list => [list.id, list.name]));
+    const names = new Map(source.lists.map(list => [list.id, list.name]));
     const moves = ids.map(listId => ({
-      listId, categoryId: target.id, toCategoryId: carried.categoryId,
-      index: sourceOf().lists.findIndex(list => list.id === listId),
+      listId, categoryId: target.id, toCategoryId: source.id, index: indexInSource(listId),
     }));
     ids.forEach((_listId, i) => {
-      moves[i].index -= ids.slice(0, i).filter(id => sourceOf().lists.findIndex(list => list.id === id) < moves[i].index).length;
+      moves[i].index -= ids.slice(0, i).filter(id => indexInSource(id) < moves[i].index).length;
     });
-    const message = ids.length > 1 ? `${ids.length} lists moved to “${target.name}”.` : p.listMoved(names.get(ids[0]), target.name);
+    const message = ids.length > 1 ? `${ids.length} lists moved to “${target.name}”.` : p.listMoved(names.get(ids[0]) ?? '', target.name);
+    /** @type {Toast} */
     const banner = {
       message, undoAction: 'list.undo-move', listMove: moves.find(move => move.listId === carried.listId) ?? moves[0],
       ...(ids.length > 1 && { listMoves: moves }),
     };
     const visible = isArchivedCategory(target) ? target.lists : target.lists.filter(list => !isArchivedList(list));
     const anchor = visible[index];
-    let at = anchor ? target.lists.indexOf(anchor) : (visible.length ? target.lists.indexOf(visible.at(-1)) + 1 : 0);
+    let at = anchor ? target.lists.indexOf(anchor) : (visible.length ? target.lists.indexOf(visible[visible.length - 1]) + 1 : 0);
     let movedCount = 0;
     undoHistory.batch('Move lists', () => {
       for (const [i, listId] of ids.entries()) {
         const last = i === ids.length - 1;
-        const moved = dispatch({ type: 'list.move', listId, categoryId: carried.categoryId, toCategoryId: target.id, index: at },
+        const moved = dispatch({ type: 'list.move', listId, categoryId: source.id, toCategoryId: target.id, index: at },
           last ? { message: `${message} Undo is available.`, banner } : { render: false });
         if (moved) { at++; movedCount++; }
         else if (last) renderApp();
       }
     });
     if (movedCount) banner.historyToken = undoHistory.lastToken();
-    const element = id => app.querySelector(`#board > [data-list="${CSS.escape(id)}"]`);
+    /** @param {string} id */
+    const element = id => find(app, `#board > [data-list="${CSS.escape(id)}"]`);
     const primary = element(carried.listId);
     const others = ids.filter(id => id !== carried.listId);
     return primary ? { element: primary, batch: others.map(element) } : null;
   }
 
+/** @param {string} primaryId */
   function dropListBatch(primaryId) {
     const batch = selection.takePendingListBatch();
     if (!batch || batch.primaryId !== primaryId) return;
     const index = batch.order.indexOf(primaryId);
+/** @param {string} listId @param {string} anchorId @param {boolean} before */
     const placeBeside = (listId, anchorId, before) => {
       const lists = store.current()?.lists ?? [];
       const list = lists.find(entry => entry.id === listId);
@@ -180,8 +264,8 @@ export function createCategoryAndListOps(deps) {
       }
       for (const listId of batch.order.slice(0, index)) placeBeside(listId, primaryId, true);
     });
-    const listsOnBoard = () => [...app.querySelectorAll('#board > .list')];
-    const before = !reduce.matches && new Map(listsOnBoard().filter(list => list.getClientRects().length)
+    const listsOnBoard = () => [...findAll(app, '#board > .list')];
+    const before = reduce.matches ? null : new Map(listsOnBoard().filter(list => list.getClientRects().length)
       .map(list => [list.dataset.list, list.getBoundingClientRect()]));
     renderApp();
     announce(`${batch.order.length} lists moved.`);
@@ -192,11 +276,12 @@ export function createCategoryAndListOps(deps) {
     const landing = before.get(primaryId);
     const animations = listsOnBoard().flatMap(list => {
       const rect = list.getBoundingClientRect();
-      const old = travelled.has(list.dataset.list) ? landing : before.get(list.dataset.list);
-      if (!old || (old.left === rect.left && old.top === rect.top && !travelled.has(list.dataset.list))) return [];
+      const moved = travelled.has(list.dataset.list ?? '');
+      const old = moved ? landing : before.get(list.dataset.list);
+      if (!old || (old.left === rect.left && old.top === rect.top && !moved)) return [];
       const from = {
         transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)`,
-        ...(travelled.has(list.dataset.list) && { opacity: 0 }),
+        ...(moved && { opacity: 0 }),
       };
       return [list.animate([from, { transform: 'none', opacity: 1 }], timing)];
     });
@@ -206,6 +291,7 @@ export function createCategoryAndListOps(deps) {
       .then(() => board.classList.remove('list-layout-moving'));
   }
 
+/** @param {Toast | null | undefined} banner */
   function undoListMove(banner) {
     const move = banner?.listMove;
     if (!move) return;
@@ -220,24 +306,24 @@ export function createCategoryAndListOps(deps) {
     const moves = banner.listMoves ?? [move];
     const stayingInCategory = state.selectedId === destination.id;
     const showRestoredList = () => {
-      const board = app.querySelector('#board');
+      const board = find(app, '#board');
       const focus = categoryManager.open ? getCategoryManager().managerCloseButton() : board;
       focus?.focus({ preventScroll: true });
-      const restoredEl = board?.querySelector(`[data-list="${CSS.escape(list.id)}"]`);
+      const restoredEl = board && find(board, `[data-list="${CSS.escape(list.id)}"]`);
       if (!restoredEl) return;
       showList(list.id);
       restoredEl.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
       if (categoryManager.open) return;
-      const handle = restoredEl.querySelector('[data-drag]');
-      const tab = stayingInCategory && !compactCategories() && app.querySelector(`#category-tab-${CSS.escape(source.id)}`);
+      const handle = find(restoredEl, '[data-drag]');
+      const tab = stayingInCategory && !compactCategories() ? find(app, `#category-tab-${CSS.escape(move.categoryId)}`) : null;
       if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
-      return new Promise(resolve => {
+      return /** @type {Promise<void>} */ (new Promise(resolve => {
         settleListReturn = animateListReturn(restoredEl, tab, () => {
           settleListReturn = null;
           if (doc.activeElement === board) handle?.focus({ preventScroll: true });
           resolve();
         });
-      });
+      }));
     };
     const restored = undoHistory.withoutRecording(() => {
       for (const earlier of moves.slice(1).reverse()) {
@@ -258,12 +344,13 @@ export function createCategoryAndListOps(deps) {
 
   // ---- Category & list archive / unarchive ----
 
+/** @param {string} id */
   function archiveCategory(id) {
     const { state } = store;
     const cat = state.categories.find(c => c.id === id);
     if (!cat || isArchivedCategory(cat)) return;
     closeMenu(false);
-    const reminders = cat.lists.reduce((n, list) => n + list.tasks.filter(task => !task.done && task.reminder).length, 0);
+    const reminders = cat.lists.reduce((n, list) => n + openReminders(list), 0);
     const message = p.archived(cat.name, reminders);
     const archivedListIds = cat.lists.filter(isArchivedList).map(list => list.id);
     const banner = {
@@ -276,6 +363,7 @@ export function createCategoryAndListOps(deps) {
     else focusCategory();
   }
 
+/** @param {string} id @param {{ select?: boolean, banner?: Toast, recordHistory?: boolean }} [options] */
   function unarchiveCategory(id, { select = false, banner: undoing, recordHistory = true } = {}) {
     const cat = store.state.categories.find(c => c.id === id);
     if (!cat || !isArchivedCategory(cat)) {
@@ -289,6 +377,7 @@ export function createCategoryAndListOps(deps) {
     return true;
   }
 
+/** @param {Toast | null | undefined} banner */
   function undoArchive(banner) {
     const undo = banner?.archiveUndo;
     if (!undo) return;
@@ -308,6 +397,7 @@ export function createCategoryAndListOps(deps) {
     if (restored) undoHistory.reconcileToastUndo(banner.historyToken);
   }
 
+/** @param {string} id @param {{ arrival?: Promise<unknown> | null }} [options] */
   function archiveList(id, { arrival } = {}) {
     const { state } = store;
     const cat = state.categories.find(c => c.lists.some(l => l.id === id));
@@ -316,11 +406,12 @@ export function createCategoryAndListOps(deps) {
     closeMenu(false);
     if (store.openArchivedListId === id) store.openArchivedListId = null;
     const listEl = !arrival && !compactCategories() && !reduce.matches && !categoryManager.open
-      ? app.querySelector(`#board > [data-list="${CSS.escape(id)}"]`) : null;
+      ? find(app, `#board > [data-list="${CSS.escape(id)}"]`) : null;
     const flight = listEl ? prepareListFlight(listEl) : null;
-    let resolveFlight;
-    const flightArrival = arrival ?? (flight ? new Promise(resolve => { resolveFlight = resolve; }) : undefined);
-    const reminders = list.tasks.filter(task => !task.done && task.reminder).length;
+    /** @type {() => void} */
+    let resolveFlight = () => {};
+    const flightArrival = arrival ?? (flight ? /** @type {Promise<void>} */ (new Promise(resolve => { resolveFlight = resolve; })) : undefined);
+    const reminders = openReminders(list);
     const message = p.archived(list.name, reminders);
     const banner = {
       message, undoAction: 'list.undo-archive', archiveListUndo: { categoryId: cat.id, listId: id }, wrap: true,
@@ -328,14 +419,14 @@ export function createCategoryAndListOps(deps) {
     };
     if (!dispatch({ type: 'list.archive', categoryId: cat.id, listId: id }, {
       message, banner, arrival: flightArrival,
-      ...(arrival && { afterRender: () => app.querySelector('#board')?.focus({ preventScroll: true }) }),
+      ...(arrival && { afterRender: () => find(app, '#board')?.focus({ preventScroll: true }) }),
     })) {
       flight?.cancel();
-      resolveFlight?.();
+      resolveFlight();
       return;
     }
     if (flight) {
-      const archivedTab = app.querySelector('#desktop-category-archived');
+      const archivedTab = find(app, '#desktop-category-archived');
       if (archivedTab && archivedTab.getBoundingClientRect().width > 0) {
         flight.flyTo(archivedTab).then(resolveFlight, resolveFlight);
       } else {
@@ -348,6 +439,12 @@ export function createCategoryAndListOps(deps) {
     if (categoryManager.open) getCategoryManager().renderCategoryManager(id, 'list.unarchive');
   }
 
+/**
+ * @param {string} listId
+ * @param {Promise<unknown> | null} [arrival]
+ * @param {string[]} [batch]
+ * @param {string | null} [fromCategoryId]
+ */
   function archiveLists(listId, arrival, batch = [], fromCategoryId = store.state.selectedId) {
     const source = store.state.categories.find(c => c.id === fromCategoryId);
     const pendingListBatch = selection.takePendingListBatch();
@@ -365,9 +462,10 @@ export function createCategoryAndListOps(deps) {
     closeMenu(false);
     const reminders = ids.reduce((sum, id) => {
       const list = source.lists.find(l => l.id === id);
-      return sum + (list ? list.tasks.filter(task => !task.done && task.reminder).length : 0);
+      return sum + (list ? openReminders(list) : 0);
     }, 0);
     const message = `${ids.length} lists archived.${reminders ? ` ${reminders === 1 ? '1 reminder' : `${reminders} reminders`} paused.` : ''}`;
+    /** @type {Toast} */
     const banner = {
       message, undoAction: 'list.undo-archive', archiveListUndo: { categoryId: source.id, listIds: ids }, wrap: true,
       inCategoryManager: categoryManager.open,
@@ -377,11 +475,11 @@ export function createCategoryAndListOps(deps) {
         if (store.openArchivedListId === id) store.openArchivedListId = null;
         dispatch({ type: 'list.archive', categoryId: source.id, listId: id }, { render: false });
       }
-      const lastId = ids.at(-1);
+      const lastId = ids[ids.length - 1];
       if (store.openArchivedListId === lastId) store.openArchivedListId = null;
       return dispatch({ type: 'list.archive', categoryId: source.id, listId: lastId }, {
         message, banner, arrival,
-        afterRender: () => app.querySelector('#board')?.focus({ preventScroll: true }),
+        afterRender: () => find(app, '#board')?.focus({ preventScroll: true }),
       });
     });
     if (!archived) {
@@ -392,6 +490,7 @@ export function createCategoryAndListOps(deps) {
     trackListArrival(arrival, ARCHIVED_ARRIVAL_KEY);
   }
 
+/** @param {string} id @param {{ banner?: Toast, recordHistory?: boolean }} [options] */
   function unarchiveList(id, { banner: undoing, recordHistory = true } = {}) {
     const { state } = store;
     const cat = state.categories.find(c => c.lists.some(l => l.id === id));
@@ -407,6 +506,7 @@ export function createCategoryAndListOps(deps) {
     return true;
   }
 
+/** @param {Toast | null | undefined} banner */
   function undoArchiveList(banner) {
     const undo = banner?.archiveListUndo;
     if (!undo) return;
@@ -423,7 +523,7 @@ export function createCategoryAndListOps(deps) {
       const list = cat.lists.find(l => l.id === id);
       return list && isArchivedList(list);
     }) : [];
-    if (!toRestore.length) {
+    if (!cat || !toRestore.length) {
       toasts.dismiss(banner);
       return;
     }
@@ -432,7 +532,7 @@ export function createCategoryAndListOps(deps) {
         if (store.openArchivedListId === id) store.openArchivedListId = null;
         dispatch({ type: 'list.unarchive', categoryId: cat.id, listId: id }, { render: false, recordHistory: false });
       }
-      const lastId = toRestore.at(-1);
+      const lastId = toRestore[toRestore.length - 1];
       if (store.openArchivedListId === lastId) store.openArchivedListId = null;
       return dispatch({ type: 'list.unarchive', categoryId: cat.id, listId: lastId }, {
         message: `${toRestore.length} lists unarchived.`, dismissBanner: banner, recordHistory: false,
@@ -448,13 +548,20 @@ export function createCategoryAndListOps(deps) {
 
   // ---- Inline list & category title editing and list creation ----
 
+/**
+ * @param {HTMLElement} list
+ * @param {HTMLInputElement} input
+ * @param {import('./inline-edit.js').InlineEditEvents} events
+ * @param {FinishInlineEdit} finish
+ */
   function newListSetup(list, input, events, finish) {
-    list.querySelector('.list-content').insertAdjacentHTML(
+    part(list, '.list-content').insertAdjacentHTML(
       'afterbegin',
       `<div class="new-list-setup"><button type="button" class="primary-button new-list-create" disabled>${t.createList}</button></div>`,
     );
-    const picker = list.querySelector('.new-list-setup');
-    const create = picker.querySelector('.new-list-create');
+    const picker = part(list, '.new-list-setup');
+    /** @type {HTMLButtonElement} */
+    const create = part(picker, '.new-list-create');
     const syncCreate = () => { create.disabled = !input.value.trim(); };
     syncCreate();
     input.addEventListener('input', syncCreate, { signal: events.signal });
@@ -467,13 +574,14 @@ export function createCategoryAndListOps(deps) {
     return picker;
   }
 
+/** @param {string} listId @param {{ added?: boolean }} [options] */
   function editListTitle(listId, { added = false } = {}) {
     store.activeInlineEdit?.();
-    const categoryId = store.state.selectedId;
-    const list = doc.querySelector(`[data-list="${CSS.escape(listId)}"]`);
-    const title = list?.querySelector('.list-title-drag');
+    const categoryId = store.state.selectedId ?? undefined;
+    const list = find(doc, `[data-list="${CSS.escape(listId)}"]`);
+    const title = list && find(list, '.list-title-drag');
     const dropDraft = () => { store.state = transition(store.state, { type: 'list.discard', categoryId, listId }); };
-    if (!title) {
+    if (!list || !title) {
       if (added) { dropDraft(); renderApp(); }
       return;
     }
@@ -493,7 +601,8 @@ export function createCategoryAndListOps(deps) {
     input.setAttribute('aria-describedby', 'inline-edit-help');
     input.addEventListener('input', () => input.setCustomValidity(''));
 
-    function finish({ cancel = false, submit = false, escape = false } = {}) {
+    /** @type {FinishInlineEdit} */
+    const finish = ({ cancel = false, submit = false, escape = false } = {}) => {
       if (store.activeInlineEdit !== finish) return;
       const name = input.value.trim();
       if (added && (!name || ((cancel || escape) && !hasListTitleText(name)))) {
@@ -504,7 +613,7 @@ export function createCategoryAndListOps(deps) {
         getTakeSharedLists()();
         renderApp();
         announce(t.inlineCancelled);
-        const addButton = [...doc.querySelectorAll('[data-action="list.add"]')].find(btn => btn.checkVisibility());
+        const addButton = [...findAll(doc, '[data-action="list.add"]')].find(btn => btn.checkVisibility());
         if (escape) focusQuietly(addButton);
         else if (submit) addButton?.focus({ preventScroll: true });
         return;
@@ -526,7 +635,7 @@ export function createCategoryAndListOps(deps) {
           return;
         }
         if (cancel || escape) {
-          const nextTitle = doc.querySelector(`[data-list="${CSS.escape(listId)}"] .list-title-drag`);
+          const nextTitle = find(doc, `[data-list="${CSS.escape(listId)}"] .list-title-drag`);
           if (escape) focusQuietly(nextTitle);
           else nextTitle?.focus({ preventScroll: true });
         }
@@ -559,7 +668,7 @@ export function createCategoryAndListOps(deps) {
         if (escape) focusQuietly(title);
         else title.focus({ preventScroll: true });
       }
-    }
+    };
 
     store.activeInlineEdit = finish;
     title.replaceWith(input);
@@ -574,6 +683,7 @@ export function createCategoryAndListOps(deps) {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
+/** @param {HTMLElement} trigger */
   function addList(trigger) {
     const categoryId = store.state.selectedId;
     if (!categoryId) return;
@@ -582,12 +692,12 @@ export function createCategoryAndListOps(deps) {
     if (behindOtherTab() && !takeOtherTabWorkspace()) return;
     getTakeSharedLists()();
     const listId = uid();
-    const action = { type: 'list.add', categoryId, id: listId, name: t.newList };
+    const action = /** @type {const} */ ({ type: 'list.add', categoryId, id: listId, name: t.newList });
     let draft;
     try { draft = transition(store.state, action, {}); }
     catch (error) {
       if (error instanceof WorkspaceLimitError) showLimitError(error, action);
-      else showActionError(error.message);
+      else showActionError(/** @type {Error} */ (error).message);
       return;
     }
     store.state = draft;
@@ -615,7 +725,8 @@ export function createCategoryAndListOps(deps) {
     input.setAttribute('aria-label', t.categoryName);
     input.setAttribute('aria-describedby', 'inline-edit-help');
 
-    function finish({ cancel = false, escape = false } = {}) {
+    /** @type {FinishInlineEdit} */
+    const finish = ({ cancel = false, escape = false } = {}) => {
       if (store.activeInlineEdit !== finish) return;
       const name = input.value.trim();
       store.activeInlineEdit = null;
@@ -625,8 +736,8 @@ export function createCategoryAndListOps(deps) {
         if (dispatch({ type: 'category.rename', categoryId: cat.id, name, icon: categoryIcon(cat) }, { message: p.renamed(name) })) return;
       }
       input.replaceWith(heading);
-      if (escape) focusQuietly(doc.querySelector('#category-menu'));
-    }
+      if (escape) focusQuietly(find(doc, '#category-menu'));
+    };
 
     store.activeInlineEdit = finish;
     heading.replaceWith(input);
@@ -637,6 +748,7 @@ export function createCategoryAndListOps(deps) {
 
   // ---- Category & list delete and delete-completed ----
 
+/** @param {string} id */
   function captureOutgoingCategoryTab(id) {
     const tab = doc.getElementById(`category-tab-${id}`);
     if (reduce.matches || !tab?.checkVisibility()) return null;
@@ -657,14 +769,15 @@ export function createCategoryAndListOps(deps) {
     };
   }
 
+/** @param {'category' | 'list'} kind @param {string} id @param {HTMLElement | null} [returnTo] */
   function removeEntity(kind, id, returnTo) {
     const { state } = store;
     const shared = getShared();
     const settings = getSettingsController();
     const cat = kind === 'category' ? state.categories.find(c => c.id === id) : state.categories.find(c => c.lists.some(l => l.id === id));
-    const list = kind === 'list' ? cat?.lists.find(c => c.id === id) : null;
+    const list = kind === 'list' ? cat?.lists.find(l => l.id === id) : undefined;
     const entity = kind === 'category' ? cat : list;
-    if (!entity) return;
+    if (!cat || !entity) return;
     if (list && store.openArchivedListId === list.id) store.openArchivedListId = null;
     if (list && compactCategories()) {
       returnTo = store.menu?.trigger || returnTo;
@@ -673,15 +786,18 @@ export function createCategoryAndListOps(deps) {
     const doRemove = (message = p.deleted(entity.name)) => {
       if (dialog.open) settings.closeDialog(true);
       const archivedListIds = kind === 'category' ? cat.lists.filter(isArchivedList).map(l => l.id) : [];
+      /** @type {Toast} */
       const banner = {
         message, undoAction: 'undo', deletedId: entity.id, inCategoryManager: categoryManager.open,
-        ...(kind === 'list' && isArchivedList(list) && { archivedList: { categoryId: cat.id, listId: list.id } }),
+        ...(list && isArchivedList(list) && { archivedList: { categoryId: cat.id, listId: list.id } }),
         ...(kind === 'category' && archivedListIds.length && { archivedListIds }),
         ...(kind === 'category' && isArchivedCategory(cat) && { archivedCategory: true }),
       };
       const index = store.state.categories.indexOf(cat);
       const fadeTab = kind === 'category' ? captureOutgoingCategoryTab(cat.id) : null;
-      if (!dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: banner.message, banner })) return;
+      const action = list ? /** @type {const} */ ({ type: 'list.delete', categoryId: cat.id, listId: list.id })
+        : /** @type {const} */ ({ type: 'category.delete', categoryId: cat.id });
+      if (!dispatch(action, { message: banner.message, banner })) return;
       pulse();
       playSound(kind === 'list' ? 'listDelete' : 'categoryDelete');
       fadeTab?.();
@@ -717,19 +833,20 @@ export function createCategoryAndListOps(deps) {
       });
       return;
     }
-    if (list && shared && isSharedList(list)) return getConfirmLeaveList?.()(list.id, returnTo);
+    if (list && shared && isSharedList(list)) return getConfirmLeaveList()(list.id, returnTo);
     if (kind === 'category' && shared && cat.lists.some(isSharedList)) return getConfirmDeleteSharedCategory()(cat.id, returnTo, doRemove);
-    if (kind === 'list' && list.tasks.length === 0) return doRemove();
+    if (list?.tasks.length === 0) return doRemove();
     settings.confirmAction({
       id: 'entity-delete',
       title: p.deleteTitle(kind, entity.name),
-      body: p.deleteScope(kind, cat.lists.length, itemCounts(kind === 'category' ? cat.lists : [list])),
+      body: p.deleteScope(kind, cat.lists.length, itemCounts(list ? [list] : cat.lists)),
       confirmLabel: t.delete,
       returnTo,
       onConfirm: () => doRemove(),
     });
   }
 
+/** @param {Toast | null | undefined} banner */
   function undoDeleteCompleted(banner) {
     const restore = banner?.completedRestore;
     if (!restore) return;
@@ -743,11 +860,12 @@ export function createCategoryAndListOps(deps) {
     playSound('undo');
   }
 
+/** @param {string} listId */
   function deleteCompletedTasks(listId) {
     const category = store.current();
     const list = category?.lists.find(entry => entry.id === listId);
     const doneCount = list?.tasks.filter(task => task.done).length;
-    if (!doneCount) return;
+    if (!list || !doneCount) return;
     getSettingsController().confirmAction({
       id: 'delete-completed',
       title: t.deleteCompletedTitle,
@@ -760,7 +878,7 @@ export function createCategoryAndListOps(deps) {
         const latestCategory = store.current();
         const latestList = latestCategory?.lists.find(entry => entry.id === listId);
         const items = latestList?.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []) ?? [];
-        if (!items.length) {
+        if (!latestCategory || !items.length) {
           if (caughtUp) renderApp();
           return;
         }
@@ -776,6 +894,12 @@ export function createCategoryAndListOps(deps) {
     });
   }
 
+/**
+ * Runs what a button in the category and list menus, or in a notice, asks for. Returns false for any other action.
+ * @param {string} action
+ * @param {string} id
+ * @param {HTMLElement} target
+ */
   function handleAction(action, id, target) {
     switch (action) {
       case 'list.select':
@@ -788,8 +912,8 @@ export function createCategoryAndListOps(deps) {
         else editListTitle(id);
         return true;
       case 'list.undo-move': undoListMove(toasts.forTarget(target)); return true;
-      case 'list.set-sort': dispatch({ type: 'list.sort', listId: id, sortOrder: target.dataset.sortOrder }, { focus: listMenuSelector(id) }); return true;
-      case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); return true;
+      case 'list.set-sort': dispatch({ type: 'list.sort', listId: id, sortOrder: /** @type {import('./core.js').SortOrder} */ (target.dataset.sortOrder) }, { focus: listMenuSelector(id) }); return true;
+      case 'list.move-to-category': moveListToCategory(target.dataset.listId ?? '', id); return true;
       case 'category.archive': archiveCategory(id); return true;
       case 'category.unarchive': closeMenu(false); unarchiveCategory(id); return true;
       case 'category.undo-archive': undoArchive(toasts.forTarget(target)); return true;

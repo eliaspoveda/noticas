@@ -789,24 +789,48 @@ final class SettingsAndScreens {
         LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // The mode first: three equal options, each with its icon and name.
+        // Mode first: one joined bar of three options, each with its icon and name.
         body.addView(pageHeading(ctx, p, fonts, "Mode"));
         body.addView(optionRow(ctx, host,
                 new String[]{"auto", "light", "dark"},
                 new String[]{"Auto", "Light", "Dark"},
                 new String[]{"monitor", "sun", "moon"},
                 host.themeMode(),
-                (mId, v) -> revealTheme(ctx, host, container, stack, dlg, v, () -> {
-                    host.setTheme(mId, host.lightTheme(), host.darkTheme());
-                    // The theme in use never hides in a closed section after the mode changes.
-                    if (usesOmarchyTheme(host)) omarchyThemesOpen.put(dlg, true);
-                })));
+                (mId, v) -> revealTheme(ctx, host, container, stack, dlg, v,
+                        () -> host.setTheme(mId, host.lightTheme(), host.darkTheme()))));
+
+        // Themes next: Noticas's own sets for the mode, then Omarchy's folded underneath.
+        settingsBreak(ctx, p, body);
+        body.addView(pageHeading(ctx, p, fonts, "Themes"));
+        String mode = host.themeMode();
+        boolean addedSet = false;
+        for (boolean dark : new boolean[]{false, true}) {
+            if (!usesThemesOf(mode, dark)) continue;
+            body.addView(themeSetHeading(ctx, p, fonts, dark ? "moon" : "sun", dark ? "Dark" : "Light", addedSet ? 16 : 4));
+            body.addView(themeGrid(ctx, host, container, stack, dlg, dark, false));
+            addedSet = true;
+        }
+
+        // Omarchy's themes stay closed at first; the row shows the active Omarchy theme(s) or count.
+        boolean open = Boolean.TRUE.equals(omarchyThemesOpen.get(dlg));
+        LinearLayout sets = new LinearLayout(ctx);
+        sets.setOrientation(LinearLayout.VERTICAL);
+        boolean addedOmarchySet = false;
+        for (boolean dark : new boolean[]{false, true}) {
+            if (!usesThemesOf(mode, dark)) continue;
+            sets.addView(themeSetHeading(ctx, p, fonts, dark ? "moon" : "sun", dark ? "Dark" : "Light", addedOmarchySet ? 16 : 4));
+            sets.addView(themeGrid(ctx, host, container, stack, dlg, dark, true));
+            addedOmarchySet = true;
+        }
+        FoldingView fold = new FoldingView(ctx, sets, open);
+        body.addView(omarchyThemesToggle(ctx, p, fonts, dlg, fold, open, omarchySummary(host)));
+        body.addView(fold);
 
         settingsBreak(ctx, p, body);
         body.addView(pageHeading(ctx, p, fonts, "Corners"));
         body.addView(optionRow(ctx, host,
                 new String[]{"theme", "sharp", "rounded", "rounder"},
-                new String[]{"Theme", "Sharp", "Rounded", "Rounder"},
+                new String[]{"Default", "Sharp", "Rounded", "Rounder"},
                 new String[]{"palette", "corners-sharp", "corners-rounded", "corners-rounder"},
                 host.corners(),
                 (cId, v) -> {
@@ -821,7 +845,7 @@ final class SettingsAndScreens {
         body.addView(pageHeading(ctx, p, fonts, "Font"));
         body.addView(optionRow(ctx, host,
                 new String[]{"theme", "mono", "sans"},
-                new String[]{"Theme", "Mono", "Sans"},
+                new String[]{"Default", "Mono", "Sans"},
                 new String[]{"palette", "font-mono", "font-sans"},
                 host.font(),
                 (fId, v) -> {
@@ -831,31 +855,6 @@ final class SettingsAndScreens {
                     renderSettingsTop(ctx, host, container, stack, dlg, 0);
                     restoreScrollY(container, savedScrollY);
                 }));
-
-        // Then Noticas's own themes for the mode: Light → light themes, Dark → dark themes, Auto → both.
-        String mode = host.themeMode();
-        for (boolean dark : new boolean[]{false, true}) {
-            if (!usesThemesOf(mode, dark)) continue;
-            settingsBreak(ctx, p, body);
-            body.addView(themeSetHeading(ctx, p, fonts, dark ? "moon" : "sun", dark ? "Dark themes" : "Light themes", 17, fonts.bold));
-            body.addView(themeGrid(ctx, host, container, stack, dlg, dark, false));
-        }
-
-        // Omarchy's themes last, in a section that starts closed unless one of them is in use (.omarchy-themes).
-        Boolean chosenOpen = omarchyThemesOpen.get(dlg);
-        boolean open = chosenOpen != null ? chosenOpen : usesOmarchyTheme(host);
-        omarchyThemesOpen.put(dlg, open);
-        LinearLayout sets = new LinearLayout(ctx);
-        sets.setOrientation(LinearLayout.VERTICAL);
-        for (boolean dark : new boolean[]{false, true}) {
-            if (!usesThemesOf(mode, dark)) continue;
-            sets.addView(themeSetHeading(ctx, p, fonts, dark ? "moon" : "sun", dark ? "Dark" : "Light", 15, fonts.regular));
-            sets.addView(themeGrid(ctx, host, container, stack, dlg, dark, true));
-        }
-        settingsBreak(ctx, p, body);
-        FoldingView fold = new FoldingView(ctx, sets, open);
-        body.addView(omarchyThemesToggle(ctx, p, fonts, dlg, fold, open));
-        body.addView(fold);
 
         settingsBreak(ctx, p, body);
         body.addView(pageHeading(ctx, p, fonts, "App icon"));
@@ -878,10 +877,20 @@ final class SettingsAndScreens {
         return !(dark ? "light" : "dark").equals(mode);
     }
 
-    private static boolean usesOmarchyTheme(Host host) {
+    // The active Omarchy theme's name(s), or the count of available Omarchy themes for the current mode(s).
+    private static String omarchySummary(Host host) {
         String mode = host.themeMode();
-        return usesThemesOf(mode, false) && ThemePalette.isOmarchy(host.lightTheme())
-                || usesThemesOf(mode, true) && ThemePalette.isOmarchy(host.darkTheme());
+        List<String> chosen = new ArrayList<>(2);
+        int total = 0;
+        if (usesThemesOf(mode, false)) {
+            if (ThemePalette.isOmarchy(host.lightTheme())) chosen.add(ThemePalette.byId(host.lightTheme()).label);
+            total += ThemePalette.idsOf(false, true).length;
+        }
+        if (usesThemesOf(mode, true)) {
+            if (ThemePalette.isOmarchy(host.darkTheme())) chosen.add(ThemePalette.byId(host.darkTheme()).label);
+            total += ThemePalette.idsOf(true, true).length;
+        }
+        return chosen.isEmpty() ? String.valueOf(total) : TextUtils.join(", ", chosen);
     }
 
     private static View themeGrid(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
@@ -963,20 +972,31 @@ final class SettingsAndScreens {
         }
     }
 
-    // The heading that opens and closes Omarchy's themes, its chevron pointing down while they show.
-    private static View omarchyThemesToggle(Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog dlg, FoldingView fold, boolean open) {
+    // The row inside Themes that opens and closes Omarchy's themes, showing the active theme name(s) or count.
+    private static View omarchyThemesToggle(Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog dlg,
+                                            FoldingView fold, boolean open, String summary) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(UiStyle.dp(ctx, 48));
-        row.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        row.setMinimumHeight(UiStyle.dp(ctx, 56));
+        row.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
         row.setBackground(pressedBackground(ctx, p));
-        TextView title = pageHeading(ctx, p, fonts, "Omarchy themes");
-        title.setPadding(0, 0, 0, 0);
+        TextView title = new TextView(ctx);
+        title.setText("Omarchy themes");
+        title.setTypeface(fonts.regular);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTextColor(p.foreground);
         row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView value = settingsValue(ctx, p, fonts, summary);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.leftMargin = UiStyle.dp(ctx, 12);
+        row.addView(value, vlp);
         NoticasIcons.IconView chevron = new NoticasIcons.IconView(ctx, "chevron-right", 18f, p.muted);
         chevron.setRotation(open ? 90f : 0f);
-        row.addView(chevron, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18)));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+        clp.leftMargin = UiStyle.dp(ctx, 8);
+        row.addView(chevron, clp);
         row.setStateDescription(open ? "Expanded" : "Collapsed");
         row.setOnClickListener(v -> {
             boolean show = !fold.open;
@@ -986,74 +1006,76 @@ final class SettingsAndScreens {
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiStyle.dp(ctx, 8);
         lp.leftMargin = -UiStyle.dp(ctx, 20);
         lp.rightMargin = -UiStyle.dp(ctx, 20);
         row.setLayoutParams(lp);
         return row;
     }
 
-    // The choices share the width, up to three in a row; four sit two by two (.mode-picker, .mode-picker-pairs).
+    // Joined segmented bar across the width (.mode-picker); four options stack icon over label to fit on one row.
     private static LinearLayout optionRow(
             Context ctx, Host host, String[] ids, String[] labels, String[] icons,
             String selectedId, java.util.function.BiConsumer<String, View> onPick) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        int perRow = ids.length > 3 ? 2 : ids.length;
-        LinearLayout rows = new LinearLayout(ctx);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout row = null;
+        boolean stacked = ids.length > 3;
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(UiStyle.controlBox(ctx, p, 0, p.line, 1f));
         for (int i = 0; i < ids.length; i++) {
-            if (i % perRow == 0) {
-                row = new LinearLayout(ctx);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) rlp.topMargin = UiStyle.dp(ctx, 12);
-                rows.addView(row, rlp);
-            }
             final String id = ids[i];
             boolean selected = id.equals(selectedId);
             LinearLayout cell = new LinearLayout(ctx);
-            cell.setOrientation(LinearLayout.HORIZONTAL);
+            cell.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             cell.setGravity(Gravity.CENTER);
-            styleOption(ctx, p, cell, selected);
+            cell.setMinimumHeight(UiStyle.dp(ctx, stacked ? 56 : 52));
+            if (stacked) cell.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6));
+            cell.setBackground(UiStyle.pressedBox(ctx, p,
+                    selected ? p.chosenFill : 0,
+                    selected ? p.chosenLine : 0,
+                    selected ? 1f : 0f,
+                    selected ? p.chosenFill : p.hoverHighlight,
+                    p.surfaceStyle.radiusControlDp));
             int ink = selected ? p.foreground : p.muted;
-            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icons[i], 20f, ink);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-            ilp.rightMargin = UiStyle.dp(ctx, 8);
+            int iconDp = stacked ? 18 : 20;
+            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icons[i], iconDp, ink);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, iconDp), UiStyle.dp(ctx, iconDp));
+            if (stacked) ilp.bottomMargin = UiStyle.dp(ctx, 4);
+            else ilp.rightMargin = UiStyle.dp(ctx, 8);
             cell.addView(ic, ilp);
             TextView lbl = new TextView(ctx);
             lbl.setText(labels[i]);
             lbl.setTypeface(fonts.regular);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, stacked ? 12 : 15);
             lbl.setTextColor(ink);
+            lbl.setSingleLine(true);
+            lbl.setEllipsize(TextUtils.TruncateAt.END);
             cell.addView(lbl);
             cell.setOnClickListener(v -> {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (!selected) onPick.accept(id, v);
             });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 52), 1f);
-            if (i % perRow > 0) clp.leftMargin = UiStyle.dp(ctx, 12);
-            row.addView(cell, clp);
+            bar.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
-        return rows;
+        return bar;
     }
 
     private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text,
-                                               int textSp, android.graphics.Typeface typeface) {
+                                                int topDp) {
         LinearLayout h = new LinearLayout(ctx);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        h.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 10));
-        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icon, 16f, p.foreground);
+        h.setPadding(0, UiStyle.dp(ctx, topDp), 0, UiStyle.dp(ctx, 8));
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icon, 16f, p.muted);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
         ilp.rightMargin = UiStyle.dp(ctx, 8);
         h.addView(ic, ilp);
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTypeface(typeface);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
-        tv.setTextColor(p.foreground);
+        tv.setTypeface(fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tv.setTextColor(p.muted);
         h.addView(tv);
         return h;
     }

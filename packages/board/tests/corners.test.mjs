@@ -129,22 +129,39 @@ test('cross-tab storage updates sync the corners preference', () => {
   assert.equal(dataset.corners, 'sharp');
 });
 
-test('Appearance keeps Omarchy themes in a section that starts closed unless one is in use', () => {
+test('Appearance orders Mode, Themes, Corners, Font, and keeps Omarchy themes closed with a summary', () => {
   stored.clear();
   initializeTheme();
-  const themesIn = html => [...html.matchAll(/name="(?:light|dark)-theme" value="([^"]+)"/g)].map(match => match[1]);
-  const [own, omarchy] = appearanceHTML().split('<details class="omarchy-themes"');
+  const html = appearanceHTML();
+  const pos = id => html.indexOf(`id="${id}"`);
+  assert.ok(pos('theme-label') < pos('themes-label'), 'Mode before Themes');
+  assert.ok(pos('themes-label') < pos('omarchy-themes-label'), 'Themes before Omarchy themes');
+  assert.ok(pos('omarchy-themes-label') < pos('corners-label'), 'Omarchy themes before Corners');
+  assert.ok(pos('corners-label') < pos('font-label'), 'Corners before Font');
+  assert.ok(pos('font-label') < pos('favicon-label'), 'Font before favicon');
+  assert.match(html, /id="corners-picker"[\s\S]*?<span>Default<\/span>/);
+  assert.match(html, /id="font-picker"[\s\S]*?<span>Default<\/span>/);
+
+  const themesIn = fragment => [...fragment.matchAll(/name="(?:light|dark)-theme" value="([^"]+)"/g)].map(match => match[1]);
+  const [own, omarchy] = html.split('<details class="omarchy-themes"');
   assert.deepEqual(themesIn(own), ['noticas-light', 'miri-rosa', 'violet-light', 'noticas-dark', 'violet-dark']);
   assert.equal(themesIn(omarchy).length, 24);
   assert.doesNotMatch(omarchy, /^ open/);
+  assert.match(html, /class="settings-value omarchy-themes-value">24<\/span>/);
 
-  // Only the themes the mode uses count: a dark Omarchy theme doesn't open the section in Light.
+  // Even when an Omarchy theme is active, the section stays closed and names the active theme(s).
   stored.set('noticas.dark-theme.v2', 'tokyo-night');
   initializeTheme();
-  assert.match(appearanceHTML(), /<details class="omarchy-themes" open>/);
+  const withDarkOmarchy = appearanceHTML();
+  assert.match(withDarkOmarchy, /<details class="omarchy-themes">/);
+  assert.match(withDarkOmarchy, /class="settings-value omarchy-themes-value">Tokyo Night<\/span>/);
+
+  // In Light mode, a dark Omarchy theme is not in use, so the row shows the count of light Omarchy themes.
   stored.set('noticas.theme.v1', 'light');
   initializeTheme();
-  assert.match(appearanceHTML(), /<details class="omarchy-themes">/);
+  const inLight = appearanceHTML();
+  assert.match(inLight, /<details class="omarchy-themes">/);
+  assert.match(inLight, /class="settings-value omarchy-themes-value">5<\/span>/);
 });
 
 test('existing v1 appearance choices reset to Noticas defaults while keeping mode', () => {

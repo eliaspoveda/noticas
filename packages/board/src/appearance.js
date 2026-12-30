@@ -32,18 +32,24 @@ export function appearanceSummary(appearance) {
     + (auto ? `<span class="sr-only">${t.modes[mode]}: ${t.colorThemes[appearance[mode]]}</span>` : '') + `</span>`).join('');
 }
 
+// The active Omarchy theme's name(s), or the count of available Omarchy themes for the current mode(s).
 /** @param {Appearance} appearance */
-const usesOmarchyTheme = appearance => modesInUse(appearance.mode).some(mode => isOmarchyTheme(appearance[mode]));
+function omarchySummary(appearance) {
+  const modes = modesInUse(appearance.mode);
+  const chosen = modes.map(mode => appearance[mode]).filter(isOmarchyTheme);
+  if (chosen.length) return chosen.map(theme => t.colorThemes[theme]).join(', ');
+  const total = modes.reduce((sum, mode) => sum + colorThemes[mode].filter(isOmarchyTheme).length, 0);
+  return String(total);
+}
 
 // One mode's themes, either Noticas's own or Omarchy's. The two sets share the radio name, so one theme is picked per mode.
 /** @param {ColorScheme} mode @param {Appearance} appearance @param {boolean} omarchy */
 function themeCardsHTML(mode, appearance, omarchy) {
   const label = `${omarchy ? 'omarchy-' : ''}${mode}-themes-label`;
-  const heading = omarchy ? 'h4' : 'h3';
   const themes = /** @type {ColorTheme[]} */ (colorThemes[mode]);
   return `<section class="theme-cards-section"${modesInUse(appearance.mode).includes(mode) ? ' data-in-use' : ' hidden'}>
-      <${heading} id="${label}" class="theme-cards-heading">${icon(themeIcons[mode])}${omarchy ? t.modes[mode] : t.themeSets[mode]}</${heading}>
-      <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${omarchy ? 'omarchy-themes-label ' : ''}${label}">
+      <h4 id="${label}" class="theme-cards-heading">${icon(themeIcons[mode])}${t.modes[mode]}</h4>
+      <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${omarchy ? 'omarchy-themes-label' : 'themes-label'} ${label}">
         ${themes.filter(theme => isOmarchyTheme(theme) === omarchy).map(theme => `<label class="theme-card">
           <input type="radio" name="${mode}-theme" value="${theme}" class="sr-only"${theme === appearance[mode] ? ' checked' : ''}>
           <span class="theme-preview" data-palette="${theme}" aria-hidden="true">
@@ -55,8 +61,8 @@ function themeCardsHTML(mode, appearance, omarchy) {
     </section>`;
 }
 
-// The mode first, then Noticas's own themes, then Omarchy's in a section that starts closed unless one is in use. Each
-// theme shows as a small board in its own colours: a list with Add task and two tasks.
+// Mode first, then Themes (Noticas's own and Omarchy's folded beneath), then Corners, Font and the favicon switch.
+// Each theme shows as a small board in its own colours: a list with Add task and two tasks.
 /** @param {import('./dialog-shell.js').DialogOptions} [dialogOptions] @param {string} [extra] */
 export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '') {
   const appearance = currentAppearance();
@@ -70,9 +76,17 @@ export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '')
         </label>`).join('')}
       </div>
     </section>
+    <section class="themes-section">
+      <h3 id="themes-label">${t.themes}</h3>
+      ${/** @type {ColorScheme[]} */ (['light', 'dark']).map(mode => themeCardsHTML(mode, appearance, false)).join('')}
+      <details class="omarchy-themes">
+        <summary><span id="omarchy-themes-label">${t.omarchyThemes}</span><span class="settings-value omarchy-themes-value">${omarchySummary(appearance)}</span></summary>
+        <div class="omarchy-themes-sets">${/** @type {ColorScheme[]} */ (['light', 'dark']).map(mode => themeCardsHTML(mode, appearance, true)).join('')}</div>
+      </details>
+    </section>
     <section>
       <h3 id="corners-label">${t.corners}</h3>
-      <div id="corners-picker" class="mode-picker mode-picker-pairs" role="radiogroup" aria-labelledby="corners-label">
+      <div id="corners-picker" class="mode-picker mode-picker-stacked" role="radiogroup" aria-labelledby="corners-label">
         ${/** @type {CornerStyle[]} */ (Object.keys(cornerIcons)).map(corners => `<label class="theme-option mode-option">
           <input type="radio" name="corners" value="${corners}" class="sr-only"${corners === appearance.corners ? ' checked' : ''}>
           ${icon(cornerIcons[corners])}<span>${t.cornerModes[corners]}</span>
@@ -88,11 +102,6 @@ export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '')
         </label>`).join('')}
       </div>
     </section>
-    ${/** @type {ColorScheme[]} */ (['light', 'dark']).map(mode => themeCardsHTML(mode, appearance, false)).join('')}
-    <details class="omarchy-themes"${usesOmarchyTheme(appearance) ? ' open' : ''}>
-      <summary><h3 id="omarchy-themes-label">${t.omarchyThemes}</h3></summary>
-      <div class="omarchy-themes-sets">${/** @type {ColorScheme[]} */ (['light', 'dark']).map(mode => themeCardsHTML(mode, appearance, true)).join('')}</div>
-    </details>
     <section class="settings-actions">
       <label class="settings-toggle">
         <span id="favicon-label">${t.matchFavicon}</span>
@@ -172,16 +181,13 @@ export function updateThemePicker(dialog) {
   const favicon = /** @type {HTMLInputElement | null} */ (dialog.querySelector('#favicon-toggle'));
   if (favicon) favicon.checked = Boolean(appearance.favicon);
   const inUse = modesInUse(appearance.mode);
-  let modeChanged = false;
   for (const section of /** @type {NodeListOf<HTMLElement>} */ (dialog.querySelectorAll('.theme-cards-section'))) {
     const cards = /** @type {HTMLElement | null} */ (section.querySelector('.theme-cards'));
     const active = Boolean(cards?.dataset.mode && inUse.includes(/** @type {ColorScheme} */ (cards.dataset.mode)));
-    if (section.hidden === active) modeChanged = true;
     section.toggleAttribute('data-in-use', active);
     section.hidden = !active;
   }
-  // The theme in use never hides in a closed section after the mode changes.
-  const omarchy = /** @type {HTMLDetailsElement | null} */ (dialog.querySelector('.omarchy-themes'));
-  if (modeChanged && usesOmarchyTheme(appearance) && omarchy) omarchy.open = true;
+  const omarchyValue = dialog.querySelector('.omarchy-themes-value');
+  if (omarchyValue) omarchyValue.textContent = omarchySummary(appearance);
   return appearance;
 }

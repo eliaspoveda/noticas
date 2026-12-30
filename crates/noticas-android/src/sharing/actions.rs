@@ -1070,7 +1070,7 @@ fn handle_category_deleted_lists(
         .rest_get(
             token,
             &format!(
-                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,ciphertext,rotation_due_at"
+                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
             ),
         )
         .map_err(|e| RemoteError::from_http(&e))
@@ -1111,56 +1111,85 @@ fn handle_category_deleted_lists(
         .collect();
 
     let mut found: Vec<Value> = Vec::new();
-    if let Some(entries) = dec_cat.content.get("deleted").and_then(|v| v.as_array()) {
-        for entry in entries {
-            let Some(lid) = entry.get("id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let Some(row) = row_by_id.get(lid) else {
-                continue;
-            };
-            let mut name = "List".to_string();
-            let key_str = entry.get("key").and_then(|v| v.as_str()).or_else(|| {
-                dec_cat
-                    .content
-                    .get("lists")
-                    .and_then(|v| v.as_array())
-                    .and_then(|arr| {
-                        arr.iter()
-                            .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(lid))
-                    })
-                    .and_then(|e| e.get("key").and_then(|v| v.as_str()))
-            });
-            if let (Some(ks), Some(rev), Some(ct)) =
-                (key_str, row.revision.as_deref(), row.ciphertext.as_deref())
-            {
-                if let Some(lkey) = import_list_key(ks) {
-                    let row_epoch = row.epoch.unwrap_or(1);
-                    if let Ok((plain, _)) =
-                        decrypt_shared_list(&lkey, lid, rev, row_epoch, ct, row_epoch)
-                    {
-                        if let Some(n) = plain
-                            .get("list")
-                            .and_then(|l| l.get("name"))
-                            .and_then(|v| v.as_str())
-                        {
-                            name = n.chars().take(100).collect();
-                        }
+    let mut seen: HashSet<String> = HashSet::new();
+    fn key_for_entry<'a>(entry: &'a Value, row_epoch_str: &str) -> Option<&'a str> {
+        entry
+            .get("keys")
+            .and_then(|k| k.get(row_epoch_str))
+            .and_then(|v| v.as_str())
+            .or_else(|| entry.get("key").and_then(|v| v.as_str()))
+    }
+    let entries_iter = dec_cat
+        .content
+        .get("deleted")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .chain(
+            dec_cat
+                .content
+                .get("lists")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten(),
+        );
+    for entry in entries_iter {
+        let Some(lid) = entry.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !seen.insert(lid.to_string()) {
+            continue;
+        }
+        let Some(row) = row_by_id.get(lid) else {
+            continue;
+        };
+        let mut name = "List".to_string();
+        let row_epoch = row.epoch.unwrap_or(1);
+        let row_epoch_str = row_epoch.to_string();
+        let key_str = key_for_entry(entry, &row_epoch_str).or_else(|| {
+            dec_cat
+                .content
+                .get("lists")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(lid))
+                })
+                .and_then(|e| key_for_entry(e, &row_epoch_str))
+        });
+        if let (Some(ks), Some(rev), Some(ct)) =
+            (key_str, row.revision.as_deref(), row.ciphertext.as_deref())
+        {
+            if let Some(lkey) = import_list_key(ks) {
+                if let Ok((plain, _)) =
+                    decrypt_shared_list(&lkey, lid, rev, row_epoch, ct, row_epoch)
+                {
+                    let parsed_name = plain
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .or_else(|| {
+                            plain
+                                .get("list")
+                                .and_then(|l| l.get("name"))
+                                .and_then(|v| v.as_str())
+                        });
+                    if let Some(n) = parsed_name.filter(|s| !s.trim().is_empty()) {
+                        name = n.chars().take(100).collect();
                     }
                 }
             }
-            let deleted_ms = row
-                .deleted_at
-                .as_deref()
-                .and_then(timestamp_ms)
-                .or_else(|| entry.get("at").and_then(|v| v.as_i64()))
-                .unwrap_or(0);
-            found.push(json!({
-                "id": lid,
-                "name": name,
-                "deleted": deleted_ms,
-            }));
         }
+        let deleted_ms = row
+            .deleted_at
+            .as_deref()
+            .and_then(timestamp_ms)
+            .or_else(|| entry.get("at").and_then(|v| v.as_i64()))
+            .unwrap_or(0);
+        found.push(json!({
+            "id": lid,
+            "name": name,
+            "deleted": deleted_ms,
+        }));
     }
 
     Ok(json!({
@@ -1223,7 +1252,7 @@ fn handle_purge_category_list(
         let Ok(v) = client.rest_get(
             token,
             &format!(
-                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,ciphertext,rotation_due_at"
+                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
             ),
         ) else {
             break;
@@ -1249,13 +1278,17 @@ fn handle_purge_category_list(
             break;
         };
         let mut next = dec_cat.content.clone();
-        if let Some(arr) = next.get_mut("deleted").and_then(|v| v.as_array_mut()) {
-            let before_len = arr.len();
-            arr.retain(|e| e.get("id").and_then(|v| v.as_str()) != Some(sid));
-            if arr.len() == before_len {
-                break;
+        let mut removed_any = false;
+        for field in ["deleted", "lists"] {
+            if let Some(arr) = next.get_mut(field).and_then(|v| v.as_array_mut()) {
+                let before_len = arr.len();
+                arr.retain(|e| e.get("id").and_then(|v| v.as_str()) != Some(sid));
+                if arr.len() != before_len {
+                    removed_any = true;
+                }
             }
-        } else {
+        }
+        if !removed_any {
             break;
         }
         let nrev = random_uuid();

@@ -1646,3 +1646,244 @@ fn a_waiting_yes_is_sent_again_for_the_newer_handover_and_the_list_becomes_this_
     assert_eq!((pin.owner.as_str(), pin.handed_over.unwrap().owner.as_str()), (sam.acc.id.as_str(), pat.acc.id.as_str()));
     assert!(store.pending);
 }
+
+#[test]
+fn category_deleted_lists_and_purge_use_valid_schema_keys_map_and_list_name() {
+    let _serial = crate::hold_test_serial();
+    let owner_id = "11111111-1111-4111-8111-111111111111";
+    let sc_id = "44444444-4444-4444-8444-444444444444";
+    let lid_deleted = "55555555-5555-4555-8555-555555555555";
+    let lid_in_lists = "66666666-6666-4666-8666-666666666666";
+    let owner = make_account(owner_id, "owner@test.local");
+    let now = 1_800_000_000_000i64;
+
+    let (ckey, epoch) = new_list_key(1).unwrap();
+    let cgrant = make_list_grant(
+        &ckey,
+        &owner.keys.signing_key,
+        &GrantSubject {
+            list_id: sc_id,
+            epoch,
+            owner_id,
+            recipient_id: owner_id,
+            recipient_public_key: &owner.keys.public_key,
+            role: "owner",
+            kind: GrantKind::Category,
+        },
+    )
+    .unwrap();
+
+    let (lkey1, _) = new_list_key(1).unwrap();
+    let (lkey2, _) = new_list_key(1).unwrap();
+    let list1 = List {
+        id: "local-1".to_string(),
+        name: "Archived Groceries".to_string(),
+        tasks: vec![make_item("t1", "Milk")],
+        ..Default::default()
+    };
+    let list2 = List {
+        id: "local-2".to_string(),
+        name: "Soft Deleted Packing".to_string(),
+        tasks: vec![make_item("t2", "Passport")],
+        ..Default::default()
+    };
+    let lrev1 = random_uuid();
+    let lrev2 = random_uuid();
+    let crev1 = random_uuid();
+    let lct1 = encrypt_shared_list(
+        &lkey1,
+        lid_deleted,
+        &lrev1,
+        1,
+        1,
+        &stamp_shared_list(None, &list1, &[], now),
+    )
+    .unwrap();
+    let lct2 = encrypt_shared_list(
+        &lkey2,
+        lid_in_lists,
+        &lrev2,
+        1,
+        1,
+        &stamp_shared_list(None, &list2, &[], now),
+    )
+    .unwrap();
+
+    let cat_content = json!({
+        "version": SHARED_CATEGORY_VERSION,
+        "name": "Home",
+        "icon": null,
+        "at": { "name": now, "icon": now },
+        "lists": [
+            { "id": lid_in_lists, "at": now, "keys": { "1": export_list_key(&lkey2) } }
+        ],
+        "deleted": [
+            { "id": lid_deleted, "at": now, "keys": { "1": export_list_key(&lkey1) } }
+        ]
+    });
+    let cat_ct = encrypt_shared_category(&ckey, sc_id, &crev1, 1, 1, &cat_content).unwrap();
+
+    let saved_cat_ct = Arc::new(Mutex::new(None::<(String, String)>));
+    let saved_cat_ct_srv = Arc::clone(&saved_cat_ct);
+    let purged_ids = Arc::new(Mutex::new(Vec::<String>::new()));
+    let purged_ids_srv = Arc::clone(&purged_ids);
+
+    let base_url = spawn_mock(move |_method, path, body| {
+        if path.contains("rotation_due_at") {
+            return (
+                400,
+                json!({ "code": "42703", "message": "column noticas_shared_categories.rotation_due_at does not exist" }).to_string(),
+            );
+        }
+        if path.starts_with("/rest/v1/noticas_shared_categories") {
+            return (
+                200,
+                json!([{
+                    "id": sc_id,
+                    "owner_id": owner_id,
+                    "epoch": 1,
+                    "revision": crev1,
+                    "generation": 1,
+                    "ciphertext": cat_ct,
+                    "rotation_due": false
+                }])
+                .to_string(),
+            );
+        }
+        if path.starts_with("/rest/v1/noticas_category_members") {
+            return (
+                200,
+                json!([{
+                    "category_id": sc_id,
+                    "user_id": owner_id,
+                    "epoch": 1,
+                    "role": "owner",
+                    "wrapped_key": cgrant.wrapped_key,
+                    "signature": cgrant.signature,
+                    "accepted_at": "2026-12-01T00:00:00Z"
+                }])
+                .to_string(),
+            );
+        }
+        if path.starts_with("/rest/v1/noticas_shared_lists") {
+            return (
+                200,
+                json!([
+                    {
+                        "id": lid_deleted,
+                        "owner_id": owner_id,
+                        "epoch": 1,
+                        "revision": lrev1,
+                        "generation": 1,
+                        "ciphertext": lct1,
+                        "category_id": sc_id,
+                        "deleted_at": "2026-12-20T12:00:00Z"
+                    },
+                    {
+                        "id": lid_in_lists,
+                        "owner_id": owner_id,
+                        "epoch": 1,
+                        "revision": lrev2,
+                        "generation": 1,
+                        "ciphertext": lct2,
+                        "category_id": sc_id,
+                        "deleted_at": "2026-12-21T12:00:00Z"
+                    }
+                ])
+                .to_string(),
+            );
+        }
+        if path == "/rest/v1/rpc/noticas_purge_category_list" {
+            let v: Value = serde_json::from_str(body).unwrap();
+            purged_ids_srv
+                .lock()
+                .unwrap()
+                .push(v["p_list_id"].as_str().unwrap().to_string());
+            return (200, "null".to_string());
+        }
+        if path == "/rest/v1/rpc/noticas_save_shared_category" {
+            let v: Value = serde_json::from_str(body).unwrap();
+            *saved_cat_ct_srv.lock().unwrap() = Some((
+                v["p_new_revision"].as_str().unwrap().to_string(),
+                v["p_ciphertext"].as_str().unwrap().to_string(),
+            ));
+            return (200, json!({ "saved": true }).to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    let mut ws = initial_state(Some(owner_id));
+    ws.categories.push(Category {
+        id: "cat-shared".to_string(),
+        name: "Home".to_string(),
+        shared_category_id: Some(sc_id.to_string()),
+        shared_category: Some(json!({
+            "owner": owner_id,
+            "signingKey": owner.keys.signing_public_key,
+            "epoch": 1,
+            "members": []
+        })),
+        ..Default::default()
+    });
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: Some("r1".to_string()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+    let dir = std::env::temp_dir().join(format!("noticas-cat-del-{}", random_uuid()));
+    let _ = fs::create_dir_all(&dir);
+    let client = SupabaseClient::new(&base_url, "key");
+
+    let listed: Value = serde_json::from_str(&actions::execute_share_action(
+        &dir,
+        &owner.acc,
+        &owner.ws_key,
+        &client,
+        "tok",
+        &mut store,
+        &json!({ "type": "category_deleted_lists", "sharedCategoryId": sc_id }),
+    ))
+    .unwrap();
+    assert_eq!(listed["ok"], json!(true), "got: {listed}");
+    let items = listed["lists"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "must include deleted lists from both deleted and lists arrays");
+    assert!(items.iter().any(|i| i["id"] == lid_deleted && i["name"] == "Archived Groceries"));
+    assert!(items.iter().any(|i| i["id"] == lid_in_lists && i["name"] == "Soft Deleted Packing"));
+
+    let purged: Value = serde_json::from_str(&actions::execute_share_action(
+        &dir,
+        &owner.acc,
+        &owner.ws_key,
+        &client,
+        "tok",
+        &mut store,
+        &json!({ "type": "purge_category_list", "sharedCategoryId": sc_id, "sharedId": lid_deleted }),
+    ))
+    .unwrap();
+    assert_eq!(purged["ok"], json!(true), "got: {purged}");
+    assert_eq!(purged_ids.lock().unwrap().as_slice(), &[lid_deleted]);
+
+    let (new_rev, new_ct) = saved_cat_ct
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("purge must save updated category content with purged list removed");
+    let (plain_cat, _) =
+        noticas_core::shared_crypto::decrypt_shared_category(&ckey, sc_id, &new_rev, 1, &new_ct, 1)
+            .unwrap();
+    assert!(
+        plain_cat["deleted"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["id"] != lid_deleted),
+        "purged list ID must be removed from category deleted array"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

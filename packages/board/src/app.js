@@ -772,8 +772,9 @@ document.addEventListener('click', event => {
   const { menu } = store;
   if (menu && target !== menu.trigger && !menu.element.contains(clicked)) boardMenus.closeMenu(false);
   if (!target) {
-    if (narrow.matches && clicked.closest('#category-heading')) {
+    if (narrow.matches && clicked.closest('.category-title-trigger') && !clicked.closest('input')) {
       const categoryMenu = find(document, '#category-menu');
+      if (menu?.trigger === categoryMenu) return;
       if (categoryMenu && !categoryMenu.hidden) categoryMenu.click();
       return;
     }

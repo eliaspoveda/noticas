@@ -13,8 +13,10 @@ const forcedColorsNoneQuery = globalThis.matchMedia?.('(forced-colors: none)');
 const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (pointer: coarse), (width <= 720px), (pointer: coarse) and (height <= 540px)');
 /** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
 const touchScrollTimers = new WeakMap();
-// The space between a list's header and its first card (--space-2).
-const HEADER_GAP = 8;
+// Distance over which the list header's drop shadow fades in as the list scrolls.
+const HEADER_SHADOW_DISTANCE = 32;
+// Height of the soft alpha fade at the bottom edge of a list when more cards lie below.
+const BOTTOM_FADE_HEIGHT = 32;
 // The space between the sidebar and the first list (--board-gutter on desktop).
 const SIDEBAR_GAP = 18;
 const TOUCH_SCROLLBAR_HIDE_MS = 600;
@@ -434,19 +436,36 @@ export function syncCompletedToggle(section) {
 function measureListScroll(body) {
   const { parentElement: list, scrollTop } = body;
   const control = hasListScrollbar ? /** @type {HTMLInputElement | null} */ (body.querySelector('.list-scrollbar')) : null;
-  const limit = !list?.hasAttribute('data-overflowing') ? null
-    : control ? Number(control.max) : body.scrollHeight - body.clientHeight;
-  return { list, control, scrollTop, limit };
+  const overflowing = Boolean(list?.hasAttribute('data-overflowing'));
+  const limit = control && !control.hidden ? Number(control.max) : Math.max(0, body.scrollHeight - body.clientHeight);
+  return { list, body, control, scrollTop, limit, overflowing };
+}
+
+/** @param {HTMLElement} list @param {HTMLElement} body @param {number} limit @param {number} scrollTop */
+function applyScrollEdgeIndicators(list, body, limit, scrollTop) {
+  const headShadow = String(Math.min(1, Math.max(0, scrollTop) / HEADER_SHADOW_DISTANCE));
+  if ((list.style.getPropertyValue('--list-head-shadow') || '0') !== headShadow) list.style.setProperty('--list-head-shadow', headShadow);
+  const remaining = Math.max(0, limit - scrollTop);
+  const footShadow = limit > 0 ? String(Math.min(1, remaining / HEADER_SHADOW_DISTANCE)) : '0';
+  if ((list.style.getPropertyValue('--list-foot-shadow') || '0') !== footShadow) list.style.setProperty('--list-foot-shadow', footShadow);
+  if (!body?.style) return;
+  const fade = limit > 0 ? Math.min(BOTTOM_FADE_HEIGHT, remaining) : 0;
+  if (fade > 0.5) {
+    const value = `${fade.toFixed(1)}px`;
+    if (body.style.getPropertyValue('--list-bottom-fade') !== value) body.style.setProperty('--list-bottom-fade', value);
+    body.toggleAttribute?.('data-bottom-fade', true);
+  } else {
+    if (body.style.getPropertyValue('--list-bottom-fade')) body.style.removeProperty('--list-bottom-fade');
+    body.toggleAttribute?.('data-bottom-fade', false);
+  }
 }
 
 /** @param {ReturnType<typeof measureListScroll>} measurement */
-function applyListScroll({ list, control, scrollTop, limit }) {
+function applyListScroll({ list, body, control, scrollTop, limit, overflowing }) {
   if (!list) return;
-  // The header's shadow comes in as the list scrolls, and is whole once the first card reaches the header.
-  const shadow = String(Math.min(1, Math.max(0, scrollTop) / HEADER_GAP));
-  if ((list.style.getPropertyValue('--list-head-shadow') || '0') !== shadow) list.style.setProperty('--list-head-shadow', shadow);
+  applyScrollEdgeIndicators(list, body, limit, scrollTop);
   if (control) control.value = String(Math.round(scrollTop));
-  if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
+  if (overflowing) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
 }
 
 /** @param {HTMLElement} body */
@@ -669,11 +688,11 @@ export function observeListPadding(board, { narrow }) {
       const limit = scrollHeight - clientHeight;
       // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
       const overflowing = Boolean(mobile && needsStyle && limit > endGap);
-      const scrollTop = (control || overflowing) ? body.scrollTop : 0;
+      const hasOverflow = limit > 0;
+      const scrollTop = (control || overflowing || hasOverflow) ? body.scrollTop : 0;
       const track = control?.parentElement;
       const trackTop = track ? (parseFloat(getComputedStyle(track).top) || 0) : 0;
       const menuGutter = `${body.offsetWidth - content.offsetWidth}px`;
-      const hasOverflow = limit > 0;
       return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter, hasOverflow, trackTop };
     });
     // Phase 2 (Writes): apply overflow flags, menu gutters, custom scrollbar geometry, and remaining scroll together.
@@ -708,6 +727,7 @@ export function observeListPadding(board, { narrow }) {
       if (overflowing) {
         list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
       }
+      applyScrollEdgeIndicators(list, body, limit, scrollTop);
     }
   }
   const observer = new ResizeObserver(entries => updatePadding(entries));

@@ -79,6 +79,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private ThemePalette palette;
     private boolean hapticsEnabled = true;
     private boolean tabletMode = false;
+    private boolean hasBottomBar = false;
     private boolean wideColumns = false;
     private boolean use24Hour = false;
     private boolean workspaceHasAnyTasks = true;
@@ -103,6 +104,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         this.listener = listener;
         sharedRowPool.setMaxRecycledViews(ITEM_TASK, 36);
         sharedRowPool.setMaxRecycledViews(ITEM_NOTE, 16);
+    }
+
+    void setHasBottomBar(boolean hasBottomBar) {
+        if (this.hasBottomBar == hasBottomBar) return;
+        this.hasBottomBar = hasBottomBar;
+        boolean fade = tabletMode || !hasBottomBar;
+        for (RecyclerView rv : activeListRecyclers) {
+            rv.setVerticalFadingEdgeEnabled(fade);
+            rv.invalidateItemDecorations();
+        }
     }
 
     void setHapticsEnabled(boolean haptics) {
@@ -242,7 +253,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         SwipeRefreshLayout srl = new SwipeRefreshLayout(ctx);
         srl.setOnRefreshListener(listener::onRefreshSync);
 
-        RecyclerView rv = new RecyclerView(ctx);
+        RecyclerView rv = new RecyclerView(ctx) {
+            @Override protected float getTopFadingEdgeStrength() { return 0f; }
+            @Override protected boolean isPaddingOffsetRequired() { return true; }
+            @Override protected int getBottomPaddingOffset() { return getPaddingBottom(); }
+        };
+        rv.setVerticalFadingEdgeEnabled(tabletMode || !hasBottomBar);
+        rv.setFadingEdgeLength(UiStyle.dp(ctx, 32));
         rv.setLayoutManager(new LinearLayoutManager(ctx));
         rv.setRecycledViewPool(sharedRowPool);
         rv.setClipToPadding(false);
@@ -417,6 +434,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             // button (24dp + 56dp, then 24dp)
             h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         }
+        h.rv.setVerticalFadingEdgeEnabled(tabletMode || !hasBottomBar);
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
             pagesByList.remove(h.boundListId);
@@ -3448,31 +3466,42 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         return tabletMode ? UiStyle.dp(ctx, palette.surfaceStyle.radiusCardDp) : 0;
     }
 
-    /** On tablets, a list's header casts a soft shadow on the cards scrolled under it (.list-head::after). */
+    /** Soft scroll-linked chrome shadows: below the list header (tablets) or list tabs (phones), and above the bottom nav bar (phones). */
     private final class HeaderShadowDecoration extends RecyclerView.ItemDecoration {
         private final int gap, blur, drop;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         HeaderShadowDecoration(Context ctx) {
-            gap = UiStyle.dp(ctx, 8);
+            gap = UiStyle.dp(ctx, 32);
             blur = UiStyle.dp(ctx, 5);
             drop = UiStyle.dp(ctx, 2);
         }
 
         @Override
         public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.State state) {
-            if (!tabletMode || ThemePalette.isOmarchy(palette.id)) return;
+            if (ThemePalette.isOmarchy(palette.id)) return;
             int offset = rv.computeVerticalScrollOffset();
-            if (offset <= 0) return;
-            // It comes in with the scroll, and is whole once the first card reaches the header.
-            float strength = Math.min(1f, offset / (float) gap);
-            paint.setColor(palette.surfaceQuiet);
-            paint.setShadowLayer(blur, 0f, drop, Math.round((palette.dark ? 128 : 36) * strength) << 24);
-            // The header's own shape, which it covers. With square corners it reaches past the sides, so the shadow is
-            // even from edge to edge.
-            float r = underHeader(rv.getContext());
-            float past = r > 0f ? 0f : 2f * blur;
-            c.drawRoundRect(-past, -4f * blur, rv.getWidth() + past, r, r, r, paint);
+            int maxAlpha = palette.dark ? 128 : 36;
+            if (offset > 0) {
+                float strength = Math.min(1f, offset / (float) gap);
+                paint.setColor(tabletMode ? palette.surfaceQuiet : palette.page);
+                paint.setShadowLayer(blur, 0f, drop, Math.round(maxAlpha * strength) << 24);
+                // The header's own shape, which it covers. With square corners (or phone top bar) it reaches past the
+                // sides, so the shadow is even from edge to edge.
+                float r = underHeader(rv.getContext());
+                float past = r > 0f ? 0f : 2f * blur;
+                c.drawRoundRect(-past, -4f * blur, rv.getWidth() + past, r, r, r, paint);
+            }
+            if (!tabletMode && hasBottomBar) {
+                int remaining = Math.max(0, rv.computeVerticalScrollRange() - rv.computeVerticalScrollExtent() - offset);
+                if (remaining > 0) {
+                    float strength = Math.min(1f, remaining / (float) gap);
+                    paint.setColor(palette.page);
+                    paint.setShadowLayer(blur, 0f, -drop, Math.round(maxAlpha * strength) << 24);
+                    float past = 2f * blur;
+                    c.drawRect(-past, rv.getHeight(), rv.getWidth() + past, rv.getHeight() + 4f * blur, paint);
+                }
+            }
         }
     }
 

@@ -237,7 +237,8 @@
 /* A shared category's people button and the category options menu sit after the title, where the title is shown. */
 .category-title-trigger { display:contents }
 .category-share-button,.category-menu-button { display:none }
-.category-menu-button svg { transform:rotate(90deg) }
+.category-menu-button svg { transition:transform var(--duration-medium) var(--ease) }
+.category-menu-button[aria-expanded="true"] svg { transform:rotate(180deg) }
 /* A category's icon goes before its name wherever the name appears, in the tabs, menus and manager. */
 .category-icon { flex:none; width:18px; height:18px }
 /* The open category's icon takes the accent, in the tabs and the phone's bar; its name stays in the main text colour, which
@@ -406,6 +407,10 @@
   scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   /* The list itself is clear: its cards sit below its header with the page showing between them. */
   margin:var(--space-2) calc(-1 * var(--list-inset)) 0
+}
+.list-body[data-bottom-fade] {
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--list-bottom-fade,0px)),transparent);
+  mask-image:linear-gradient(to bottom,#000 calc(100% - var(--list-bottom-fade,0px)),transparent)
 }
 /* While a task is dragged or lands, its gap can move above the top visible row. Scroll anchoring would
    then scroll the list by the gap's height, putting another row under the finger, so the gap moved again

@@ -28,11 +28,15 @@ export const categoryIconHTML = category => icon(categoryIcon(category)).replace
 /** @param {Workspace} state */
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
 
-// Where an item is: its category, quieter, then its list. Screen readers hear "Home, This week".
-/** @param {string | null | undefined} category @param {string} list */
-export const placeHTML = (category, list) => (category
-  ? `<span class="place-category">${e(category)}</span><span class="place-separator" aria-hidden="true">/</span><span class="sr-only">, </span>${e(list)}`
-  : e(list));
+// Where an item is: its category (with icon), quieter, then its list. Screen readers hear "Home, This week".
+/** @param {Category | string | null | undefined} category @param {string} list */
+export const placeHTML = (category, list) => {
+  const name = typeof category === 'string' ? category : category?.name;
+  const iconHTML = category && typeof category !== 'string' ? categoryIconHTML(category) : '';
+  return name
+    ? `<span class="place-category">${iconHTML}${e(name)}</span><span class="place-separator" aria-hidden="true"> / </span><span class="sr-only">, </span>${e(list)}`
+    : e(list);
+};
 
 // When sync pauses for a newer Noticas, the Android app links to the newer APK, which the browser downloads.
 /** @param {string} attrs */
@@ -88,7 +92,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
   const shared = Boolean(cat && account.id && isSharedCategory(cat));
   const shareButton = button('category.share', t.sharedCategory, 'people', 'icon-button category-share-button',
     `id="category-share" data-id="${cat?.id ?? ''}" aria-label="${t.sharedCategory}" data-tooltip="${t.sharedCategory}" aria-haspopup="dialog"${shared ? '' : ' hidden'}`);
-  const categoryMenuButton = button('category.menu', t.categoryOptions, 'dots', 'icon-button category-menu-button',
+  const categoryMenuButton = button('category.menu', t.categoryOptions, 'chevron-down', 'icon-button category-menu-button',
     `id="category-menu" data-id="${cat?.id ?? ''}" aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false"${waiting}${cat ? '' : ' hidden'}`);
   return `<div class="sidebar">
     <div class="desktop-category-navigation"${waiting}>

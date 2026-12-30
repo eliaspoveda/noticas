@@ -39,7 +39,7 @@ import { find, part } from './dom.js';
  * @property {List} list
  * @property {Item} task The saved item, or a new one's first title and details.
  * @property {List[]} lists
- * @property {{ id: string, name: string, lists: List[] }[] | null} [listGroups]
+ * @property {{ id: string, name: string, category?: import('./core.js').Category, lists: List[] }[] | null} [listGroups]
  * @property {((list: List, fields: NewItemFields) => boolean) | false | null} [create] Saves a new item; only a draft has it.
  * @property {(change: ScreenChange, message?: string) => boolean} update
  * @property {(destination: List) => boolean} move
@@ -78,7 +78,10 @@ export function showTaskScreen({
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
   // The picker names the list's category too, as the list may be in another category than the board behind.
   /** @param {{ id: string, name: string }} list */
-  const placeOf = ({ id, name }) => placeHTML(groups?.find(group => group.lists.some(item => item.id === id))?.name, name);
+  const placeOf = ({ id, name }) => {
+    const group = groups?.find(item => item.lists.some(entry => entry.id === id));
+    return placeHTML(group?.category ?? group?.name, name);
+  };
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;

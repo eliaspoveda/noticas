@@ -258,10 +258,10 @@ final class CategoryBarView extends LinearLayout {
             if (overdue) {
                 View dot = new View(ctx);
                 dot.setBackground(UiStyle.overdueDot(ctx, palette));
-                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
-                dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.setMarginStart(UiStyle.dp(ctx, 4));
-                dlp.topMargin = UiStyle.dp(ctx, 4);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6), Gravity.CENTER);
+                float dir = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 1f : -1f;
+                dot.setTranslationX(dir * UiStyle.dp(ctx, 13));
+                dot.setTranslationY(-UiStyle.dp(ctx, 11));
                 pill.addView(dot, dlp);
             }
 
@@ -310,10 +310,10 @@ final class CategoryBarView extends LinearLayout {
             if (hiddenOverdue) {
                 View dot = new View(ctx);
                 dot.setBackground(UiStyle.overdueDot(ctx, palette));
-                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
-                dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.setMarginStart(UiStyle.dp(ctx, 12));
-                dlp.topMargin = UiStyle.dp(ctx, 12);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6), Gravity.CENTER);
+                float dir = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 1f : -1f;
+                dot.setTranslationX(dir * UiStyle.dp(ctx, 13));
+                dot.setTranslationY(-UiStyle.dp(ctx, 11));
                 moreSlot.addView(dot, dlp);
             }
 

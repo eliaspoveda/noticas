@@ -204,6 +204,11 @@ final class TaskAndNoteScreens {
         placeBtn.setOrientation(LinearLayout.HORIZONTAL);
         placeBtn.setGravity(Gravity.CENTER_VERTICAL);
         placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
+        NoticasIcons.IconView placeIcon = new NoticasIcons.IconView(
+                ctx, categoryIconForList(host.currentBoard(), destList[0].optString("id")), 15f, p.muted);
+        LinearLayout.LayoutParams pilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+        pilp.rightMargin = UiStyle.dp(ctx, 6);
+        placeBtn.addView(placeIcon, pilp);
         TextView placeText = new TextView(ctx);
         placeText.setTypeface(fonts.regular);
         placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -381,6 +386,7 @@ final class TaskAndNoteScreens {
         };
 
         Runnable syncMode = () -> {
+            placeIcon.setIcon(categoryIconForList(host.currentBoard(), destList[0].optString("id")));
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
@@ -593,10 +599,12 @@ final class TaskAndNoteScreens {
 
         // Sticky Header
         ItemHeader itemHeader = buildItemHeader(
-                ctx, p, fonts, curCatName[0], curList[0].optString("name", "List"),
+                ctx, p, fonts, categoryIconForList(host.currentBoard(), curList[0].optString("id")),
+                curCatName[0], curList[0].optString("name", "List"),
                 asNote[0] ? "Note options" : "Task options", isSubtask);
         View backBtn = itemHeader.backBtn;
         View placeBtn = itemHeader.placeBtn;
+        NoticasIcons.IconView placeIcon = itemHeader.placeIcon;
         TextView placeText = itemHeader.placeText;
         View menuBtn = itemHeader.menuBtn;
         root.addView(itemHeader.bar);
@@ -1223,7 +1231,7 @@ final class TaskAndNoteScreens {
             } catch (JSONException ignored) {}
         });
 
-        bindMoveToList(ctx, host, placeBtn, placeText, p, fonts, taskId, curCatName, curList, curReminder,
+        bindMoveToList(ctx, host, placeBtn, placeIcon, placeText, p, fonts, taskId, curCatName, curList, curReminder,
                 flushEdits, () -> {
                     refreshReminder[0].run();
                     if (!asNote[0] && renderSubtasks[0] != null) renderSubtasks[0].run();
@@ -1667,20 +1675,41 @@ final class TaskAndNoteScreens {
     private static final class ItemHeader {
         final LinearLayout bar;
         final View backBtn, placeBtn, menuBtn;
+        final NoticasIcons.IconView placeIcon;
         final TextView placeText;
 
-        ItemHeader(LinearLayout bar, View backBtn, View placeBtn, TextView placeText, View menuBtn) {
+        ItemHeader(LinearLayout bar, View backBtn, View placeBtn, NoticasIcons.IconView placeIcon, TextView placeText, View menuBtn) {
             this.bar = bar;
             this.backBtn = backBtn;
             this.placeBtn = placeBtn;
+            this.placeIcon = placeIcon;
             this.placeText = placeText;
             this.menuBtn = menuBtn;
         }
     }
 
+    private static String categoryIconForList(JSONObject board, String listId) {
+        if (board == null || listId == null || listId.isEmpty()) return "tick";
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return "tick";
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject cat = cats.optJSONObject(i);
+            if (cat == null) continue;
+            JSONArray lists = cat.optJSONArray("lists");
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) {
+                    return NoticasIcons.resolveCategoryIcon(cat);
+                }
+            }
+        }
+        return "tick";
+    }
+
     private static ItemHeader buildItemHeader(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts,
-            String catName, String listName, String menuDesc, boolean hidePlace) {
+            String catIconName, String catName, String listName, String menuDesc, boolean hidePlace) {
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -1698,6 +1727,10 @@ final class TaskAndNoteScreens {
         placeBtn.setBackground(UiStyle.pressedControl(ctx, p));
         // main's header: the list button 4px after Back, its words 8px into it (at 64px), the chevron 8px after them.
         placeBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 8), 0);
+        NoticasIcons.IconView placeIcon = new NoticasIcons.IconView(ctx, catIconName, 15f, p.muted);
+        LinearLayout.LayoutParams pilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+        pilp.rightMargin = UiStyle.dp(ctx, 6);
+        placeBtn.addView(placeIcon, pilp);
         TextView placeText = new TextView(ctx);
         placeText.setTypeface(fonts.regular);
         placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -1716,7 +1749,7 @@ final class TaskAndNoteScreens {
         menuBtn.setContentDescription(menuDesc);
         menuBtn.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
         header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
-        return new ItemHeader(header, backBtn, placeBtn, placeText, menuBtn);
+        return new ItemHeader(header, backBtn, placeBtn, placeIcon, placeText, menuBtn);
     }
 
     private static Runnable addLinksRow(
@@ -1735,7 +1768,7 @@ final class TaskAndNoteScreens {
     }
 
     private static void bindMoveToList(
-            Context ctx, Host host, View placeBtn, TextView placeText,
+            Context ctx, Host host, View placeBtn, NoticasIcons.IconView placeIcon, TextView placeText,
             ThemePalette p, UiStyle.Fonts fonts, String itemId,
             String[] curCatName, JSONObject[] curList, JSONObject[] curReminder,
             Runnable beforeMove, Runnable afterMove) {
@@ -1754,6 +1787,7 @@ final class TaskAndNoteScreens {
                         } catch (JSONException ignored) {}
                         curCatName[0] = catName;
                         curList[0] = pickedList;
+                        placeIcon.setIcon(categoryIconForList(host.currentBoard(), targetId));
                         placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
                         // A reminder on a shared list's item can't repeat.
                         if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
@@ -1995,13 +2029,6 @@ final class TaskAndNoteScreens {
         int sepEnd = Math.min(catName.length() + 3, s.length());
         span.setSpan(new ForegroundColorSpan(p.muted), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(note ? p.muted : p.foreground), sepEnd, s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        // .task-screen-list sets its three parts 6px apart (gap), narrower than a 13px monospace space (7.8px).
-        if (sepEnd == catName.length() + 3) {
-            span.setSpan(new android.text.style.ScaleXSpan(6f / 7.8f), catName.length(), catName.length() + 1,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            span.setSpan(new android.text.style.ScaleXSpan(6f / 7.8f), catName.length() + 2, catName.length() + 3,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             span.setSpan(new android.text.style.TypefaceSpan(fonts.regular), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             span.setSpan(new android.text.style.TypefaceSpan(fonts.semiBold), sepEnd, s.length(),

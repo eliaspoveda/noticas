@@ -222,6 +222,7 @@
   }
   /* A pixel back from the padding, so the icons share Search's and Settings' centre line. */
   .category-tab-content>svg { width:20px; height:20px; margin-inline-start:-1px }
+  .category-tab-content>.overdue-dot { inset-block-start:6px; inset-inline-start:6px }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */
   /* The tabs scroll, which clips anything drawn outside them, so the keyboard ring is drawn just inside a tab's edge:

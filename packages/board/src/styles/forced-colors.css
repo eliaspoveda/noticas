@@ -29,7 +29,7 @@
   :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content {
     outline-color:Highlight; outline-offset:2px
   }
-  .list-tabs { mask-image:none }
+  .list-tabs,.list-body[data-bottom-fade] { mask-image:none }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
   .reminder-dial-hand,.reminder-dial::after { forced-color-adjust:none; background:CanvasText }

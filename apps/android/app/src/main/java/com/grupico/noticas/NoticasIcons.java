@@ -455,6 +455,10 @@ public final class NoticasIcons {
             paint.setColor(color);
         }
 
+        String getIconName() {
+            return iconName;
+        }
+
         void setIcon(String name) {
             this.iconName = name;
             invalidate();

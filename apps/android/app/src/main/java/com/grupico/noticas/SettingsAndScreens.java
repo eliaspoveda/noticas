@@ -1395,23 +1395,23 @@ final class SettingsAndScreens {
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
             canvas.drawRoundRect(rect, radius, radius, borderPaint);
 
-            // Mirrors ic_noticas.xml's 42dp mark inside the 72dp adaptive safe zone (58.3% of tile).
+            // Mirrors ic_noticas.xml's 38dp mark inside the 72dp adaptive safe zone (52.8% of tile).
             float s = Math.min(w, h) / 72f;
-            float ox = (w - 42f * s) / 2f;
-            float oy = (h - 42f * s) / 2f;
+            float ox = (w - 38f * s) / 2f;
+            float oy = (h - 38f * s) / 2f;
             markPath.rewind();
             markPath.moveTo(ox, oy);
-            markPath.lineTo(ox + 25.2f * s, oy);
-            markPath.lineTo(ox + 25.2f * s, oy + 33.6f * s);
-            markPath.lineTo(ox + 33.6f * s, oy + 33.6f * s);
-            markPath.lineTo(ox + 33.6f * s, oy);
-            markPath.lineTo(ox + 42f * s, oy);
-            markPath.lineTo(ox + 42f * s, oy + 42f * s);
-            markPath.lineTo(ox + 16.8f * s, oy + 42f * s);
-            markPath.lineTo(ox + 16.8f * s, oy + 8.4f * s);
-            markPath.lineTo(ox + 8.4f * s, oy + 8.4f * s);
-            markPath.lineTo(ox + 8.4f * s, oy + 42f * s);
-            markPath.lineTo(ox, oy + 42f * s);
+            markPath.lineTo(ox + 22.8f * s, oy);
+            markPath.lineTo(ox + 22.8f * s, oy + 30.4f * s);
+            markPath.lineTo(ox + 30.4f * s, oy + 30.4f * s);
+            markPath.lineTo(ox + 30.4f * s, oy);
+            markPath.lineTo(ox + 38f * s, oy);
+            markPath.lineTo(ox + 38f * s, oy + 38f * s);
+            markPath.lineTo(ox + 15.2f * s, oy + 38f * s);
+            markPath.lineTo(ox + 15.2f * s, oy + 7.6f * s);
+            markPath.lineTo(ox + 7.6f * s, oy + 7.6f * s);
+            markPath.lineTo(ox + 7.6f * s, oy + 38f * s);
+            markPath.lineTo(ox, oy + 38f * s);
             markPath.close();
             canvas.drawPath(markPath, markPaint);
         }

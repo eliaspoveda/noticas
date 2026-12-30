@@ -105,13 +105,25 @@ final class PopoverMenus {
         collectAnchorIcons(anchor, litIcons);
         final int[] priorTints = new int[litIcons.size()];
         for (int i = 0; i < litIcons.size(); i++) {
-            priorTints[i] = litIcons.get(i).getTint();
-            litIcons.get(i).setTint(palette.foreground);
+            NoticasIcons.IconView iv = litIcons.get(i);
+            priorTints[i] = iv.getTint();
+            iv.setTint(palette.foreground);
+            if ("chevron-down".equals(iv.getIconName())) {
+                iv.animate().cancel();
+                iv.animate().rotation(180f).setDuration(180L).setInterpolator(UiStyle.EASE).start();
+            }
         }
         final Runnable unlight = () -> {
             anchor.setBackground(anchorBackground);
             anchor.setPadding(padL, padT, padR, padB);
-            for (int i = 0; i < litIcons.size(); i++) litIcons.get(i).setTint(priorTints[i]);
+            for (int i = 0; i < litIcons.size(); i++) {
+                NoticasIcons.IconView iv = litIcons.get(i);
+                iv.setTint(priorTints[i]);
+                if ("chevron-down".equals(iv.getIconName())) {
+                    iv.animate().cancel();
+                    iv.animate().rotation(0f).setDuration(180L).setInterpolator(UiStyle.EASE).start();
+                }
+            }
             // It was let go of mid-press: settle it at rest rather than where its fade stopped.
             if (anchorBackground != null) {
                 anchorBackground.setState(anchor.getDrawableState());

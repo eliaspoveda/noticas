@@ -316,10 +316,12 @@ public class MainActivity extends Activity
         if (categoryBar != null && typing && categoryBar.getVisibility() == View.VISIBLE) {
             categoryBar.setVisibility(View.GONE);
             categoryBarHiddenForTyping = true;
+            if (boardAdapter != null) boardAdapter.setHasBottomBar(false);
             applyCurrentInsets();
         } else if (categoryBar != null && !typing && categoryBarHiddenForTyping) {
             categoryBarHiddenForTyping = false;
             categoryBar.setVisibility(View.VISIBLE);
+            if (boardAdapter != null) boardAdapter.setHasBottomBar(true);
             applyCurrentInsets();
             // Focus can move in the middle of a layout pass, which drops the request made here.
             rootContainer.post(() -> {
@@ -1497,6 +1499,7 @@ public class MainActivity extends Activity
         categoryBar.update(shownCats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
         categoryBarHiddenForTyping = false;
         applyTypingState();
+        if (boardAdapter != null) boardAdapter.setHasBottomBar(categoryBar.getVisibility() == View.VISIBLE);
         // A field removed by this render takes its focus away without a focus-change callback.
         rootContainer.post(this::applyTypingState);
 
@@ -1583,7 +1586,7 @@ public class MainActivity extends Activity
                     tab.addView(lbl);
 
                     if (active) {
-                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "dots-vertical", 18f, palette.quietIcon);
+                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "chevron-down", 18f, palette.quietIcon);
                         catMenu.setContentDescription("Category options");
                         catMenu.setBackground(UiStyle.pressedToolbarSquare(this, palette));
                         catMenu.setOnClickListener(v -> {
@@ -1602,8 +1605,8 @@ public class MainActivity extends Activity
                         dot.setBackground(UiStyle.overdueDot(this, palette));
                         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(this, 6), UiStyle.dp(this, 6));
                         dlp.gravity = Gravity.TOP | Gravity.START;
-                        dlp.setMarginStart(UiStyle.dp(this, 4));
-                        dlp.topMargin = UiStyle.dp(this, 4);
+                        dlp.setMarginStart(UiStyle.dp(this, 6));
+                        dlp.topMargin = UiStyle.dp(this, 6);
                         tabWrap.addView(dot, dlp);
                     }
 

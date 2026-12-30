@@ -4,6 +4,52 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton } from './view.js';
 import { ease, easeExit } from './motion.js';
 
+/**
+ * @typedef {import('./core.js').Item} Item
+ * @typedef {{ listId: string, categoryId: string, toCategoryId: string, index: number }} ListMoveBack Where a moved list goes back to.
+ * @typedef {{
+ *   taskId: string, categoryId?: string, listId: string, index: number, done?: boolean, parentId?: string | null,
+ *   completedIndex?: number, withSubtasks?: boolean, restore?: { index: number, items: Item[] },
+ * }} TaskMoveBack Where a moved task goes back to, or the copies to put back when it changed on the way.
+ * @typedef {{ categoryId: string, listId: string, index: number, items: Item[] }} ItemsRestore
+ *
+ * @typedef {object} Toast A notice, or with `undoAction` what the person did and can undo. The fields after `action` are what Undo needs.
+ * @property {string} message
+ * @property {boolean} [error]
+ * @property {boolean} [wrap] Lets a long message take more than one line.
+ * @property {boolean} [timed] Leaves on its own.
+ * @property {boolean} [kept] Stays through what only tidies the toasts away.
+ * @property {boolean} [spinner]
+ * @property {boolean} [inCategoryManager]
+ * @property {HTMLDialogElement | null} [host] The open dialog it is shown in.
+ * @property {{ name: string, label: string, id?: string }} [action]
+ * @property {string} [undoAction]
+ * @property {string} [undoMessage]
+ * @property {symbol | null} [historyToken] The undo history entry for the same change.
+ * @property {string} [deletedId]
+ * @property {string[]} [deletedIds]
+ * @property {{ categoryId: string, listId: string }} [archivedList]
+ * @property {string[]} [archivedListIds]
+ * @property {boolean} [archivedCategory]
+ * @property {ListMoveBack | null} [listMove]
+ * @property {ListMoveBack[]} [listMoves]
+ * @property {TaskMoveBack[]} [taskMoves]
+ * @property {{ categoryId: string, selected: boolean, archivedListIds: string[] }} [archiveUndo]
+ * @property {{ categoryId: string, listId?: string, listIds?: string[] }} [archiveListUndo]
+ * @property {{ categoryId: string, listId: string, items: { index: number, task: Item }[] }} [completedRestore]
+ * @property {{ taskId: string, reminder: import('./reminder-format.js').Reminder }} [reminderRestore]
+ * @property {ItemsRestore} [restore]
+ * @property {ItemsRestore[]} [restores]
+ * @property {{ categoryId: string, listId: string, taskId: string, image: import('./core.js').ImageRef, index: number }} [imageRestore]
+ * @property {{ categoryId: string, image: import('./core.js').ImageRef, from: Record<string, any>, to: Record<string, any> }} [pictureMove]
+ * @property {boolean} [pending] Set while it waits for the motion of its change.
+ * @property {number} [timeRemaining]
+ * @property {() => void} [stopTimer]
+ *
+ * @typedef {ReturnType<typeof createToasts>} Toasts
+ */
+
+/** @param {Toast} toast @param {string} messageId */
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
   return `${toast.spinner ? '<span class="toast-spinner" aria-hidden="true"></span>' : ''}<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
@@ -12,24 +58,35 @@ function toastHTML(toast, messageId) {
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }
 
+/**
+ * @param {{
+ *   notification: HTMLElement, app: HTMLElement, categoryManager: HTMLDialogElement, reducedMotion: () => boolean,
+ *   hideTooltip: (scope?: Element) => void,
+ *   placeOutgoingSurface: (outgoing: HTMLElement, bounds: DOMRect, className: string, anchor?: Element | null) => void,
+ *   fallbackFocus: () => HTMLElement | null | undefined, managerFocus: () => HTMLElement | null | undefined,
+ * }} deps
+ */
 export function createToasts({ notification, app, categoryManager, reducedMotion, hideTooltip, placeOutgoingSurface, fallbackFocus, managerFocus }) {
-  const notificationHome = notification.parentElement;
+  const notificationHome = /** @type {HTMLElement} */ (notification.parentElement);
+  /** @type {Map<Toast, HTMLElement>} */
   const toastElements = new Map();
   const toastLimit = 3;
   // Undo needs time to read what happened, decide and reach the button; a confirmation only needs reading.
   const undoToastDuration = 6_000;
   const timedToastDuration = 3_000;
-  /** @type {any} */
+  /** @type {Toast | null} */
   let toast = null;
-  /** @type {any[]} */
+  /** @type {Toast[]} */
   let undoToasts = [];
 
+  /** @param {Toast | null} entry */
   function show(entry) {
     if (entry && entry.inCategoryManager === undefined) entry.inCategoryManager = categoryManager.open;
     toast = entry;
     renderToast();
   }
 
+  /** @param {Toast} entry */
   function dismissEntry(entry) {
     if (toast === entry) {
       toast = null;
@@ -47,6 +104,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   // stays through what only tidies the toasts away, changes arriving from sync or a change of category, and
   // goes when they dismiss it, when another notice takes its place, or when everything is cleared.
   // `keepTimed` also keeps a confirmation that leaves on its own timer.
+  /** @param {(entry: Toast) => unknown} [keepUndo] @param {{ keepTimed?: boolean }} [options] */
   function clear(keepUndo, { keepTimed = false } = {}) {
     if (!keepUndo || !(toast?.kept || (keepTimed && toast?.timed))) toast = null;
     undoToasts = keepUndo ? undoToasts.filter(keepUndo) : [];
@@ -59,6 +117,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     renderToast();
   }
 
+  /** @param {Toast | null | undefined} banner @param {Toast | null | undefined} dismissed */
   function stage(banner, dismissed) {
     if ((toast?.error || banner) && !(toast?.kept && banner?.undoAction)) toast = null;
     if (dismissed) undoToasts = undoToasts.filter(entry => entry !== dismissed);
@@ -69,6 +128,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     else toast = banner;
   }
 
+  /** @param {Toast} banner @param {string | null | undefined} focus @param {Element | null} focused */
   function reveal(banner, focus, focused) {
     if (banner.undoAction ? !undoToasts.includes(banner) : toast !== banner) return false;
     banner.pending = false;
@@ -81,7 +141,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       const element = toastElements.get(banner);
       if (element && (active === focused || (active === document.body && !focused?.isConnected))) {
         const scope = banner.undoAction ? element : document;
-        scope.querySelector(focus)?.focus({ preventScroll: true });
+        /** @type {HTMLElement | null} */ (scope.querySelector(focus))?.focus({ preventScroll: true });
       }
     });
     return true;
@@ -91,7 +151,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     // A notice about something done in a dialog is shown in it, over the modal, and at the bottom of the screen
     // once the dialog closes.
     for (const entry of [toast, ...undoToasts]) if (entry?.host && !entry.host.open) entry.host = null;
-    const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
+    const entries = [...(toast ? [toast] : []), ...undoToasts].filter(entry => !entry.pending).slice(0, toastLimit);
     const wasInManager = notification.parentElement !== notificationHome;
     const host = entries.find(entry => entry.host)?.host ?? null;
     const categoryActions = !host && categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
@@ -122,7 +182,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     for (const [index, entry] of entries.entries()) {
       let element = toastElements.get(entry);
       const entering = !element;
-      if (entering) {
+      if (!element) {
         element = document.createElement('div');
         element.className = 'toast';
         element.innerHTML = toastHTML(entry, `toast-message-${uid()}`);
@@ -133,6 +193,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       // Confirmations marked timed leave on a timer too, a shorter one than undo toasts'.
       if (entering && (entry.undoAction || entry.timed)) startUndoToastTimer(entry, element);
     }
+    /** @type {[HTMLElement, DOMRect][]} */
     const slides = [];
     for (const element of toastElements.values()) {
       element.getAnimations().find(animation => animation.id === 'toast-slide')?.cancel();
@@ -151,24 +212,28 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     }
   }
 
+  /** @param {HTMLElement} element @param {{ bounds: DOMRect, opacity: string }} previous @param {Element | null} anchor */
   function fadeToast(element, { bounds, opacity }, anchor) {
     // Continue from the on-screen opacity and free the grid slot immediately.
     element.getAnimations().forEach(animation => animation.cancel());
     placeOutgoingSurface(element, bounds, 'toast-outgoing', anchor);
     const fade = element.animate(
-      { opacity: [opacity, 0], transform: ['none', 'translateY(4px) scale(.97)'] },
+      { opacity: [Number(opacity), 0], transform: ['none', 'translateY(4px) scale(.97)'] },
       { duration: 160, easing: easeExit, fill: 'forwards' },
     );
     const remove = () => element.remove();
     fade.finished.then(remove, remove);
   }
 
+  /** @param {Toast} entry @param {HTMLElement} element */
   function startUndoToastTimer(entry, element) {
     const events = new AbortController();
     const options = { signal: events.signal };
     let remaining = entry.timeRemaining ?? (entry.undoAction || entry.kept ? undoToastDuration : timedToastDuration);
     let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
-    let timeout, startedAt;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timeout;
+    let startedAt = 0;
 
     function pause() {
       if (timeout === undefined) return;
@@ -188,10 +253,10 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       }
     }
 
-    for (const [type, inside] of [['pointerenter', true], ['pointerleave', false]]) {
+    for (const type of /** @type {const} */ (['pointerenter', 'pointerleave'])) {
       element.addEventListener(type, event => {
         if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
-        hovering = inside;
+        hovering = type === 'pointerenter';
         update();
       }, options);
     }
@@ -207,8 +272,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     update();
   }
 
+  /** @param {Toast | null | undefined} entry */
   function dismissToast(entry) {
-    const element = toastElements.get(entry);
+    const element = entry && toastElements.get(entry);
     if (!element) return;
     if (entry === toast) toast = null;
     else undoToasts = undoToasts.filter(banner => banner !== entry);
@@ -225,6 +291,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     renderToast();
   }
 
+  /** @param {Element} target */
   function toastFor(target) {
     const element = target.closest('.toast');
     for (const [entry, node] of toastElements) {
@@ -243,6 +310,6 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     dismiss: dismissToast,
     dismissUndo: dismissUndoToasts,
     forTarget: toastFor,
-    findUndo: predicate => undoToasts.find(predicate),
+    findUndo: (/** @type {(entry: Toast) => boolean} */ predicate) => undoToasts.find(predicate),
   };
 }

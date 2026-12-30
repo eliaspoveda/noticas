@@ -1,6 +1,6 @@
 import { showRecovery } from './recovery.js';
 
-const app = document.querySelector('#app');
+const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const authenticated = document.querySelector('script[data-authenticated]');
 
 try {

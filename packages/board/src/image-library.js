@@ -40,6 +40,8 @@ export function recoveryImages(recoveries) {
   return found;
 }
 
+/** @typedef {ReturnType<typeof createImageLibrary>} ImageLibrary */
+
 /**
  * @param {{
  *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,

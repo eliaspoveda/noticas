@@ -15,7 +15,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
   /** @type {{ width: number, height: number } | undefined} */
   let lastKeyboardViewport;
 
-/** @param {HTMLElement} dialog @param {number} height @param {number} top */
+  /** @param {HTMLElement} dialog @param {number} height @param {number} top */
   function place(dialog, height, top) {
     dialog.style.setProperty('--category-dialog-top', `${top}px`);
     dialog.style.setProperty('--category-dialog-height', `${height}px`);
@@ -65,7 +65,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
     const initialScale = viewport?.scale ?? 1;
     const initialTop = viewport?.offsetTop ?? 0;
 
-/** @param {HTMLElement} input */
+    /** @param {HTMLElement} input */
     function track(input) {
       if (!viewport) return;
       const vp = viewport;
@@ -94,7 +94,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
       update();
     }
 
-/** @param {() => void} callback */
+    /** @param {() => void} callback */
     function afterKeyboardCloses(callback) {
       const nativeKeyboardOpen = () => document.documentElement.hasAttribute('data-native-keyboard-open');
       const viewportInset = () => viewport && viewport.scale === initialScale ? initialHeight - viewport.height : 0;

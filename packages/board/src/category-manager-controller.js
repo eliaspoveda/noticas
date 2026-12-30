@@ -94,13 +94,13 @@ export function createCategoryManagerController(deps) {
   const categoryManagerMotion = createPanelMotionController(categoryManager);
   const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories, () => narrow.matches);
 
-/** @type {import('./drag.js').ReorderDrag | null} */
+  /** @type {import('./drag.js').ReorderDrag | null} */
   let categoryManagerDrag = null;
-/** @type {'categories' | 'lists'} */
+  /** @type {'categories' | 'lists'} */
   let managerMode = 'categories';
   let managerShowsArchived = false;
   let archivedFromManager = false;
-/** @type {string | null} */
+  /** @type {string | null} */
   let pendingCategoryPulse = null;
 
   function updateDialogClasses() {
@@ -152,11 +152,11 @@ export function createCategoryManagerController(deps) {
     observeCategoryManagerLayout();
   }
 
-/**
- * Without an `action`, focus stays where it is.
- * @param {string} [focusId] The category or list whose button gets focus.
- * @param {string} [action] The button that gets it.
- */
+  /**
+   * Without an `action`, focus stays where it is.
+   * @param {string} [focusId] The category or list whose button gets focus.
+   * @param {string} [action] The button that gets it.
+   */
   function renderCategoryManager(focusId, action) {
     hideTooltip(categoryManager);
     categoryManagerDrag?.cancel();
@@ -297,7 +297,7 @@ export function createCategoryManagerController(deps) {
     renderCategoryManager();
   }
 
-/** @param {{ slideUp?: boolean, archived?: boolean, trigger?: HTMLElement | null }} [options] */
+  /** @param {{ slideUp?: boolean, archived?: boolean, trigger?: HTMLElement | null }} [options] */
   function manageCategories({ slideUp = false, archived = false, trigger = null } = {}) {
     const { fromSettings, beside: fromSettingsBeside, outgoing } = getSettingsController().prepareManagerTransition();
     const fromSidebar = !fromSettings && Boolean(sidebarOf(trigger));
@@ -331,7 +331,7 @@ export function createCategoryManagerController(deps) {
     getTrackOverlayHistory()();
   }
 
-/** @param {boolean} archived */
+  /** @param {boolean} archived */
   function switchCategoryManagerView(archived) {
     if (!categoryManager.open) return;
     categoryManagerDrag?.cancel();
@@ -416,10 +416,10 @@ export function createCategoryManagerController(deps) {
     }
   }
 
-/**
- * @param {HTMLElement | null | undefined} element
- * @param {{ delay?: number, inert?: boolean, from?: { transform?: string, translate?: string } }} [options]
- */
+  /**
+   * @param {HTMLElement | null | undefined} element
+   * @param {{ delay?: number, inert?: boolean, from?: { transform?: string, translate?: string } }} [options]
+   */
   function animateArrival(element, { delay = 0, inert = false, from = { transform: 'translateY(10px) scale(.96)' } } = {}) {
     if (reduce.matches || !element?.isConnected) return;
     if (inert) element.inert = true;
@@ -430,7 +430,7 @@ export function createCategoryManagerController(deps) {
     if (inert) arrival.finished.then(enable, enable);
   }
 
-/** @param {string} id @param {number} [delay] */
+  /** @param {string} id @param {number} [delay] */
   function pulseNewCategory(id, delay = 0) {
     const dialogReturn = getSettingsController().getDialogReturn();
     if (categoryManager.open || (dialog.open && categoryManager.contains(dialogReturn))) {
@@ -451,7 +451,7 @@ export function createCategoryManagerController(deps) {
     else start();
   }
 
-/** @param {string} id */
+  /** @param {string} id */
   function animateCategoryArrival(id) {
     pulseNewCategory(id);
     animateArrival(find(app, '#board'), { from: { translate: '14px 0' } });
@@ -467,7 +467,7 @@ export function createCategoryManagerController(deps) {
 
   // ---- Category name & icon picker dialog and new/rename list dialog ----
 
-/** @param {string} name @param {string} query */
+  /** @param {string} name @param {string} query */
   function matchesCategoryIcon(name, query) {
     if (!query) return true;
     if (name.includes(query)) return true;
@@ -475,7 +475,7 @@ export function createCategoryManagerController(deps) {
     return (ICON_WORDS[name] ?? []).some(word => word.includes(query));
   }
 
-/** @param {string} selected */
+  /** @param {string} selected */
   function categoryIconTriggerHTML(selected) {
     const label = ICON_NAMES[selected] ?? selected;
     return `<button type="button" class="category-icon-trigger" data-icon="${e(selected)}"
@@ -483,11 +483,11 @@ export function createCategoryManagerController(deps) {
       data-tooltip="${e(t.categoryIcon)}"><span class="category-icon-trigger-glyph">${icon(selected)}</span><span class="category-icon-trigger-caret" aria-hidden="true">${icon('chevron-down')}</span></button>`;
   }
 
-/**
- * @param {HTMLElement} trigger
- * @param {{ initial: string, follows: boolean, onChange?: ((name: string) => void) | null, returnFocus?: HTMLElement | null }} options
- *   With `follows`, the icon follows the name being typed until one is picked.
- */
+  /**
+   * @param {HTMLElement} trigger
+   * @param {{ initial: string, follows: boolean, onChange?: ((name: string) => void) | null, returnFocus?: HTMLElement | null }} options
+   *   With `follows`, the icon follows the name being typed until one is picked.
+   */
   function createCategoryIconPicker(trigger, { initial, follows, onChange = null, returnFocus = null }) {
     let selected = initial;
     /** @type {HTMLElement | null} */
@@ -497,7 +497,7 @@ export function createCategoryManagerController(deps) {
     /** @type {AbortController | null} */
     let popoverEvents = null;
 
-/** @param {string} name */
+    /** @param {string} name */
     function updateTrigger(name) {
       selected = name;
       trigger.dataset.icon = name;
@@ -569,7 +569,7 @@ export function createCategoryManagerController(deps) {
 
       backButton.addEventListener('click', () => close({ restoreFocus: true }));
 
-/** @param {string} raw */
+      /** @param {string} raw */
       function filter(raw) {
         const query = raw.trim().toLocaleLowerCase();
         /** @type {HTMLElement | null} */
@@ -590,7 +590,7 @@ export function createCategoryManagerController(deps) {
         grid.hidden = !firstVisible;
       }
 
-/** @param {string} name */
+      /** @param {string} name */
       function pick(name) {
         follows = false;
         updateTrigger(name);
@@ -695,10 +695,10 @@ export function createCategoryManagerController(deps) {
     };
   }
 
-/**
- * @param {string | null} [id] The category to edit, or none for a new one.
- * @param {HTMLElement | null} [returnTo]
- */
+  /**
+   * @param {string | null} [id] The category to edit, or none for a new one.
+   * @param {HTMLElement | null} [returnTo]
+   */
   function categoryNameDialog(id = null, returnTo = null) {
     store.activeInlineEdit?.();
     const settings = getSettingsController();
@@ -709,7 +709,7 @@ export function createCategoryManagerController(deps) {
     const heading = entity ? t.renameCategory : t.newCategory;
     const mobileSheet = compactCategories();
 
-/** @param {string} name @param {string} chosenIcon @param {() => void} close */
+    /** @param {string} name @param {string} chosenIcon @param {() => void} close */
     function commitCategory(name, chosenIcon, close) {
       const message = !entity ? p.created(name) : name !== entity.name ? p.renamed(name) : p.iconChanged(name);
       const action = entity ? /** @type {const} */ ({ type: 'category.rename', name, icon: chosenIcon, categoryId: entity.id })
@@ -824,7 +824,7 @@ export function createCategoryManagerController(deps) {
     };
   }
 
-/** @param {{ categoryId: string, list?: List | null, trigger: HTMLElement }} options The list to rename, or none for a new one. */
+  /** @param {{ categoryId: string, list?: List | null, trigger: HTMLElement }} options The list to rename, or none for a new one. */
   function listNamePage({ categoryId, list = null, trigger }) {
     store.activeInlineEdit?.();
     const settings = getSettingsController();
@@ -901,12 +901,12 @@ export function createCategoryManagerController(deps) {
     });
   }
 
-/** @param {string} categoryId @param {HTMLElement} trigger */
+  /** @param {string} categoryId @param {HTMLElement} trigger */
   function newListPage(categoryId, trigger) {
     listNamePage({ categoryId, trigger });
   }
 
-/** @param {string} listId @param {HTMLElement} trigger */
+  /** @param {string} listId @param {HTMLElement} trigger */
   function renameListPage(listId, trigger) {
     const cat = store.current();
     const list = cat?.lists.find(item => item.id === listId);
@@ -951,7 +951,7 @@ export function createCategoryManagerController(deps) {
     return true;
   }
 
-/** @param {HTMLElement} tabs @param {number | null} [scrollTop] Where the strip was, when that should stay. */
+  /** @param {HTMLElement} tabs @param {number | null} [scrollTop] Where the strip was, when that should stay. */
   function revealCategoryTab(tabs, scrollTop) {
     if (tabs.scrollHeight <= tabs.clientHeight) return;
     if (scrollTop != null) { tabs.scrollTop = scrollTop; return; }
@@ -989,7 +989,7 @@ export function createCategoryManagerController(deps) {
     }
   }
 
-/** @param {boolean} collapsing */
+  /** @param {boolean} collapsing */
   function collapseSidebar(collapsing) {
     setSidebarCollapsed(collapsing);
     syncSidebar();
@@ -998,12 +998,12 @@ export function createCategoryManagerController(deps) {
   const toggleSidebar = () => collapseSidebar(!sidebarCollapsed());
   attachSidebarResize({ onCollapse: collapseSidebar });
 
-/**
- * Runs what a button of the manager, the sidebar or a menu asks for. Returns false for any other action.
- * @param {string} action
- * @param {string} id
- * @param {HTMLElement} target
- */
+  /**
+   * Runs what a button of the manager, the sidebar or a menu asks for. Returns false for any other action.
+   * @param {string} action
+   * @param {string} id
+   * @param {HTMLElement} target
+   */
   function handleAction(action, id, target) {
     const activeMenu = store.menu;
     switch (action) {

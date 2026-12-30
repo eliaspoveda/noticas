@@ -172,7 +172,7 @@ export function createInlineDraft({
       return dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
         { render: false, message: noteDraft ? t.noteSaved : 'Task updated.' });
     }
-/** @type {FinishInlineEdit} */
+    /** @type {FinishInlineEdit} */
     function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
       if (activeEdit() !== finish) return;
       // Choosing a reminder or images moves focus away; the draft stays open until that's done.

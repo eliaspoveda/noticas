@@ -936,6 +936,19 @@ test('selected tasks travel with the dragged one, wait hidden, and count in the 
   } finally { f.cleanup(); }
 });
 
+test('a tall selected card keeps its width as it is compacted into the dragged stack', () => {
+  const f = fixture({ getBatch: id => id === 'a3' ? ['a1'] : [] });
+  // A browser's DOMRect has its fields on the prototype, so copying it by spreading loses them.
+  const rect = Object.create({ left: 10, right: 290, top: 171, width: 280, height: 400 });
+  f.elements.get('a1').getBoundingClientRect = () => rect;
+  try {
+    f.lift('a3');
+    assert.equal(f.floating[1].classList.contains('task-drag-compact'), true);
+    assert.equal(f.floating[1].style.width, '280px');
+    assert.equal(f.floating[1].style.height, '112px');
+  } finally { f.cleanup(); }
+});
+
 test('a cancelled batch drag shows the selected tasks again without moving them', () => {
   const batches = [];
   const f = fixture({ getBatch: () => ['a2', 'b1'], onBatchDrop: (...args) => batches.push(args) });

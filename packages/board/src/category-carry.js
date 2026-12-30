@@ -110,7 +110,7 @@ export function liftStack(items, starts, { copy, reducedMotion }) {
   };
 }
 
-/** @param {HTMLElement} item @param {DOMRect} rect @param {string} ghostClass @param {string} marker */
+/** @param {HTMLElement} item @param {{ width: number, height: number }} rect @param {string} ghostClass @param {string} [marker] */
 export function copyForStack(item, rect, ghostClass, marker) {
   const ghost = createDragGhost(item, document.body, rect, ghostClass, true, marker);
   for (const name of ['list-batch-lifted', 'list-selected', 'task-selected']) ghost.classList.remove(name);

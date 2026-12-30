@@ -1214,3 +1214,76 @@ fn markdown_export_produces_zip_with_folders_and_images_and_google_tasks_plans_z
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn update_account_and_valid_token_reject_signed_out_or_switched_account() {
+    let _serial = hold(&TEST_SERIAL);
+    let dir = std::env::temp_dir().join(format!("noticas-acc-race-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+
+    let key_a = *new_workspace_key();
+    let key_b = *new_workspace_key();
+    let mut acc_a = AccountState {
+        id: "11111111-1111-4111-8111-111111111111".to_string(),
+        email: "alice@noticas.test".to_string(),
+        workspace_key_b64: base64url(&key_a),
+        workspace_key_wrapped: None,
+        session: json!({
+            "access_token": "tok-a-old",
+            "refresh_token": "ref-a",
+            "expires_at": 1
+        }),
+    };
+    let acc_b = AccountState {
+        id: "22222222-2222-4222-8222-222222222222".to_string(),
+        email: "bob@noticas.test".to_string(),
+        workspace_key_b64: base64url(&key_b),
+        workspace_key_wrapped: None,
+        session: json!({
+            "access_token": "tok-b-fresh",
+            "refresh_token": "ref-b",
+            "expires_at": 9_999_999_999i64
+        }),
+    };
+
+    // 1. After sign-out removes account.json, update_account must not resurrect Account A.
+    write_account(&dir, &acc_a).unwrap();
+    let _ = fs::remove_file(dir.join("account.json"));
+    runtime().reset_for_account_exit(&dir);
+    assert!(update_account(&dir, &mut acc_a, |a| {
+        a.session = json!({ "access_token": "tok-a-resurrected" });
+    })
+    .is_err());
+    assert!(
+        !dir.join("account.json").exists(),
+        "update_account must not resurrect account.json after sign-out"
+    );
+
+    // 2. After switching to Account B, Account A's update_account must not overwrite Account B's session.
+    write_account(&dir, &acc_b).unwrap();
+    assert!(update_account(&dir, &mut acc_a, |a| {
+        a.session = json!({ "access_token": "tok-a-corrupted" });
+    })
+    .is_err());
+    let on_disk = read_account(&dir).expect("Account B must remain on disk");
+    assert_eq!(on_disk.id, acc_b.id);
+    assert_eq!(
+        on_disk.session.get("access_token").and_then(|v| v.as_str()),
+        Some("tok-b-fresh"),
+        "Account B's session must not be overwritten by Account A"
+    );
+
+    // 3. valid_token for stale Account A must not adopt Account B's token from disk.
+    let client = SupabaseClient::new("http://127.0.0.1:1", "pk");
+    let res = valid_token(&dir, &client, &mut acc_a, true);
+    assert!(
+        res.is_err(),
+        "valid_token for stale Account A must fail instead of adopting Account B's session"
+    );
+    assert_eq!(
+        acc_a.session.get("access_token").and_then(|v| v.as_str()),
+        Some("tok-a-old")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

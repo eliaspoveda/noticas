@@ -20,10 +20,68 @@ import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { reduce } from './board-motion.js';
 import { ease } from './motion.js';
 import { positionAccountPanel, sidebarOf } from './settings.js';
+import { closestTo, find, findAll, part } from './dom.js';
 
 const ARRIVAL_MS = 260;
 const CATEGORY_ADDED_MS = 900;
 
+/** @type {Record<string, string>} */
+const ICON_NAMES = t.categoryIcons;
+/** @type {Record<string, string[] | undefined>} */
+const ICON_WORDS = t.categoryIconWords;
+
+/**
+ * @typedef {import('./board-store.js').Category} Category
+ * @typedef {import('./board-store.js').List} List
+ * @typedef {import('./dialogs.js').OutgoingPanel} OutgoingPanel
+ *
+ * @typedef {object} CategoryManagerDeps
+ * @property {Document} [doc]
+ * @property {HTMLElement} app
+ * @property {HTMLDialogElement} dialog
+ * @property {HTMLDialogElement} categoryManager
+ * @property {HTMLDialogElement} taskScreen
+ * @property {Pick<MediaQueryList, 'matches'>} narrow
+ * @property {import('./board-store.js').BoardStore} store
+ * @property {unknown} shared Shared lists, when this device has them.
+ * @property {() => { id?: string | null } | null} getAccount
+ * @property {() => import('./toasts.js').Toasts} getToasts
+ * @property {() => Pick<ReturnType<typeof import('./category-bar.js').attachCategoryBar>, 'shown' | 'tab'> | null} getCategoryBar
+ * @property {() => { isDragging: () => boolean } | null} getDragController
+ * @property {() => { interrupt: () => void } | null} getListNavigation
+ * @property {() => {
+ *   moveCategory: (categoryId: string, index: number) => void,
+ *   moveList: (listId: string, index: number, options?: { render?: boolean }) => boolean,
+ * }} getCategoryListOps
+ * @property {() => {
+ *   prepareManagerTransition: () => { fromSettings: boolean, beside: boolean, outgoing: OutgoingPanel | null },
+ *   returnFromCategoryManager: (options: { outgoing: OutgoingPanel | null, beside: boolean, returnAction?: string }) => void,
+ *   openDialog: (content: string, returnTo?: HTMLElement | null) => void,
+ *   closeDialog: (force?: boolean) => void,
+ *   dismissDialog: (force?: boolean) => void,
+ *   setDialogDirty: (dirty: () => boolean) => void,
+ *   getDialogReturn: () => Element | null,
+ *   setDialogReturn: (element: HTMLElement | null | undefined) => void,
+ *   settingsTrigger: () => HTMLElement | null,
+ * }} getSettingsController
+ * @property {() => () => void} getRefreshStatus
+ * @property {() => (restoreFocus?: boolean) => void} getCloseMenu
+ * @property {() => () => void} getTrackOverlayHistory
+ * @property {() => () => void} getReleaseOverlayHistory
+ * @property {import('./board-dispatch.js').Dispatch} dispatch
+ * @property {import('./board-store.js').SelectCategory} selectCategory
+ * @property {import('./board-store.js').FocusCategory} focusCategory
+ * @property {() => HTMLElement | null} categoryPickerTrigger
+ * @property {(listId: string) => HTMLElement | null} listTab
+ * @property {(listId: string) => string} listMenuSelector
+ * @property {import('./board-store.js').ShowList} showList
+ * @property {() => boolean} compactCategories
+ * @property {import('./drag.js').DragFeedback} dragFeedback
+ * @property {(within?: HTMLElement) => void} hideTooltip
+ * @property {import('./board-store.js').Pulse} pulse
+ */
+
+/** @param {CategoryManagerDeps} deps */
 export function createCategoryManagerController(deps) {
   const {
     doc = document, app, dialog, categoryManager, taskScreen, narrow, store, shared, getAccount,
@@ -36,10 +94,13 @@ export function createCategoryManagerController(deps) {
   const categoryManagerMotion = createPanelMotionController(categoryManager);
   const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories, () => narrow.matches);
 
+/** @type {import('./drag.js').ReorderDrag | null} */
   let categoryManagerDrag = null;
+/** @type {'categories' | 'lists'} */
   let managerMode = 'categories';
   let managerShowsArchived = false;
   let archivedFromManager = false;
+/** @type {string | null} */
   let pendingCategoryPulse = null;
 
   function updateDialogClasses() {
@@ -81,7 +142,7 @@ export function createCategoryManagerController(deps) {
 
   const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
   const categoryManagerFromSettings = () => categoryManager.hasAttribute('data-from-settings');
-  const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-action="category.manage-close"], [data-action="dialog.back"]')]
+  const managerCloseButton = () => [...findAll(categoryManager, '[data-action="category.manage-close"], [data-action="dialog.back"]')]
     .find(btn => btn.checkVisibility());
   const cancelCategoryManagerMotion = () => categoryManagerMotion.cancel();
 
@@ -91,11 +152,16 @@ export function createCategoryManagerController(deps) {
     observeCategoryManagerLayout();
   }
 
+/**
+ * Without an `action`, focus stays where it is.
+ * @param {string} [focusId] The category or list whose button gets focus.
+ * @param {string} [action] The button that gets it.
+ */
   function renderCategoryManager(focusId, action) {
     hideTooltip(categoryManager);
     categoryManagerDrag?.cancel();
     const { state } = store;
-    const content = categoryManager.querySelector('.category-manager-categories');
+    const content = part(categoryManager, '.category-manager-categories');
     const archived = archivedCategories(state);
     const archivedListEntries = archivedLists(state);
     const hasArchived = archived.length || archivedListEntries.length;
@@ -131,7 +197,7 @@ export function createCategoryManagerController(deps) {
       if (action && focusId) {
         const escapedFocus = CSS.escape(focusId);
         const escapedAction = CSS.escape(action);
-        (content.querySelector(`[data-managed-category="${escapedFocus}"] [data-action="${escapedAction}"], [data-managed-list="${escapedFocus}"] [data-action="${escapedAction}"]`)
+        (find(content, `[data-managed-category="${escapedFocus}"] [data-action="${escapedAction}"], [data-managed-list="${escapedFocus}"] [data-action="${escapedAction}"]`)
           || managerCloseButton())?.focus();
       } else if (action) managerCloseButton()?.focus();
       return;
@@ -153,21 +219,21 @@ export function createCategoryManagerController(deps) {
           ${iconButton('list.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
       });
       content.innerHTML = (rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
-        : `<p class="dialog-description">${t.emptyCategory}</p>`)
+        : `<p class="dialog-description">${t.noListsToEdit}</p>`)
         + (hasArchived ? `<button type="button" class="archived-categories-link" data-action="category.archived-view" aria-haspopup="dialog">
             ${icon('archive')}<span>${t.archivedCategoriesTitle}</span>${icon('chevron-right')}</button>` : '');
-      const listEl = content.querySelector('.managed-categories');
+      const listEl = find(content, '.managed-categories');
       categoryManagerDrag = listEl && activeLists.length > 1 ? attachListReorderDrag({
         ...dragFeedback, dialog: categoryManager, list: listEl,
         onDrop(id, index) {
-          const activeId = app.querySelector('.list-tab[aria-current]')?.dataset.id;
+          const activeId = find(app, '.list-tab[aria-current]')?.dataset.id;
           getCategoryListOps().moveList(id, index, { render: true });
           if (activeId) showList(activeId);
         },
       }) : null;
       if (categoryManager.open) observeCategoryManagerLayout();
       if (action) {
-        const control = (focusId && content.querySelector(`[data-managed-list="${CSS.escape(focusId)}"] [data-action="${CSS.escape(action)}"]`))
+        const control = (focusId && find(content, `[data-managed-list="${CSS.escape(focusId)}"] [data-action="${CSS.escape(action)}"]`))
           || managerCloseButton();
         control?.focus();
       }
@@ -193,14 +259,14 @@ export function createCategoryManagerController(deps) {
       : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`)
       + (hasArchived ? `<button type="button" class="archived-categories-link" data-action="category.archived-view" aria-haspopup="dialog">
           ${icon('archive')}<span>${t.archivedCategoriesTitle}</span>${icon('chevron-right')}</button>` : '');
-    const list = content.querySelector('.managed-categories');
+    const list = find(content, '.managed-categories');
     categoryManagerDrag = list ? attachCategoryDrag({
       ...dragFeedback, list, dialog: categoryManager, onDrop: getCategoryListOps().moveCategory,
     }) : null;
     if (categoryManager.open) observeCategoryManagerLayout();
     if (action) {
-      const row = focusId ? content.querySelector(`[data-managed-category="${CSS.escape(focusId)}"]`) : null;
-      (row?.querySelector(`[data-action="${CSS.escape(action)}"]`) || managerCloseButton())?.focus();
+      const row = focusId ? find(content, `[data-managed-category="${CSS.escape(focusId)}"]`) : null;
+      ((row && find(row, `[data-action="${CSS.escape(action)}"]`)) || managerCloseButton())?.focus();
     }
   }
 
@@ -223,7 +289,7 @@ export function createCategoryManagerController(deps) {
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
     (managerShowsArchived ? '' : addAction) + button('category.manage-close', t.done, null, 'primary-button'),
     { wide: true, titleId: 'category-manager-title', headerBack: back, headerClose: !back, headerBladeClose: fromSidebar && !back, closeAction: 'category.manage-close' });
-    const backButton = categoryManager.querySelector('[data-action="dialog.back"]');
+    const backButton = find(categoryManager, '[data-action="dialog.back"]');
     if (backButton) {
       backButton.onclick = managerShowsArchived && archivedFromManager
         ? () => switchCategoryManagerView(false) : () => returnToSettingsFromCategoryManager();
@@ -231,6 +297,7 @@ export function createCategoryManagerController(deps) {
     renderCategoryManager();
   }
 
+/** @param {{ slideUp?: boolean, archived?: boolean, trigger?: HTMLElement | null }} [options] */
   function manageCategories({ slideUp = false, archived = false, trigger = null } = {}) {
     const { fromSettings, beside: fromSettingsBeside, outgoing } = getSettingsController().prepareManagerTransition();
     const fromSidebar = !fromSettings && Boolean(sidebarOf(trigger));
@@ -260,10 +327,11 @@ export function createCategoryManagerController(deps) {
     if (fromSettings && outgoing) categoryManagerMotion.start('forward', outgoing);
     else if (fromSidebar || (!fromSettings && fullScreenManager())) playSound('bladeOpen');
     getToasts().render();
-    categoryManager.querySelector('#category-manager-title')?.focus({ preventScroll: true });
+    find(categoryManager, '#category-manager-title')?.focus({ preventScroll: true });
     getTrackOverlayHistory()();
   }
 
+/** @param {boolean} archived */
   function switchCategoryManagerView(archived) {
     if (!categoryManager.open) return;
     categoryManagerDrag?.cancel();
@@ -272,8 +340,8 @@ export function createCategoryManagerController(deps) {
     renderCategoryManagerShell();
     getRefreshStatus()();
     if (categoryManager.open) observeCategoryManagerLayout();
-    const focus = archived ? categoryManager.querySelector('#category-manager-title')
-      : categoryManager.querySelector('[data-action="category.archived-view"]') || categoryManager.querySelector('#category-manager-title');
+    const focus = archived ? find(categoryManager, '#category-manager-title')
+      : find(categoryManager, '[data-action="category.archived-view"]') || find(categoryManager, '#category-manager-title');
     focus?.focus({ preventScroll: true });
   }
 
@@ -333,7 +401,7 @@ export function createCategoryManagerController(deps) {
     observeCategoryManagerLayout();
     if (fullScreenManager()) playSound('bladeOpen');
     getToasts().render();
-    categoryManager.querySelector('#category-manager-title')?.focus({ preventScroll: true });
+    find(categoryManager, '#category-manager-title')?.focus({ preventScroll: true });
     getTrackOverlayHistory()();
     if (haptic) pulse('pickup');
     return true;
@@ -348,16 +416,21 @@ export function createCategoryManagerController(deps) {
     }
   }
 
+/**
+ * @param {HTMLElement | null | undefined} element
+ * @param {{ delay?: number, inert?: boolean, from?: { transform?: string, translate?: string } }} [options]
+ */
   function animateArrival(element, { delay = 0, inert = false, from = { transform: 'translateY(10px) scale(.96)' } } = {}) {
     if (reduce.matches || !element?.isConnected) return;
     if (inert) element.inert = true;
-    const rest = Object.fromEntries(Object.keys(from).map(property => [property, property === 'transform' ? 'none' : getComputedStyle(element)[property]]));
+    const rest = Object.fromEntries(/** @type {(keyof typeof from)[]} */ (Object.keys(from)).map(property => [property, property === 'transform' ? 'none' : getComputedStyle(element)[property]]));
     const arrival = element.animate([{ opacity: 0, ...from }, { opacity: 1, ...rest }],
       { delay, duration: ARRIVAL_MS, easing: ease, fill: 'backwards' });
     const enable = () => { element.inert = false; };
     if (inert) arrival.finished.then(enable, enable);
   }
 
+/** @param {string} id @param {number} [delay] */
   function pulseNewCategory(id, delay = 0) {
     const dialogReturn = getSettingsController().getDialogReturn();
     if (categoryManager.open || (dialog.open && categoryManager.contains(dialogReturn))) {
@@ -378,9 +451,10 @@ export function createCategoryManagerController(deps) {
     else start();
   }
 
+/** @param {string} id */
   function animateCategoryArrival(id) {
     pulseNewCategory(id);
-    animateArrival(app.querySelector('#board'), { from: { translate: '14px 0' } });
+    animateArrival(find(app, '#board'), { from: { translate: '14px 0' } });
   }
 
   function settleCategoryAddButtons() {
@@ -393,33 +467,44 @@ export function createCategoryManagerController(deps) {
 
   // ---- Category name & icon picker dialog and new/rename list dialog ----
 
+/** @param {string} name @param {string} query */
   function matchesCategoryIcon(name, query) {
     if (!query) return true;
     if (name.includes(query)) return true;
-    if (t.categoryIcons[name].toLocaleLowerCase().includes(query)) return true;
-    return (t.categoryIconWords[name] ?? []).some(word => word.includes(query));
+    if (ICON_NAMES[name].toLocaleLowerCase().includes(query)) return true;
+    return (ICON_WORDS[name] ?? []).some(word => word.includes(query));
   }
 
+/** @param {string} selected */
   function categoryIconTriggerHTML(selected) {
-    const label = t.categoryIcons[selected] ?? selected;
+    const label = ICON_NAMES[selected] ?? selected;
     return `<button type="button" class="category-icon-trigger" data-icon="${e(selected)}"
       aria-haspopup="dialog" aria-expanded="false" aria-label="${e(`${t.categoryIcon}: ${label}`)}"
       data-tooltip="${e(t.categoryIcon)}"><span class="category-icon-trigger-glyph">${icon(selected)}</span><span class="category-icon-trigger-caret" aria-hidden="true">${icon('chevron-down')}</span></button>`;
   }
 
+/**
+ * @param {HTMLElement} trigger
+ * @param {{ initial: string, follows: boolean, onChange?: ((name: string) => void) | null, returnFocus?: HTMLElement | null }} options
+ *   With `follows`, the icon follows the name being typed until one is picked.
+ */
   function createCategoryIconPicker(trigger, { initial, follows, onChange = null, returnFocus = null }) {
     let selected = initial;
+    /** @type {HTMLElement | null} */
     let panel = null;
+    /** @type {HTMLElement | null} */
     let backdrop = null;
+    /** @type {AbortController | null} */
     let popoverEvents = null;
 
+/** @param {string} name */
     function updateTrigger(name) {
       selected = name;
       trigger.dataset.icon = name;
       const glyph = trigger.querySelector('.category-icon-trigger-glyph');
       if (glyph) glyph.innerHTML = icon(name);
       else trigger.innerHTML = icon(name);
-      trigger.setAttribute('aria-label', `${t.categoryIcon}: ${t.categoryIcons[name] ?? name}`);
+      trigger.setAttribute('aria-label', `${t.categoryIcon}: ${ICON_NAMES[name] ?? name}`);
       onChange?.(name);
     }
 
@@ -458,8 +543,8 @@ export function createCategoryManagerController(deps) {
       menu.setAttribute('role', 'dialog');
       menu.setAttribute('aria-label', t.categoryIcon);
       const optionMarkup = CATEGORY_ICONS.map(name => `<button type="button" class="category-icon-option" role="radio" data-icon="${name}"
-        aria-checked="${name === selected}" tabindex="${name === selected ? 0 : -1}" aria-label="${e(t.categoryIcons[name])}"
-        data-tooltip="${e(t.categoryIcons[name])}">${icon(name)}</button>`).join('');
+        aria-checked="${name === selected}" tabindex="${name === selected ? 0 : -1}" aria-label="${e(ICON_NAMES[name])}"
+        data-tooltip="${e(ICON_NAMES[name])}">${icon(name)}</button>`).join('');
       menu.innerHTML = `<div class="category-icon-sheet-header">
         <button type="button" class="icon-button category-icon-sheet-back" aria-label="${e(t.back)}">${icon('back')}</button>
         <h3 class="category-icon-sheet-title">${e(t.categoryIconTitle)}</h3>
@@ -473,20 +558,26 @@ export function createCategoryManagerController(deps) {
       <div class="category-icon-grid" role="radiogroup" aria-label="${e(t.categoryIcon)}">${optionMarkup}</div>
       <p class="category-icon-empty" hidden>${e(t.noMatchingIcons)}</p>`;
 
-      const backButton = menu.querySelector('.category-icon-sheet-back');
-      const searchInput = menu.querySelector('.category-icon-search-input');
-      const grid = menu.querySelector('.category-icon-grid');
-      const empty = menu.querySelector('.category-icon-empty');
-      const options = [...grid.children];
+      const backButton = part(menu, '.category-icon-sheet-back');
+      /** @type {HTMLInputElement} */
+      const searchInput = part(menu, '.category-icon-search-input');
+      const grid = part(menu, '.category-icon-grid');
+      const empty = part(menu, '.category-icon-empty');
+      const options = [...findAll(grid, '.category-icon-option')];
+      /** @param {HTMLElement} option */
+      const iconOf = option => /** @type {string} */ (option.dataset.icon);
 
-      backButton?.addEventListener('click', () => close({ restoreFocus: true }));
+      backButton.addEventListener('click', () => close({ restoreFocus: true }));
 
+/** @param {string} raw */
       function filter(raw) {
-        const query = String(raw).trim().toLocaleLowerCase();
+        const query = raw.trim().toLocaleLowerCase();
+        /** @type {HTMLElement | null} */
         let firstVisible = null;
+        /** @type {HTMLElement | null} */
         let selectedVisible = null;
         for (const option of options) {
-          const visible = matchesCategoryIcon(option.dataset.icon, query);
+          const visible = matchesCategoryIcon(iconOf(option), query);
           option.hidden = !visible;
           option.tabIndex = -1;
           if (!visible) continue;
@@ -499,6 +590,7 @@ export function createCategoryManagerController(deps) {
         grid.hidden = !firstVisible;
       }
 
+/** @param {string} name */
       function pick(name) {
         follows = false;
         updateTrigger(name);
@@ -510,7 +602,7 @@ export function createCategoryManagerController(deps) {
         if (event.key === 'Enter') {
           event.preventDefault();
           const first = options.find(option => !option.hidden);
-          if (first) pick(first.dataset.icon);
+          if (first) pick(iconOf(first));
         } else if (event.key === 'ArrowDown') {
           const target = options.find(option => !option.hidden && option.dataset.icon === selected)
             || options.find(option => !option.hidden);
@@ -522,15 +614,16 @@ export function createCategoryManagerController(deps) {
       });
 
       grid.addEventListener('click', event => {
-        const option = event.target.closest('.category-icon-option');
-        if (option) pick(option.dataset.icon);
+        const option = closestTo(event.target, '.category-icon-option');
+        if (option) pick(iconOf(option));
       });
 
       grid.addEventListener('keydown', event => {
         const visible = options.filter(option => !option.hidden);
         if (!visible.length) return;
-        const current = visible.indexOf(doc.activeElement);
+        const current = visible.indexOf(/** @type {HTMLElement} */ (doc.activeElement));
         const columns = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+        /** @type {Record<string, number | undefined>} */
         const steps = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns };
         const rtl = getComputedStyle(grid).direction === 'rtl';
         let step = steps[event.key];
@@ -570,18 +663,19 @@ export function createCategoryManagerController(deps) {
       }, { capture: true, signal });
       if (!mobileSheet) window.addEventListener('resize', () => close(), { signal });
 
-      ({ backdrop } = mountPopoverMenu({
+      const mounted = mountPopoverMenu({
         anchor: trigger,
         menu,
         align: 'left',
         heightCap: 480,
         animate: !mobileSheet && !reduce.matches,
         onClose: () => close({ restoreFocus: true }),
-      }));
+      });
+      backdrop = mounted.backdrop;
       backdrop.classList.add('category-icon-backdrop');
       if (mobileSheet) {
         menu.style.cssText = '';
-        backButton?.focus({ preventScroll: true });
+        backButton.focus({ preventScroll: true });
       } else {
         menu.style.height = `${menu.offsetHeight}px`;
         searchInput.focus({ preventScroll: true });
@@ -593,6 +687,7 @@ export function createCategoryManagerController(deps) {
 
     return {
       value: () => selected,
+      /** @param {string} name */
       suggest(name) {
         if (follows) updateTrigger(suggestCategoryIcon(name));
       },
@@ -600,6 +695,10 @@ export function createCategoryManagerController(deps) {
     };
   }
 
+/**
+ * @param {string | null} [id] The category to edit, or none for a new one.
+ * @param {HTMLElement | null} [returnTo]
+ */
   function categoryNameDialog(id = null, returnTo = null) {
     store.activeInlineEdit?.();
     const settings = getSettingsController();
@@ -610,16 +709,20 @@ export function createCategoryManagerController(deps) {
     const heading = entity ? t.renameCategory : t.newCategory;
     const mobileSheet = compactCategories();
 
+/** @param {string} name @param {string} chosenIcon @param {() => void} close */
     function commitCategory(name, chosenIcon, close) {
       const message = !entity ? p.created(name) : name !== entity.name ? p.renamed(name) : p.iconChanged(name);
-      if (!dispatch({ type: entity ? 'category.rename' : 'category.add', name, icon: chosenIcon, categoryId: id }, { message })) return;
+      const action = entity ? /** @type {const} */ ({ type: 'category.rename', name, icon: chosenIcon, categoryId: entity.id })
+        : /** @type {const} */ ({ type: 'category.add', name, icon: chosenIcon });
+      if (!dispatch(action, { message })) return;
       if (!entity) {
-        animateCategoryArrival(store.state.selectedId);
+        // Adding a category selects it.
+        animateCategoryArrival(/** @type {string} */ (store.state.selectedId));
         playSound('categoryAdd');
         settleCategoryAddButtons();
       }
       close();
-      if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
+      if (categoryManager.open) renderCategoryManager(entity?.id, entity ? 'category.rename' : undefined);
       else focusCategory(entity?.id ?? store.state.selectedId, { quietly: !entity });
     }
 
@@ -645,16 +748,19 @@ export function createCategoryManagerController(deps) {
       if (trigger?.matches?.('#desktop-category-add') || (trigger && categoryManager.contains(trigger))) {
         dialog.dataset.categoryTrigger = 'picker';
       }
-      const form = dialog.querySelector('form');
-      const input = form.querySelector('#category-title');
-      const submit = form.querySelector('[type="submit"]');
+      /** @type {HTMLFormElement} */
+      const form = part(dialog, 'form');
+      /** @type {HTMLInputElement} */
+      const input = part(form, '#category-title');
+      /** @type {HTMLButtonElement} */
+      const submit = part(form, '[type="submit"]');
       if (entity) input.setSelectionRange(input.value.length, input.value.length);
       const syncSubmit = () => {
         const value = input.value.trim();
         const changed = !entity || value !== original || iconPicker.value() !== initialIcon;
         submit.disabled = !value || !changed;
       };
-      const iconPicker = createCategoryIconPicker(form.querySelector('.category-icon-trigger'), {
+      const iconPicker = createCategoryIconPicker(part(form, '.category-icon-trigger'), {
         initial: initialIcon,
         follows: !entity || !hasOwnCategoryIcon(entity),
         onChange: () => syncSubmit(),
@@ -695,15 +801,16 @@ export function createCategoryManagerController(deps) {
     if (trigger?.matches?.('#desktop-category-add') || (trigger && categoryManager.contains(trigger))) {
       dialog.dataset.categoryTrigger = 'picker';
     }
-    const input = dialog.querySelector('#category-title');
-    const iconPicker = createCategoryIconPicker(dialog.querySelector('.category-icon-trigger'), {
+    /** @type {HTMLInputElement} */
+    const input = part(dialog, '#category-title');
+    const iconPicker = createCategoryIconPicker(part(dialog, '.category-icon-trigger'), {
       initial: initialIcon,
       follows: !entity || !hasOwnCategoryIcon(entity),
     });
     input.focus();
     input.select();
     settings.setDialogDirty(() => input.value !== original || iconPicker.value() !== initialIcon);
-    dialog.querySelector('form').onsubmit = event => {
+    part(dialog, 'form').onsubmit = event => {
       event.preventDefault();
       const name = input.value.trim();
       if (!name) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
@@ -717,11 +824,12 @@ export function createCategoryManagerController(deps) {
     };
   }
 
+/** @param {{ categoryId: string, list?: List | null, trigger: HTMLElement }} options The list to rename, or none for a new one. */
   function listNamePage({ categoryId, list = null, trigger }) {
     store.activeInlineEdit?.();
     const settings = getSettingsController();
     const cat = store.state.categories.find(c => c.id === categoryId);
-    const isRename = Boolean(list);
+    const isRename = list !== null;
     const label = isRename ? t.renameList : t.newList;
     const heading = cat
       ? `<span>${label} in</span><span class="new-list-category">${categoryIconHTML(cat)}<span>${e(cat.name)}</span></span>`
@@ -741,9 +849,12 @@ export function createCategoryManagerController(deps) {
         <button class="fullscreen-primary-action" type="submit" disabled>${isRename ? t.saveTask : t.create}</button>
       </footer>
     </form>`, trigger);
-    const form = dialog.querySelector('form');
-    const input = form.querySelector('input');
-    const submit = form.querySelector('[type="submit"]');
+    /** @type {HTMLFormElement} */
+    const form = part(dialog, 'form');
+    /** @type {HTMLInputElement} */
+    const input = part(form, 'input');
+    /** @type {HTMLButtonElement} */
+    const submit = part(form, '[type="submit"]');
     if (isRename) input.setSelectionRange(input.value.length, input.value.length);
     const swipeEvents = new AbortController();
     attachSheetSwipe(dialog, dialog, { signal: swipeEvents.signal, dismiss: () => settings.dismissDialog() });
@@ -768,9 +879,9 @@ export function createCategoryManagerController(deps) {
         if (!dispatch({ type: 'list.rename', categoryId, listId: list.id, name }, { message: p.renamed(name) })) return;
         if (categoryManager.open) {
           renderCategoryManager();
-          settings.setDialogReturn(categoryManager.querySelector(`[data-managed-list="${CSS.escape(list.id)}"] [data-action="list.rename-dialog"]`) || managerCloseButton());
+          settings.setDialogReturn(find(categoryManager, `[data-managed-list="${CSS.escape(list.id)}"] [data-action="list.rename-dialog"]`) || managerCloseButton());
         } else {
-          settings.setDialogReturn(listTab(list.id) || doc.querySelector(listMenuSelector(list.id)));
+          settings.setDialogReturn(listTab(list.id) || find(doc, listMenuSelector(list.id)));
         }
         settings.dismissDialog(true);
         return;
@@ -780,7 +891,7 @@ export function createCategoryManagerController(deps) {
       showList(listId, { animate: true });
       if (categoryManager.open) {
         renderCategoryManager();
-        settings.setDialogReturn(categoryManager.querySelector(`[data-managed-list="${CSS.escape(listId)}"] [data-action="list.rename-dialog"]`) || managerCloseButton());
+        settings.setDialogReturn(find(categoryManager, `[data-managed-list="${CSS.escape(listId)}"] [data-action="list.rename-dialog"]`) || managerCloseButton());
       } else {
         settings.setDialogReturn(listTab(listId));
       }
@@ -790,10 +901,12 @@ export function createCategoryManagerController(deps) {
     });
   }
 
+/** @param {string} categoryId @param {HTMLElement} trigger */
   function newListPage(categoryId, trigger) {
     listNamePage({ categoryId, trigger });
   }
 
+/** @param {string} listId @param {HTMLElement} trigger */
   function renameListPage(listId, trigger) {
     const cat = store.current();
     const list = cat?.lists.find(item => item.id === listId);
@@ -838,6 +951,7 @@ export function createCategoryManagerController(deps) {
     return true;
   }
 
+/** @param {HTMLElement} tabs @param {number | null} [scrollTop] Where the strip was, when that should stay. */
   function revealCategoryTab(tabs, scrollTop) {
     if (tabs.scrollHeight <= tabs.clientHeight) return;
     if (scrollTop != null) { tabs.scrollTop = scrollTop; return; }
@@ -852,7 +966,7 @@ export function createCategoryManagerController(deps) {
   function syncSidebar() {
     const collapsed = sidebarCollapsed();
     syncSidebarResize(doc);
-    const toggle = doc.querySelector('#desktop-sidebar-toggle');
+    const toggle = find(doc, '#desktop-sidebar-toggle');
     if (toggle) {
       const label = collapsed ? t.expandSidebar : t.collapseSidebar;
       toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -860,21 +974,22 @@ export function createCategoryManagerController(deps) {
       if (collapsed) toggle.dataset.tooltip = label;
       else delete toggle.dataset.tooltip;
     }
-    for (const tab of doc.querySelectorAll('.category-tab')) {
-      if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
+    for (const tab of findAll(doc, '.category-tab')) {
+      if (collapsed) tab.dataset.tooltip = part(tab, '.category-name').dataset.label;
       else delete tab.dataset.tooltip;
     }
     for (const [selector, name] of [
       ['#desktop-category-add', t.newCategory], ['#desktop-sidebar-search', t.searchPlaceholder],
       ['#desktop-category-archived', t.archivedCategories], ['#desktop-sidebar-settings', t.settings],
     ]) {
-      const row = doc.querySelector(selector);
+      const row = find(doc, selector);
       if (!row) continue;
       if (collapsed) row.dataset.tooltip = name;
       else delete row.dataset.tooltip;
     }
   }
 
+/** @param {boolean} collapsing */
   function collapseSidebar(collapsing) {
     setSidebarCollapsed(collapsing);
     syncSidebar();
@@ -883,6 +998,12 @@ export function createCategoryManagerController(deps) {
   const toggleSidebar = () => collapseSidebar(!sidebarCollapsed());
   attachSidebarResize({ onCollapse: collapseSidebar });
 
+/**
+ * Runs what a button of the manager, the sidebar or a menu asks for. Returns false for any other action.
+ * @param {string} action
+ * @param {string} id
+ * @param {HTMLElement} target
+ */
   function handleAction(action, id, target) {
     const activeMenu = store.menu;
     switch (action) {

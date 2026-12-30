@@ -6,12 +6,13 @@ import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openLi
 import { accountName, isAccountPublicKey } from '../workspace-crypto.js';
 import {
   ABANDONED, ADOPT_AFTER, ASK_AGAIN, changeList, changeListById, changePinned, deletingIn,
-  EMAIL_WAIT, holderOf, inviteId, listOfOwn, listsOf, MAX_LISTS_PER_CATEGORY, ms, ownDeletions, ownReminders, renamedContent,
+  EMAIL_WAIT, holderOf, inviteId, listOfOwn, listsOf, MAX_LISTS_PER_CATEGORY, ms, oldestDeletedFirst, ownDeletions, ownReminders, renamedContent,
   pinnedOf, pointerOf, same, SharedListError, sharedListError, takenBack,
   trashSharedList, withoutDeleting, withoutReminder,
 } from './helpers.js';
 
 /**
+ * @import { Caught, Answer } from '../loose-types.js'
  * @import { Item, List, PinnedMember, SharedDeletion, SharedListPin, Workspace } from '../model.js'
  * @import { ListOffer, Person, Pointer, Row } from './state.js'
  */
@@ -44,7 +45,7 @@ export function createSharedListsInvites(ctx) {
     return holder;
   };
 
-  /** @param {PromiseLike<any>} request @returns {Promise<any>} */
+  /** @param {PromiseLike<Answer>} request @returns {Promise<Answer['data']>} */
   const ask = async request => {
     let answer;
     try { answer = await request; } catch (error) { throw sharedListError(error); }
@@ -90,7 +91,7 @@ export function createSharedListsInvites(ctx) {
   // with wiped images; any leftover files are reclaimed by clear-orphan-images.
   /** @param {string} sharedId */
   async function removeFromServer(sharedId) {
-    const { error } = await client.rpc('noticas_delete_shared_list', { p_id: sharedId }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
+    const { error } = await client.rpc('noticas_delete_shared_list', { p_id: sharedId }).then(answer => answer, (/** @type {Caught} */ failure) => ({ error: failure }));
     if (error) throw sharedListError(error);
     if (images) await images.empty(sharedId).catch(() => {});
   }
@@ -166,7 +167,7 @@ export function createSharedListsInvites(ctx) {
         // the workspace lets go of the items.
         let copied = false;
         const pictures = async () => {
-          if (images) await images.copy(container.content.tasks, id);
+          if (images) await images.copy((/** @type {import('../model.js').SharedListContent} */ (container.content)).tasks, id);
           copied = true;
         };
         if (invitee) {
@@ -186,7 +187,7 @@ export function createSharedListsInvites(ctx) {
         const pointer = { ...rest, tasks: [], sharedId: id, shared: note.shared, ...(Object.keys(reminders).length ? { reminders } : {}) };
         if (!ctx.edit(workspace => changeListById(workspace, listId, () => pointer))) throw new SharedListError('not-saved');
         // What changed in the list while it was being shared goes into the shared list too.
-        const before = /** @type {Item[]} */ (started ?? container.content.tasks).map(({ at: _, ...item }) => item);
+        const before = /** @type {Item[]} */ (started ?? (/** @type {import('../model.js').SharedListContent} */ (container.content)).tasks).map(({ at: _, ...item }) => item);
         if (!same(tasks.map(withoutReminder), before.map(withoutReminder))) ctx.carry(id, before, tasks);
         return id;
       } catch (error) {
@@ -224,7 +225,7 @@ export function createSharedListsInvites(ctx) {
       [found] = await ask(client.rpc('noticas_invite_to_list', { p_list_id: sharedId, p_email: address, p_role: role })) ?? [];
     } catch (error) {
       // Asked a second time after the grant was stored, or for someone already on the list.
-      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return 'already';
+      if (/** @type {Caught} */ (error).code === 'already' && record.some(member => member.email === address)) return 'already';
       throw error;
     }
     // An invite that was waiting for this address to have an account goes on waiting whatever fails here: the
@@ -294,7 +295,7 @@ export function createSharedListsInvites(ctx) {
         p_list_id: sharedId, p_user_id: member.id, p_epoch: granted.epoch, p_role: role, p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
       }));
     } catch (failure) {
-      const error = /** @type {any} */ (failure);
+      const error = /** @type {Caught} */ (failure);
       if (error.code === 'offline') {
         // The request may have reached the server. The record is undone only on a clear answer that the grant
         // is not there: a person who holds a grant is never left out of the owner's record.
@@ -327,7 +328,7 @@ export function createSharedListsInvites(ctx) {
   /** @param {Promise<unknown>} work */
   const soon = work => /** @type {Promise<void>} */ (new Promise(resolve => {
     const timer = setTimeout(resolve, EMAIL_WAIT);
-    /** @type {any} */ (timer).unref?.();
+    /** @type {{ unref?: () => void }} */ (/** @type {unknown} */ (timer)).unref?.();
     work.finally(() => { clearTimeout(timer); resolve(); });
   }));
 
@@ -770,7 +771,7 @@ export function createSharedListsInvites(ctx) {
     if (offer.unnamed) {
       // No grant yet: the answer waits on the server for the owner's device, and the list comes to the board
       // by itself once the grant is there. Record local consent so a compromised server cannot inject lists.
-      const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
+      const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then(answer => answer, (/** @type {Caught} */ failure) => ({ error: failure }));
       if (error) throw sharedListError(error.code === '22023' ? new SharedListError('closed') : error);
       await store?.put(acceptedListKey(offer.sharedId), { at: now() }, null).catch(() => {});
       // The owner's device has to make the grant, so the owner is told.
@@ -786,7 +787,7 @@ export function createSharedListsInvites(ctx) {
       ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, lists: [...each.lists, pointer] } : each),
     }))) throw new SharedListError('not-saved');
     ctx.track(sync.workspace);
-    const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
+    const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then(answer => answer, (/** @type {Caught} */ failure) => ({ error: failure }));
     if (error?.code) {
       ctx.edit(workspace => changeList(workspace, offer.sharedId, () => null));
       ctx.track(sync.workspace);
@@ -1022,7 +1023,7 @@ export function createSharedListsInvites(ctx) {
         const next = { ...workspace, trash };
         const into = destination();
         const carried = !deletions || !into ? [] : ownDeletions(next, /** @type {Pointer} */ (pointer), content, { categoryId: into.id, listId: own.id });
-        return { ...next, trash: [...trash, ...carried].sort((a, b) => (a.deleted ?? 0) - (b.deleted ?? 0)) };
+        return { ...next, trash: [...trash, ...carried].sort(oldestDeletedFirst) };
       };
       const fits = validateState(stampVersion(settled(true)(sync.workspace)));
       ctx.edit(settled(Boolean(destination()) && fits));

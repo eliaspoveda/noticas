@@ -4,6 +4,7 @@ import { decryptSharedList } from '../shared-list-crypto.js';
 import { categoryOf, changeCategory, codeOf, fitted, isLive, pointersIn, RECORD, roomFor, withoutUnsharing } from './helpers.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { Category, DeletedItem, Item, List, SharedListContent, Workspace } from '../model.js'
  * @import { Pointer, Row } from '../shared-lists/state.js'
  * @import { Gathered, PlannedList, Room, SharedCategory } from './state.js'
@@ -229,9 +230,9 @@ export function createCategoryTeardown(ctx) {
     try {
       row = await ctx.fetchRow(categoryId);
       rows = row ? await ctx.fetchRows(categoryId) : new Map();
-    } catch (/** @type {any} */ error) { throw makeError(error?.code ? 'failed' : 'offline', error); }
+    } catch (/** @type {Caught} */ error) { throw makeError(error?.code ? 'failed' : 'offline', error); }
     if (!row) return;
-    const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
+    const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then(answer => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
     if (error) throw makeError(codeOf(error), error);
     if (images) for (const sharedId of rows.keys()) await images.empty(sharedId).catch(() => {});
   }
@@ -438,7 +439,7 @@ export function createCategoryTeardown(ctx) {
         try {
           for (const [sharedId, content] of gathered.contents) await images.take(listItems(content), sharedId, { all: true });
           for (const each of gathered.deleted) await images.take(listItems(each.content), each.id, { all: true });
-        } catch (/** @type {any} */ error) {
+        } catch (/** @type {Caught} */ error) {
           return error?.name === 'ImageQuotaError' ? noRoom({ reason: 'pictures', over: 0 }) : false;
         }
       }

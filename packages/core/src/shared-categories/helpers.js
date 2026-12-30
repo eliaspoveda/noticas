@@ -2,6 +2,7 @@ import { fitWorkspaceLimits, isSharedCategory, isSharedList, OPEN_ITEM_LIMIT, st
 import { MAX_WORKSPACE_BYTES } from '../workspace-backup.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { Category, CategorySharing, List, SharedCategoryPin, TrashEntry, Workspace } from '../model.js'
  * @import { Pointer } from '../shared-lists/state.js'
  * @import { ListRow, Room, SharedCategory } from './state.js'
@@ -46,7 +47,7 @@ export const inviteId = address => `invite:${address}`;
 /** @param {unknown} value @returns {value is string} */
 export const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
 
-/** @param {any} error @returns {string} */
+/** @param {Caught} error @returns {string} */
 export const codeOf = error => serverCodes[error?.code] ?? (error?.code || error?.status ? 'failed' : 'offline');
 /** @type {Record<string, string>} */
 const serverCodes = {
@@ -231,7 +232,7 @@ export function fitted(workspace, at) {
 }
 
 // Why a category can't come back to its owner, and by how much the workspace would be over.
-/** @param {any} error @param {Workspace} workspace @returns {Room} */
+/** @param {Caught} error @param {Workspace} workspace @returns {Room} */
 export function roomFor(error, workspace) {
   if (error?.code === 'total') {
     const open = workspace.categories.flatMap(category => category.lists).filter(list => !isSharedList(list))

@@ -4,6 +4,7 @@ import { trustedStamp } from './trusted-time.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
 /**
+ * @import { Json } from './loose-types.js'
  * @import { Category, DeletedItem, Item, List, PinnedMember, SharedListPin, TrashEntry, Workspace } from './model.js'
  * @import { ImageRef } from './images.js'
  * @import { Reminder, ReminderRepeat } from './reminders.js'
@@ -12,8 +13,8 @@ import { WorkspaceLimitError } from './workspace-backup.js';
  *
  * @typedef {object} IndexRecord Something in a workspace apart from where it is, its fields gone through by name.
  * @property {string} id
- * @property {any} item The category, list or item itself.
- * @property {Record<string, any>} fields
+ * @property {Json} item The category, list or item itself.
+ * @property {Record<string, Json>} fields
  * @property {string | null} parent
  * @property {'category' | 'list' | 'task'} kind
  * @typedef {{ records: Map<string, IndexRecord>, orders: Map<string | null, string[]> }} WorkspaceIndex
@@ -22,7 +23,7 @@ import { WorkspaceLimitError } from './workspace-backup.js';
  * @typedef {'device' | 'cloud' | { text: string }} Choice
  */
 
-/** @param {any} a @param {any} b @returns {boolean} */
+/** @param {Json} a @param {Json} b @returns {boolean} */
 function same(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -104,11 +105,11 @@ function settle(previous, current, latest) {
   return same(current, latest) || same(latest, previous) || !same(current, previous) ? current : latest;
 }
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
-/** @param {any} obj @param {string} key */
+/** @param {Json} obj @param {string} key */
 const own = (obj, key) => obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
 // Entries with an ID, or the values of a map, combined one by one.
 function settleEach(previous = {}, current = {}, latest = {}) {
-  /** @type {Record<string, any>} */
+  /** @type {Record<string, Json>} */
   const merged = {};
   for (const key of new Set([...Object.keys(current), ...Object.keys(latest)])) {
     if (unsafeKeys.has(key)) continue;
@@ -144,7 +145,7 @@ function mergePins(previous, current, latest) {
   return pins;
 }
 // The person's own reminders for a shared list's tasks, by task.
-/** @param {any} previous @param {any} current @param {any} latest */
+/** @param {Json} previous @param {Json} current @param {Json} latest */
 function mergeOwnReminders(previous, current, latest) {
   const merged = settleEach(previous, current, latest);
   return Object.keys(merged).length ? merged : undefined;
@@ -163,7 +164,7 @@ function indexWorkspace(workspace) {
   const records = new Map();
   /** @type {WorkspaceIndex['orders']} */
   const orders = new Map();
-  /** @param {any[]} items @param {string | null} parent @param {IndexRecord['kind']} kind @param {string} [childKey] */
+  /** @param {Json[]} items @param {string | null} parent @param {IndexRecord['kind']} kind @param {string} [childKey] */
   function visit(items, parent, kind, childKey) {
     orders.set(parent, items.map(item => item.id));
     for (const item of items) {
@@ -403,13 +404,13 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     return 'device';
   }
   /**
-   * @param {(value: any) => string} [display]
+   * @param {(value: Json) => string} [display]
    * @param {string} id
    * @param {string} title
    * @param {string} field
-   * @param {any} previous
-   * @param {any} current
-   * @param {any} latest
+   * @param {Json} previous
+   * @param {Json} current
+   * @param {Json} latest
    */
   function value(id, title, field, previous, current, latest, display = String) {
     if (same(current, latest) || same(latest, previous)) return current;
@@ -681,7 +682,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     mergedOrders.set(parent, [...order]);
     return order.map(id => {
       const { fields, kind } = merged(id);
-      /** @type {any} A category, a list or an item, by its kind. */
+      /** @type {Json} A category, a list or an item, by its kind. */
       const item = { id, ...fields };
       if (kind === 'category') item.lists = children(id);
       if (kind === 'list') {
@@ -734,7 +735,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     return categoryId ? { ...entry, categoryId } : entry;
   });
   const knownTopKeys = new Set(['version', 'categories', 'selectedId', 'trash', 'haptics', 'updatedAt']);
-  /** @type {Record<string, any>} */
+  /** @type {Record<string, Json>} */
   const extraTop = {};
   for (const key of new Set([...Object.keys(device), ...Object.keys(cloud)])) {
     if (knownTopKeys.has(key) || unsafeKeys.has(key)) continue;

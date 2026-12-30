@@ -1,6 +1,7 @@
 /**
  * Explicit mutable state and context types for a `createSharedLists` instance.
  *
+ * @import { Json, Answer } from '../loose-types.js'
  * @import { Item, List, PinnedMember, SharedListContent, SharedListPin, PointerReminder, Workspace } from '../model.js'
  * @import { SharedPin } from '../shared-list-sync.js'
  * @import { Clash } from '../shared-list.js'
@@ -8,9 +9,9 @@
  *
  * @typedef {ReturnType<typeof import('../sync.js').createSync>} Sync
  * @typedef {ReturnType<typeof import('../shared-list-sync.js').createSharedListContainer>} ListContainer
- * @typedef {Record<string, any>} Row A row the server answered with, as its query selected it.
+ * @typedef {Record<string, Json>} Row A row the server answered with, as its query selected it.
  * @typedef {{ round?: SyncRound }} RoundContext
- * @typedef {Record<string, any> & { kind: string }} Notice What the app is to tell the person.
+ * @typedef {Record<string, Json> & { kind: string }} Notice What the app is to tell the person.
  *
  * @typedef {List & { sharedId: string, shared: SharedListPin }} Pointer What stands for a shared list in the workspace.
  * @typedef {object} ArrangedList How the board shows a shared list, or `reason` why it can't.
@@ -27,10 +28,10 @@
  *   ready?: (sharedId: string) => boolean,
  *   take?: (items: Item[], sharedId: string, options?: { all?: boolean }) => Promise<void>,
  * }} SharedImages Where pictures are kept as files.
- * @typedef {(context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>} AccountKeysReader
+ * @typedef {(context?: RoundContext & { key?: CryptoKey }) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>} AccountKeysReader
  *
  * @typedef {{
- *   sync: Sync, client: any, owner: string, store: import('../record-store.js').RecordStore, accountKeys: AccountKeysReader,
+ *   sync: Sync, client: import('../supabase.js').SupabaseClient, owner: string, store: import('../record-store.js').RecordStore, accountKeys: AccountKeysReader,
  *   now: () => number, online?: () => boolean, changed: () => void, notice: (notice: Notice) => void,
  *   images: SharedImages | null, leaves: boolean, finishesSharing: boolean, rotates: boolean,
  * }} SharedListsConfig `client` is the Supabase client, whose rows are not described to it.
@@ -171,7 +172,7 @@
  *
  * @typedef {{
  *   owned: (sharedId: string) => List,
- *   ask: (request: PromiseLike<any>) => Promise<any>,
+ *   ask: (request: PromiseLike<Answer>) => Promise<Answer['data']>,
  *   share: (listId: string, invitee?: { email: string, role?: string }) => Promise<string>,
  *   finishSharing: (listId: string, invitee?: { email: string, role?: string }) => Promise<string | null>,
  *   invite: (sharedId: string, email: string, role?: string, before?: () => Promise<void>) => Promise<'pending' | 'already' | undefined>,

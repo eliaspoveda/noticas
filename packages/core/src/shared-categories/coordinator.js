@@ -14,7 +14,7 @@
  * @property {(list: List) => SharedListContent} contentOf
  * @property {(tasks: Item[]) => Record<string, PointerReminder>} ownReminders
  * @property {(workspace: Workspace, pointer: Pointer, content: SharedListContent) => { list: List, renamed: boolean }} listOfOwn
- * @property {(code: string, cause?: any) => Error} error
+ * @property {(code: string, cause?: unknown) => Error} error
  */
 
 /**

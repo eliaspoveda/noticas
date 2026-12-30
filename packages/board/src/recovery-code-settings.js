@@ -7,7 +7,7 @@ import { compactDialogHTML } from './view.js';
 
 /**
  * @param {{
- *   dialog: HTMLDialogElement, open: (content: string) => void, client: any, owner: string | null, onSaved?: (hasCode: boolean) => void,
+ *   dialog: HTMLDialogElement, open: (content: string) => void, client: import('./supabase.js').SupabaseClient, owner: string | null, onSaved?: (hasCode: boolean) => void,
  *   setDirty?: (dirty: () => import('./settings-controller.js').DialogDirt) => void,
  * }} options
  */

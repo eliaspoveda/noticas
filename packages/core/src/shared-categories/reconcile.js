@@ -8,6 +8,7 @@ import {
 } from './helpers.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { List, Workspace } from '../model.js'
  * @import { SharedCategoryContent, SharedCategoryEntry } from '../shared-category.js'
  * @import { Pointer, RoundContext, Row } from '../shared-lists/state.js'
@@ -118,7 +119,7 @@ export function createCategoryReconcile(ctx) {
       return;
     }
     const { data } = await client.from('noticas_category_notices').select('reason').eq('category_id', categoryId)
-      .then((/** @type {any} */ answer) => answer, () => ({ data: null }));
+      .then(answer => answer, () => ({ data: null }));
     const reason = data?.[0]?.reason ?? (category.sharedCategory.owner === owner ? 'category_deleted' : 'removed');
     /** @type {[string, string | null][]} */
     const rescued = [];
@@ -244,7 +245,7 @@ export function createCategoryReconcile(ctx) {
       try {
         if (!await ctx.refresh(categoryId, context, { useHead: true })) await lost(categoryId);
         else afterRefresh(categoryId);
-      } catch (/** @type {any} */ error) {
+      } catch (/** @type {Caught} */ error) {
         const entry = entries.get(categoryId);
         if (entry && (error?.code || error?.name === 'OperationError' || error?.message?.includes('issued'))) entry.status = 'unavailable';
       }

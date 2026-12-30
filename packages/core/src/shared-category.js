@@ -21,9 +21,11 @@ const MAX_KEYS = 3;
 const MAX_NAME = 400;
 const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 const keyPattern = /^[\w-]{43}$/;
-/** @param {unknown} value @returns {value is Record<string, any>} */
+/** @import { Untrusted } from './model.js' */
+
+/** @param {unknown} value @returns {value is Record<string, Untrusted>} */
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-/** @param {any} value */
+/** @param {Untrusted} value */
 const time = value => Number.isFinite(value) && value >= 0 ? (value === 0 ? 0 : value) : 0;
 const nameSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 

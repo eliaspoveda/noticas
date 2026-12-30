@@ -18,9 +18,21 @@
 // to `applied` for the app to tell them about.
 
 /**
- * @typedef {{ content: any, revision: string | null, generation: number, pending: string | null, sent: string | null,
- *   base?: { revision: string | null, content: any }, gone?: boolean }} ContainerRecord
- * @typedef {{ mode: 'waiting' | 'synced' | 'error' | 'gone', error?: any }} ContainerStatus
+ * @import { Caught } from './loose-types.js'
+ * @import { Untrusted } from './model.js'
+ */
+
+// `Content` is what a container holds, which only its caller looks into; `Head` what its remote says of the cloud's
+// row without the contents; `Context` what the caller passes through a round of checks to its remote; and `Notes` what
+// its merge returns, the contents and what it has to say of them.
+/**
+ * @template Content
+ * @typedef {{ content: Content, revision: string | null, generation: number, pending: string | null, sent: string | null,
+ *   base?: { revision: string | null, content: Content }, gone?: boolean }} ContainerRecord
+ */
+
+/**
+ * @typedef {{ mode: 'waiting' | 'synced' | 'error' | 'gone', error?: Caught }} ContainerStatus
  * @param {unknown} a
  * @param {unknown} b
  */
@@ -28,23 +40,27 @@
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
+ * @template Content
+ * @template {{ revision: string }} Head
+ * @template Context
+ * @template {{ content: Content | null }} Notes
  * @param {{
  *   id: string,
  *   store: import('./record-store.js').RecordStore,
  *   remote: {
- *     head: (context: any) => Promise<{ revision: string } & Record<string, any> | null>,
- *     open: (head: any, context: any) => Promise<{ content: any, generation: number } | null>,
- *     save: (change: { expected: string | null, revision: string, generation: number, content: any }, head: any, context: any) => Promise<boolean>,
+ *     head: (context: Context | undefined) => Promise<Head | null>,
+ *     open: (head: Head, context: Context | undefined) => Promise<{ content: Content, generation: number } | null>,
+ *     save: (change: { expected: string | null, revision: string, generation: number, content: Content }, head: Head, context: Context | undefined) => Promise<boolean>,
  *   },
- *   merge: (base: any, device: any, cloud: any) => { content: any } & Record<string, any>,
+ *   merge: (base: Content | null, device: Content, cloud: Content) => Notes,
  *   online?: () => boolean,
  *   wake?: (delay?: number) => void,
  *   changed?: () => void,
- *   applied?: (change: { content: any, previous: any, notes?: any, lost?: any }) => void,
- *   uploaded?: (change: { revision: string, previous: string | null, content: any }) => void,
+ *   applied?: (change: { content: Content | null, previous: Content | null, notes?: Omit<Notes, 'content'>, lost?: Content }) => void,
+ *   uploaded?: (change: { revision: string, previous: string | null, content: Content }) => void,
  *   canUpload?: () => boolean,
- *   permanent?: (error: any) => boolean,
- *   upgrade?: (record: any) => any,
+ *   permanent?: (error: Caught) => boolean,
+ *   upgrade?: (record: Untrusted) => Untrusted,
  * }} options
  * `upgrade` brings a record read from the store, perhaps saved by an older version, up to date.
  * `changed` runs when the status changes. `applied` runs when the contents change other than through `save`: the
@@ -58,12 +74,12 @@ export function createContainer({
   uploaded = () => {}, canUpload = () => true, permanent = error => Boolean(error?.code || error?.status),
   upgrade = record => record,
 }) {
-  /** The record, or null before this device holds one. @type {ContainerRecord | null} */
+  /** The record, or null before this device holds one. @type {ContainerRecord<Content> | null} */
   let record = null;
   /** The store's stamp for the record this tab last read or wrote. @type {string | null} */
   let stamp = null;
   // The contents this tab and the store last agreed on, and whether this tab has saved over them since.
-  /** @type {any} */
+  /** @type {Content | null} */
   let settled = null;
   let dirty = false;
   /** @type {Promise<void> | null} */
@@ -72,7 +88,7 @@ export function createContainer({
   let checking = null;
   /** @type {Promise<void> | null} */
   let queuedCheck = null;
-  /** @type {any} */
+  /** @type {Context | undefined} */
   let queuedContext = undefined;
   let writeSeq = 0;
   let stopped = false;
@@ -82,26 +98,26 @@ export function createContainer({
   let writes = Promise.resolve();
   let storeFailed = false;
 
-  /** @param {ContainerStatus['mode']} mode @param {any} [error] */
+  /** @param {ContainerStatus['mode']} mode @param {Caught} [error] */
   function setStatus(mode, error) {
     if (status.mode === mode && status.error === error) return;
     status = error === undefined ? { mode } : { mode, error };
     try { changed(); } catch { /* The container carries on. */ }
   }
   const restStatus = () => setStatus(record?.gone ? 'gone' : record?.pending || !record?.revision ? 'waiting' : 'synced');
-  /** @param {{ content: any, previous: any, notes?: Record<string, any>, lost?: any }} change */
+  /** @param {{ content: Content | null, previous: Content | null, notes?: Omit<Notes, 'content'>, lost?: Content }} change */
   function tell(change) {
     try { applied(change); } catch { /* The record is kept either way. */ }
   }
 
-  /** @param {ContainerRecord} next */
+  /** @param {ContainerRecord<Content>} next */
   function set(next) {
     record = next;
     writeSeq += 1;
     persist();
   }
   // Once there is a record it is only ever replaced, never cleared.
-  const held = () => /** @type {ContainerRecord} */ (record);
+  const held = () => /** @type {ContainerRecord<Content>} */ (record);
 
   function persist() {
     const seq = writeSeq;
@@ -200,7 +216,7 @@ export function createContainer({
     writes = writes.then(() => takeUp()).catch(() => {});
   });
 
-  /** @param {string} revision @param {any} content @param {number} generation */
+  /** @param {string} revision @param {Content} content @param {number} generation */
   function acknowledge(revision, content, generation) {
     const mine = held();
     const pending = mine.pending === revision ? null : mine.pending;
@@ -212,7 +228,7 @@ export function createContainer({
   }
 
   // The cloud holds a version this device has not seen.
-  /** @param {string} revision @param {{ content: any, generation: number }} row */
+  /** @param {string} revision @param {{ content: Content, generation: number }} row */
   function receive(revision, { content, generation }) {
     const previous = record?.content ?? null;
     if (!record || !record.revision) {
@@ -237,7 +253,7 @@ export function createContainer({
     if (!same(content, previous)) tell({ content, previous });
   }
 
-  /** @param {string} revision @param {any} cloud @param {number} generation @param {any} base */
+  /** @param {string} revision @param {Content} cloud @param {number} generation @param {Content | null} base */
   function combine(revision, cloud, generation, base) {
     const { content: device, generation: seen } = held();
     const result = merge(base, device, cloud);
@@ -253,7 +269,7 @@ export function createContainer({
     if (!same(content, device) || !merged) tell({ content, previous: device, notes, ...(merged ? {} : { lost: device }) });
   }
 
-  /** @param {any} head @param {any} context */
+  /** @param {Head} head @param {Context | undefined} context */
   async function upload(head, context) {
     const mine = held();
     const { content, revision } = mine;
@@ -277,7 +293,7 @@ export function createContainer({
     setStatus('gone');
   }
 
-  /** One round against the cloud. @param {any} [context] passed on to `remote` */
+  /** One round against the cloud. @param {Context} [context] passed on to `remote` */
   async function runCheck(context) {
     await load();
     await writes;
@@ -312,14 +328,14 @@ export function createContainer({
       }
     } catch (failure) {
       if (stopped) return;
-      const error = /** @type {any} */ (failure);
+      const error = /** @type {Caught} */ (failure);
       // Without a connection, or with a server that can't answer, the container waits and is checked again.
       if (!online() || error?.status >= 500 || !permanent(error)) setStatus('waiting');
       else setStatus('error', error);
     }
   }
 
-  /** Serialized round against the cloud; concurrent callers coalesce into one follow-up round. @param {any} [context] passed on to `remote` */
+  /** Serialized round against the cloud; concurrent callers coalesce into one follow-up round. @param {Context} [context] passed on to `remote` */
   function check(context) {
     if (!checking) {
       checking = runCheck(context).finally(() => { checking = null; });
@@ -357,14 +373,15 @@ export function createContainer({
     get status() { return status; },
     /**
      * Saves changed contents on this device and uploads them at the next check.
-     * @param {any} content
-     * @param {any} [started] before this device has read the cloud's row: the version these contents were changed
+     * @param {Content} content
+     * @param {Content} [started] before this device has read the cloud's row: the version these contents were changed
      *   from, which the cloud's is merged against when it arrives
      */
     save(content, started) {
       if (stopped) return false;
+      /** @type {Omit<ContainerRecord<Content>, 'content'> & { content: Content | null }} */
       const from = record ?? { content: null, revision: null, generation: 0, pending: null, sent: null };
-      const base = from.revision && !from.pending ? { revision: from.revision, content: from.content }
+      const base = from.revision && !from.pending ? { revision: from.revision, content: /** @type {Content} */ (from.content) }
         : from.base ?? (started && !from.revision ? { revision: null, content: started } : undefined);
       dirty = true;
       set({ ...from, content, pending: crypto.randomUUID(), base });
@@ -374,7 +391,7 @@ export function createContainer({
     },
     /**
      * Starts the record from a row this device has just created or read: its contents are the cloud's.
-     * @param {{ content: any, revision: string, generation: number }} row
+     * @param {{ content: Content, revision: string, generation: number }} row
      */
     seed({ content, revision, generation }) {
       set({ content, revision, generation, pending: null, sent: null });

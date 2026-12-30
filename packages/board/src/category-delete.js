@@ -158,7 +158,7 @@ export function accountSharedCategories(board, accountId) {
  * `offBoard`, those the board doesn't hold at all. A list the board notes as being shared, or holds in Recently
  * deleted with its delete for everyone still to be finished, is neither. Sorted IDs, or null when the server
  * can't be asked.
- * @param {{ shared: Pick<import('./board-store.js').SharedLists, 'ownedLists'>, stake: { owned: { list: SharedList }[] }, board: any }} options
+ * @param {{ shared: Pick<import('./board-store.js').SharedLists, 'ownedLists'>, stake: { owned: { list: SharedList }[] }, board: Pick<import('./core.js').Workspace, 'categories'> & { trash?: import('./core.js').TrashEntry[] } }} options
  * @returns {Promise<{ handed: string[], offBoard: string[] } | null>}
  */
 export async function ownedUnseen({ shared, stake, board }) {

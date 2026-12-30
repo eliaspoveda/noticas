@@ -781,7 +781,8 @@ export function createSharedListsProjection(ctx) {
       // devices of the people who can edit to save: this one's save would be refused.
       if (roleOf(sharedId) === 'viewer') return;
       rememberTexts(sharedId, entry.shown, stamped);
-      const latest = entry.container.content;
+      // Its container has contents, as the board shows them.
+      const latest = /** @type {SharedListContent} */ (entry.container.content);
       if (latest === entry.shown) {
         entry.container.save(stamped);
         entry.shown = stamped;

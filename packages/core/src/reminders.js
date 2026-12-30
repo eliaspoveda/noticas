@@ -67,7 +67,7 @@ function reminderText({ title, details }) {
 
 /**
  * Upcoming reminders for open tasks and for notes, soonest first, leaving out archived categories' and archived lists'.
- * @param {{ categories: { archivedAt?: number, lists: { archivedAt?: number, tasks: any[] }[] }[] }} state
+ * @param {{ categories: { archivedAt?: number, lists: { archivedAt?: number, tasks: import('./model.js').Item[] }[] }[] }} state
  * @returns {{ id: string, title: string, details: string, date: string, time: string, at: number }[]}
  */
 export function pendingReminders(state) {
@@ -176,7 +176,7 @@ export function seriesReminder(reminder) {
 /** @param {unknown} value */
 export function isReminder(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const reminder = /** @type {Record<string, any>} */ (value);
+  const reminder = /** @type {Record<string, import('./model.js').Untrusted>} */ (value);
   if (!isReminderDate(reminder.date) || (reminder.time !== undefined && !isReminderTime(reminder.time))) return false;
   if (reminder.next !== undefined && (typeof reminder.next !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(reminder.next))) return false;
   if (reminder.repeat === undefined) return reminder.occurrence === undefined;

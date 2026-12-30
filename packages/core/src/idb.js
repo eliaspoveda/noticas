@@ -3,6 +3,13 @@
 // transaction callbacks so promises never hang, and resets caches if `globalThis.indexedDB` changes.
 
 /**
+ * @import { Untrusted } from './model.js'
+ *
+ * @typedef {any} Target What a transaction is run on: its object store, or the transaction itself when it names
+ *   several stores. The caller knows which it asked for; `IDBObjectStore | IDBTransaction` would have each check.
+ */
+
+/**
  * @param {{
  *   database: string,
  *   storeName: string,
@@ -17,7 +24,7 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
   let cachedFactory = null;
   /** @type {IDBDatabase | null} */
   let cachedDb = null;
-  /** @type {Array<{ resolve: (db: IDBDatabase) => void, reject: (err: any) => void }>} */
+  /** @type {Array<{ resolve: (db: IDBDatabase) => void, reject: (err: unknown) => void }>} */
   let waiters = [];
   let opening = false;
 
@@ -35,9 +42,9 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
    * @param {IDBDatabase} db
    * @param {string | string[]} stores
    * @param {IDBTransactionMode} mode
-   * @param {(target: any) => any} run
-   * @param {(value: any) => void} resolve
-   * @param {(err: any) => void} reject
+   * @param {(target: Target) => { readonly result: Untrusted } | void} run
+   * @param {(value: Untrusted) => void} resolve
+   * @param {(err: unknown) => void} reject
    */
   function runOn(db, stores, mode, run, resolve, reject) {
     let tx;
@@ -64,8 +71,8 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
    * @param {IDBFactory} factory
    * @param {string | string[]} stores
    * @param {IDBTransactionMode} mode
-   * @param {(target: any) => any} run
-   * @returns {Promise<any>}
+   * @param {(target: Target) => { readonly result: Untrusted } | void} run
+   * @returns {Promise<Untrusted>}
    */
   function openAndRun(factory, stores, mode, run) {
     return new Promise((resolve, reject) => {
@@ -133,8 +140,8 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
   /**
    * @param {string | string[]} stores
    * @param {IDBTransactionMode} mode
-   * @param {(target: any) => any} run
-   * @returns {Promise<any>}
+   * @param {(target: Target) => { readonly result: Untrusted } | void} run
+   * @returns {Promise<Untrusted>}
    */
   function transactionOn(stores, mode, run) {
     const factory = indexedDB;
@@ -151,7 +158,7 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
   /**
    * @param {IDBTransactionMode} mode
    * @param {(store: IDBObjectStore) => any} run
-   * @returns {Promise<any>}
+   * @returns {Promise<Untrusted>}
    */
   function transaction(mode, run) {
     return transactionOn(storeName, mode, run);

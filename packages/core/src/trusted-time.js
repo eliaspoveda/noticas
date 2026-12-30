@@ -42,7 +42,7 @@ export function trustSavedSession(saved) {
   try { trustSessionToken(JSON.parse(saved ?? 'null').access_token); } catch { /* Nothing saved. */ }
 }
 
-/** Keeps learning from the tokens a Supabase client is given, the one it starts with included. @param {any} client */
+/** Keeps learning from the tokens a Supabase client is given, the one it starts with included. @param {import('./supabase.js').SupabaseClient} client */
 export function followSessionTime(client) {
   try { client?.auth?.onAuthStateChange?.((/** @type {string} */ _event, /** @type {{ access_token?: string } | null} */ session) => trustSessionToken(session?.access_token)); }
   catch { /* The device's clock is used. */ }

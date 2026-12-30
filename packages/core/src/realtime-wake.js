@@ -2,9 +2,11 @@
 // saves a workspace, shared category, or shared list. All E2E encryption and merge logic stay in
 // sync.js; Realtime is strictly a wake-up signal.
 
+/** @import { Row } from './shared-lists/state.js' */
+
 /**
  * @param {{
- *   client: any,
+ *   client: import('./supabase.js').SupabaseClient,
  *   owner: string,
  *   wake: (delay?: number) => void,
  *   syncedRevision: () => string | null,
@@ -24,10 +26,11 @@ export function createRealtimeWake({
   onConnectedChange = () => {},
   debounceMs = 150,
 }) {
-  /** @type {any} */
+  /** @type {import('./supabase.js').RealtimeChannel | null} */
   let channel = null;
   let connected = false;
   let stopped = false;
+  /** @type {Promise<unknown>} */
   let closing = Promise.resolve();
   let connectSeq = 0;
 
@@ -38,7 +41,7 @@ export function createRealtimeWake({
     try { onConnectedChange(connected); } catch { /* Best-effort callback. */ }
   }
 
-  /** @param {string} table @param {any} payload */
+  /** @param {string} table @param {{ eventType?: string, new?: Row }} payload */
   function handleChange(table, payload) {
     if (stopped || isHidden()) return;
     const rev = payload?.new?.revision;
@@ -65,19 +68,19 @@ export function createRealtimeWake({
         table: 'noticas_workspaces',
         filter: `user_id=eq.${owner}`,
         select: ['user_id', 'revision'],
-      }, (/** @type {any} */ payload) => handleChange('noticas_workspaces', payload))
+      }, payload => handleChange('noticas_workspaces', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_categories',
         select: ['id', 'revision', 'rotation_due'],
-      }, (/** @type {any} */ payload) => handleChange('noticas_shared_categories', payload))
+      }, payload => handleChange('noticas_shared_categories', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_lists',
         select: ['id', 'revision', 'rotation_due', 'deleted_at'],
-      }, (/** @type {any} */ payload) => handleChange('noticas_shared_lists', payload));
+      }, payload => handleChange('noticas_shared_lists', payload));
     channel = next;
     next.subscribe((/** @type {string} */ status) => {
       if (channel !== next || stopped) return;

@@ -12,6 +12,8 @@ import {
   isAccountPublicKey, MAX_WORKSPACE_GENERATION, maybeGunzip, maybeGzip,
 } from './workspace-crypto.js';
 
+/** @import { Untrusted } from './model.js' */
+
 /**
  * @typedef {{ listId: string, epoch: number, ownerId: string, recipientId: string, recipientPublicKey: string, role: string }} GrantSubject
  * @typedef {{ listId: string, epoch: number, fromOwner: string, toOwner: string, toPublicKey: string }} HandoverSubject
@@ -65,9 +67,9 @@ const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 // give the same string.
 /** @param {unknown} value */
 const isId = value => typeof value === 'string' && idPattern.test(value);
-/** @param {any} value */
+/** @param {Untrusted} value */
 const isEpoch = value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_LIST_EPOCH;
-/** @param {any} value */
+/** @param {Untrusted} value */
 const isGeneration = value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_WORKSPACE_GENERATION;
 
 /** @type {KeyUsage[]} */
@@ -359,7 +361,7 @@ export async function makeListHandover({
  *   toOwner: string, toPublicKey: string, toSigningPublicKey: string,
  *   privateKey: CryptoKey, signingKey: CryptoKey, now?: number,
  * }} request
- * @returns {Promise<{ handover: any, toSignature: string | null, challenge: string | null }>}
+ * @returns {Promise<{ handover: Awaited<ReturnType<typeof openListHandover>>, toSignature: string | null, challenge: string | null }>}
  */
 export async function acceptListHandover({
   payload, signature, wrappedChallenge, listId, fromOwner, fromSigningKey,

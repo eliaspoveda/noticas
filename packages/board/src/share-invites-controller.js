@@ -29,7 +29,7 @@ const SHARE_ANSWER_TIME = 6000;
  *   openAccountDetails: (action: string, content: string, direction?: import('./dialogs.js').PanelDirection | 'none') => void,
  *   openBackupsPanel: (action: string, content: string) => void,
  *   openDialog: (content: string | Node, returnTo?: any) => void,
- *   openSettingsSurface: (content: string | Node, direction?: import('./dialogs.js').PanelDirection | 'none', options?: any) => void,
+ *   openSettingsSurface: (content: string | Node, direction?: import('./dialogs.js').PanelDirection | 'none', options?: { onBack?: (() => void) | null, focus?: string | null }) => void,
  *   refreshNotificationPrompt: () => void,
  *   refreshWhatsNewNotice: () => void,
  *   renderApp: (focus?: string | null, options?: any) => void,

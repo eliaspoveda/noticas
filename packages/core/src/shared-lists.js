@@ -24,7 +24,7 @@ export { SharedListError, listAsWorkspace, listFromCopy, ownWorkspace, restoredW
 
 /**
  * @param {{
- *   sync: import('./shared-lists/state.js').Sync, client: any, owner: string, store: import('./record-store.js').RecordStore,
+ *   sync: import('./shared-lists/state.js').Sync, client: import('./supabase.js').SupabaseClient, owner: string, store: import('./record-store.js').RecordStore,
  *   accountKeys: import('./shared-lists/state.js').AccountKeysReader,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: import('./shared-lists/state.js').Notice) => void,
  *   leaves?: boolean, finishesSharing?: boolean, rotates?: boolean,

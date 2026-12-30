@@ -34,7 +34,7 @@ const KEEP_SCHEMA_KEYS = [
 
 /**
  * A note as Keep writes it. Nothing about it has been checked but that it is an object.
- * @typedef {Record<string, any>} SourceNote
+ * @typedef {Record<string, import('./model.js').Untrusted>} SourceNote
  * @typedef {{ dir: string, filePath: string, mimetype: string }} Attachment
  * @typedef {import('./model.js').Item & { completedAt: number, attachments?: Attachment[] }} ImportedItem
  *   With when it was completed, or 0, and the pictures it had.

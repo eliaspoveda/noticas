@@ -6,6 +6,7 @@ import {
 import { categoryOf, changePins, codeOf, RECORD, RETRY, same } from './helpers.js';
 
 /**
+ * @import { Answer } from '../loose-types.js'
  * @import { PinnedMember, SharedCategoryPin } from '../model.js'
  * @import { SharedCategoryContent, SharedCategoryEntry } from '../shared-category.js'
  * @import { RoundContext, Row } from '../shared-lists/state.js'
@@ -36,7 +37,7 @@ export function createCategorySync(ctx) {
   /** @param {string} categoryId @param {(members: PinnedMember[]) => PinnedMember[]} change */
   const keepMembers = (categoryId, change) => edit(workspace => changePins(workspace, categoryId, ({ members = [], ...pins }) => ({ ...pins, members: change(members) })));
 
-  /** @param {PromiseLike<any>} request @returns {Promise<any>} */
+  /** @param {PromiseLike<Answer>} request @returns {Promise<Answer['data']>} */
   const ask = async request => {
     let answer;
     try { answer = await request; } catch (error) { throw makeError('offline', error); }

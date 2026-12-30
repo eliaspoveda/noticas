@@ -177,7 +177,7 @@ const sync = account.client ? createSync({
 
 const recordStore = sync && account.id ? createRecordStore(account.id) : null;
 /** @type {SharedLists | null} */
-const shared = sync && account.id && recordStore ? createSharedLists({
+const shared = sync && account.id && account.client && recordStore ? createSharedLists({
   sync, client: account.client, owner: account.id, store: recordStore, accountKeys,
   changed: () => shareInvites?.sharedListsChanged(),
   notice: notice => shareInvites?.sharedListNotice(notice),
@@ -217,7 +217,7 @@ document.addEventListener('close', event => {
 const images = createImageLibrary({
   owner: account.id || 'local',
   files: account.client && account.id ? createImageFiles({ client: account.client, owner: account.id }) : null,
-  listFiles: account.client ? sharedId => createImageFiles({ client: account.client, owner: /** @type {string} */ (account.id), folder: sharedId }) : null,
+  listFiles: account.client ? sharedId => createImageFiles({ client: /** @type {import('./account.js').SupabaseClient} */ (account.client), owner: /** @type {string} */ (account.id), folder: sharedId }) : null,
   workspace: () => store.state, storage,
   kept: () => recoveryImages(shareInvites.recoveryCopies.recoveries()),
   full: ofSharedList => dispatcher.showActionError(ofSharedList ? t.imagesFullShared : t.imagesFull),
@@ -989,7 +989,7 @@ if (sync && shared && account.id) {
     }, interval);
   };
   const realtime = createRealtimeWake({
-    client: account.client, owner: account.id, wake: delay => sync.wake(delay),
+    client: /** @type {import('./account.js').SupabaseClient} */ (account.client), owner: account.id, wake: delay => sync.wake(delay),
     syncedRevision: () => sync.syncedRevision,
     syncedSharedRevision: (table, id) => (table === 'noticas_shared_lists' ? shared.list(id)?.syncedRevision ?? null
       : table === 'noticas_shared_categories' ? shared.categoryRevision(id) : null),

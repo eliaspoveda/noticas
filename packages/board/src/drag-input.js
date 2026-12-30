@@ -2,17 +2,42 @@ import { pauseMouseHover } from './mouse-hover.js';
 import { fadeOutListDragScrollbar } from './list-scroll.js';
 import { ease } from './motion.js';
 
+/**
+ * @typedef {object} Gesture What a drag controller keeps for the item being held, as far as its input goes.
+ * @property {boolean} [active] Whether the item has lifted; until then it is only held.
+ * @property {boolean} [keyboard]
+ * @property {boolean} [touch] A finger that lifts the item by holding it.
+ * @property {string} [pointerType]
+ * @property {number} [pointerId]
+ * @property {number} startX
+ * @property {number} startY
+ * @property {number} x
+ * @property {number} y
+ * @property {number} [raf]
+ *
+ * @typedef {{ left: number, top: number }} Point
+ * @typedef {() => boolean} ReducedMotion
+ */
+
 // Own the temporary listeners and timers for a gesture. The controllers own
 // placement, preview, and the decision to commit a drop.
 // `vertical`: the items only move up and down, so a finger that sets off sideways, as an edge swipe for Back does,
 // never lifts one.
+/**
+ * @param {HTMLElement} board
+ * @param {{ begin: () => void, move: () => void, up: (event: PointerEvent) => void, finish: (cancelled?: boolean) => void,
+ *   arrowKeys: string[], moveKeyboard: (key: string, event: KeyboardEvent) => void, touch?: boolean, vertical?: boolean }} controller
+ */
 export function attachDragInput(board, { begin, move, up, finish, arrowKeys, moveKeyboard, touch = false, vertical = false }) {
-  let gesture;
+  /** @type {Gesture | null} */
+  let gesture = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let hold;
   let suppressClick = false;
 
+  /** @param {PointerEvent} event */
   function pointerMove(event) {
-    if (event.pointerId !== gesture.pointerId) return;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
     gesture.x = event.clientX;
     gesture.y = event.clientY;
     if (!gesture.active && Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) > 6) {
@@ -26,21 +51,24 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
     move();
   }
 
+  /** @param {PointerEvent} event */
   function pointerUp(event) {
-    if (event.pointerId === gesture.pointerId) up(event);
+    if (event.pointerId === gesture?.pointerId) up(event);
   }
 
+  /** @param {PointerEvent} event */
   function pointerCancel(event) {
-    if (event.pointerId === gesture.pointerId) finish(true);
+    if (event.pointerId === gesture?.pointerId) finish(true);
   }
 
   function blur() {
     finish(true);
   }
 
+  /** @param {KeyboardEvent} event */
   function keydown(event) {
     const { key } = event;
-    if (key !== 'Escape' && (!gesture.keyboard || ![' ', 'Enter', 'Tab', ...arrowKeys].includes(key))) return;
+    if (key !== 'Escape' && (!gesture?.keyboard || ![' ', 'Enter', 'Tab', ...arrowKeys].includes(key))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (key === 'Escape' || key === 'Tab') finish(true);
@@ -66,6 +94,7 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
   }, true);
 
   return {
+    /** @param {Gesture} next */
     track(next) {
       gesture = next;
       if (!gesture.keyboard) {
@@ -79,13 +108,13 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
     },
     release() {
       clearTimeout(hold);
-      cancelAnimationFrame(gesture.raf);
+      if (gesture?.raf) cancelAnimationFrame(gesture.raf);
       document.removeEventListener('pointermove', pointerMove);
       document.removeEventListener('pointerup', pointerUp);
       document.removeEventListener('pointercancel', pointerCancel);
       document.removeEventListener('keydown', keydown, true);
       window.removeEventListener('blur', blur);
-      if (gesture.active && !gesture.keyboard) {
+      if (gesture?.active && !gesture.keyboard) {
         suppressClick = true;
         setTimeout(() => { suppressClick = false; }, 0);
       }
@@ -97,17 +126,21 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
 // While a ghost with a marker exists, <body> carries `has-<marker>` (for example
 // `has-task-drag-ghost`). Styles use those classes instead of `body:has(> .task-drag-ghost)`,
 // which makes Chrome restyle and lay out the whole page whenever any element is inserted.
+/** @type {Map<string, Set<Element>>} */
 const ghostsByMarker = new Map();
+/** @type {WeakMap<Element, string>} */
 const markerOf = new WeakMap();
 
+/** @param {string} marker */
 function updateGhostMarker(marker) {
-  const ghosts = ghostsByMarker.get(marker);
+  const ghosts = ghostsByMarker.get(marker) ?? new Set();
   // A ghost removed without removeDragGhost is dropped here, so the class cannot get stuck.
   for (const ghost of ghosts) if (!ghost.isConnected) ghosts.delete(ghost);
   document.body.classList.toggle(`has-${marker}`, ghosts.size > 0);
   pauseMouseHover([...ghostsByMarker.values()].some(set => [...set].some(ghost => ghost.isConnected)));
 }
 
+/** @param {Element} ghost */
 export function removeDragGhost(ghost) {
   ghost.remove();
   const marker = markerOf.get(ghost);
@@ -117,13 +150,14 @@ export function removeDragGhost(ghost) {
 // A list's box reaches past its cards, into the header's top padding, a scrollbar's gutter and the room below them.
 // The dragged copy is painted and stroked only where its header row and visible cards are, so it is told their bounds,
 // and so is a list whose header the mouse is over, which has the same line around it.
+/** @param {HTMLElement} list @param {HTMLElement} [ghost] */
 export function frameListGhost(list, ghost = list) {
   const box = list.getBoundingClientRect();
   const headEl = list.querySelector('.list-head');
   const head = headEl?.getBoundingClientRect();
   const body = list.querySelector('.list-body')?.getBoundingClientRect();
   const content = list.querySelector('.list-content')?.getBoundingClientRect();
-  if (!head || !body || !content) return;
+  if (!headEl || !head || !body || !content) return;
   const headTop = head.top + (parseFloat(getComputedStyle(headEl)?.paddingTop) || 0);
   ghost.style.setProperty('--ghost-card-top', `${Math.max(0, headTop - box.top)}px`);
   ghost.style.setProperty('--ghost-card-end', `${Math.max(0, box.right - head.right)}px`);
@@ -143,6 +177,14 @@ export function cloneWithoutIds(node) {
   return clone;
 }
 
+/**
+ * @param {HTMLElement} element
+ * @param {HTMLElement} host
+ * @param {{ width: number, height: number }} rect
+ * @param {string} extraClass
+ * @param {boolean} [lockHeight]
+ * @param {string} [marker]
+ */
 export function createDragGhost(element, host, rect, extraClass, lockHeight = false, marker = extraClass) {
   const ghost = cloneWithoutIds(element);
   // A copy keeps what a field was given in its markup, not what was typed in it since.
@@ -163,7 +205,7 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
   if (marker) {
     markerOf.set(ghost, marker);
     if (!ghostsByMarker.has(marker)) ghostsByMarker.set(marker, new Set());
-    ghostsByMarker.get(marker).add(ghost);
+    ghostsByMarker.get(marker)?.add(ghost);
     updateGhostMarker(marker);
   }
   return ghost;
@@ -174,10 +216,15 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
 // --list-preview-progress (set to the returned progress) eases between the lifted and the compact size.
 // Whether a strip of category tabs runs down the page, as in the desktop sidebar, rather than across it. Its layout
 // says so, not its shape: a sidebar with only a category or two is wider than it is tall.
+/** @param {Element} element */
 export function stripRunsDown(element) {
   return getComputedStyle(element).flexDirection.startsWith('column');
 }
 
+/**
+ * @param {{ x: number, y: number, offsetX: number, offsetY: number, width: number, strip: DOMRect, beside: boolean,
+ *   target?: Element | null }} options
+ */
 export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, beside, target }) {
   const overStrip = Boolean(target) || (x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom);
   const progress = 'var(--list-preview-progress)';
@@ -190,7 +237,7 @@ export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip,
   const liftedLeft = `(${left}px + ${offsetX}px * (1 - ${lift}))`;
   // Tabs in a row above the board hold the card below them; tabs in a sidebar hold it beside them, so the tab
   // being aimed at stays in sight.
-  const edge = target?.firstElementChild.getBoundingClientRect();
+  const edge = target?.firstElementChild?.getBoundingClientRect();
   const minLeft = beside ? (edge ? edge.right : strip.right) + 4 : -1e5;
   const previewLeft = `max(${minLeft}px, ${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;
   const minTop = beside ? -1e5 : edge ? edge.bottom + 4 : strip.bottom;
@@ -199,11 +246,16 @@ export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip,
   return { progress: overStrip ? '1' : '0', transform: `translate3d(${previewLeft}, ${previewTop}, 0) scale(${scale})` };
 }
 
+/** @param {number} left @param {number} top @param {number} offsetX @param {number} offsetY */
 export function liftedDragTransform(left, top, offsetX, offsetY) {
   const scale = 'var(--drag-lift-scale)';
   return `translate3d(${left}px, ${top}px, 0) translate(calc(${offsetX}px * (1 - ${scale})), calc(${offsetY}px * (1 - ${scale}))) scale(${scale})`;
 }
 
+/**
+ * @param {HTMLElement} ghost @param {Point} rect @param {ReducedMotion} reducedMotion @param {() => void} settle
+ * @param {string} [easing] @param {number} [hold]
+ */
 export function settleDragGhost(ghost, rect, reducedMotion, settle, easing = ease, hold = 0) {
   if (reducedMotion()) return settle();
   const transform = getComputedStyle(ghost).transform;

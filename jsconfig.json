@@ -48,6 +48,7 @@
     "packages/board/src/dom.js",
     "packages/board/src/download.js",
     "packages/board/src/draft-discard.js",
+    "packages/board/src/drag.js",
     "packages/board/src/drag-input.js",
     "packages/board/src/focus.js",
     "packages/board/src/haptics-and-fab.js",

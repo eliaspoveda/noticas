@@ -1,6 +1,14 @@
 import { createDragGhost, removeDragGhost } from './drag-input.js';
 import { ease, prefersReducedMotion } from './motion.js';
 
+/**
+ * @typedef {import('./drag-input.js').Point} Point
+ * @typedef {import('./drag-input.js').ReducedMotion} ReducedMotion
+ * @typedef {(Element | null | undefined)[]} Surfaces
+ * @typedef {{ ghost: HTMLElement, step: number, id?: string }} CarriedFollower An item that floats behind the dragged one.
+ * @typedef {CarriedFollower & { item: HTMLElement | null }} Follower
+ */
+
 // What a dragged task and a dragged list share when they travel between categories: which tab is under the
 // pointer, holding over it to open it, and the stack of selected items that travels with the dragged one.
 
@@ -11,22 +19,26 @@ const STACK_STEP = 12;
 const STACK_EASING = ease;
 
 // The category tab, or on phones the category icon, under the pointer, other than the open one.
+/** @param {number} x @param {number} y @param {Surfaces} surfaces @returns {HTMLElement | null} */
 export function categoryTargetAt(x, y, surfaces) {
-  const tab = document.elementFromPoint(x, y)
-    ?.closest('.category-tab[aria-selected="false"],.category-bar-tab:not([aria-current="true"])');
+  const tab = /** @type {HTMLElement | null | undefined} */ (document.elementFromPoint(x, y)
+    ?.closest('.category-tab[aria-selected="false"],.category-bar-tab:not([aria-current="true"])'));
   return tab && surfaces.some(surface => surface?.contains(tab)) ? tab : null;
 }
 
 // The open category's own tab or icon under the pointer.
+/** @param {number} x @param {number} y @param {Surfaces} surfaces @returns {HTMLElement | null} */
 export function openCategoryTabAt(x, y, surfaces) {
-  const tab = document.elementFromPoint(x, y)
-    ?.closest('.category-tab[aria-selected="true"],.category-bar-tab[aria-current="true"]');
+  const tab = /** @type {HTMLElement | null | undefined} */ (document.elementFromPoint(x, y)
+    ?.closest('.category-tab[aria-selected="true"],.category-bar-tab[aria-current="true"]'));
   return tab && surfaces.some(surface => surface?.contains(tab)) ? tab : null;
 }
 
-export const categoryIdOf = tab => tab.dataset.category ?? tab.dataset.id;
+/** @param {HTMLElement} tab */
+export const categoryIdOf = tab => tab.dataset.category ?? tab.dataset.id ?? '';
 
 // Once holding over a tab has opened its category, the tab blinks the drop highlight to say so.
+/** @param {string} id */
 export function blinkCategory(id) {
   // Without motion, an opened category just opens.
   if (prefersReducedMotion()) return;
@@ -43,9 +55,11 @@ export function blinkCategory(id) {
 }
 
 // Lights the tab under a dragged item and, once it has been held there long enough, calls open(tab).
+/** @param {(tab: HTMLElement) => void} open */
 export function createCategoryHover(open) {
   /** @type {HTMLElement | null} */
   let tab = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   function clear() {
     clearTimeout(timer);
@@ -54,13 +68,14 @@ export function createCategoryHover(open) {
   }
   return {
     get tab() { return tab; },
+    /** @param {HTMLElement | null} next @param {boolean} [canOpen] */
     set(next, canOpen = true) {
       if (next === tab) return;
       clear();
       tab = next;
-      if (!tab) return;
-      tab.classList.add('list-drop-target');
-      if (canOpen) timer = setTimeout(() => open(tab), CATEGORY_HOVER_DELAY);
+      if (!next) return;
+      next.classList.add('list-drop-target');
+      if (canOpen) timer = setTimeout(() => open(next), CATEGORY_HOVER_DELAY);
     },
     clear,
   };
@@ -68,6 +83,11 @@ export function createCategoryHover(open) {
 
 // The selected items leave their slots and fly from where they were to a stack behind the dragged one.
 // copy(item) returns the element to float, and starts are the items' rectangles before they left.
+/**
+ * @param {HTMLElement[]} items
+ * @param {DOMRect[]} starts
+ * @param {{ copy: (item: HTMLElement, rect: DOMRect) => HTMLElement, reducedMotion: ReducedMotion }} options
+ */
 export function liftStack(items, starts, { copy, reducedMotion }) {
   const stack = items.map((item, index) => {
     const ghost = copy(item, starts[index]);
@@ -90,6 +110,7 @@ export function liftStack(items, starts, { copy, reducedMotion }) {
   };
 }
 
+/** @param {HTMLElement} item @param {DOMRect} rect @param {string} ghostClass @param {string} marker */
 export function copyForStack(item, rect, ghostClass, marker) {
   const ghost = createDragGhost(item, document.body, rect, ghostClass, true, marker);
   for (const name of ['list-batch-lifted', 'list-selected', 'task-selected']) ghost.classList.remove(name);
@@ -98,6 +119,7 @@ export function copyForStack(item, rect, ghostClass, marker) {
 }
 
 // Keeps the stack behind the dragged item as it moves or shrinks over the category tabs.
+/** @param {CarriedFollower[] | undefined} stack @param {HTMLElement} leader */
 export function followStack(stack = [], leader) {
   if (!stack.length) return;
   const { transform } = leader.style;
@@ -109,6 +131,7 @@ export function followStack(stack = [], leader) {
 }
 
 // The stack lands with the dragged item and fades as the items appear in their new places.
+/** @param {CarriedFollower[] | undefined} stack @param {Point} landing @param {ReducedMotion} reducedMotion */
 export function landStack(stack = [], { left, top }, reducedMotion) {
   if (reducedMotion()) return removeStack(stack);
   for (const { ghost, step } of stack) {
@@ -121,6 +144,11 @@ export function landStack(stack = [], { left, top }, reducedMotion) {
 }
 
 // Each item in the stack follows the dragged one into a tab, a moment after the last.
+/**
+ * @param {CarriedFollower[] | undefined} stack
+ * @param {(ghost: HTMLElement) => { transform: string, opacity?: number }} targetFor
+ * @param {ReducedMotion} reducedMotion
+ */
 export function flyStackInto(stack = [], targetFor, reducedMotion) {
   return stack.map(({ ghost }, index) => {
     const remove = () => removeDragGhost(ghost);
@@ -135,6 +163,7 @@ export function flyStackInto(stack = [], targetFor, reducedMotion) {
 
 // A cancelled drag sends each item home: homeOf(entry) names the element now back in its slot, which stays
 // invisible until its floating copy arrives.
+/** @template {CarriedFollower} T @param {T[] | undefined} stack @param {(entry: T) => HTMLElement | null} homeOf @param {ReducedMotion} reducedMotion */
 export function returnStack(stack = [], homeOf, reducedMotion) {
   for (const entry of stack) {
     const home = homeOf(entry);
@@ -151,6 +180,7 @@ export function returnStack(stack = [], homeOf, reducedMotion) {
   }
 }
 
+/** @param {{ ghost: HTMLElement }[] | undefined} stack @param {ReducedMotion} reducedMotion */
 export function fadeStack(stack = [], reducedMotion) {
   for (const { ghost } of stack) {
     const remove = () => removeDragGhost(ghost);
@@ -159,6 +189,7 @@ export function fadeStack(stack = [], reducedMotion) {
   }
 }
 
+/** @param {CarriedFollower[] | undefined} [stack] */
 export function removeStack(stack = []) {
   for (const { ghost } of stack) removeDragGhost(ghost);
 }

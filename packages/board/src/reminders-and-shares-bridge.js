@@ -16,25 +16,36 @@ const SHARE_KIND = 'noticas.share-kind';
 const REMINDER_ADDED_DURATION = 420;
 
 /**
+ * @typedef {import('./core.js').Reminder} Reminder
+ * @typedef {import('./toasts.js').Toast} Toast
+ * @typedef {'note' | 'task'} ItemKind
+ * @typedef {{ listId: string, kind?: string, listName?: string }} AddedShare The task or note a share became.
+ * @typedef {(added: AddedShare | null) => void} FinishShare
+ * @typedef {(text: string, finishShare: FinishShare, options?: { listId?: string, images?: File[] }) => void} ReceiveShare
+ * @typedef {ReturnType<typeof sharedTask> & { listId?: string | null, images: File[], kind: ItemKind }} SharePrefill
+ * @typedef {ReturnType<typeof createRemindersAndSharesBridge>} RemindersAndSharesBridge
+ */
+
+/**
  * @param {{
  *   doc?: Document,
  *   win?: Window & typeof globalThis,
  *   app: HTMLElement,
  *   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
- *   android: any,
- *   account: any,
- *   toasts: any,
- *   undoHistory: any,
- *   store: any,
- *   reminderPush: any,
+ *   android: import('./platform.js').AndroidPlatform | null,
+ *   account: { id: string },
+ *   toasts: Pick<import('./toasts.js').Toasts, 'show' | 'dismiss'>,
+ *   undoHistory: Pick<ReturnType<typeof import('./undo-history.js').createUndoHistory>, 'withoutRecording' | 'reconcileToastUndo'>,
+ *   store: import('./board-store.js').BoardStore,
+ *   reminderPush: Pick<ReturnType<typeof import('./reminder-push.js').createReminderPush>, 'available' | 'receiving' | 'receiveReminders'> | null,
  *   blockingDialogs: () => Array<HTMLDialogElement | null>,
  *   announce: (text: string) => void,
- *   playSound: (name: string, delay?: number) => any,
- *   dispatch: (action: any, options?: any) => boolean,
+ *   playSound: (name: string, delay?: number) => void,
+ *   dispatch: import('./board-dispatch.js').Dispatch,
  *   selectCategory: (id: string, onSelected?: () => void) => void,
  *   goToTask: (categoryId: string, id: string) => void,
- *   openTaskScreen: (card: any, options?: any) => boolean,
- *   getCategoryBar: () => any,
+ *   openTaskScreen: (card: null, options: { prefill: SharePrefill, onClosed: FinishShare }) => boolean | void,
+ *   getCategoryBar: () => { hiddenIds: Set<string> } | null | undefined,
  *   refreshNotificationPrompt: () => void,
  *   scheduleCatchUp: (delay?: number) => void,
  * }} deps
@@ -68,8 +79,8 @@ export function createRemindersAndSharesBridge(deps) {
     const { state } = store;
     return new Set(
       (state?.categories ?? [])
-        .filter((/** @type {any} */ cat) => !cat.archivedAt && cat.lists.some((/** @type {any} */ list) => !list.archivedAt && list.tasks.some((/** @type {any} */ task) => isOverdue(task, now))))
-        .map((/** @type {any} */ cat) => cat.id),
+        .filter(cat => !cat.archivedAt && cat.lists.some(list => !list.archivedAt && list.tasks.some(task => isOverdue(task, now))))
+        .map(cat => cat.id),
     );
   }
 
@@ -109,10 +120,10 @@ export function createRemindersAndSharesBridge(deps) {
       markOverdue(tab, tab.querySelector('.category-tab-content'), overdue.has(/** @type {HTMLElement} */ (tab).dataset.category ?? ''), t.hasOverdueReminders);
     }
     const now = new Date();
-    const lists = new Map((store.current()?.lists ?? []).map((/** @type {any} */ list) => [list.id, list]));
+    const lists = new Map((store.current()?.lists ?? []).map(list => [list.id, list]));
     for (const tab of app.querySelectorAll('.list-tab[data-id]')) {
-      const list = /** @type {any} */ (lists.get(/** @type {HTMLElement} */ (tab).dataset.id ?? ''));
-      markOverdue(tab, tab, Boolean(list && !list.archivedAt && list.tasks.some((/** @type {any} */ task) => isOverdue(task, now))), t.hasOverdueReminders);
+      const list = lists.get(/** @type {HTMLElement} */ (tab).dataset.id ?? '');
+      markOverdue(tab, tab, Boolean(list && !list.archivedAt && list.tasks.some(task => isOverdue(task, now))), t.hasOverdueReminders);
     }
     const { menu } = store;
     if (menu?.element.matches('.category-picker-menu')) markOverdueMenuRows(menu.element, overdue);
@@ -120,7 +131,7 @@ export function createRemindersAndSharesBridge(deps) {
       markOverdue(tab, tab.querySelector('.category-bar-tab-content'), overdue.has(/** @type {HTMLElement} */ (tab).dataset.id ?? ''), t.hasOverdueReminders);
     }
     const barMore = app.querySelector('#category-bar-more');
-    const barHidden = getCategoryBar()?.hiddenIds ?? new Set();
+    const barHidden = getCategoryBar()?.hiddenIds ?? [];
     if (barMore) markOverdue(barMore, barMore, [...barHidden].some(id => overdue.has(id)), t.categoriesHaveOverdueReminders);
   }
 
@@ -161,15 +172,16 @@ export function createRemindersAndSharesBridge(deps) {
     updateShareTargets(store.state);
   }
 
-  /** @param {any} workspace */
+  /** @param {import('./core.js').Workspace} workspace */
   function updateShareTargets(workspace) {
     if (!android) return;
-    const lists = workspace.categories.flatMap((/** @type {any} */ category) =>
-      category.lists.map((/** @type {any} */ list) => ({ id: list.id, name: list.name, category: category.name })));
-    const byId = new Map(lists.map((/** @type {{ id: string, name: string, category: string }} */ list) => [list.id, list]));
-    const firstLists = workspace.categories.map((/** @type {any} */ category) => category.lists[0]?.id).filter(Boolean);
-    const ids = [...new Set([...recentShareLists().filter(id => byId.has(id)), ...firstLists, ...lists.map((/** @type {any} */ list) => list.id)])].slice(0, 4);
-    const duplicate = (/** @type {string} */ name) => lists.filter((/** @type {any} */ list) => list.name === name).length > 1;
+    const lists = workspace.categories.flatMap(category =>
+      category.lists.map(list => ({ id: list.id, name: list.name, category: category.name })));
+    const byId = new Map(lists.map(list => [list.id, list]));
+    const firstLists = workspace.categories.map(category => category.lists[0]?.id).filter(Boolean);
+    const ids = [...new Set([...recentShareLists().filter(id => byId.has(id)), ...firstLists, ...lists.map(list => list.id)])].slice(0, 4);
+    /** @param {string} name */
+    const duplicate = name => lists.filter(list => list.name === name).length > 1;
     android.setShareTargets(ids.map(id => {
       const entry = /** @type {{ name: string, category: string }} */ (byId.get(id));
       return { id, label: duplicate(entry.name) ? `${entry.category} › ${entry.name}` : entry.name, longLabel: `${entry.name} · ${entry.category}` };
@@ -252,7 +264,7 @@ export function createRemindersAndSharesBridge(deps) {
     return 'Reminders arrive while Noticas is open.';
   }
 
-  /** @param {any} reminder */
+  /** @param {Reminder | null | undefined} reminder */
   function reminderSaved(reminder) {
     if (!reminder) return;
     if (android) {
@@ -275,8 +287,9 @@ export function createRemindersAndSharesBridge(deps) {
 
   /**
    * @param {string} taskId
-   * @param {any} reminder
-   * @param {Record<string, any>} [options]
+   * @param {Reminder | null} reminder
+   * @param {import('./board-dispatch.js').DispatchOptions & { host?: Toast['host'] }} [options]
+   * @returns {import('./board-dispatch.js').DispatchOptions}
    */
   function reminderOptions(taskId, reminder, options = {}) {
     const previous = store.locateTask(taskId)?.task.reminder;
@@ -338,15 +351,16 @@ export function createRemindersAndSharesBridge(deps) {
     const now = Date.now();
     const next = nextReminder(reminder, new Date(now));
     const removed = next ? null : captureReminderRemoval(card);
-    const options = next ? { message: p.nextReminder(formatReminder(next)) } : reminderOptions(taskId, null, { focus: '.toast-undo' });
+    const nextMessage = next ? p.nextReminder(formatReminder(next)) : '';
+    const options = next ? { message: nextMessage } : reminderOptions(taskId, null, { focus: '.toast-undo' });
     if (!dispatch({ type: 'task.reminder-done', listId, taskId, now }, options)) return;
     if (next) {
       markAddedReminder(taskId);
-      toasts.show({ message: options.message, timed: true });
+      toasts.show({ message: nextMessage, timed: true });
     } else animateReminderRemoval(taskId, removed);
   }
 
-  /** @param {any} banner */
+  /** @param {Toast} banner */
   function restoreReminder(banner) {
     const restore = banner?.reminderRestore;
     if (!restore) return;
@@ -415,7 +429,7 @@ export function createRemindersAndSharesBridge(deps) {
   }
 
   // Deduplicated overlay-close deferral for incoming shares (#task-screen and #search-screen included).
-  /** @type {{ text: string, finishShare: (added: any) => void, options: { listId?: string, images?: File[] } } | null} */
+  /** @type {{ text: string, finishShare: FinishShare, options: { listId?: string, images?: File[] } } | null} */
   let deferredShare = null;
   /** @type {HTMLDialogElement | null} */
   let shareWaitSurface = null;
@@ -440,7 +454,7 @@ export function createRemindersAndSharesBridge(deps) {
 
   /**
    * @param {string} text
-   * @param {(added: any) => void} finishShare
+   * @param {FinishShare} finishShare
    * @param {{ listId?: string, images?: File[] }} [options]
    */
   function showSharedTask(text, finishShare, { listId: pickedListId, images: files = [] } = {}) {
@@ -463,13 +477,13 @@ export function createRemindersAndSharesBridge(deps) {
     store.activeInlineEdit?.();
     const { state } = store;
     const listId = shareListId(state.categories, recentShareLists(), pickedListId);
-    const destination = state.categories.find((/** @type {any} */ category) => category.lists.some((/** @type {any} */ list) => list.id === listId))
-      ?? (store.current()?.lists.length ? store.current() : state.categories.find((/** @type {any} */ category) => category.lists.length));
+    const destination = state.categories.find(category => category.lists.some(list => list.id === listId))
+      ?? (store.current()?.lists.length ? store.current() : state.categories.find(category => category.lists.length));
     if (destination && destination.id !== state.selectedId) selectCategory(destination.id);
     const prefill = { ...sharedTask(text), listId, images: files, kind: lastKind(SHARE_KIND) };
     if (!openTaskScreen(null, {
       prefill,
-      onClosed(/** @type {any} */ added) {
+      onClosed(added) {
         if (added) {
           rememberShareList(added.listId);
           rememberKind(SHARE_KIND, added.kind === 'note' ? 'note' : 'task');
@@ -488,14 +502,14 @@ export function createRemindersAndSharesBridge(deps) {
     showNotifiedTask(id);
   }
 
-  /** @param {any[]} actions */
+  /** @param {any[]} actions What was pressed, as the service worker stored it: every field is checked before it is used. */
   function applyReminderActions(actions) {
     const handled = [];
     for (const action of actions) {
       if (typeof action?.key !== 'string') continue;
       const found = typeof action.task === 'string' ? store.locateTask(action.task) : null;
       const reminder = found && !found.task.done ? found.task.reminder : null;
-      if (!reminder || reminder.date !== action.date || (reminder.time ?? '') !== (action.time ?? '')) {
+      if (!found || !reminder || reminder.date !== action.date || (reminder.time ?? '') !== (action.time ?? '')) {
         handled.push(action.key);
         continue;
       }

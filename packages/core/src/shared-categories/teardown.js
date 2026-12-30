@@ -1,7 +1,13 @@
-import { isSharedList, uid } from '../model.js';
+import { uid } from '../model.js';
 import { readSharedList } from '../shared-list.js';
 import { decryptSharedList } from '../shared-list-crypto.js';
-import { categoryOf, changeCategory, codeOf, fitted, RECORD, roomFor, withoutUnsharing } from './helpers.js';
+import { categoryOf, changeCategory, codeOf, fitted, isLive, pointersIn, RECORD, roomFor, withoutUnsharing } from './helpers.js';
+
+/**
+ * @import { Category, DeletedItem, Item, List, SharedListContent, Workspace } from '../model.js'
+ * @import { Pointer, Row } from '../shared-lists/state.js'
+ * @import { Gathered, PlannedList, Room, SharedCategory } from './state.js'
+ */
 
 /**
  * Leaving a shared category, deleting for everyone, taking back, and server cleanup of unshared categories.
@@ -20,6 +26,7 @@ export function createCategoryTeardown(ctx) {
    * or a new order, and a list of the person's own on its way in. While that can't be sent for want of a
    * connection, they stay in the category. When it can't be sent otherwise, as when the server refuses it, they
    * are told, and can then leave without it (`dropUnsent`).
+   * @param {string} categoryId
    */
   async function leave(categoryId, { dropUnsent = false } = {}) {
     const pin = ctx.pinsOf(categoryId);
@@ -28,13 +35,14 @@ export function createCategoryTeardown(ctx) {
     const lists = () => categoryOf(sync.workspace, categoryId)?.lists ?? [];
     const unsent = () => committing.has(categoryId)
       || state.adding.size > 0
-      || lists().some(list => !isSharedList(list) || listEntry(list.sharedId)?.container.hasPendingChanges);
+      || lists().some(list => !list.sharedId || listEntry(list.sharedId)?.container.hasPendingChanges);
     for (let round = 0; round < 3 && unsent(); round++) {
       if (state.adding.size) await Promise.allSettled([...state.adding.values()]);
       await committing.get(categoryId)?.catch(() => {});
       for (const list of lists()) {
-        if (!isSharedList(list)) await ctx.addList(categoryId, list.id).catch(() => {});
-        else if (listEntry(list.sharedId)?.container.hasPendingChanges) await listEntry(list.sharedId).container.check({ round: {} }).catch(() => {});
+        const container = list.sharedId ? listEntry(list.sharedId)?.container : null;
+        if (!list.sharedId) await ctx.addList(categoryId, list.id).catch(() => {});
+        else if (container?.hasPendingChanges) await container.check({ round: {} }).catch(() => {});
       }
     }
     if (unsent() && env.online && !env.online()) throw makeError('category-unsent');
@@ -45,6 +53,7 @@ export function createCategoryTeardown(ctx) {
       // A list of the person's own that never got into the category is theirs still: it goes to a category of
       // their own, or to Recently deleted when none has room, and they are told where.
       const name = categoryOf(sync.workspace, categoryId)?.name ?? '';
+      /** @type {[string, string | null][]} */
       const kept = [];
       edit(workspace => ctx.rescueOffBoard(workspace, categoryId, kept));
       for (const [list, to] of kept) say({ kind: 'category-list-aside', categoryId, name, list, to, left: true });
@@ -59,6 +68,7 @@ export function createCategoryTeardown(ctx) {
   // What a shared category holds, read before it becomes its owner's own: each list on the board as this device
   // has it after one look at the server, and each deleted list the server still keeps. A list that can't be read
   // is left out of both.
+  /** @param {string} categoryId @returns {Promise<Gathered & { live: string[] }>} */
   async function gather(categoryId) {
     if (!categoryOf(sync.workspace, categoryId)) throw makeError('missing');
     if (state.adding.size) await Promise.allSettled([...state.adding.values()]);
@@ -68,11 +78,12 @@ export function createCategoryTeardown(ctx) {
     await ctx.refresh(categoryId, context, { show: false }).catch(() => {});
     ctx.reconcile(categoryId);
     const entry = entries.get(categoryId);
-    const boardPointers = (categoryOf(sync.workspace, categoryId)?.lists ?? []).filter(isSharedList);
-    const live = entry?.content && entry.rows
+    const boardPointers = pointersIn(categoryOf(sync.workspace, categoryId)?.lists ?? []);
+    const rows = entry?.rows;
+    const live = entry?.content && rows
       ? [...new Set([
-          ...entry.content.lists.filter(each => entry.rows.get(each.id) && !entry.rows.get(each.id).deleted_at).map(each => each.id),
-          ...boardPointers.filter(list => !entry.rows.get(list.sharedId)?.deleted_at).map(list => list.sharedId),
+          ...entry.content.lists.filter(each => isLive(rows.get(each.id))).map(each => each.id),
+          ...boardPointers.filter(list => !rows.get(list.sharedId)?.deleted_at).map(list => list.sharedId),
         ])]
       : boardPointers.map(list => list.sharedId);
     const contents = new Map();
@@ -84,7 +95,7 @@ export function createCategoryTeardown(ctx) {
     }
     const deleted = [];
     for (const each of entry?.content?.deleted ?? []) {
-      const row = entry.rows?.get(each.id);
+      const row = entry?.rows?.get(each.id);
       if (!row?.deleted_at) continue;
       try {
         const { data } = await client.from('noticas_shared_lists').select('revision,epoch,ciphertext').eq('id', each.id).maybeSingle();
@@ -103,13 +114,21 @@ export function createCategoryTeardown(ctx) {
    * into the category. With `trashed` the category itself goes into Recently deleted. `keep`, when given, names
    * the lists that come along. The category carries the note that its shared category is still to be deleted.
    * `entities` gives what each list became, by its shared ID, and the category under 'category'.
+   * @param {Workspace} workspace
+   * @param {string} categoryId
+   * @param {Gathered} gathered
+   * @param {number} at
+   * @returns {{ workspace: Workspace, entities: Map<string, List | Category> }}
    */
   function madeOwn(workspace, categoryId, { contents, deleted, live = null }, at, { trashed = false, keep = /** @type {Set<string> | null} */ (null) } = {}) {
-    const category = categoryOf(workspace, categoryId);
+    // Only called for a category that is on the board.
+    const category = /** @type {SharedCategory} */ (categoryOf(workspace, categoryId));
+    /** @type {Map<string, List | Category>} */
     const entities = new Map();
+    /** @type {{ list: List, content: SharedListContent, renamed: boolean }[]} */
     const listContents = [];
     const categorySharedIds = new Set([
-      ...category.lists.filter(isSharedList).map(list => list.sharedId),
+      ...pointersIn(category.lists).map(list => list.sharedId),
       ...(live ?? []),
       ...deleted.map(each => each.id),
     ]);
@@ -117,13 +136,12 @@ export function createCategoryTeardown(ctx) {
     let next = workspace;
     const pin = category.sharedCategory;
     const seen = new Set();
-    for (const pointer of category.lists) {
-      if (!isSharedList(pointer)) continue;
+    for (const pointer of pointersIn(category.lists)) {
       seen.add(pointer.sharedId);
       const content = contents.get(pointer.sharedId);
       const converted = content && (!keep || keep.has(pointer.sharedId)) ? listOfOwn(next, pointer, content) : null;
       const own = converted?.list ?? null;
-      if (converted) {
+      if (converted && content) {
         entities.set(pointer.sharedId, converted.list);
         listContents.push({ list: converted.list, content, renamed: converted.renamed });
       }
@@ -139,7 +157,8 @@ export function createCategoryTeardown(ctx) {
       listContents.push({ list: own, content, renamed });
       next = changeCategory(next, categoryId, each => ({ ...each, lists: [...each.lists, own] }));
     }
-    const { sharedCategoryId: _, sharedCategory: _pin, ...rest } = categoryOf(next, categoryId);
+    const { sharedCategoryId: _, sharedCategory: _pin, ...rest } = /** @type {SharedCategory} */ (categoryOf(next, categoryId));
+    /** @type {Category} */
     const own = { ...rest, sharing: { id: categoryId, hold: true, at } };
     entities.set('category', own);
     const index = next.categories.findIndex(each => each.sharedCategoryId === categoryId);
@@ -160,7 +179,7 @@ export function createCategoryTeardown(ctx) {
       const later = next.trash.findIndex(other => (other.deleted ?? 0) > each.deleted);
       next = { ...next, trash: next.trash.toSpliced(later < 0 ? next.trash.length : later, 0, { kind: 'list', entity: list, index: own.lists.length, categoryId: category.id, deleted: each.deleted }) };
     }
-    const cleanTrash = next.trash.filter(entry => !categorySharedIds.has(entry.shared));
+    const cleanTrash = next.trash.filter(entry => entry.shared === undefined || !categorySharedIds.has(entry.shared));
     const takenIds = new Set();
     for (const cat of next.categories) {
       takenIds.add(cat.id);
@@ -172,11 +191,13 @@ export function createCategoryTeardown(ctx) {
     for (const entry of cleanTrash) {
       for (const each of entry.kind === 'category' ? [entry.entity, ...(entry.entity.lists ?? [])] : [entry.entity]) {
         takenIds.add(each.id);
-        for (const item of each.tasks ?? []) takenIds.add(item.id);
+        for (const item of 'tasks' in each ? each.tasks : []) takenIds.add(item.id);
       }
       for (const child of entry.children ?? []) takenIds.add(child.id);
     }
+    /** @param {Item} item @returns {Item} */
     const ownItem = ({ at: _at, ...item }) => item;
+    /** @type {DeletedItem[]} */
     const carriedTrash = [];
     for (const { list, content, renamed } of listContents) {
       if (renamed || !content.trash?.length) continue;
@@ -202,6 +223,7 @@ export function createCategoryTeardown(ctx) {
 
   // Deletes a shared category from the server with every list in it, then empties their picture folders on a
   // best-effort basis. One that is already gone needs nothing.
+  /** @param {string} categoryId */
   async function deleteOnServer(categoryId) {
     let row, rows;
     try {
@@ -209,7 +231,7 @@ export function createCategoryTeardown(ctx) {
       rows = row ? await ctx.fetchRows(categoryId) : new Map();
     } catch (/** @type {any} */ error) { throw makeError(error?.code ? 'failed' : 'offline', error); }
     if (!row) return;
-    const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then(answer => answer, failure => ({ error: failure }));
+    const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
     if (error) throw makeError(codeOf(error), error);
     if (images) for (const sharedId of rows.keys()) await images.empty(sharedId).catch(() => {});
   }
@@ -217,6 +239,7 @@ export function createCategoryTeardown(ctx) {
   /**
    * Deletes from the server a shared category the workspace holds as its owner's own, then lets go of the note
    * that it was still to be deleted. Resolves with whether that is done.
+   * @param {string} categoryId
    */
   async function finishUnsharing(categoryId) {
     if (unsharing.has(categoryId)) return false;
@@ -233,9 +256,9 @@ export function createCategoryTeardown(ctx) {
 
   // What this device changed in the category's lists and had not sent is in what the owner keeps: no recovery copy
   // is made of a list when its pointer goes.
-  /** @param {string} categoryId @param {boolean} kept @param {{ live?: string[] } | null} [gathered] */
+  /** @param {string} categoryId @param {boolean} kept @param {{ live?: string[] | null } | null} [gathered] */
   const keepLists = (categoryId, kept, gathered = null) => {
-    const boardIds = (categoryOf(sync.workspace, categoryId)?.lists ?? []).filter(isSharedList).map(list => list.sharedId);
+    const boardIds = pointersIn(categoryOf(sync.workspace, categoryId)?.lists ?? []).map(list => list.sharedId);
     for (const sharedId of new Set([...boardIds, ...(gathered?.live ?? [])])) {
       const held = listEntry(sharedId);
       if (held) held.kept = kept;
@@ -245,9 +268,13 @@ export function createCategoryTeardown(ctx) {
   // Which of a category's lists its owner's Recently deleted has room for, were it deleted for everyone now: the
   // lists on the board in their order, then the deleted ones, newest first, each kept when the workspace still
   // fits with it. A list this device can't read is not kept.
+  /** @param {string} categoryId @param {Gathered} gathered @param {number} at */
   function planDelete(categoryId, gathered, at) {
     const category = categoryOf(sync.workspace, categoryId);
+    if (!category) throw makeError('missing');
+    /** @type {Set<string>} */
     const keep = new Set();
+    /** @type {PlannedList[]} */
     const lost = [];
     const made = () => madeOwn(sync.workspace, categoryId, gathered, at, { trashed: true, keep });
     const fits = () => {
@@ -255,12 +282,12 @@ export function createCategoryTeardown(ctx) {
       const saved = fitted(workspace, at);
       // The lists on the board are inside the category's deletion; each deleted list is a deletion of its own.
       const deletions = new Set(saved.workspace?.trash.map(entry => entry.entity));
-      const live = new Set(entities.get('category').lists);
-      return Boolean(saved.workspace) && [...entities.values()].every(entity => deletions.has(entity) || live.has(entity));
+      const live = new Set(/** @type {Category} */ (entities.get('category')).lists);
+      return Boolean(saved.workspace) && [...entities.values()].every(entity => deletions.has(entity) || live.has(/** @type {List} */ (entity)));
     };
     // With no room even for the category by itself, it goes without a deletion to restore.
     const holds = fits();
-    const boardPointers = new Map(category.lists.filter(isSharedList).map(list => [list.sharedId, list]));
+    const boardPointers = new Map(pointersIn(category.lists).map(list => [list.sharedId, list]));
     const liveIds = gathered.live ?? [...boardPointers.keys()];
     for (const sharedId of liveIds) {
       const content = gathered.contents.get(sharedId);
@@ -275,17 +302,19 @@ export function createCategoryTeardown(ctx) {
       keep.delete(each.id);
       lost.push({ id: each.id, name: each.content.name, deleted: true });
     }
-    const names = new Map([...liveIds.map(id => [id, gathered.contents.get(id)?.name ?? boardPointers.get(id)?.name ?? 'List']),
-      ...gathered.deleted.map(each => [each.id, each.content.name])]);
+    const names = new Map(/** @type {[string, string][]} */ ([...liveIds.map(id => [id, gathered.contents.get(id)?.name ?? boardPointers.get(id)?.name ?? 'List']),
+      ...gathered.deleted.map(each => [each.id, each.content.name])]));
     const next = holds ? made().workspace
       : { ...sync.workspace, categories: sync.workspace.categories.filter(each => each.sharedCategoryId !== categoryId) };
-    return { kept: [...keep].map(id => ({ id, name: names.get(id) })), lost, workspace: next, holds };
+    return { kept: [...keep].map(id => ({ id, name: names.get(id) ?? '' })), lost, workspace: next, holds };
   }
 
   /**
    * What Delete for everyone would keep of a category in its owner's Recently deleted, for the confirmation to say:
    * `kept` are the lists it has room for and `lost` the ones that would be gone for good, each `{ id, name }`, a
    * list already deleted in the category marked `deleted`.
+   * @param {string} categoryId
+   * @returns {Promise<{ kept: PlannedList[], lost: PlannedList[] }>}
    */
   async function deletePlan(categoryId) {
     ctx.owned(categoryId);
@@ -304,7 +333,7 @@ export function createCategoryTeardown(ctx) {
    * list would go, nothing is deleted and the error 'will-lose' carries the plan as it stands in `cause`.
    * Resolves with the workspace category's ID.
    * @param {string} categoryId
-   * @param {{ losing?: any[] }} [options]
+   * @param {{ losing?: string[] }} [options]
    */
   async function deleteForEveryone(categoryId, { losing = [] } = {}) {
     ctx.owned(categoryId);
@@ -314,11 +343,13 @@ export function createCategoryTeardown(ctx) {
       const gathered = await gather(categoryId);
       const category = categoryOf(sync.workspace, categoryId);
       if (!category) throw makeError('missing');
+      /** @param {{ lost: PlannedList[] }} plan */
       const told = plan => plan.lost.every(list => losing.includes(list.id));
       const first = planDelete(categoryId, gathered, now());
       if (!told(first)) throw makeError('will-lose', { kept: first.kept, lost: first.lost });
       if (images?.take) {
         const keeps = new Set(first.kept.map(list => list.id));
+        /** @param {SharedListContent} content @returns {Item[]} */
         const listItems = content => [...content.tasks, ...(content.trash ?? []).flatMap(entry => [entry.entity, ...(entry.children ?? [])])];
         try {
           for (const [sharedId, content] of gathered.contents) if (keeps.has(sharedId)) await images.take(listItems(content), sharedId);
@@ -375,6 +406,7 @@ export function createCategoryTeardown(ctx) {
    * shared category is still to be deleted, and the server deletes it once that workspace has gone up, so the
    * owner's other devices never find it gone before they hear it is their own. Resolves with whether it was taken
    * back.
+   * @param {string} categoryId
    */
   async function takeBack(categoryId) {
     ctx.owned(categoryId);
@@ -385,10 +417,11 @@ export function createCategoryTeardown(ctx) {
       const entry = entries.get(categoryId);
       const gathered = await gather(categoryId);
       const rows = await ctx.ask(client.from('noticas_category_members').select('user_id').eq('category_id', categoryId));
-      if ((rows ?? []).some(row => row.user_id !== owner) || state.stopped) return false;
+      if ((rows ?? []).some((/** @type {Row} */ row) => row.user_id !== owner) || state.stopped) return false;
       const unread = () => (gathered.live ?? []).some(id => !gathered.contents.has(id))
-        || (categoryOf(sync.workspace, categoryId)?.lists.some(list => isSharedList(list) && !gathered.contents.has(list.sharedId)) ?? true);
+        || (categoryOf(sync.workspace, categoryId)?.lists.some(list => list.sharedId && !gathered.contents.has(list.sharedId)) ?? true);
       if (unread()) return false;
+      /** @param {Room} room @returns {boolean} */
       const noRoom = room => {
         if (entry) entry.room = room;
         if (entry && !entry.toldRoom) say({ kind: 'category-no-room', categoryId, name, ...room });
@@ -400,6 +433,7 @@ export function createCategoryTeardown(ctx) {
       if (!fit.workspace) return noRoom(roomFor(fit.error, first.workspace));
       // Every picture goes into the owner's own folder before the lists' folders go.
       if (images?.take) {
+        /** @param {SharedListContent} content @returns {Item[]} */
         const listItems = content => [...content.tasks, ...(content.trash ?? []).flatMap(entry => [entry.entity, ...(entry.children ?? [])])];
         try {
           for (const [sharedId, content] of gathered.contents) await images.take(listItems(content), sharedId, { all: true });

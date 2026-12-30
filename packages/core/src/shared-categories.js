@@ -52,20 +52,23 @@ export function createSharedCategories(env) {
     share: ctx.share, invite: ctx.invite, people: ctx.people, remove: ctx.remove, rotate: ctx.rotate,
     offers: ctx.offers, accept: ctx.accept, decline: ctx.decline, leave: ctx.leave,
     deleteForEveryone: ctx.deleteForEveryone, deletePlan: ctx.deletePlan, takeBack: ctx.takeBack, shareCheck: ctx.shareCheck,
-    /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
+    /**
+     * Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null.
+     * @param {string} categoryId
+     */
     room: categoryId => entries.get(categoryId)?.room ?? null,
     addList: ctx.addList, deleteList: ctx.deleteList, holdList: ctx.holdList, nameList: ctx.nameList,
     moveOut: ctx.moveOut, restoreList: ctx.restoreList, purgeList: ctx.purgeList, deletedLists: ctx.deletedLists,
     refresh: ctx.refresh,
     /** The list key of a list in a shared category, for its container; the other one to try; its floor; and which one opened it. */
     listKey: ctx.listKey, otherKey: ctx.otherKey, listFloor: ctx.listFloor, opened: ctx.keyOpened,
-    /** The category's epoch now, which a list in it is saved under. */
+    /** The category's epoch now, which a list in it is saved under. @param {string} categoryId */
     epoch: categoryId => entries.get(categoryId)?.epoch || null,
-    /** This account's role in a shared category, once its grant has been read. */
+    /** This account's role in a shared category, once its grant has been read. @param {string} categoryId */
     role: categoryId => entries.get(categoryId)?.role ?? (ctx.pinsOf(categoryId)?.owner === owner ? 'owner' : null),
-    /** Whether the category can be shown: 'ready', 'stored', 'loading' or 'unavailable'. */
+    /** Whether the category can be shown: 'ready', 'stored', 'loading' or 'unavailable'. @param {string} categoryId */
     status: categoryId => entries.get(categoryId)?.status ?? 'loading',
-    /** The revision of a shared category currently synced on this device, or null. */
+    /** The revision of a shared category currently synced on this device, or null. @param {string} categoryId */
     revision: categoryId => entries.get(categoryId)?.revision ?? null,
     stop() { state.stopped = true; },
   };

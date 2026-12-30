@@ -3,9 +3,16 @@ import { readSharedCategory } from '../shared-category.js';
 import { decryptSharedCategory, openCategoryGrant } from '../shared-list-crypto.js';
 import {
   ABANDONED, accountedFor, ASK_AGAIN, beingShared, categoryOf, changeCategory, inTheirPlaces, isCategoryIcon,
-  MAX_CATEGORIES, MAX_LISTS_PER_CATEGORY, offBoard, RECORD, RECORD_AGAIN, RETRY, same, setAsideIn,
+  MAX_CATEGORIES, MAX_LISTS_PER_CATEGORY, isLive, offBoard, pointersIn, RECORD, RECORD_AGAIN, RETRY, same, setAsideIn,
   sharedCategories, STRAY_AFTER, unsharingIn,
 } from './helpers.js';
+
+/**
+ * @import { List, Workspace } from '../model.js'
+ * @import { SharedCategoryContent, SharedCategoryEntry } from '../shared-category.js'
+ * @import { Pointer, RoundContext, Row } from '../shared-lists/state.js'
+ * @import { CategoryEntry, ListRow, SharedCategory } from './state.js'
+ */
 
 /**
  * Board reconciliation, stray cleanup, check rounds, pointer rebuilding, and board save/send hooks.
@@ -18,8 +25,10 @@ export function createCategoryReconcile(ctx) {
   const { edit, tell, say, listEntry } = coordinator;
   const { entries, busy, adding, arriving, stray, toldNoRoom, sharingNow, sharingTried, unsharing, unshareTried } = state;
 
+  /** @param {Workspace} workspace @param {string} categoryId @param {List[]} lists */
   const setAside = (workspace, categoryId, lists) => setAsideIn(workspace, categoryId, lists, now());
 
+  /** @param {string} categoryId @param {List[]} lists */
   function toldAside(categoryId, lists) {
     const category = categoryOf(sync.workspace, categoryId);
     for (const list of lists) {
@@ -33,19 +42,22 @@ export function createCategoryReconcile(ctx) {
   // holds whose row is on the server and not deleted, in the content's order. Lists of the person's own on their
   // way into the category stay where they were put, each standing for its own copy there until it becomes the pointer. A
   // category holds thirty lists: one of the person's own that it has no room for is moved aside, never dropped.
+  /** @param {string} categoryId */
   function reconcile(categoryId) {
     const entry = entries.get(categoryId);
     if (!entry?.content || !entry.rows) return;
+    const { content, rows } = entry;
+    /** @type {List[]} */
     let aside = [];
     const saved = edit(workspace => {
       aside = [];
       const category = categoryOf(workspace, categoryId);
       if (!category) return workspace;
       const pin = category.sharedCategory;
-      const pointers = new Map(category.lists.filter(isSharedList).map(list => [list.sharedId, list]));
+      const pointers = new Map(pointersIn(category.lists).map(list => [list.sharedId, list]));
       const own = category.lists.filter(list => !isSharedList(list));
       const coming = new Set(own.map(list => arriving.get(`${categoryId}:${list.id}`)).filter(Boolean));
-      const live = entry.content.lists.filter(each => entry.rows.get(each.id) && !entry.rows.get(each.id).deleted_at && (pointers.has(each.id) || !coming.has(each.id)));
+      const live = content.lists.filter(each => isLive(rows.get(each.id)) && (pointers.has(each.id) || !coming.has(each.id)));
       const room = Math.max(0, MAX_LISTS_PER_CATEGORY - live.length);
       aside = own.slice(room);
       const lists = inTheirPlaces(category.lists, live.map(each => {
@@ -55,8 +67,8 @@ export function createCategoryReconcile(ctx) {
           shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
         };
       }), own.slice(0, room));
-      const name = entry.content.name.slice(0, 100);
-      const icon = isCategoryIcon(entry.content.icon) ? entry.content.icon : undefined;
+      const name = content.name.slice(0, 100);
+      const icon = isCategoryIcon(content.icon) ? content.icon : undefined;
       const { icon: _, ...rest } = category;
       const next = { ...rest, name, ...(icon ? { icon } : {}), lists };
       const changed = same(next, category) ? workspace : changeCategory(workspace, categoryId, () => next);
@@ -65,6 +77,7 @@ export function createCategoryReconcile(ctx) {
     if (saved && aside.length) toldAside(categoryId, aside);
   }
 
+  /** @param {Workspace} workspace @param {string} categoryId @param {[string, string | null][]} rescued @returns {Workspace} */
   function rescueOffBoard(workspace, categoryId, rescued) {
     const category = categoryOf(workspace, categoryId);
     const own = (category?.lists ?? []).filter(list => !isSharedList(list));
@@ -93,6 +106,7 @@ export function createCategoryReconcile(ctx) {
 
   // The category is gone for this account: deleted, or this account taken out of it. It leaves the board, and the
   // person is told why.
+  /** @param {string} categoryId */
   async function lost(categoryId) {
     const category = categoryOf(sync.workspace, categoryId);
     if (!category || busy.has(categoryId)) return;
@@ -104,8 +118,9 @@ export function createCategoryReconcile(ctx) {
       return;
     }
     const { data } = await client.from('noticas_category_notices').select('reason').eq('category_id', categoryId)
-      .then(answer => answer, () => ({ data: null }));
+      .then((/** @type {any} */ answer) => answer, () => ({ data: null }));
     const reason = data?.[0]?.reason ?? (category.sharedCategory.owner === owner ? 'category_deleted' : 'removed');
+    /** @type {[string, string | null][]} */
     const rescued = [];
     if (!edit(workspace => rescueOffBoard(workspace, categoryId, rescued))) return;
     for (const [list, to] of rescued) say({ kind: 'category-list-aside', categoryId, name: category.name, list, to, left: false });
@@ -119,9 +134,10 @@ export function createCategoryReconcile(ctx) {
   // A delete or a restore changes the list's row on the server first and the category's content second, and the
   // row is what decides: a list whose row is deleted belongs among the content's deleted lists, and one whose row is
   // not, among its lists. `settled` is the content brought to agree with the rows, or the same content when it does.
+  /** @param {SharedCategoryContent} content @param {Map<string, ListRow>} rows @returns {SharedCategoryContent} */
   function settled(content, rows) {
     const gone = content.lists.filter(each => rows.get(each.id)?.deleted_at);
-    const back = content.deleted.filter(each => rows.has(each.id) && !rows.get(each.id).deleted_at);
+    const back = content.deleted.filter(each => isLive(rows.get(each.id)));
     if (!gone.length && !back.length) return content;
     return {
       ...content,
@@ -133,19 +149,22 @@ export function createCategoryReconcile(ctx) {
   // Saves the content so. When the save doesn't get through, the change the server took stands all the same, and
   // whichever device looks at the category next saves it: no list is left on the server that the content places
   // nowhere.
+  /** @param {string} categoryId */
   const agree = categoryId => ctx.commit(categoryId, content => settled(content, entries.get(categoryId)?.rows ?? new Map())).then(() => true, () => false);
 
   // What a list that was being added, or one the server has removed, leaves behind. An entry of the content that
   // the server has no list for is taken out by anyone's device, and a list on the server that the content doesn't
   // name is deleted by the owner's device: each only after this device itself has watched it so for five minutes,
   // whatever time another device wrote on it, so a wrong clock can't take out what is seconds old.
+  /** @param {string} categoryId */
   function tidy(categoryId) {
     const entry = entries.get(categoryId);
     if (!entry?.content || !entry.rows) return;
-    const named = new Set([...entry.content.lists, ...entry.content.deleted].map(each => each.id));
+    const { content: held, rows: listed } = entry;
+    const named = new Set([...held.lists, ...held.deleted].map(each => each.id));
     // The lists this device is adding right now are its own to finish.
     const mine = new Set([...adding.keys()].map(listId => arriving.get(`${categoryId}:${listId}`)));
-    const unmatched = new Set([...[...named].filter(id => !entry.rows.has(id)), ...[...entry.rows.keys()].filter(id => !named.has(id))].filter(id => !mine.has(id)));
+    const unmatched = new Set([...[...named].filter(id => !listed.has(id)), ...[...listed.keys()].filter(id => !named.has(id))].filter(id => !mine.has(id)));
     for (const name of [...stray.keys()]) if (name.startsWith(`${categoryId}:`) && !unmatched.has(name.slice(categoryId.length + 1))) stray.delete(name);
     const due = [];
     for (const id of unmatched) {
@@ -157,7 +176,8 @@ export function createCategoryReconcile(ctx) {
     if (gone.length) {
       void ctx.commit(categoryId, content => {
         const rows = entries.get(categoryId)?.rows;
-        const out = each => gone.includes(each.id) && Boolean(rows) && !rows.has(each.id);
+        /** @param {SharedCategoryEntry} each */
+        const out = each => gone.includes(each.id) && rows?.has(each.id) === false;
         return content.lists.some(out) || content.deleted.some(out)
           ? { ...content, lists: content.lists.filter(each => !out(each)), deleted: content.deleted.filter(each => !out(each)) } : content;
       }).catch(() => {});
@@ -167,6 +187,7 @@ export function createCategoryReconcile(ctx) {
   }
 
   // Deletes a list on the server that the category's content doesn't name, after one more look: nobody holds its key.
+  /** @param {string} categoryId @param {string} sharedId */
   async function removeStray(categoryId, sharedId) {
     if (!await ctx.refresh(categoryId, { round: {} })) return;
     const entry = entries.get(categoryId);
@@ -178,6 +199,7 @@ export function createCategoryReconcile(ctx) {
 
   // Everything this device does for a category after reading it: a delete or restore that stopped halfway, lists of
   // the person's own waiting to come in, lists still under an older key, and the owner's duties.
+  /** @param {string} categoryId */
   function afterRefresh(categoryId) {
     const entry = entries.get(categoryId);
     const category = categoryOf(sync.workspace, categoryId);
@@ -213,6 +235,7 @@ export function createCategoryReconcile(ctx) {
 
   // ---- Checks, once a round, before the lists' ----
 
+  /** @param {RoundContext | undefined} context */
   async function check(context) {
     if (state.stopped) return;
     for (const category of sharedCategories(sync.workspace)) {
@@ -355,6 +378,9 @@ export function createCategoryReconcile(ctx) {
   /**
    * Keeps shared categories in a workspace the board is about to save: a shared category leaves through Delete for
    * me or Delete for everyone, never by dropping off the workspace.
+   * @param {Workspace} before
+   * @param {Workspace} after
+   * @returns {Workspace}
    */
   function saved(before, after) {
     let workspace = after;
@@ -369,6 +395,8 @@ export function createCategoryReconcile(ctx) {
   /**
    * Sends what a board saved here changed in its shared categories, once the workspace itself has been saved: a
    * rename, a new order of the lists, a list deleted, or a list of the person's own put into one.
+   * @param {Workspace} before
+   * @param {Workspace} after
    */
   function send(before, after) {
     for (const was of sharedCategories(before)) {
@@ -383,16 +411,16 @@ export function createCategoryReconcile(ctx) {
       }
       const entry = entries.get(categoryId);
       if (!entry?.content || busy.has(categoryId)) continue;
-      const removed = was.lists.filter(list => isSharedList(list) && !now_.lists.some(each => each.sharedId === list.sharedId)).map(list => list.sharedId);
-      const order = now_.lists.filter(isSharedList).map(list => list.sharedId);
+      const removed = pointersIn(was.lists).filter(list => !now_.lists.some(each => each.sharedId === list.sharedId)).map(list => list.sharedId);
+      const order = pointersIn(now_.lists).map(list => list.sharedId);
       const renamed = now_.name !== was.name || (now_.icon ?? null) !== (was.icon ?? null);
-      const reordered = !same(order, was.lists.filter(isSharedList).map(list => list.sharedId).filter(id => !removed.includes(id)));
+      const reordered = !same(order, pointersIn(was.lists).map(list => list.sharedId).filter(id => !removed.includes(id)));
       for (const sharedId of removed) void ctx.deleteList(categoryId, sharedId).catch(error => ctx.failed(categoryId, error));
       if (renamed || reordered) {
         // Only what this save changed: changes go one after another, so the later of two stands.
         void ctx.commit(categoryId, content => {
           const ids = new Set(order);
-          const placed = order.map(id => content.lists.find(each => each.id === id)).filter(Boolean);
+          const placed = order.flatMap(id => content.lists.find(each => each.id === id) ?? []);
           const rest = content.lists.filter(each => !ids.has(each.id));
           return {
             ...content, ...(renamed ? { name: now_.name, icon: now_.icon ?? null } : {}), ...(reordered ? { lists: [...placed, ...rest] } : {}),

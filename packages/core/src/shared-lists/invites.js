@@ -12,7 +12,7 @@ import {
 } from './helpers.js';
 
 /**
- * @import { Item, List, PinnedMember, SharedListPin, Workspace } from '../model.js'
+ * @import { Item, List, PinnedMember, SharedDeletion, SharedListPin, Workspace } from '../model.js'
  * @import { ListOffer, Person, Pointer, Row } from './state.js'
  */
 
@@ -417,7 +417,7 @@ export function createSharedListsInvites(ctx) {
    */
   async function people(sharedId) {
     const record = pinnedOf(owned(sharedId)).members ?? [];
-    /** @type {any[] | null} */
+    /** @type {Row[] | null} */
     let rows = null;
     const [called] = await Promise.all([
       names(sharedId),
@@ -489,7 +489,7 @@ export function createSharedListsInvites(ctx) {
       const deletions = fits(true);
       if (!deletions && !fits(false)) return false;
       // The pictures go into the owner's own folder before the list's folder goes, every one of them.
-      const items = [...content.tasks, ...deletions ? content.trash.flatMap((/** @type {Row} */ each) => [each.entity, ...each.children ?? []]) : []];
+      const items = [...content.tasks, ...deletions ? content.trash.flatMap((/** @type {SharedDeletion} */ each) => [each.entity, ...each.children ?? []]) : []];
       if (images?.take) await images.take(items, sharedId, { all: true });
       if (!alone(sharedId) || content !== container.content) return false;
       entry.kept = true;
@@ -928,7 +928,7 @@ export function createSharedListsInvites(ctx) {
    * in it, and anyone else sees those who gave themselves a name.
    * @param {string} sharedId
    * @param {string} categoryId
-   * @returns {Promise<{ people: any[], sure: boolean }>}
+   * @returns {Promise<{ people: Person[], sure: boolean }>}
    */
   async function leftOut(sharedId, categoryId) {
     const category = sync.workspace.categories.find(each => each.sharedCategoryId === categoryId);
@@ -1000,8 +1000,9 @@ export function createSharedListsInvites(ctx) {
       /** @type {string} */
       let copyId;
       try {
-        copyId = await ctx.categories.addList(categoryId, own.id);
-        if (!copyId) throw new SharedListError('category-lists-full');
+        const added = await ctx.categories.addList(categoryId, own.id);
+        if (!added) throw new SharedListError('category-lists-full');
+        copyId = added;
         await deleteForEveryone(sharedId);
       } catch (error) {
         await undo();

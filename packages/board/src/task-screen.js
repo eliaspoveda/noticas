@@ -227,7 +227,7 @@ export function showTaskScreen({
   // Only a draft with a reminder but no title, description, or images still needs a leave warning.
   const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !asNote && !details.value.trim() && !imageField.images().length && Boolean(reminder), signal) : null;
 
-/** @param {ScreenChange} action @param {string} [message] */
+  /** @param {ScreenChange} action @param {string} [message] */
   function apply(action, message) {
     if (!update(action, message)) return false;
     edited = true;
@@ -253,7 +253,7 @@ export function showTaskScreen({
     showPageReminder(reminderRow, reminder, isOverdue({ ...task, reminder: reminder ?? undefined }));
   }
 
-/** @param {Reminder | null} next */
+  /** @param {Reminder | null} next */
   function setReminder(next) {
     if (persisted() && !apply({ type: 'task.reminder', taskId: task.id, reminder: next }, next ? 'Reminder set.' : 'Reminder removed.')) return false;
     reminder = next;
@@ -270,11 +270,11 @@ export function showTaskScreen({
   /** @type {HTMLElement | null} */
   let subtaskLine = null;
   // The line itself has focus, or the one above it while a typed subtask adds the line below.
-/** @param {HTMLElement} row */
+  /** @param {HTMLElement} row */
   const addingAt = row => row.contains(document.activeElement)
     || Boolean(row.previousElementSibling?.matches('li') && row.previousElementSibling.contains(document.activeElement));
   // Scrolls the panel so a line ending at `lineBottom` sits clear of its faded bottom edge and of the keyboard.
-/** @param {Element} panel @param {number} lineBottom */
+  /** @param {Element} panel @param {number} lineBottom */
   function keepAboveFade(panel, lineBottom) {
     const viewport = window.visualViewport;
     const lift = parseFloat(dialog.style.getPropertyValue('--keyboard-lift')) || 0;
@@ -292,7 +292,7 @@ export function showTaskScreen({
   }
   // The same for the line being typed in a title or details: the browser only scrolls the caret to the panel's
   // edge, where the fade would hide it.
-/** @param {HTMLTextAreaElement} field */
+  /** @param {HTMLTextAreaElement} field */
   function revealCaret(field) {
     const panel = field.closest('.task-screen-panel');
     if (!panel || document.activeElement !== field || field.selectionEnd == null) return;
@@ -327,7 +327,7 @@ export function showTaskScreen({
     subtasks.classList.toggle('is-single', subtasks.querySelectorAll(':scope > [data-subtask-row]').length < 2);
   }
 
-/** @param {Item} subtask */
+  /** @param {Item} subtask */
   function addSubtaskRow(subtask) {
     const row = document.createElement('li');
     row.className = 'task-screen-subtask';
@@ -465,7 +465,7 @@ export function showTaskScreen({
     return commitTask() && commitSubtasks();
   }
 
-/** @returns {NewItemFields} */
+  /** @returns {NewItemFields} */
   function draftFields() {
     const currentImages = imageField.images();
     const images = currentImages.length ? { images: currentImages } : {};
@@ -500,7 +500,7 @@ export function showTaskScreen({
     return true;
   }
 
-/** @param {CloseAction} [action] @param {{ fromHistory?: boolean }} [options] @returns {boolean} */
+  /** @param {CloseAction} [action] @param {{ fromHistory?: boolean }} [options] @returns {boolean} */
   function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
     closeReminderPicker();
@@ -736,13 +736,13 @@ export function showTaskScreen({
   if (isDraft) open();
   else moveCardPage(open, onScreen(card?.()), () => surface, { closing: false, under: () => card?.() ?? null });
   // Undo of a reminder removed here puts it back on the open page too.
-/** @param {Reminder | null} next */
+  /** @param {Reminder | null} next */
   const showReminder = next => {
     reminder = next;
     edited = true;
     renderReminder();
   };
-/** @param {'note' | 'task'} kind @param {Item | null} [nextItem] @param {Item[] | null} [nextSubtasks] */
+  /** @param {'note' | 'task'} kind @param {Item | null} [nextItem] @param {Item[] | null} [nextSubtasks] */
   const setKind = (kind, nextItem = null, nextSubtasks = null) => {
     asNote = kind === 'note';
     if (nextItem) {

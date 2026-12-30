@@ -89,12 +89,12 @@ export function createCategoryAndListOps(deps) {
     listTab, showList, trackListArrival, compactCategories, listMenuSelector, announce, pulse,
   } = deps;
 
-/** @type {(() => void) | null} */
+  /** @type {(() => void) | null} */
   let settleListReturn = null;
 
   // ---- Category & list moves and batch list drops ----
 
-/** @param {string} categoryId @param {number} index @param {{ render?: boolean }} [options] */
+  /** @param {string} categoryId @param {number} index @param {{ render?: boolean }} [options] */
   function moveCategory(categoryId, index, { render = true } = {}) {
     const { categories } = store.state;
     const from = categories.findIndex(c => c.id === categoryId);
@@ -108,7 +108,7 @@ export function createCategoryAndListOps(deps) {
     dispatch({ type: 'category.move', categoryId, index: to }, { render, message: p.position(name, index, shown.length + 1) });
   }
 
-/** @param {string} listId @param {number} index @param {{ render?: boolean }} [options] */
+  /** @param {string} listId @param {number} index @param {{ render?: boolean }} [options] */
   function moveList(listId, index, { render = false } = {}) {
     const cat = store.current();
     const lists = cat?.lists ?? [];
@@ -129,13 +129,13 @@ export function createCategoryAndListOps(deps) {
     return moved;
   }
 
-/**
- * @param {string} listId
- * @param {string} toCategoryId
- * @param {Promise<unknown> | null} [arrival]
- * @param {string[]} [batch]
- * @param {string | null} [fromCategoryId]
- */
+  /**
+   * @param {string} listId
+   * @param {string} toCategoryId
+   * @param {Promise<unknown> | null} [arrival]
+   * @param {string[]} [batch]
+   * @param {string | null} [fromCategoryId]
+   */
   function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCategoryId = store.state.selectedId) {
     const sourceOf = () => store.state.categories.find(cat => cat.id === fromCategoryId);
     /** @param {string} id */
@@ -187,7 +187,7 @@ export function createCategoryAndListOps(deps) {
     trackListArrival(arrival, toCategoryId);
   }
 
-/** @param {string} categoryId @param {CarriedList} carried */
+  /** @param {string} categoryId @param {CarriedList} carried */
   function carryListToCategory(categoryId, carried) {
     carried.categoryId ??= store.state.selectedId;
     let resumed = false;
@@ -196,7 +196,7 @@ export function createCategoryAndListOps(deps) {
     return resumed;
   }
 
-/** @param {CarriedList} carried @param {number} index */
+  /** @param {CarriedList} carried @param {number} index */
   function dropListFromCategory(carried, index) {
     const sourceOf = () => store.state.categories.find(cat => cat.id === carried.categoryId);
     /** @param {string} id */
@@ -243,12 +243,12 @@ export function createCategoryAndListOps(deps) {
     return primary ? { element: primary, batch: others.map(element) } : null;
   }
 
-/** @param {string} primaryId */
+  /** @param {string} primaryId */
   function dropListBatch(primaryId) {
     const batch = selection.takePendingListBatch();
     if (!batch || batch.primaryId !== primaryId) return;
     const index = batch.order.indexOf(primaryId);
-/** @param {string} listId @param {string} anchorId @param {boolean} before */
+    /** @param {string} listId @param {string} anchorId @param {boolean} before */
     const placeBeside = (listId, anchorId, before) => {
       const lists = store.current()?.lists ?? [];
       const list = lists.find(entry => entry.id === listId);
@@ -291,7 +291,7 @@ export function createCategoryAndListOps(deps) {
       .then(() => board.classList.remove('list-layout-moving'));
   }
 
-/** @param {Toast | null | undefined} banner */
+  /** @param {Toast | null | undefined} banner */
   function undoListMove(banner) {
     const move = banner?.listMove;
     if (!move) return;
@@ -344,7 +344,7 @@ export function createCategoryAndListOps(deps) {
 
   // ---- Category & list archive / unarchive ----
 
-/** @param {string} id */
+  /** @param {string} id */
   function archiveCategory(id) {
     const { state } = store;
     const cat = state.categories.find(c => c.id === id);
@@ -363,7 +363,7 @@ export function createCategoryAndListOps(deps) {
     else focusCategory();
   }
 
-/** @param {string} id @param {{ select?: boolean, banner?: Toast, recordHistory?: boolean }} [options] */
+  /** @param {string} id @param {{ select?: boolean, banner?: Toast, recordHistory?: boolean }} [options] */
   function unarchiveCategory(id, { select = false, banner: undoing, recordHistory = true } = {}) {
     const cat = store.state.categories.find(c => c.id === id);
     if (!cat || !isArchivedCategory(cat)) {
@@ -377,7 +377,7 @@ export function createCategoryAndListOps(deps) {
     return true;
   }
 
-/** @param {Toast | null | undefined} banner */
+  /** @param {Toast | null | undefined} banner */
   function undoArchive(banner) {
     const undo = banner?.archiveUndo;
     if (!undo) return;
@@ -397,7 +397,7 @@ export function createCategoryAndListOps(deps) {
     if (restored) undoHistory.reconcileToastUndo(banner.historyToken);
   }
 
-/** @param {string} id @param {{ arrival?: Promise<unknown> | null }} [options] */
+  /** @param {string} id @param {{ arrival?: Promise<unknown> | null }} [options] */
   function archiveList(id, { arrival } = {}) {
     const { state } = store;
     const cat = state.categories.find(c => c.lists.some(l => l.id === id));
@@ -439,12 +439,12 @@ export function createCategoryAndListOps(deps) {
     if (categoryManager.open) getCategoryManager().renderCategoryManager(id, 'list.unarchive');
   }
 
-/**
- * @param {string} listId
- * @param {Promise<unknown> | null} [arrival]
- * @param {string[]} [batch]
- * @param {string | null} [fromCategoryId]
- */
+  /**
+   * @param {string} listId
+   * @param {Promise<unknown> | null} [arrival]
+   * @param {string[]} [batch]
+   * @param {string | null} [fromCategoryId]
+   */
   function archiveLists(listId, arrival, batch = [], fromCategoryId = store.state.selectedId) {
     const source = store.state.categories.find(c => c.id === fromCategoryId);
     const pendingListBatch = selection.takePendingListBatch();
@@ -490,7 +490,7 @@ export function createCategoryAndListOps(deps) {
     trackListArrival(arrival, ARCHIVED_ARRIVAL_KEY);
   }
 
-/** @param {string} id @param {{ banner?: Toast, recordHistory?: boolean }} [options] */
+  /** @param {string} id @param {{ banner?: Toast, recordHistory?: boolean }} [options] */
   function unarchiveList(id, { banner: undoing, recordHistory = true } = {}) {
     const { state } = store;
     const cat = state.categories.find(c => c.lists.some(l => l.id === id));
@@ -506,7 +506,7 @@ export function createCategoryAndListOps(deps) {
     return true;
   }
 
-/** @param {Toast | null | undefined} banner */
+  /** @param {Toast | null | undefined} banner */
   function undoArchiveList(banner) {
     const undo = banner?.archiveListUndo;
     if (!undo) return;
@@ -548,12 +548,12 @@ export function createCategoryAndListOps(deps) {
 
   // ---- Inline list & category title editing and list creation ----
 
-/**
- * @param {HTMLElement} list
- * @param {HTMLInputElement} input
- * @param {import('./inline-edit.js').InlineEditEvents} events
- * @param {FinishInlineEdit} finish
- */
+  /**
+   * @param {HTMLElement} list
+   * @param {HTMLInputElement} input
+   * @param {import('./inline-edit.js').InlineEditEvents} events
+   * @param {FinishInlineEdit} finish
+   */
   function newListSetup(list, input, events, finish) {
     part(list, '.list-content').insertAdjacentHTML(
       'afterbegin',
@@ -574,7 +574,7 @@ export function createCategoryAndListOps(deps) {
     return picker;
   }
 
-/** @param {string} listId @param {{ added?: boolean }} [options] */
+  /** @param {string} listId @param {{ added?: boolean }} [options] */
   function editListTitle(listId, { added = false } = {}) {
     store.activeInlineEdit?.();
     const categoryId = store.state.selectedId ?? undefined;
@@ -683,7 +683,7 @@ export function createCategoryAndListOps(deps) {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
-/** @param {HTMLElement} trigger */
+  /** @param {HTMLElement} trigger */
   function addList(trigger) {
     const categoryId = store.state.selectedId;
     if (!categoryId) return;
@@ -748,7 +748,7 @@ export function createCategoryAndListOps(deps) {
 
   // ---- Category & list delete and delete-completed ----
 
-/** @param {string} id */
+  /** @param {string} id */
   function captureOutgoingCategoryTab(id) {
     const tab = doc.getElementById(`category-tab-${id}`);
     if (reduce.matches || !tab?.checkVisibility()) return null;
@@ -769,7 +769,7 @@ export function createCategoryAndListOps(deps) {
     };
   }
 
-/** @param {'category' | 'list'} kind @param {string} id @param {HTMLElement | null} [returnTo] */
+  /** @param {'category' | 'list'} kind @param {string} id @param {HTMLElement | null} [returnTo] */
   function removeEntity(kind, id, returnTo) {
     const { state } = store;
     const shared = getShared();
@@ -846,7 +846,7 @@ export function createCategoryAndListOps(deps) {
     });
   }
 
-/** @param {Toast | null | undefined} banner */
+  /** @param {Toast | null | undefined} banner */
   function undoDeleteCompleted(banner) {
     const restore = banner?.completedRestore;
     if (!restore) return;
@@ -860,7 +860,7 @@ export function createCategoryAndListOps(deps) {
     playSound('undo');
   }
 
-/** @param {string} listId */
+  /** @param {string} listId */
   function deleteCompletedTasks(listId) {
     const category = store.current();
     const list = category?.lists.find(entry => entry.id === listId);
@@ -894,12 +894,12 @@ export function createCategoryAndListOps(deps) {
     });
   }
 
-/**
- * Runs what a button in the category and list menus, or in a notice, asks for. Returns false for any other action.
- * @param {string} action
- * @param {string} id
- * @param {HTMLElement} target
- */
+  /**
+   * Runs what a button in the category and list menus, or in a notice, asks for. Returns false for any other action.
+   * @param {string} action
+   * @param {string} id
+   * @param {HTMLElement} target
+   */
   function handleAction(action, id, target) {
     switch (action) {
       case 'list.select':

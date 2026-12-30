@@ -245,7 +245,7 @@ function attachReorderDrag({
     const hit = document.elementFromPoint(x, y)?.closest('#desktop-category-archived');
     return hit === archiveTarget ? archiveTarget : null;
   };
-/** @param {Map<HTMLElement, DOMRect>} before */
+  /** @param {Map<HTMLElement, DOMRect>} before */
   function flip(before) {
     if (reducedMotion()) return;
     for (const [el, old] of before) {
@@ -305,7 +305,7 @@ function attachReorderDrag({
       announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`);
     }
   }
-/** @param {number} time */
+  /** @param {number} time */
   function frame(time) {
     if (!drag?.active) return;
     if (drag.keyboard) return;
@@ -370,7 +370,7 @@ function attachReorderDrag({
       : `${kind} picked up. Move ${column ? 'up or down' : 'horizontally'}; Escape cancels.`);
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
-/** @param {number} left @param {number} top */
+  /** @param {number} left @param {number} top */
   function positionGhost(left, top) {
     if (!drag?.active) return;
     const { ghost, offsetX, offsetY } = drag;
@@ -402,7 +402,7 @@ function attachReorderDrag({
       followStack(drag.followers, ghost);
     } else positionGhost(left, top);
   }
-/** @param {HTMLElement} ghost @param {HTMLElement} target */
+  /** @param {HTMLElement} ghost @param {HTMLElement} target */
   function flyIntoCategory(ghost, target) {
     const remove = () => removeDragGhost(ghost);
     if (reducedMotion()) return remove();
@@ -413,7 +413,7 @@ function attachReorderDrag({
   }
   // The other selected lists leave their slots, so the rest of the board closes up, and fly from where they
   // were to a stack behind the dragged list, which they follow until the drop.
-/** @param {LiftedDrag} task */
+  /** @param {LiftedDrag} task */
   function liftBatch(task) {
     task.followers = [];
     if (!task.batch.length) return;
@@ -428,7 +428,7 @@ function attachReorderDrag({
     stack.flyIn();
   }
   // A cancelled drag puts the lists back: the board opens their slots and the stack flies home.
-/** @param {LiftedDrag} task */
+  /** @param {LiftedDrag} task */
   function returnFollowers(task) {
     if (!task.followers.length) return;
     const before = positions(null);
@@ -437,24 +437,24 @@ function attachReorderDrag({
     returnStack(task.followers, ({ item }) => item?.isConnected ? item : null, reducedMotion);
     task.followers = [];
   }
-/** @param {{ followers: Follower[] }} task */
+  /** @param {{ followers: Follower[] }} task */
   function dropFollowers(task) {
     removeStack(task.followers);
     for (const { item } of task.followers) item?.classList.remove('list-batch-lifted');
     task.followers = [];
   }
-/** @param {{ ghost: HTMLElement, followers?: { ghost: HTMLElement }[] }} floating */
+  /** @param {{ ghost: HTMLElement, followers?: { ghost: HTMLElement }[] }} floating */
   function fadeGhosts({ ghost, followers = [] }) {
     fadeStack([{ ghost }, ...followers], reducedMotion);
   }
-/** @param {LiftedDrag} task */
+  /** @param {LiftedDrag} task */
   function restoreOrder({ element, original, afterLast, listBody, scrollTop }) {
     // Preview only moves the dragged item. Leave the other lists mounted.
     place(element, original[original.indexOf(element) + 1] ?? afterLast);
     element.classList.remove('list-gap-closed');
     if (listBody) listBody.scrollTop = scrollTop;
   }
-/** @param {boolean} [cancelled] @param {HTMLElement | null} [categoryTarget] */
+  /** @param {boolean} [cancelled] @param {HTMLElement | null} [categoryTarget] */
   function finish(cancelled = false, categoryTarget = null) {
     if (!drag) return;
     const previous = drag;
@@ -548,7 +548,7 @@ function attachReorderDrag({
     else if (reducedMotion() && !(subtask && typing())) previous.handle.focus({ preventScroll: true });
   }
   // Holding over a tab opens that category. The floating cards stay up and the new board takes over the drag.
-/** @param {HTMLElement} tab */
+  /** @param {HTMLElement} tab */
   function openCategory(tab) {
     const previous = drag;
     if (!previous?.active || !onCategoryOpen) return;
@@ -578,7 +578,7 @@ function attachReorderDrag({
     announce(`${kind} move cancelled. Order unchanged.`);
   }
   // Continue a list drag from another category's board. The pointer is still held.
-/** @param {CarriedList | null | undefined} carried */
+  /** @param {CarriedList | null | undefined} carried */
   function resume(carried) {
     if (drag || !carried || carried.type !== type || !carries) return false;
     const original = items();
@@ -616,7 +616,7 @@ function attachReorderDrag({
     return true;
   }
   // A list carried in from another category lands where its card was, and the stack lands beside it.
-/** @param {LiftedDrag} previous @param {CarriedList} carried @param {boolean} cancelled */
+  /** @param {LiftedDrag} previous @param {CarriedList} carried @param {boolean} cancelled */
   function finishCarried(previous, carried, cancelled) {
     const index = previous.dropFirst ? 0 : items().indexOf(previous.element);
     previous.element.remove();
@@ -649,7 +649,7 @@ function attachReorderDrag({
       settleDragGhost(ghost, card.getBoundingClientRect(), reducedMotion, done);
     });
   }
-/** @param {PointerEvent} event */
+  /** @param {PointerEvent} event */
   function up(event) {
     if (carries && drag?.active) {
       const { clientX: x, clientY: y } = event;
@@ -676,7 +676,7 @@ function attachReorderDrag({
     }
     finish();
   }
-/** @param {string} key */
+  /** @param {string} key */
   function moveKeyboard(key) {
     if (!drag?.active) return;
     const list = items().filter(el => !lifted(el)); const from = list.indexOf(drag.element);

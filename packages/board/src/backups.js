@@ -1,3 +1,4 @@
+import { find, part } from './dom.js';
 import {
   GoogleKeepFileError, GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isNote, isZip,
   localDate, parseGoogleKeep, parseGoogleTasks, parseBackup, readBackupFile, readGoogleKeepFile, readGoogleTasksFile, serializeBackup, workspaceImages,
@@ -9,8 +10,9 @@ import { compactDialogHTML } from './view.js';
 import { isAndroid } from './platform.js';
 import { confirmOver } from './dialogs.js';
 
-// How long ago a backup was exported, in days, as people say it.
+/** How long ago a backup was exported, in days, as people say it. @param {number} at @param {number} [now] */
 export function exportedWhen(at, now = Date.now()) {
+  /** @param {number} time */
   const day = time => new Date(time).setHours(0, 0, 0, 0);
   const days = Math.round((day(now) - day(at)) / 86400000);
   if (days === 0) return 'today';
@@ -19,9 +21,52 @@ export function exportedWhen(at, now = Date.now()) {
 }
 
 /**
+ * @template T What the file holds.
+ * @typedef {object} FileImportPanel
+ * @property {string} panelId
+ * @property {string} title
+ * @property {string} introHTML
+ * @property {string} fileId
+ * @property {string} hintId
+ * @property {string} accept
+ * @property {string} describedBy
+ * @property {string} chooseLabel
+ * @property {string} hintLabel
+ * @property {string} confirmId
+ * @property {string} confirmLabel
+ * @property {string} [confirmClass]
+ * @property {string} [noteId]
+ * @property {boolean} [lockWhileConfirming]
+ * @property {(file: File, isCurrent: () => boolean) => Promise<{ error: string } | { error?: undefined, data: T, summary: string, warning?: string, note?: string } | null>} parseFile
+ * @property {(chosen: T, panel: { confirm: HTMLButtonElement, error: HTMLElement, note: HTMLElement | null, hint: HTMLElement, isCurrent: () => boolean }) =>
+ *   Promise<string | void> | string | void} onConfirm
+ */
+
+/**
+ * @typedef {ReturnType<typeof import('./core.js').parseGoogleTasks>} GoogleTasksLists
+ * @typedef {ReturnType<typeof import('./core.js').importGoogleTasks>} GoogleTasksPlan
+ * @typedef {ReturnType<typeof import('./core.js').parseGoogleKeep>} GoogleKeepExport
+ * @typedef {ReturnType<typeof import('./core.js').importGoogleKeep>} GoogleKeepPlan
+ * @typedef {ReturnType<typeof import('./core.js').sharedListsForBackup>} SharedBackup
+ * @typedef {Map<string, () => Promise<Uint8Array<ArrayBuffer>>>} PictureReaders Reads each picture of a backup, by its ID.
+ *
+ * Puts a backup's workspace in place of the current one. Returns what went wrong, if anything did.
+ * @typedef {(workspace: import('./core.js').Workspace, pictures?: PictureReaders | null, shared?: ReturnType<typeof import('./core.js').readSharedBackupLists>) => string | undefined} RestoreWorkspace
+ */
+
+/**
  * `picture` gives an image's bytes for an export, or null when they can't be had now. `restore` takes the workspace
  * of a backup and readers for the pictures that came with it. `exportToFiles` saves a file through the system's
  * own dialog where there is one, and says whether it took the file.
+ * @param {{
+ *   dialog: HTMLDialogElement, openPanel: (action: string, content: string) => void, restore: RestoreWorkspace,
+ *   exportToFiles?: import('./platform.js').AndroidPlatform['exportToFiles'], announce: (text: string) => void,
+ *   confirm?: (message: string) => void, canExport: () => boolean, exportedKey: string,
+ *   planGoogleTasks: (lists: GoogleTasksLists) => GoogleTasksPlan, importGoogleTasks: (lists: GoogleTasksLists) => string | void,
+ *   planGoogleKeep: (parsed: GoogleKeepExport) => GoogleKeepPlan,
+ *   importGoogleKeep: (parsed: GoogleKeepExport, onProgress?: (done: number, total: number) => void) => Promise<string | void>,
+ *   picture?: (image: import('./core.js').ImageRef) => Promise<Uint8Array | null>, storage?: Storage, online?: () => boolean,
+ * }} options
  */
 export function createBackups({
   dialog, openPanel, restore, exportToFiles, announce, confirm = announce, canExport, exportedKey,
@@ -43,9 +88,14 @@ export function createBackups({
     if (status) status.textContent = lastExport();
   }
 
-  // onSaved runs once the file is saved, or, in a browser, once its download starts.
-  // `backup` is the backup's text, or the bytes of a .zip that holds it with its pictures.
-  // `name` is what the file is called before its date; a backup by default.
+  /**
+   * onSaved runs once the file is saved, or, in a browser, once its download starts.
+   * @param {string | Uint8Array<ArrayBuffer>} backup The backup's text, or the bytes of a .zip that holds it with its pictures.
+   * @param {string} [suffix]
+   * @param {() => void} [onSaved]
+   * @param {string} [saved]
+   * @param {string} [name] What the file is called before its date; a backup by default.
+   */
   function download(backup, suffix = '', onSaved, saved = t.backupDownloaded, name = 'noticas-backup') {
     const zip = typeof backup !== 'string';
     const date = localDate();
@@ -63,8 +113,12 @@ export function createBackups({
     onSaved?.();
   }
 
-  // A copy of a workspace kept as a backup's text, as a recovery copy is, downloaded with the pictures it refers
-  // to: without them it would restore notes that lost theirs. Resolves to how many pictures couldn't be had.
+  /**
+   * A copy of a workspace kept as a backup's text, as a recovery copy is, downloaded with the pictures it refers
+   * to: without them it would restore notes that lost theirs. Resolves to how many pictures couldn't be had.
+   * @param {string} backup
+   * @param {string} [suffix]
+   */
   async function downloadCopy(backup, suffix = '') {
     let workspace = null;
     try { workspace = parseBackup(backup); } catch { /* Downloaded as it is. */ }
@@ -79,9 +133,12 @@ export function createBackups({
 
   // A workspace with images is exported with its pictures, which may first have to be downloaded.
   let exporting = false;
-  // `shared` is the board's shared lists, kept beside the person's own (backup-shared.js).
+  /**
+   * @param {import('./core.js').Workspace} workspace
+   * @param {SharedBackup} [shared] The board's shared lists, kept beside the person's own (backup-shared.js).
+   */
   function exportWorkspace(workspace, shared = []) {
-    const error = dialog.querySelector('#backup-export-error');
+    const error = part(dialog, '#backup-export-error');
     const available = canExport();
     error.hidden = available;
     error.textContent = available ? '' : t.backupExportUnavailable;
@@ -96,8 +153,10 @@ export function createBackups({
     }
   }
 
+  /** @param {import('./core.js').Workspace} workspace @param {HTMLElement} error @param {SharedBackup} shared */
   async function exportWithPictures(workspace, error, shared) {
-    const button = dialog.querySelector('[data-action="backup.export"]');
+    /** @type {HTMLButtonElement | null} */
+    const button = find(dialog, '[data-action="backup.export"]');
     const status = dialog.querySelector('#backup-last-export');
     exporting = true;
     try {
@@ -124,10 +183,14 @@ export function createBackups({
     }
   }
 
-  // Tasks and notes as Markdown files, for other apps. Pictures come along, downloaded first where needed.
-  async function exportMarkdown(workspace, button = dialog.querySelector('[data-action="backup.markdown"]')) {
+  /**
+   * Tasks and notes as Markdown files, for other apps. Pictures come along, downloaded first where needed.
+   * @param {import('./core.js').Workspace} workspace
+   * @param {HTMLButtonElement | null} [button]
+   */
+  async function exportMarkdown(workspace, button = find(dialog, '[data-action="backup.markdown"]')) {
     const status = dialog.querySelector('#markdown-status');
-    const error = dialog.querySelector('#markdown-error');
+    const error = find(dialog, '#markdown-error');
     if (error) error.hidden = true;
     if (!canExport()) {
       if (error) {
@@ -166,7 +229,11 @@ export function createBackups({
     }
   }
 
-  // Shared file-picker panel for backup restore, Google Tasks import, and Google Keep import.
+  /**
+   * Shared file-picker panel for backup restore, Google Tasks import, and Google Keep import.
+   * @template T
+   * @param {FileImportPanel<T>} options
+   */
   function showFileImportPanel({
     panelId, title, introHTML, fileId, hintId, accept, describedBy,
     chooseLabel, hintLabel, confirmId, confirmLabel, confirmClass = 'primary-button',
@@ -186,19 +253,22 @@ export function createBackups({
       <div class="danger-text backup-restore-error" role="alert"></div>`;
     const actions = `<button type="button" id="${confirmId}" class="${confirmClass}" disabled>${confirmLabel}</button>`;
     openPanel(panelId, compactDialogHTML(title, content, actions, { wide: true, headerBack: true }));
-    const input = dialog.querySelector(`#${fileId}`);
-    const confirm = dialog.querySelector(`#${confirmId}`);
-    const error = dialog.querySelector('[role="alert"]');
-    const note = noteId ? dialog.querySelector(`#${noteId}`) : null;
-    const picker = dialog.querySelector('.backup-picker');
-    const name = picker.querySelector('.backup-picker-name');
-    const hint = picker.querySelector('.backup-picker-hint');
+    /** @type {HTMLInputElement} */
+    const input = part(dialog, `#${fileId}`);
+    /** @type {HTMLButtonElement} */
+    const confirm = part(dialog, `#${confirmId}`);
+    const error = part(dialog, '[role="alert"]');
+    const note = noteId ? find(dialog, `#${noteId}`) : null;
+    const picker = part(dialog, '.backup-picker');
+    const name = part(picker, '.backup-picker-name');
+    const hint = part(picker, '.backup-picker-hint');
+    /** @param {File | undefined} file */
     const show = (file, summary = hintLabel, state = '') => {
       name.textContent = file?.name || chooseLabel;
       hint.textContent = summary;
       picker.dataset.state = state;
     };
-    /** @type {any} */
+    /** @type {T | null} */
     let parsed = null;
     let busy = false;
     input.focus();
@@ -208,13 +278,13 @@ export function createBackups({
       confirm.disabled = true;
       error.textContent = '';
       if (note) note.hidden = true;
-      const file = input.files[0];
+      const file = input.files?.[0];
       show(file, file ? t.chooseAnotherFile : hintLabel, file ? 'invalid' : '');
       if (!file) return;
-      const isCurrent = () => dialog.open && input.isConnected && input.files[0] === file;
+      const isCurrent = () => dialog.open && input.isConnected && input.files?.[0] === file;
       const result = await parseFile(file, isCurrent);
       if (!result || !isCurrent()) return;
-      if (result.error) {
+      if (result.error !== undefined) {
         error.textContent = result.error;
         return;
       }
@@ -236,7 +306,8 @@ export function createBackups({
         isCurrent: () => dialog.open && parsed === chosen,
       };
       if (!lockWhileConfirming) {
-        const message = onConfirm(chosen, ctx);
+        // Only a panel that locks while it confirms has an answer that takes time.
+        const message = /** @type {string | void} */ (onConfirm(chosen, ctx));
         if (message && error.isConnected) error.textContent = message;
         return;
       }
@@ -255,8 +326,9 @@ export function createBackups({
     };
   }
 
+  /** @param {string} email */
   function showRestore(email) {
-    showFileImportPanel({
+    showFileImportPanel(/** @type {FileImportPanel<Awaited<ReturnType<typeof readBackupFile>>>} */ ({
       panelId: 'backup.restore',
       title: t.restoreFromBackup,
       introHTML: `<div class="restore-warning" id="restore-detail">
@@ -279,9 +351,7 @@ export function createBackups({
         if (bytes === null) return { error: t.backupUnreadable };
         // A backup without pictures is bounded by MAX_BACKUP_JSON_BYTES; readBackupFile enforces the scaled shared-list cap.
         if (!isZip(bytes) && bytes.length > MAX_BACKUP_JSON_BYTES) return { error: t.backupTooLarge };
-        let read;
-        try { read = await readBackupFile(bytes); }
-        catch (err) { read = err; }
+        const read = await readBackupFile(bytes).catch(err => /** @type {Error} */ (err));
         if (!isCurrent()) return null;
         if (read instanceof Error) return { error: read.message };
         const images = backupImages(read.workspace, read.shared).size;
@@ -296,7 +366,7 @@ export function createBackups({
       onConfirm(chosen, { confirm, error, hint, isCurrent }) {
         confirmOver(dialog, {
           id: 'restore', title: t.restoreConfirmTitle, confirmLabel: t.restoreBackup, opener: confirm,
-          body: t.restoreConfirmBody(hint.textContent, t.restoreTarget(email)),
+          body: t.restoreConfirmBody(hint.textContent ?? '', t.restoreTarget(email)),
           onConfirm() {
             if (!isCurrent()) return;
             const message = restore(chosen.workspace, chosen.pictures, chosen.shared);
@@ -304,13 +374,13 @@ export function createBackups({
           },
         });
       },
-    });
+    }));
   }
 
   // Takes the Takeout download as it comes, so phones don't need a way to unzip it.
   function showGoogleTasks() {
     const link = `<a href="${TAKEOUT_URL}"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.googleTasksTakeout}</a>`;
-    showFileImportPanel({
+    showFileImportPanel(/** @type {FileImportPanel<GoogleTasksLists>} */ ({
       panelId: 'backup.googleTasks',
       title: t.googleTasks,
       introHTML: `<p class="dialog-description" id="google-tasks-detail">${t.googleTasksDetail}</p>
@@ -328,9 +398,7 @@ export function createBackups({
       confirmLabel: t.importGoogleTasks,
       noteId: 'google-tasks-note',
       async parseFile(file, isCurrent) {
-        let parsed;
-        try { parsed = parseGoogleTasks(await readGoogleTasksFile(file)); }
-        catch (err) { parsed = err; }
+        const parsed = await readGoogleTasksFile(file).then(parseGoogleTasks).catch(err => /** @type {Error} */ (err));
         if (!isCurrent()) return null;
         if (parsed instanceof Error) {
           return { error: parsed instanceof GoogleTasksFileError ? parsed.message : t.googleTasksUnreadable };
@@ -345,12 +413,12 @@ export function createBackups({
         };
       },
       onConfirm: lists => importGoogleTasks(lists),
-    });
+    }));
   }
 
   function showGoogleKeep() {
     const link = `<a href="${KEEP_TAKEOUT_URL}"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.googleKeepTakeout}</a>`;
-    showFileImportPanel({
+    showFileImportPanel(/** @type {FileImportPanel<GoogleKeepExport>} */ ({
       panelId: 'backup.googleKeep',
       title: t.googleKeep,
       introHTML: `<p class="dialog-description" id="google-keep-detail">${t.googleKeepDetail}</p>
@@ -369,9 +437,7 @@ export function createBackups({
       noteId: 'google-keep-note',
       lockWhileConfirming: true,
       async parseFile(file, isCurrent) {
-        let parsed;
-        try { parsed = parseGoogleKeep(await readGoogleKeepFile(file)); }
-        catch (err) { parsed = err; }
+        const parsed = await readGoogleKeepFile(file).then(parseGoogleKeep).catch(err => /** @type {Error} */ (err));
         if (!isCurrent()) return null;
         if (parsed instanceof Error) {
           return { error: parsed instanceof GoogleKeepFileError ? parsed.message : t.googleKeepUnreadable };
@@ -395,13 +461,16 @@ export function createBackups({
           note.hidden = false;
         }
       }),
-    });
+    }));
   }
 
   return { download, downloadCopy, exportWorkspace, exportMarkdown, showRestore, showGoogleTasks, showGoogleKeep, lastExport };
 }
 
-// A reminder in the export: its date as other apps read it, its time, and how it repeats, in words.
+/**
+ * A reminder in the export: its date as other apps read it, its time, and how it repeats, in words.
+ * @param {import('./reminder-format.js').Reminder} reminder
+ */
 export function reminderText({ date, time, repeat }) {
   const until = repeat?.until ? `, until ${repeat.until}` : repeat?.count ? `, ${count(repeat.count, 'time')}` : '';
   return [date, time].filter(Boolean).join(' ') + (repeat ? ` (${describeRepeat(repeat)}${until})` : '');
@@ -409,8 +478,10 @@ export function reminderText({ date, time, repeat }) {
 
 const TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/tasks';
 const KEEP_TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/keep';
+/** @param {number} n @param {string} one @param {string} [many] */
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
+/** @param {import('./core.js').Workspace} workspace @param {number} [images] @param {number} [pictures] @param {number} [shared] */
 function summarize({ categories }, images = 0, pictures = 0, shared = 0) {
   const lists = categories.flatMap(category => category.lists);
   const all = lists.flatMap(list => list.tasks);

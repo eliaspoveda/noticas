@@ -1,4 +1,5 @@
 import { account } from './account.js';
+import { find, part } from './dom.js';
 import { ACCOUNT_NAME_LIMIT } from './core.js';
 import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordField, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
@@ -8,31 +9,47 @@ const codeInput = (id, name) => `<input id="${id}" name="${name}" ${emailCodeAtt
 
 const editable = 'input:not([disabled]):not([hidden])';
 
-// Renders a Settings form and runs its submit action with every control locked. The action returns
-// an error to show, or nothing once it has moved on.
+/**
+ * @typedef {(content: string) => HTMLDialogElement} OpenForm Shows a form in the dialog it returns.
+ * @typedef {{ open: OpenForm, setPending: (pending: boolean) => void, done: (message: string) => void }} CredentialSetting
+ */
+
+/**
+ * Renders a Settings form and runs its submit action with every control locked. The action returns
+ * an error to show, or nothing once it has moved on.
+ * @param {{
+ *   open: OpenForm, setPending: (pending: boolean) => void, title: string, body: string, submit: string,
+ *   submitClass?: string, submitId?: string, pendingLabel?: string,
+ *   action: (fields: Record<string, HTMLInputElement>, isCurrent: () => boolean) => Promise<string | null | void>,
+ * }} options
+ */
 export function accountForm({ open, setPending, title, body, submit, submitClass = 'primary-button', submitId = '', pendingLabel = t.accountWorking, action }) {
   const content = `${body}
     <p class="signin-error danger-text" role="alert" data-form-error></p>`;
   const actions = `<button type="submit"${submitId ? ` id="${submitId}"` : ''} class="${submitClass}">${submit}</button>`;
   const dialog = open(compactDialogHTML(title, `<div class="signin-fields">${content}</div>`, actions, { form: true, headerBack: true }));
-  const form = dialog.querySelector('form');
+  /** @type {HTMLFormElement} */
+  const form = part(dialog, 'form');
   prepareAccountForm(form);
-  const alert = form.querySelector('[data-form-error]');
-  const button = form.querySelector('[type="submit"]');
-  const back = dialog.querySelector('[data-action="dialog.back"]');
+  const alert = part(form, '[data-form-error]');
+  /** @type {HTMLButtonElement} */
+  const button = part(form, '[type="submit"]');
+  /** @type {HTMLButtonElement} */
+  const back = part(dialog, '[data-action="dialog.back"]');
   const isCurrent = () => form.isConnected && dialog.open;
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
-    const controls = [...form.querySelectorAll('input:not([data-locked]), button'), back];
+    /** @type {(HTMLInputElement | HTMLButtonElement)[]} */
+    const controls = [.../** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll('input:not([data-locked]), button')), back];
     for (const control of controls) control.disabled = true;
     setPending(true);
     button.textContent = pendingLabel;
     alert.textContent = '';
     let error;
-    try { error = await action(form.elements, isCurrent); }
+    try { error = await action(/** @type {any} Its named controls, by name. */ (form.elements), isCurrent); }
     finally {
       setPending(false);
       for (const control of controls) control.disabled = 'locked' in control.dataset;
@@ -41,11 +58,12 @@ export function accountForm({ open, setPending, title, body, submit, submitClass
     if (!isCurrent()) return;
     if (error) alert.textContent = error;
     if (!error && !form.querySelector('[aria-invalid="true"]')) return;
-    const field = form.querySelector('[aria-invalid="true"]') || form.querySelector(editable);
+    /** @type {HTMLInputElement | null} */
+    const field = find(form, '[aria-invalid="true"]') || find(form, editable);
     field?.focus();
     field?.select?.();
   };
-  (form.querySelector(editable) || button).focus();
+  (find(form, editable) || button).focus();
   return form;
 }
 
@@ -56,6 +74,7 @@ export function accountNameFieldHTML(id = 'account-name') {
     <input id="${id}" name="name" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="${ACCOUNT_NAME_LIMIT}" value="${e(account.name || '')}">`;
 }
 
+/** @param {CredentialSetting} options */
 export function showAccountName({ open, setPending, done }) {
   const hadName = Boolean(account.name);
   accountForm({ open, setPending, title: t.accountNameTitle, submit: t.accountNameSave, body: accountNameFieldHTML(),
@@ -67,6 +86,7 @@ export function showAccountName({ open, setPending, done }) {
   });
 }
 
+/** @param {CredentialSetting} options */
 export function showChangePassword({ open, setPending, done }) {
   const forgot = account.resetPassword
     ? `<button type="button" class="text-button credential-forgot" data-forgot-password>${t.forgotPassword}</button>` : '';
@@ -104,12 +124,13 @@ export function showChangePassword({ open, setPending, done }) {
       if (isCurrent()) done(t.passwordChanged);
     },
   });
-  form.elements.currentPassword?.addEventListener('input', () => {
-    form.elements.currentPassword.removeAttribute('aria-invalid');
+  const current = find(form, '[name="currentPassword"]');
+  current?.addEventListener('input', () => {
+    current.removeAttribute('aria-invalid');
     const currentError = form.querySelector('.current-password-error');
     if (currentError) currentError.textContent = '';
   });
-  const forgotButton = form.querySelector('[data-forgot-password]');
+  const forgotButton = find(form, '[data-forgot-password]');
   if (forgotButton) forgotButton.onclick = () => showResetPassword({ open, setPending });
 }
 
@@ -124,6 +145,7 @@ async function showResetPassword({ open, setPending }) {
   });
 }
 
+/** @param {CredentialSetting} options */
 export function showChangeEmail({ open, setPending, done }) {
   if (account.emailChangeUnfinished) return showFinishEmailChange({ open, setPending, done });
   accountForm({ open, setPending, title: t.changeEmail, submit: t.sendCodes,
@@ -156,7 +178,7 @@ function confirmEmailCodes({ open, setPending, done, pending }) {
           input.dataset.locked = '';
           input.disabled = true;
           input.removeAttribute('aria-invalid');
-          input.labels[0].textContent = `${p.emailChangeCode(address)} · ${t.emailCodeConfirmed}`;
+          /** @type {NodeListOf<HTMLLabelElement>} */ (input.labels)[0].textContent = `${p.emailChangeCode(address)} · ${t.emailCodeConfirmed}`;
         } else if (error === t.codeRejected) input.setAttribute('aria-invalid', 'true');
       });
       if (!error) return done(t.emailChanged);
@@ -177,5 +199,5 @@ function showFinishEmailChange({ open, setPending, done, error = '' }) {
       if (isCurrent()) done(t.emailChanged);
     },
   });
-  form.querySelector('[role="alert"]').textContent = error;
+  part(form, '[role="alert"]').textContent = error;
 }

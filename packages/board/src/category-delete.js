@@ -121,16 +121,20 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks, 
   return { failed: null, done, ready: inCategory().length === 0 };
 }
 
+/** @typedef {import('./core.js').List & { sharedId: string }} SharedList */
+
 /**
  * The shared lists deleting an account takes with it, from the board: `owned`, the lists the account shares with
  * others, which are deleted for everyone unless someone has taken them over first, each with the `list` and
  * whether this device can read it (`readable`), since only a list it can read can be handed over; and `joined`,
  * the lists of other people's it will be taken off. Both are empty for an account with no shared list, whose
  * Delete account screen stays as it was.
+ * @param {import('./core.js').Workspace} board
+ * @param {string | null} accountId
  */
 export function accountSharedLists(board, accountId) {
   // A list in a shared category is shared with the category, and counted with it.
-  const lists = board.categories.flatMap(category => isSharedCategory(category) ? [] : category.lists.filter(isSharedList));
+  const lists = board.categories.flatMap(category => isSharedCategory(category) ? [] : /** @type {SharedList[]} */ (category.lists.filter(isSharedList)));
   const owned = lists.filter(list => list.shared?.owner === accountId).map(list => ({ list, readable: !list.unavailable }));
   return { owned, joined: lists.filter(list => list.shared?.owner !== accountId) };
 }
@@ -139,10 +143,12 @@ export function accountSharedLists(board, accountId) {
  * The shared categories deleting an account takes with it, from the board: `owned`, the categories the account
  * shares with others, which are deleted for everyone with their lists, since a category doesn't change hands; and
  * `joined`, the categories of other people's it will be taken out of.
+ * @param {import('./core.js').Workspace} board
+ * @param {string | null} accountId
  */
 export function accountSharedCategories(board, accountId) {
   const categories = board.categories.filter(isSharedCategory);
-  return { owned: categories.filter(category => category.sharedCategory.owner === accountId), joined: categories.filter(category => category.sharedCategory.owner !== accountId) };
+  return { owned: categories.filter(category => category.sharedCategory?.owner === accountId), joined: categories.filter(category => category.sharedCategory?.owner !== accountId) };
 }
 
 /**
@@ -152,6 +158,7 @@ export function accountSharedCategories(board, accountId) {
  * `offBoard`, those the board doesn't hold at all. A list the board notes as being shared, or holds in Recently
  * deleted with its delete for everyone still to be finished, is neither. Sorted IDs, or null when the server
  * can't be asked.
+ * @param {{ shared: Pick<import('./board-store.js').SharedLists, 'ownedLists'>, stake: { owned: { list: SharedList }[] }, board: any }} options
  * @returns {Promise<{ handed: string[], offBoard: string[] } | null>}
  */
 export async function ownedUnseen({ shared, stake, board }) {
@@ -172,6 +179,7 @@ export async function ownedUnseen({ shared, stake, board }) {
  * which deleting the account now would delete for everyone: `{ list, request }`, as core's `handoverRequest`
  * gives the request, or null. `lists` are the owned entries' lists. The screen holds the deletion while there is
  * one, since the list passes to that person as soon as the owner's device has signed the handover again.
+ * @param {{ shared: Pick<import('./board-store.js').SharedLists, 'handoverRequest'>, lists: SharedList[] }} options
  */
 export async function takeOverUnderWay({ shared, lists }) {
   for (const list of lists) {

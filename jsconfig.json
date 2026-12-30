@@ -33,6 +33,7 @@
     "packages/board/src/bullets.js",
     "packages/board/src/card-images-controller.js",
     "packages/board/src/card-page-motion.js",
+    "packages/board/src/category-and-list-ops.js",
     "packages/board/src/category-bar.js",
     "packages/board/src/category-carry.js",
     "packages/board/src/category-delete.js",

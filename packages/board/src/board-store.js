@@ -64,6 +64,14 @@ const OTHER_TAB_RETRY_MS = 400;
  * @property {(syncError?: string | null) => boolean} behindOtherTab
  * @property {(syncError?: string | null) => boolean} tabIsStale
  *
+ * What the app gives the parts of the board.
+ * @typedef {{ addingList?: boolean, switchingCategory?: boolean, nextListId?: string, listIds?: string[] }} RenderOptions
+ * @typedef {(focus?: string | null, options?: RenderOptions) => void} RenderApp Draws the board, or only the lists in `listIds`.
+ * @typedef {(listId: string, options?: { animate?: boolean, reveal?: boolean, remember?: boolean, scroll?: boolean, step?: boolean }) => void} ShowList
+ * @typedef {(id: string, onSelected?: () => void, options?: { keepArchivedList?: boolean }) => void} SelectCategory
+ * @typedef {(id?: string | null, options?: { quietly?: boolean }) => void} FocusCategory
+ * @typedef {(kind?: string, sound?: string) => void} Pulse
+ *
  * @typedef {ReturnType<typeof import('./core.js').createSync>} Sync
  * @typedef {ReturnType<typeof import('./core.js').createSharedLists>} SharedLists
  */

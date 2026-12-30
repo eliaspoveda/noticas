@@ -130,6 +130,11 @@ function animateAccountPanelNavigation(dialog, direction, outgoing) {
 }
 
 /**
+ * @typedef {{ id: string, title: string, body: string, confirmLabel: string, danger?: boolean, returnTo?: HTMLElement | null,
+ *   onConfirm: () => void }} ConfirmActionOptions A question before something the person can't easily take back. `body` is plain text.
+ */
+
+/**
  * @param {HTMLElement} host
  * @param {{ id: string, title: string, body: string, confirmLabel: string, cancelLabel?: string,
  *   confirmAction?: string, onConfirm: () => void, onCancel?: () => void, onMount?: (dialog: HTMLDialogElement) => void,

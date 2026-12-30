@@ -10,6 +10,19 @@ export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);
 }
 
+/**
+ * @typedef {{
+ *   wide?: boolean, fullscreen?: boolean, form?: boolean, titleId?: string,
+ *   headerBack?: boolean, headerClose?: boolean, headerBladeClose?: boolean, closeAction?: string,
+ * }} DialogOptions
+ */
+
+/**
+ * @param {string} title
+ * @param {string} body
+ * @param {string | null} actions
+ * @param {DialogOptions} [options]
+ */
 export function compactDialogHTML(title, body, actions, {
   wide = false, fullscreen = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, headerBladeClose = false, closeAction = 'dialog.close',
 } = {}) {

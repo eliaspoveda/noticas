@@ -7,6 +7,7 @@ import { button, compactDialogHTML } from './dialog-shell.js';
 import { changes } from './changelog.js';
 import { changesHTML } from './whats-new.js';
 
+/** @param {import('./dialog-shell.js').DialogOptions} [dialogOptions] */
 export function aboutHTML(dialogOptions) {
   const version = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="noticas-version"]'))?.content ?? '';
   const update = isAndroid ? androidUpdate() : null;
@@ -37,6 +38,7 @@ export function aboutHTML(dialogOptions) {
   return compactDialogHTML(t.aboutNoticas, details, null, dialogOptions);
 }
 
+/** @param {import('./dialog-shell.js').DialogOptions} [dialogOptions] */
 export function aboutWhatsNewHTML(dialogOptions) {
   return compactDialogHTML(t.whatsNew, changesHTML(changes), null, dialogOptions);
 }

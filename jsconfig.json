@@ -22,6 +22,7 @@
     "packages/board/src/android-update.js",
     "packages/board/src/app.js",
     "packages/board/src/appearance.js",
+    "packages/board/src/auth.js",
     "packages/board/src/auth-core.js",
     "packages/board/src/backups.js",
     "packages/board/src/banner-motion.js",

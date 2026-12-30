@@ -29,7 +29,30 @@ import { startReleaseWatch } from './release-update.js';
 import { checkAndroidRelease } from './android-update.js';
 import { offerInviteEmailStop } from './invite-email-stop.js';
 import { prefersReducedMotion, revealScreen } from './motion.js';
+import { find, findAll, part } from './dom.js';
 import './focus.js';
+
+/**
+ * @typedef {import('./account.js').SupabaseClient} SupabaseClient
+ * @typedef {import('./account.js').User} User
+ * @typedef {import('./account.js').RequestErrors} RequestErrors
+ * @typedef {typeof import('./supabase.js')} Supabase
+ * @typedef {import('./supabase.js').Session} Session
+ *
+ * @typedef {{ email: HTMLInputElement, password: HTMLInputElement }} SignInFields
+ * @typedef {{ name?: string, status?: number, code?: string, message?: string } | null | undefined} AuthFailure
+ * @typedef {{ id: string, email: string, name: string, initial: string, emailChangeUnfinished?: boolean, freshToken?: boolean }} Profile
+ *   The account as this device knows it. With `freshToken`, its saved session has time left.
+ * @typedef {{ profile?: Profile | null, verified?: boolean, message?: string }} SessionCheck
+ *   `verified` when the server vouched for the session, and `message` when it couldn't or wouldn't.
+ *
+ * @typedef {'landing' | 'sign-in' | 'create'} AuthView
+ * @typedef {object} SignInDetails
+ * @property {string} [email] What the form starts with.
+ * @property {string} [notice]
+ * @property {boolean} [deleted] The page is about to say an account was deleted.
+ * @property {NonNullable<ReturnType<typeof pendingEmailCode>>} [resume] A code screen to open again.
+ */
 
 // A hosted release shell can also be reached directly from browser history.
 if (!isAndroid && /^\/releases\/[a-f0-9]{24}(?:\/(?:index\.html)?)?$/.test(location.pathname)) {
@@ -41,30 +64,41 @@ const sessionPrefix = `sb-${project}-auth-token`;
 const activeKey = `${sessionPrefix}.active`;
 const deletionNoticeKey = `${sessionPrefix}.deletion-notice`;
 const userIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+/** @param {string} id */
 const sessionKey = id => `${sessionPrefix}.${id}`;
+/** @param {string} id */
 const rememberedKey = id => `${sessionPrefix}.account.${id}`;
 // The account's name, kept beside its address so both show while the device is offline.
+/** @param {string} id */
 const rememberedNameKey = id => `${sessionPrefix}.account-name.${id}`;
+/** @param {string} id @param {string} name */
 function rememberName(id, name) {
   try {
     if (name) localStorage.setItem(rememberedNameKey(id), name);
     else localStorage.removeItem(rememberedNameKey(id));
   } catch { /* The name is still shown in this tab. */ }
 }
-const app = document.querySelector('#app');
-const startupScreen = app.querySelector('.startup-screen');
+const app = part(document, '#app');
+const startupScreen = part(app, '.startup-screen');
 
 // Load @supabase/supabase-js on demand so unauthenticated visitors on the landing and download pages
 // never wait for it before first paint.
-let supabaseReady;
+const servedSupabase = () => /** @type {Window & { supabase?: Supabase }} */ (window).supabase;
+/** @type {Promise<Supabase> | null} */
+let supabaseReady = null;
 function loadSupabase() {
-  if (window.supabase) return Promise.resolve(window.supabase);
+  const loaded = servedSupabase();
+  if (loaded) return Promise.resolve(loaded);
   if (!supabaseReady) {
     const src = new URL('./supabase.js', import.meta.url).href;
     supabaseReady = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = src;
-      script.onload = () => (window.supabase ? resolve(window.supabase) : reject(new Error('Supabase failed to load.')));
+      script.onload = () => {
+        const supabase = servedSupabase();
+        if (supabase) resolve(supabase);
+        else reject(new Error('Supabase failed to load.'));
+      };
       script.onerror = () => {
         supabaseReady = null;
         reject(new Error('Supabase failed to load.'));
@@ -75,6 +109,7 @@ function loadSupabase() {
   return supabaseReady;
 }
 
+/** Without an account's `id`, a client whose session is never saved. @param {string} [id] */
 async function createClient(id, autoRefreshToken = false) {
   const supabase = await loadSupabase();
   return supabase.createClient(supabaseUrl, publishableKey, {
@@ -85,7 +120,7 @@ async function createClient(id, autoRefreshToken = false) {
       detectSessionInUrl: false,
     },
     global: {
-      fetch: (input, options) => fetch(input, {
+      fetch: (/** @type {RequestInfo | URL} */ input, /** @type {RequestInit | undefined} */ options) => fetch(input, {
         ...options,
         cache: 'no-store',
         signal: options?.signal
@@ -113,6 +148,7 @@ if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname 
   }).catch(() => {});
 }
 
+/** @param {string} id @returns {Profile | null} */
 function rememberedAccount(id) {
   if (!localStorage.getItem(sessionKey(id))) return null;
   const email = localStorage.getItem(rememberedKey(id));
@@ -121,11 +157,12 @@ function rememberedAccount(id) {
   return { id, email, name, initial: accountInitial(name, email) };
 }
 
+/** @param {string} id @returns {Profile | null} */
 function cachedWorkspaceProfile(id) {
   try {
     const profile = rememberedAccount(id);
     if (!profile) return null;
-    const session = JSON.parse(localStorage.getItem(sessionKey(id)));
+    const session = JSON.parse(localStorage.getItem(sessionKey(id)) ?? 'null');
     if (typeof session?.access_token !== 'string' || !session.access_token || session.user?.id !== id || session.user.is_anonymous) return null;
     if (localStorage.getItem(workspaceStorageKey(id)) !== null) {
       const freshToken = typeof session.expires_at === 'number' && session.expires_at * 1000 > Date.now() + 30_000;
@@ -135,6 +172,7 @@ function cachedWorkspaceProfile(id) {
   return null;
 }
 
+/** @param {string} id */
 function forgetAccount(id) {
   try {
     localStorage.removeItem(rememberedKey(id));
@@ -143,6 +181,7 @@ function forgetAccount(id) {
   } catch { /* Storage can be disabled. */ }
 }
 
+/** @param {string} id */
 function clearDeletedWorkspace(id) {
   const prefix = `noticas.account.${id}.`;
   for (const key of Object.keys(localStorage)) {
@@ -160,11 +199,13 @@ function selectedAccount() {
 }
 
 // Why the server refused to delete the account, as its answer names it.
+/** @param {Response} response */
 async function deleteRefusal(response) {
   try { return (await response.clone().json())?.code; }
   catch { return undefined; }
 }
 
+/** @param {string} id @param {SupabaseClient} client */
 async function deleteRemoteAccount(id, client) {
   if (!navigator.onLine) return t.deleteAccountOffline;
   const { data: { session }, error: sessionError } = await client.auth.getSession();
@@ -178,6 +219,7 @@ async function deleteRemoteAccount(id, client) {
   return error || data?.deleted !== true ? t.deleteAccountFailed : null;
 }
 
+/** @param {string} id */
 async function clearAccountData(id) {
   let notice = 'deleted';
   try { clearDeletedWorkspace(id); } catch { notice = 'local-data-remains'; }
@@ -190,6 +232,7 @@ async function clearAccountData(id) {
 }
 
 // Password reset can delete the account from the sign-in page, where no workspace is open.
+/** @param {SupabaseClient} client @param {string} id */
 async function deleteVerifiedAccount(client, id) {
   const error = await deleteRemoteAccount(id, client);
   if (error) return { error };
@@ -198,8 +241,12 @@ async function deleteVerifiedAccount(client, id) {
   return { localDataRemains: notice !== 'deleted' };
 }
 
+/** @param {string} id @param {SupabaseClient} client @returns {Promise<SessionCheck>} */
 async function checkSession(id, client) {
-  let data, error;
+  /** @type {{ user: User | null } | undefined} */
+  let data;
+  /** @type {AuthFailure} */
+  let error;
   if (navigator.onLine) {
     try { ({ data, error } = await client.auth.getUser()); }
     catch { error = { name: 'AuthRetryableFetchError' }; }
@@ -230,19 +277,21 @@ function leaveWorkspace() {
     const { noticasOverlay, noticasTask, noticasImageViewer, noticasImageEditor, ...entry } = history.state || {};
     history.replaceState(entry, '');
   }
-  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  for (const dialog of /** @type {NodeListOf<HTMLDialogElement>} */ (document.querySelectorAll('dialog[open]'))) dialog.close();
   location.reload();
 }
 
+/** @param {NonNullable<AuthFailure>} error @param {RequestErrors} errors */
 function credentialUpdateError(error, { expired, failed }) {
   if (error.status === 429) return t.codeRateLimit;
   if (error.code === 'current_password_invalid') return t.passwordRejected;
   if (error.code === 'same_password') return t.samePassword;
   if (error.code === 'weak_password') return t.passwordTooWeak;
-  if (error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code)) return expired;
+  if (error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code ?? '')) return expired;
   return failed;
 }
 
+/** @param {Profile} profile @param {SupabaseClient} client @param {{ verifyInBackground?: boolean }} [options] */
 async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinished: unfinished = false, freshToken = false }, client, { verifyInBackground = false } = {}) {
   Object.assign(account, {
     // When the cached JWT is still fresh, let the first sync run in parallel with background session verification
@@ -253,7 +302,8 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   try { trustSavedSession(localStorage.getItem(sessionKey(id))); } catch { /* The client's own reading follows. */ }
   followSessionTime(client);
   let verified = false;
-  let verification;
+  /** @type {Promise<boolean> | null} */
+  let verification = null;
   let deleting = false;
 
   async function verifySession() {
@@ -264,12 +314,12 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     verification ??= checkSession(id, client).then(result => {
       if (account.id !== id) return false;
       if (!result.profile) sessionEnded();
-      if (result.verified) {
+      if (result.verified && result.profile) {
         account.email = result.profile.email;
         // A name given on another device shows here from the next time the board is drawn.
         account.name = result.profile.name;
         account.initial = result.profile.initial;
-        account.emailChangeUnfinished = result.profile.emailChangeUnfinished;
+        account.emailChangeUnfinished = Boolean(result.profile.emailChangeUnfinished);
       }
       verified = Boolean(result.verified);
       return verified;
@@ -301,16 +351,18 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   window.addEventListener('pageshow', event => {
     if (event.persisted && account.id) checkSessionRemoval();
   });
-  account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded, () => account.beforeSignOut?.());
+  const signOut = () => signOutAccount(client.auth, () => account.prepareToLeave?.() ?? true, sessionEnded, () => account.beforeSignOut?.());
+  account.signOut = signOut;
   account.deleteAccount = async ({ password }) => {
     deleting = true;
+    /** @type {SupabaseClient | null} */
     let login = null;
     try {
       if (!navigator.onLine) return t.deleteAccountOffline;
       const result = await reauthenticate({
         createClient, deriveAccountKeys, id, email: normalizeAccountEmail(account.email || ''), password,
       });
-      if (result.error) return result.error;
+      if (result.error !== undefined) return result.error;
       login = result.client;
       const error = await deleteRemoteAccount(id, login);
       if (error) return error;
@@ -334,6 +386,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   const passwordErrors = { expired: t.changePasswordExpired, failed: t.changePasswordFailed };
   const emailErrors = { expired: t.changeEmailExpired, failed: t.changeEmailFailed };
 
+  /** @param {string} address */
   function rememberEmail(address) {
     account.email = address;
     account.initial = accountInitial(account.name, address);
@@ -343,11 +396,15 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   // Confirms the password with a separate sign-in and opens the workspace key it protects. The
   // changes themselves go through the open session, because a new password ends every other one.
   // Auth can be set to change a password only when given the current one, so each change sends `credential`.
+  /**
+   * @param {string} password @param {RequestErrors} errors
+   * @returns {Promise<{ error: string } | { error?: undefined, key: CryptoKey, user: User, credential: string }>}
+   */
   async function confirmPassword(password, errors) {
     const result = await reauthenticate({
       createClient, deriveAccountKeys, id, email: normalizeAccountEmail(account.email || ''), password, errors,
     });
-    if (result.error) return result;
+    if (result.error !== undefined) return result;
     try {
       const key = await unlockPasswordKey(result.user, result.wrappingKey).catch(() => null);
       return key ? { key, user: result.user, credential: result.credential } : { error: t.accountNotesLocked };
@@ -375,8 +432,9 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     const length = [...newPassword].length;
     if (length < minimumPasswordLength) return p.passwordTooShort(length, minimumPasswordLength);
     try {
-      const { key, user, credential, error } = await confirmPassword(password, passwordErrors);
-      if (error) return error;
+      const confirmed = await confirmPassword(password, passwordErrors);
+      if (confirmed.error !== undefined) return confirmed.error;
+      const { key, user, credential } = confirmed;
       const credentials = await changeAccountCredentials(account.email, newPassword, key, user);
       const { error: saveError } = await client.auth.updateUser({ ...credentials, current_password: credential });
       return saveError ? credentialUpdateError(saveError, passwordErrors) : null;
@@ -399,7 +457,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     // Signing out reloads the app, which reopens the code screen.
     rememberPendingCode(email, 'recovery');
     resettingPassword = true;
-    const error = await account.signOut();
+    const error = await signOut();
     if (error) {
       resettingPassword = false;
       forgetPendingCode();
@@ -415,8 +473,9 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     const next = normalizeAccountEmail(requested);
     if (next === current) return { error: t.sameEmail };
     try {
-      const { key, user, credential, error } = await confirmPassword(password, emailErrors);
-      if (error) return { error };
+      const confirmed = await confirmPassword(password, emailErrors);
+      if (confirmed.error !== undefined) return { error: confirmed.error };
+      const { key, user, credential } = confirmed;
       const credentials = await changeAccountCredentials(next, password, key);
       const { error: requestError } = await client.auth.updateUser(emailChangeRequest(user, next));
       if (requestError) return { error: credentialUpdateError(requestError, emailErrors) };
@@ -467,7 +526,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
       const key = await unlockPasswordKey(user, wrappingKey, previous).catch(() => null);
       if (!key) return t.passwordRejected;
       const { error: saveError } = await client.auth.updateUser({
-        ...await changeAccountCredentials(user.email, password, key), current_password: credential,
+        ...await changeAccountCredentials(/** @type {string} */ (user.email), password, key), current_password: credential,
       });
       if (saveError) return credentialUpdateError(saveError, emailErrors);
       account.emailChangeUnfinished = false;
@@ -509,11 +568,19 @@ const signInFields = `
 const signInSubmit = `<button type="submit" class="primary-button is-solid">${t.signIn}</button>`;
 const signInSwitch = `<p class="signin-switch">${t.newToNoticas}
   <button type="button" class="text-button" data-self-service="create">${t.createAccount}</button></p>`;
+/** @param {string | undefined} notice */
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
+
+/** @param {HTMLFormElement} form */
+const fieldsOf = form => /** @type {SignInFields} */ (/** @type {unknown} */ (form.elements));
 
 // Saves a session just confirmed by a password or an email code, then opens its board in place of the
 // sign-in page. The wrapping key comes from the password and opens the account's notes. A saved session
 // belongs to this device, so the caller must not sign it out; `error` is the message to show otherwise.
+/**
+ * @param {Session} session @param {CryptoKey} wrappingKey @param {() => boolean} canContinue
+ * @returns {Promise<{ saved: boolean, error?: string }>}
+ */
 async function openConfirmedSession(session, wrappingKey, canContinue) {
   const { user } = session;
   const id = user?.id;
@@ -544,33 +611,44 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   const name = accountNameOf(restored);
   await openWorkspace({ id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(restored) }, await createClient(id, true));
   // Focus was in the sign-in form, which the board replaced.
-  if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
+  if (account.id === id) find(app, '#main')?.focus({ preventScroll: true });
   return { saved: true };
 }
 
+/**
+ * @param {HTMLFormElement} form
+ * @param {SignInDetails & { message: string, showSignIn: (details?: SignInDetails) => void, showCreate: (email: string) => void }} options
+ */
 function bindAuthForm(form, { message, email, notice, resume, showSignIn, showCreate }) {
   // Warm up the Supabase client while the visitor fills out the form.
   void loadSupabase().catch(() => {});
-  if (email) form.elements.email.value = email;
-  if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
-  if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
+  const fields = fieldsOf(form);
+  if (email) fields.email.value = email;
+  if (notice) fields.password.setAttribute('aria-describedby', 'signin-notice');
+  if (email !== undefined || notice) fields[notice ? 'password' : 'email'].focus();
 
   const flows = selfServiceForms({
     panel: form.closest('[data-auth-panel]'), createClient, showSignIn, showAccountDeleted, deleteVerifiedAccount, openSession: openConfirmedSession,
   });
-  form.querySelector('[data-self-service="create"]').onclick = () => showCreate(form.elements.email.value.trim());
-  form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
+  part(form, '[data-self-service="create"]').onclick = () => showCreate(fields.email.value.trim());
+  part(form, '[data-self-service="reset"]').onclick = () => flows.forgotPassword(fields.email.value.trim());
   bindSignIn(form, { message, verifyEmail: flows.verifyEmail });
   if (resume) flows.resumeCode(resume);
   return flows;
 }
 
+/**
+ * @param {HTMLFormElement} form
+ * @param {{ message?: string, verifyEmail: ReturnType<typeof selfServiceForms>['verifyEmail'] }} options
+ */
 function bindSignIn(form, { message = '', verifyEmail }) {
   prepareAccountForm(form);
-  const { email, password } = form.elements;
-  const submit = form.querySelector('[type="submit"]');
-  const alert = form.querySelector('[role="alert"]');
-  const actions = form.querySelectorAll('[data-self-service]');
+  const { email, password } = fieldsOf(form);
+  /** @type {HTMLButtonElement} */
+  const submit = part(form, '[type="submit"]');
+  const alert = part(form, '[role="alert"]');
+  /** @type {NodeListOf<HTMLButtonElement>} */
+  const actions = findAll(form, '[data-self-service]');
   alert.textContent = message;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -578,6 +656,7 @@ function bindSignIn(form, { message = '', verifyEmail }) {
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
     const submittedEmail = normalizeAccountEmail(email.value);
+    /** @type {SupabaseClient | null} */
     let login = null;
     let saved = false;
     let keepPassword = false;
@@ -602,7 +681,7 @@ function bindSignIn(form, { message = '', verifyEmail }) {
         alert.textContent = t.codeRateLimit;
         return;
       }
-      if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {
+      if (error || !data.session || !userIdPattern.test(data.user?.id ?? '') || data.user.is_anonymous) {
         const unavailable = authUnavailable(error);
         keepPassword = unavailable;
         alert.textContent = unavailable ? t.signInUnavailable : t.signInRejected;
@@ -632,10 +711,12 @@ function bindSignIn(form, { message = '', verifyEmail }) {
 // signing in. Leaving the landing page adds a history entry, so browser Back returns to it; Sign in and Create account
 // replace each other, so Back never steps between them.
 const authViewKey = 'noticasAuth';
+/** @returns {AuthView} */
 function authView() {
   const view = history.state?.[authViewKey];
   return view === 'sign-in' || view === 'create' ? view : 'landing';
 }
+/** @param {AuthView} view @param {{ push?: boolean }} [options] */
 function setAuthView(view, { push = false } = {}) {
   const entry = { ...history.state };
   delete entry[authViewKey];
@@ -645,6 +726,7 @@ function setAuthView(view, { push = false } = {}) {
 // Whether the history entry before this one is the landing page, so going home can step back to it.
 let landingBehind = false;
 // The page showing now, which Android's Back button reads.
+/** @type {AuthView} */
 let currentView = 'landing';
 
 if (!isAndroid) window.addEventListener('popstate', () => {
@@ -660,6 +742,7 @@ if (!isAndroid) window.addEventListener('popstate', () => {
   showSignIn('', undefined, view);
 });
 
+/** @param {AuthView} view @param {SignInDetails} [details] */
 function goTo(view, details) {
   if (view === 'landing') forgetPendingCode();
   if (!isAndroid) {
@@ -685,6 +768,7 @@ const landingHTML = () => isAndroid ? androidLandingHTML() : `${landingHeaderHTM
 
 // One narrow column: the brand, which leads back to the landing page, then the form. Code and reset screens replace
 // the form in the same place.
+/** @param {string | undefined} notice */
 const authPageHTML = notice => `<div class="signin-column">
       <header class="signin-header">
         <button type="button" class="signin-brand signin-home" data-auth-home aria-label="${t.noticasHome}">
@@ -709,23 +793,26 @@ const pageFooterHTML = ({ download = !isAndroid } = {}) => `<footer class="signi
     <dialog id="signin-appearance" aria-labelledby="signin-appearance-title">${appearanceHTML({ headerClose: true, wide: true, titleId: 'signin-appearance-title' })}</dialog>
     <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>`;
 
+/** @param {HTMLDialogElement} dialog */
 function bindModalDialog(dialog) {
-  dialog.querySelector('[data-action="dialog.close"]').onclick = () => dialog.close();
+  part(dialog, '[data-action="dialog.close"]').onclick = () => dialog.close();
   dismissOnBackdrop(dialog, () => dialog.close(), () => true);
 }
 
 function bindPageFooter() {
-  const about = app.querySelector('#signin-about');
-  const appearance = app.querySelector('#signin-appearance');
-  app.querySelector('#signin-about-button').onclick = () => {
+  /** @type {HTMLDialogElement} */
+  const about = part(app, '#signin-about');
+  /** @type {HTMLDialogElement} */
+  const appearance = part(app, '#signin-appearance');
+  part(app, '#signin-about-button').onclick = () => {
     about.showModal();
-    about.querySelector('#signin-about-title').focus();
+    part(about, '#signin-about-title').focus();
   };
-  for (const button of app.querySelectorAll('[data-open-appearance]')) {
+  for (const button of findAll(app, '[data-open-appearance]')) {
     button.onclick = () => {
       updateThemePicker(appearance);
       appearance.showModal();
-      appearance.querySelector('#signin-appearance-title').focus();
+      part(appearance, '#signin-appearance-title').focus();
     };
   }
   bindModalDialog(about);
@@ -735,13 +822,15 @@ function bindPageFooter() {
 }
 
 document.addEventListener('noticas-themechange', () => {
-  const appearance = app.querySelector('#signin-appearance');
+  /** @type {HTMLDialogElement | null} */
+  const appearance = find(app, '#signin-appearance');
   if (appearance?.open) updateThemePicker(appearance);
 });
 
 // The download page is open to everyone: a signed-in visitor sees it too, and its header opens Noticas instead of
 // Sign in. Its Sign in opens the Sign in page in place, at the site's root, so browser Back returns to the download page.
 const pageTitle = document.title;
+/** @param {{ signedIn: boolean }} options */
 function showDownload({ signedIn }) {
   document.title = `${t.download.title} · Noticas`;
   const fromStartup = Boolean(app.querySelector('.startup-screen'));
@@ -749,9 +838,9 @@ function showDownload({ signedIn }) {
     ${downloadPageHTML({ signedIn })}
     ${pageFooterHTML({ download: false })}
   </main>`;
-  if (fromStartup) revealScreen(app.querySelector('#main'));
+  if (fromStartup) revealScreen(find(app, '#main'));
   bindPageFooter();
-  const signIn = app.querySelector('[data-download-sign-in]');
+  const signIn = find(app, '[data-download-sign-in]');
   if (signIn) signIn.onclick = () => {
     history.pushState({ [authViewKey]: 'sign-in' }, '', new URL('./', location.href));
     landingBehind = false;
@@ -762,11 +851,8 @@ function showDownload({ signedIn }) {
 // Brief animated confirmation inside [data-auth-panel] after an account is deleted, before returning home.
 function showAccountDeleted({ localDataRemains = false } = {}) {
   if (!isAndroid && !landingBehind) setAuthView('landing');
-  let panel = app.querySelector('[data-auth-panel]');
-  if (!panel) {
-    showSignIn('', { deleted: true });
-    panel = app.querySelector('[data-auth-panel]');
-  }
+  if (!app.querySelector('[data-auth-panel]')) showSignIn('', { deleted: true });
+  const panel = part(app, '[data-auth-panel]');
   panel.innerHTML = `<div class="auth-verified auth-deleted" role="status">
     <span class="auth-verified-mark" aria-hidden="true">${icon('check')}</span>
     <h1 id="auth-title" tabindex="-1">${t.accountDeletedTitle}</h1>
@@ -775,13 +861,13 @@ function showAccountDeleted({ localDataRemains = false } = {}) {
       ? `<button type="button" class="secondary-button auth-deleted-action" data-auth-home>${t.backToNoticas}</button>`
       : '<span class="auth-deleted-progress" aria-hidden="true"></span>'}
   </div>`;
-  const view = panel.firstElementChild;
+  const view = /** @type {HTMLElement} */ (panel.firstElementChild);
   const goHome = () => {
     if (view.isConnected) goTo('landing');
   };
-  const action = view.querySelector('[data-auth-home]');
+  const action = find(view, '[data-auth-home]');
   if (action) action.onclick = goHome;
-  view.querySelector('h1').focus();
+  part(view, 'h1').focus();
   if (!localDataRemains) {
     setTimeout(() => {
       if (!view.isConnected) return;
@@ -793,6 +879,7 @@ function showAccountDeleted({ localDataRemains = false } = {}) {
 }
 
 // A sign-in message or notice skips the landing page and shows Sign in.
+/** @param {string} [message] @param {SignInDetails} [details] @param {AuthView} [view] */
 function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
   document.title = pageTitle;
   if (!isAndroid && !details?.deleted && authView() !== view) setAuthView(view);
@@ -803,10 +890,10 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
     ${landing ? landingHTML() : authPageHTML(details?.notice)}
     ${pageFooterHTML()}
   </main>`;
-  if (shouldReveal) revealScreen(app.querySelector('#main'));
+  if (shouldReveal) revealScreen(find(app, '#main'));
   const { about, appearance } = bindPageFooter();
   if (isAndroid) {
-    window.noticasBack = () => {
+    /** @type {Window & { noticasBack?: () => boolean }} */ (window).noticasBack = () => {
       if (appearance.open) {
         appearance.close();
         return true;
@@ -817,28 +904,29 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
       }
       if (currentView === 'landing') return false;
       // A code or reset screen steps back to Sign in; Sign in and Create account go back to the landing page.
-      const back = app.querySelector('[data-auth-back]:not([data-auth-switch])');
+      const back = find(app, '[data-auth-back]:not([data-auth-switch])');
       if (back) back.click();
       else goTo('landing');
       return true;
     };
   }
   if (landing) {
-    const holdHeadline = startLandingHeadline(app.querySelector('.landing-headline'));
-    startLandingDemo(app.querySelector('.landing-demo'), holdHeadline);
-    for (const button of app.querySelectorAll('[data-landing]')) button.onclick = () => goTo(button.dataset.landing);
+    const holdHeadline = startLandingHeadline(find(app, '.landing-headline'));
+    startLandingDemo(find(app, '.landing-demo'), holdHeadline);
+    for (const button of findAll(app, '[data-landing]')) button.onclick = () => goTo(/** @type {AuthView} */ (button.dataset.landing));
     return;
   }
-  app.querySelector('[data-auth-home]').onclick = () => goTo('landing');
+  part(app, '[data-auth-home]').onclick = () => goTo('landing');
   if (details?.deleted) return;
-  const form = app.querySelector('form');
+  /** @type {HTMLFormElement} */
+  const form = part(app, 'form');
   const flows = bindAuthForm(form, {
     message, ...details,
     showSignIn: options => goTo('sign-in', options),
     showCreate: email => goTo('create', { email }),
   });
   if (view === 'create') flows.createAccount(details?.email ?? '', { switchTo: { prompt: t.haveAccount, label: t.signIn } });
-  else if (details?.email === undefined && !details?.notice && !message) form.elements.email.focus();
+  else if (details?.email === undefined && !details?.notice && !message) fieldsOf(form).email.focus();
 }
 
 // The link in an invite email that stops further ones asks its question over whatever opens.

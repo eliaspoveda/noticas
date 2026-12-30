@@ -1,8 +1,10 @@
 export { followSessionTime, trustSavedSession } from './trusted-time.js';
 
 export const TITLE_LIMIT = 1024;
+/** @param {string} text */
 export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
 
+/** @param {string} owner */
 export function workspaceStorageKey(owner) {
   return `noticas.account.${owner}.sync.v1`;
 }
@@ -13,6 +15,7 @@ for (let i = 0; i < B64URL_ALPHABET.length; i++) B64URL_TABLE[B64URL_ALPHABET.ch
 const hasNativeToBase64 = typeof /** @type {any} */ (Uint8Array.prototype).toBase64 === 'function';
 const hasNativeFromBase64 = typeof /** @type {any} */ (Uint8Array).fromBase64 === 'function';
 
+/** @param {Uint8Array} bytes */
 function encodeBase64urlFallback(bytes) {
   const len = bytes.length;
   const full = len - (len % 3);
@@ -38,6 +41,7 @@ function encodeBase64urlFallback(bytes) {
   return chunks.length === 1 ? chunks[0] : chunks.join('');
 }
 
+/** @param {unknown} value */
 function decodeBase64urlFallback(value) {
   if (typeof value !== 'string') throw new TypeError('Expected a base64url string.');
   let end = value.length;
@@ -101,6 +105,7 @@ export const fromBase64url = value => hasNativeFromBase64
 
 const encoder = new TextEncoder();
 
+/** @param {BufferSource} iv @param {string} context */
 export function aesGcmParameters(iv, context) {
   return { name: 'AES-GCM', iv, additionalData: encoder.encode(context) };
 }
@@ -108,6 +113,7 @@ export function aesGcmParameters(iv, context) {
 /** @type {KeyUsage[]} */
 const workspaceKeyUsages = ['encrypt', 'decrypt'];
 
+/** @param {string} email */
 export function normalizeAccountEmail(email) {
   return email.trim().toLowerCase();
 }
@@ -122,6 +128,7 @@ const ACCOUNT_NAME_DIGITS = 4;
  * and null for one that can't be used: too long, or holding an address, what a mail program would turn into a
  * link, or more digits than a name has, as a phone number does, because names appear in emails to other people. The database applies the same rule before it hands a
  * name to anyone (noticas_account_name), so a name saved around this one reaches nobody.
+ * @param {unknown} value
  */
 export function accountName(value) {
   if (typeof value !== 'string') return '';
@@ -132,6 +139,7 @@ export function accountName(value) {
   return name;
 }
 
+/** @param {string} email @param {string} password */
 export async function deriveAccountKeys(email, password) {
   const address = normalizeAccountEmail(email);
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -140,6 +148,7 @@ export async function deriveAccountKeys(email, password) {
   }, material, 256);
   try {
     const key = await crypto.subtle.importKey('raw', root, 'HKDF', false, ['deriveKey', 'deriveBits']);
+    /** @param {string} purpose */
     const params = purpose => ({
       name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: encoder.encode(`noticas.account.v1:${purpose}`),
     });
@@ -167,12 +176,14 @@ export function newWorkspaceKey() {
 // key opens as the other.
 const exchangeKeys = {
   algorithm: { name: 'ECDH', namedCurve: 'P-256' },
+  /** @param {string} publicKey */
   context: publicKey => `noticas.account-key.v1:${publicKey}`,
   /** @type {KeyUsage[]} */ privateUsages: ['deriveBits'],
   /** @type {KeyUsage[]} */ publicUsages: [],
 };
 const signingKeys = {
   algorithm: { name: 'ECDSA', namedCurve: 'P-256' },
+  /** @param {string} publicKey */
   context: publicKey => `noticas.signing-key.v1:${publicKey}`,
   /** @type {KeyUsage[]} */ privateUsages: ['sign'],
   /** @type {KeyUsage[]} */ publicUsages: ['verify'],
@@ -185,6 +196,7 @@ export const isAccountPublicKey = value => typeof value === 'string' && publicKe
 
 // The device's workspace key only encrypts and decrypts, so the private key is made exportable, its bytes are
 // sealed, and it is imported again for use as a key that can't be exported.
+/** @param {typeof exchangeKeys | typeof signingKeys} kind @param {CryptoKey} key */
 async function newKeyPair(kind, key) {
   const pair = await crypto.subtle.generateKey(kind.algorithm, true, [...kind.privateUsages, ...kind.publicUsages]);
   const publicKey = `v1.${base64url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)))}`;
@@ -198,12 +210,19 @@ async function newKeyPair(kind, key) {
   }
 }
 
+/** @param {typeof exchangeKeys | typeof signingKeys} kind @param {string} publicKey */
 function importPublicKey(kind, publicKey) {
   const match = typeof publicKey === 'string' && publicKeyPattern.exec(publicKey);
   if (!match) throw new Error('Invalid account public key.');
   return crypto.subtle.importKey('raw', fromBase64url(match[1]), kind.algorithm, true, kind.publicUsages);
 }
 
+/**
+ * @param {typeof exchangeKeys | typeof signingKeys} kind
+ * @param {CryptoKey} key
+ * @param {string} publicKey
+ * @param {string} privateKey
+ */
 async function openPrivateKey(kind, key, publicKey, privateKey) {
   const match = typeof privateKey === 'string' && /^v1\.([\w-]{16})\.([\w-]+)$/.exec(privateKey);
   if (!match || !isAccountPublicKey(publicKey)) throw new Error('Invalid account key pair.');
@@ -238,6 +257,7 @@ export function newRecoveryCode() {
   return `noticas-recovery-v1.${base64url(secret)}`;
 }
 
+/** @param {string} code */
 export async function importRecoveryCode(code) {
   const match = /^noticas-recovery-v1\.([\w-]{43})$/.exec(code.trim());
   if (!match) throw new Error('Enter the full Noticas recovery code.');
@@ -246,12 +266,14 @@ export async function importRecoveryCode(code) {
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['wrapKey', 'unwrapKey']);
 }
 
+/** @param {CryptoKey} key @param {CryptoKey} wrappingKey @param {string} context */
 export async function sealWorkspaceKey(key, wrappingKey, context) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const wrapped = await crypto.subtle.wrapKey('raw', key, wrappingKey, aesGcmParameters(iv, context));
   return `v1.${base64url(iv)}.${base64url(new Uint8Array(wrapped))}`;
 }
 
+/** @param {string} envelope @param {CryptoKey} wrappingKey @param {string} context */
 export async function openWorkspaceKey(envelope, wrappingKey, context) {
   const match = /^v1\.([\w-]{16})\.([\w-]{64})$/.exec(envelope);
   if (!match) throw new Error('Invalid encrypted workspace key.');
@@ -260,6 +282,7 @@ export async function openWorkspaceKey(envelope, wrappingKey, context) {
     aesGcmParameters(fromBase64url(iv), context), 'AES-GCM', true, workspaceKeyUsages);
 }
 
+/** @param {CryptoKey} key */
 export async function prepareDeviceKey(key) {
   const wrappingKey = await crypto.subtle.generateKey({ name: 'AES-KW', length: 256 }, false, ['wrapKey', 'unwrapKey']);
   const wrapped = await crypto.subtle.wrapKey('raw', key, wrappingKey, 'AES-KW');
@@ -267,6 +290,7 @@ export async function prepareDeviceKey(key) {
   return { localKey, wrappedKey: { wrappingKey, wrapped } };
 }
 
+/** @param {{ wrappingKey: CryptoKey, wrapped: ArrayBuffer }} wrappedKey */
 export function unwrapDeviceKey({ wrappingKey, wrapped }) {
   return crypto.subtle.unwrapKey('raw', wrapped, wrappingKey, 'AES-KW', 'AES-GCM', true, workspaceKeyUsages);
 }
@@ -274,15 +298,19 @@ export function unwrapDeviceKey({ wrappingKey, wrapped }) {
 import { createIdbStore } from './idb.js';
 
 const keyStore = createIdbStore({ database: 'noticas-keys', storeName: 'keys', busyMessage: 'Key storage is busy.', keepOpen: false });
+/** @param {IDBTransactionMode} mode @param {(store: IDBObjectStore) => IDBRequest | void} run */
 const keyTransaction = (mode, run) => keyStore.transaction(mode, run);
 
 // Keep the stored ID used by password reset and recovery codes.
+/** @param {string} owner */
 const wrappedDeviceKeyId = owner => `${owner}.pairing`;
 
+/** @param {string} owner @returns {Promise<CryptoKey | undefined>} */
 export function deviceKey(owner) {
   return keyTransaction('readonly', store => store.get(owner));
 }
 
+/** @param {string} owner @param {CryptoKey} key */
 export async function rememberDeviceKey(owner, key) {
   const { localKey, wrappedKey } = await prepareDeviceKey(key);
   return keyTransaction('readwrite', store => {
@@ -292,11 +320,13 @@ export async function rememberDeviceKey(owner, key) {
   });
 }
 
+/** @param {string} owner @returns {Promise<CryptoKey | null>} */
 export async function trustedDeviceKey(owner) {
   const saved = await keyTransaction('readonly', store => store.get(wrappedDeviceKeyId(owner)));
   return saved ? unwrapDeviceKey(saved) : null;
 }
 
+/** @param {string} owner */
 export function removeDeviceKey(owner) {
   return keyTransaction('readwrite', store => {
     store.delete(wrappedDeviceKeyId(owner));

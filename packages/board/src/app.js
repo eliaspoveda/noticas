@@ -107,8 +107,9 @@ let accountKeysRequest = null;
 function accountKeys(context) {
   if (!accountKeysRequest) {
     const client = /** @type {import('./account.js').SupabaseClient} */ (account.client);
+    const id = /** @type {string} */ (account.id);
     const request = (async () => {
-      const key = context?.key ?? await deviceKey(account.id);
+      const key = context?.key ?? await deviceKey(id);
       if (!key) throw new Error('This device holds no key for the account.');
       const { data } = await client.auth.getSession();
       return ensureAccountKeyPairs(client, data?.session?.user, key);

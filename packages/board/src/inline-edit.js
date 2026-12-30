@@ -768,10 +768,14 @@ export function createInlineEditing({
       }
       if (draftDiscardOpen()) return false;
       if (!latest) {
-        // Another tab deleted the task, so there is nothing to save to. As with any refused change, leaving the edit asks
-        // whether to discard it; the next catch-up then draws the board without the task.
-        if (!cancel) {
-          if (submit) showError(DELETED_ELSEWHERE);
+        // Another tab deleted the task, so there is nothing to save to. If the edit changed anything, leaving asks
+        // whether to discard it; otherwise it closes cleanly and the next catch-up draws the board without the task.
+        const edited = rawTitle !== item.title
+          || (rawDetails !== item.details && rawDetails !== showBullets(item.details))
+          || noteMode
+          || Boolean(readSubtasks?.().length);
+        if (!cancel && edited) {
+          if (submit || flush) showError(DELETED_ELSEWHERE);
           else askToDiscardDraft(events, {
             title: t.discardTitle, discard: () => finish({ cancel: true }), keep: () => titleInput.focus({ preventScroll: true }),
           });
@@ -782,7 +786,9 @@ export function createInlineEditing({
         events.abort();
         for (const row of panelRows) row.classList.remove('task-edit-panel');
         subtaskEditor?.remove();
+        const taskGroup = card.parentElement;
         card.remove();
+        syncListCards(taskGroup);
         wakeSync?.();
         return;
       }

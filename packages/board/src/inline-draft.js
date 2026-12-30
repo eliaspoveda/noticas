@@ -214,7 +214,7 @@ export function createInlineDraft({
         refused = true;
         return false;
       }
-      if (saveDraft) { pulse('confirm'); playSound('add'); }
+      if (saveDraft && (!savedDraft || existingSaved)) { pulse('confirm'); playSound('add'); }
       setActiveEdit(null);
       taskDraftImages = null;
       events.abort();

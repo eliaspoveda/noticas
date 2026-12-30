@@ -35,10 +35,10 @@ export function isOwnPress(surface, target) {
   return !owner || owner === surface;
 }
 
-// Calls `dismiss` with the click when a press starts and ends on the backdrop of `surface`.
+// Calls `dismiss` when a press starts and ends on the backdrop of `surface`.
 /**
  * @param {HTMLElement} surface
- * @param {(event: Event) => void} dismiss
+ * @param {() => void} dismiss
  * @param {() => any} [canDismiss]
  * @param {{ signal?: AbortSignal }} [options]
  */
@@ -73,7 +73,7 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
     backdropPointer = null;
     event.preventDefault();
     event.stopPropagation();
-    if (releasedOutside) dismiss(event);
+    if (releasedOutside) dismiss();
   }, options);
 }
 

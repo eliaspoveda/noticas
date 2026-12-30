@@ -9,13 +9,22 @@ import {
   assertWorkspaceLimits, CATEGORY_NAME_LIMIT, convertNotesLists, isSharedCategory, isSharedList, LIST_NAME_LIMIT, stampVersion, uid, validateList, validateState,
 } from './model.js';
 
+/** @typedef {{ sharedId?: string, name: string, category: string, tasks: import('./model.js').Item[] }} SharedBackupList A shared list as a backup holds it. */
+
 export const FROM_BACKUP = ' (from backup)';
 const MAX_SHARED_IN_BACKUP = 1000;
+/** @param {unknown} value */
 const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+/** @param {import('./model.js').Item[]} tasks */
 const withoutStamps = tasks => tasks.map(({ at: _, ...item }) => item);
+/** @param {unknown} a @param {unknown} b */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The shared lists of a board, as a backup holds them. A list that hasn't loaded has nothing to keep. */
+/**
+ * The shared lists of a board, as a backup holds them. A list that hasn't loaded has nothing to keep.
+ * @param {import('./model.js').Workspace} board
+ * @returns {SharedBackupList[]}
+ */
 export function sharedListsForBackup(board) {
   const lists = [];
   for (const category of board.categories) {
@@ -33,6 +42,8 @@ export function sharedListsForBackup(board) {
 /**
  * A backup's `shared` value as this Noticas can use it: the lists that pass the rules every list follows. Anything
  * else is left out, so a damaged entry never stops the person's own lists from coming back.
+ * @param {unknown} value
+ * @returns {SharedBackupList[]}
  */
 export function readSharedBackupLists(value) {
   if (!Array.isArray(value)) return [];
@@ -53,6 +64,7 @@ export function readSharedBackupLists(value) {
 }
 
 // A name with " (from backup)" after it that still fits a list's name, cut at a whole character.
+/** @param {string} name */
 function fromBackupName(name) {
   let base = name.trim();
   while (base.length + FROM_BACKUP.length > LIST_NAME_LIMIT) base = Array.from(base).slice(0, -1).join('').trimEnd();
@@ -60,12 +72,14 @@ function fromBackupName(name) {
 }
 
 // The list as one of the person's own, with new IDs throughout.
+/** @param {SharedBackupList} entry @returns {import('./model.js').List} */
 function ownCopy(entry) {
+  /** @type {Map<string, string>} */
   const ids = new Map(entry.tasks.map(item => [item.id, uid()]));
   return {
     id: uid(), name: fromBackupName(entry.name),
     tasks: entry.tasks.map(item => {
-      const copy = { ...item, id: ids.get(item.id) };
+      const copy = { ...item, id: /** @type {string} */ (ids.get(item.id)) };
       if (item.parentId !== undefined) {
         if (ids.has(item.parentId)) copy.parentId = ids.get(item.parentId);
         else delete copy.parentId;
@@ -76,6 +90,7 @@ function ownCopy(entry) {
   };
 }
 
+/** @param {import('./model.js').Workspace} workspace */
 const fits = workspace => {
   if (!validateState(workspace)) return false;
   try { assertWorkspaceLimits(workspace); return true; } catch { return false; }
@@ -85,7 +100,10 @@ const fits = workspace => {
  * The restored workspace with the backup's shared lists added as lists of the person's own: each in the person's
  * category of the same name, else a new category of that name, else the first category with room. `board` is the
  * board as it stands, whose shared lists say what needs no copy. A list that doesn't fit is left out and counted.
- * @returns {{ workspace: any, added: number, skipped: number }}
+ * @param {import('./model.js').Workspace} workspace
+ * @param {SharedBackupList[]} shared
+ * @param {import('./model.js').Workspace | null | undefined} board
+ * @returns {{ workspace: import('./model.js').Workspace, added: number, skipped: number }}
  */
 export function withBackupSharedLists(workspace, shared, board) {
   const live = new Map();
@@ -100,6 +118,7 @@ export function withBackupSharedLists(workspace, shared, board) {
     const list = ownCopy(entry);
     const own = next.categories.filter(category => !isSharedCategory(category));
     const name = entry.category.trim().slice(0, CATEGORY_NAME_LIMIT).trim();
+    /** @type {((categories: import('./model.js').Category[]) => import('./model.js').Category[])[]} */
     const tries = [];
     const named = own.find(category => category.name === name);
     if (named) tries.push(categories => categories.map(category => category.id === named.id ? { ...category, lists: [...category.lists, list] } : category));

@@ -31,12 +31,14 @@ export function createRealtimeWake({
   let closing = Promise.resolve();
   let connectSeq = 0;
 
+  /** @param {boolean} next */
   function setConnected(next) {
     if (connected === next) return;
     connected = next;
     try { onConnectedChange(connected); } catch { /* Best-effort callback. */ }
   }
 
+  /** @param {string} table @param {any} payload */
   function handleChange(table, payload) {
     if (stopped || isHidden()) return;
     const rev = payload?.new?.revision;
@@ -63,21 +65,21 @@ export function createRealtimeWake({
         table: 'noticas_workspaces',
         filter: `user_id=eq.${owner}`,
         select: ['user_id', 'revision'],
-      }, payload => handleChange('noticas_workspaces', payload))
+      }, (/** @type {any} */ payload) => handleChange('noticas_workspaces', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_categories',
         select: ['id', 'revision', 'rotation_due'],
-      }, payload => handleChange('noticas_shared_categories', payload))
+      }, (/** @type {any} */ payload) => handleChange('noticas_shared_categories', payload))
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'noticas_shared_lists',
         select: ['id', 'revision', 'rotation_due', 'deleted_at'],
-      }, payload => handleChange('noticas_shared_lists', payload));
+      }, (/** @type {any} */ payload) => handleChange('noticas_shared_lists', payload));
     channel = next;
-    next.subscribe(status => {
+    next.subscribe((/** @type {string} */ status) => {
       if (channel !== next || stopped) return;
       setConnected(status === 'SUBSCRIBED');
     });
@@ -132,6 +134,7 @@ export function createRealtimeWake({
     }
   }
 
+  /** @param {boolean} visible */
   function setVisible(visible) {
     if (stopped) return;
     if (visible) connect();

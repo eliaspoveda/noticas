@@ -21,6 +21,7 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
   let waiters = [];
   let opening = false;
 
+  /** @param {IDBFactory} factory */
   function syncFactory(factory) {
     if (cachedFactory !== factory) {
       cachedFactory = null;
@@ -68,6 +69,7 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
    */
   function openAndRun(factory, stores, mode, run) {
     return new Promise((resolve, reject) => {
+      /** @param {IDBDatabase} db */
       const start = db => runOn(db, stores, mode, run, resolve, reject);
       if (keepOpen && cachedDb) {
         start(cachedDb);

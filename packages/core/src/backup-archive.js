@@ -21,6 +21,7 @@ const crcTable = new Uint32Array(256).map((_, n) => {
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
+/** @param {Uint8Array} bytes */
 function crc32(bytes) {
   let crc = 0xffffffff;
   for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
@@ -41,6 +42,7 @@ export function zipFiles(files, now = new Date()) {
   const view = new DataView(out.buffer);
   let at = 0;
   // The fields a file's own record and its entry in the directory share.
+  /** @param {{ name: Uint8Array, bytes: Uint8Array, crc: number }} entry */
   const common = entry => {
     view.setUint16(at, 20, true);
     view.setUint16(at + 2, 0x0800, true); // Names are UTF-8.
@@ -81,6 +83,7 @@ export function zipFiles(files, now = new Date()) {
   return out;
 }
 
+/** @param {Uint8Array} bytes */
 export const isZip = bytes => bytes[0] === 0x50 && bytes[1] === 0x4b;
 
 /**
@@ -160,9 +163,10 @@ export function readZip(bytes) {
 /**
  * The backup file for a workspace: the .json alone when it holds no images, otherwise a .zip with the pictures
  * beside it. `picture` gives an image's decrypted bytes, or null when they can't be had now; `missing` counts those.
- * @param {any} workspace
+ * @param {import('./model.js').Workspace} workspace
  * @param {(image: import('./images.js').ImageRef) => Promise<Uint8Array | null>} picture
  * @param {(done: number, total: number) => void} [progress]
+ * @param {import('./backup-shared.js').SharedBackupList[]} [shared]
  */
 export async function createBackupFile(workspace, picture, progress, shared = []) {
   const json = serializeBackup(workspace, shared);
@@ -181,7 +185,11 @@ export async function createBackupFile(workspace, picture, progress, shared = []
   return { zip: true, bytes: zipFiles(files), images: images.length - missing, missing };
 }
 
-/** The images a backup refers to, by ID: the workspace's and those of the shared lists it holds. */
+/**
+ * The images a backup refers to, by ID: the workspace's and those of the shared lists it holds.
+ * @param {import('./model.js').Workspace} workspace
+ * @param {import('./backup-shared.js').SharedBackupList[]} [shared]
+ */
 export function backupImages(workspace, shared = []) {
   const images = workspaceImages(workspace);
   for (const list of shared) for (const item of list.tasks) for (const image of item.images ?? []) images.set(image.id, image);
@@ -196,7 +204,7 @@ const MAX_BACKUP_IMAGES_TOTAL_BYTES = 100 * 1024 * 1024;
  * Reads a backup file, the .json or the .zip. `pictures` has a reader for each image the backup refers to
  * that the file holds, and `shared` the shared lists it holds beside the workspace (backup-shared.js).
  * @param {Uint8Array<ArrayBuffer>} bytes
- * @returns {Promise<{ workspace: any, shared: any[], pictures: Map<string, () => Promise<Uint8Array<ArrayBuffer>>> }>}
+ * @returns {Promise<{ workspace: import('./model.js').Workspace, shared: import('./backup-shared.js').SharedBackupList[], pictures: Map<string, () => Promise<Uint8Array<ArrayBuffer>>> }>}
  */
 export async function readBackupFile(bytes) {
   if (!isZip(bytes)) {

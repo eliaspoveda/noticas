@@ -16,6 +16,7 @@ export const STORAGE_CONFLICT = 'This tab is out of date. Your workspace changed
 
 export { workspaceStorageKey } from './auth-core.js';
 
+/** @param {import('./model.js').Untrusted} category */
 function normalizeCategory(category) {
   if (category && Object.hasOwn(category, 'columns')) {
     if (!Object.hasOwn(category, 'lists')) category.lists = category.columns;
@@ -23,6 +24,7 @@ function normalizeCategory(category) {
   }
 }
 
+/** @param {import('./model.js').Untrusted} state @returns {import('./model.js').Workspace} */
 export function normalizeWorkspace(state) {
   // A newer version's workspace is recognised before anything else is checked, as its shape may be unknown here.
   if (isNewerVersion(state?.version, WORKSPACE_VERSION)) throw new NewerWorkspaceError();
@@ -50,6 +52,7 @@ export function normalizeWorkspace(state) {
   return state;
 }
 
+/** @param {unknown} raw */
 export function parseBackup(raw) {
   return parseBackupWithShared(raw).workspace;
 }
@@ -57,6 +60,7 @@ export function parseBackup(raw) {
 /**
  * A backup's workspace and the shared lists it holds beside it (backup-shared.js). The workspace has its own size
  * limit, as a synced one does; the shared lists only count towards the backup's.
+ * @param {unknown} raw
  */
 export function parseBackupWithShared(raw) {
   if (typeof raw !== 'string') throw new Error('The backup file does not contain valid JSON.');
@@ -76,6 +80,7 @@ export function parseBackupWithShared(raw) {
   return { workspace: normalizeWorkspace(backup.workspace), shared };
 }
 
+/** @param {Pick<Storage, 'getItem'>} storage */
 export function load(storage, key = STORAGE_KEY) {
   let raw;
   try {
@@ -97,7 +102,12 @@ export function load(storage, key = STORAGE_KEY) {
   }
 }
 
-/** @returns {{ ok: true, raw: string } | { ok: false, error: string, readOnly?: boolean, invalid?: boolean }} */
+/**
+ * @returns {{ ok: true, raw: string } | { ok: false, error: string, readOnly?: boolean, invalid?: boolean }}
+ * @param {Pick<Storage, 'getItem' | 'setItem'>} storage
+ * @param {import('./model.js').Untrusted} state
+ * @param {string | null} expectedRaw
+ */
 export function save(storage, state, expectedRaw, key = STORAGE_KEY, { validated = false } = {}) {
   try {
     if (!validated) {

@@ -58,6 +58,7 @@ export function reminderMoment({ date, time = DEFAULT_REMINDER_TIME }) {
 
 // What a reminder's notification says. A note without a title goes by the first line of its text, as it does elsewhere
 // (itemName), with the rest under it.
+/** @param {{ title: string, details: string }} item */
 function reminderText({ title, details }) {
   if (title) return { title, details };
   const [first, ...rest] = details.trim().split('\n');

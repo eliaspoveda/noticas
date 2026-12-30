@@ -12,6 +12,12 @@ import {
 } from './helpers.js';
 
 /**
+ * @import { Item, SharedCategoryPin, SharedListContent } from '../model.js'
+ * @import { Person, Row } from '../shared-lists/state.js'
+ * @import { CategoryEntry, CategoryOffer, SharedCategory } from './state.js'
+ */
+
+/**
  * Sharing a category, resuming/undoing interrupted shares, inviting/removing members, and incoming category offers.
  * @param {import('./state.js').SharedCategoriesContext} ctx
  * @returns {import('./state.js').SharedCategoryInvitesMethods}
@@ -19,7 +25,9 @@ import {
 export function createCategoryInvites(ctx) {
   const { env, coordinator, state } = ctx;
   const { sync, client, owner, store, accountKeys, now } = env;
+  /** @param {string} categoryId */
   const acceptedCategoryKey = categoryId => `accepted-category:${categoryId}`;
+  /** @param {string} ownerId */
   const knownOwnerSigningKey = ownerId => findOwnerSigningKey(sync.workspace, ownerId);
   const { edit, say, openList, carry, contentOf, ownReminders, error: makeError } = coordinator;
   const { entries, busy, arriving, sharingNow, sharingTried } = state;
@@ -34,18 +42,20 @@ export function createCategoryInvites(ctx) {
     const category = sync.workspace.categories.find(each => each.id === categoryId);
     if (!category) throw makeError('missing');
     if (isSharedCategory(category)) {
+      const { sharedCategoryId } = /** @type {SharedCategory} */ (category);
       // Sharing it that is under way, here or picked up from another device, is let through first.
-      if (beingShared(category)) await finishSharing(category.sharedCategoryId, true);
-      if (invitee && !ctx.pinsOf(category.sharedCategoryId)?.members?.some(member => member.email === String(invitee.email).trim().toLowerCase())) {
-        await invite(category.sharedCategoryId, invitee.email);
+      if (beingShared(category)) await finishSharing(sharedCategoryId, true);
+      if (invitee && !ctx.pinsOf(sharedCategoryId)?.members?.some(member => member.email === String(invitee.email).trim().toLowerCase())) {
+        await invite(sharedCategoryId, invitee.email);
       }
-      return category.sharedCategoryId;
+      return sharedCategoryId;
     }
     if (category.lists.some(isSharedList) || category.lists.some(list => list.sharing)) throw makeError('has-shared');
     if (category.lists.some(list => !sharedListFits(contentOf(list)))) throw makeError('too-large');
     // A shared category this one was, still to be deleted on the server, or one that was being made for it and
     // never came to be, goes first.
-    if (noteOf(category)) await ctx.finishUnsharing(category.sharing.id);
+    const unshared = noteOf(category);
+    if (unshared) await ctx.finishUnsharing(unshared.id);
     else if (beingShared(category)) await undoSharing(categoryId);
     let keys;
     try { keys = await accountKeys(); } catch (error) { throw makeError('offline', error); }
@@ -85,7 +95,7 @@ export function createCategoryInvites(ctx) {
       if (!edit(workspace => ({
         ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, sharedCategoryId, sharedCategory: pin } : each),
       }))) {
-        const gone = await client.rpc('noticas_delete_shared_category', { p_id: sharedCategoryId }).then(answer => !answer.error, () => false);
+        const gone = await client.rpc('noticas_delete_shared_category', { p_id: sharedCategoryId }).then((/** @type {any} */ answer) => !answer.error, () => false);
         if (gone) forget();
         throw makeError('not-saved');
       }
@@ -105,6 +115,7 @@ export function createCategoryInvites(ctx) {
    * `here` says the person is sharing it on this device now. Without it, a share whose invite the server never
    * took is undone once its note has stood a while: nobody else is in it, so only the empty category goes and every
    * list is where it was. Resolves with the category's ID, or with null when it was undone or is left for later.
+   * @param {string} categoryId
    * @returns {Promise<string | null>}
    */
   function finishSharing(categoryId, here = false) {
@@ -117,7 +128,7 @@ export function createCategoryInvites(ctx) {
       sharingTried.set(categoryId, now());
       const forget = () => edit(workspace => changeCategory(workspace, categoryId, category => beingShared(category) ? withoutSharing(category) : category));
       const bringIn = async () => {
-        if (!noted()?.taken && !edit(workspace => changeCategory(workspace, categoryId, category => beingShared(category) ? { ...category, sharing: { ...category.sharing, taken: true } } : category))) {
+        if (!noted()?.taken && !edit(workspace => changeCategory(workspace, categoryId, category => category.sharing && beingShared(category) ? { ...category, sharing: { ...category.sharing, taken: true } } : category))) {
           throw makeError('not-saved');
         }
         const ownLists = (categoryOf(sync.workspace, categoryId)?.lists ?? []).filter(list => !isSharedList(list));
@@ -167,6 +178,7 @@ export function createCategoryInvites(ctx) {
             return nextLists.length === current.lists.length ? current : { ...current, lists: nextLists };
           });
           const ready = prepared.filter(item => batchIds.has(item.listId));
+          /** @type {(typeof prepared[number] & { seeded: { content: SharedListContent, revision: string, generation: number } })[]} */
           const created = [];
           const concurrency = 6;
           let nextIdx = 0;
@@ -198,8 +210,8 @@ export function createCategoryInvites(ctx) {
           await Promise.all(Array.from({ length: Math.min(concurrency, ready.length) }, createWorker));
           if (created.length) {
             const byListId = new Map(created.map(item => [item.listId, item]));
-            const pin = ctx.pinsOf(categoryId);
-            /** @type {Map<string, any>} */
+            const pin = /** @type {SharedCategoryPin} */ (ctx.pinsOf(categoryId));
+            /** @type {Map<string, Item[]>} */
             const latestTasks = new Map();
             if (!edit(workspace => changeCategory(workspace, categoryId, category => ({
               ...category,
@@ -262,6 +274,7 @@ export function createCategoryInvites(ctx) {
 
   // A category of the person's own that notes a shared category was being made for it, which the workspace never
   // came to point to: that shared category is deleted from the server if it is there, and the note goes.
+  /** @param {string} ownId */
   async function undoSharing(ownId) {
     const note = beingShared(sync.workspace.categories.find(category => category.id === ownId && !isSharedCategory(category)));
     if (!note || busy.has(note.id)) return false;
@@ -278,6 +291,7 @@ export function createCategoryInvites(ctx) {
    * What stands in the way of sharing a category of the person's own, for the dialog to say before anything
    * changes: `tooLarge`, the names of its lists that are too large for a shared list. `categoryId` is the
    * workspace's ID of the category.
+   * @param {string} categoryId
    */
   function shareCheck(categoryId) {
     const category = sync.workspace.categories.find(each => each.id === categoryId);
@@ -334,10 +348,10 @@ export function createCategoryInvites(ctx) {
     let grant, entry;
     try {
       if (!await ctx.refresh(categoryId, { round: {} })) throw makeError('closed');
-      entry = entries.get(categoryId);
+      entry = /** @type {CategoryEntry} */ (entries.get(categoryId));
       const keys = await accountKeys();
       grant = await makeCategoryGrant({
-        categoryKey: entry.key, categoryId, epoch: entry.epoch, ownerId: owner, signingKey: keys.signingKey, recipientId: member.id,
+        categoryKey: /** @type {CryptoKey} */ (entry.key), categoryId, epoch: entry.epoch, ownerId: owner, signingKey: keys.signingKey, recipientId: member.id,
         recipientPublicKey: member.publicKey, role: 'editor',
       });
     } catch (error) {
@@ -372,6 +386,7 @@ export function createCategoryInvites(ctx) {
 
   // The owner's device carries on with invites that wait for an account, drops from its record the people who
   // left, and takes the category back once nobody else is in it.
+  /** @param {string} categoryId @returns {Promise<boolean>} */
   async function settle(categoryId) {
     const pin = ctx.pinsOf(categoryId);
     if (!pin || pin.owner !== owner) return false;
@@ -379,29 +394,33 @@ export function createCategoryInvites(ctx) {
       ctx.ask(client.from('noticas_category_members').select('user_id,accepted_at').eq('category_id', categoryId)),
       ctx.ask(client.from('noticas_category_invites').select('email,accepted_by,expires_at').eq('category_id', categoryId)),
     ]);
-    const open = new Set((invites ?? []).filter(row => Date.parse(row.expires_at) > now() || row.expires_at > now()).map(row => row.email));
-    const onServer = new Set((rows ?? []).map(row => row.user_id));
+    const open = new Set((invites ?? []).filter((/** @type {Row} */ row) => Date.parse(row.expires_at) > now() || row.expires_at > now()).map((/** @type {Row} */ row) => row.email));
+    const onServer = new Set((rows ?? []).map((/** @type {Row} */ row) => row.user_id));
     const record = pin.members ?? [];
     const stays = record.filter(member => member.pending ? open.has(member.email) : onServer.has(member.id));
     if (stays.length !== record.length) ctx.keepMembers(categoryId, () => stays);
     for (const member of stays.filter(each => each.pending)) {
       try { await invite(categoryId, member.email); } catch { /* Asked again later. */ }
     }
-    const others = (rows ?? []).filter(row => row.user_id !== owner).length + open.size;
+    const others = (rows ?? []).filter((/** @type {Row} */ row) => row.user_id !== owner).length + open.size;
     if (pin.joined && !others && !stays.length) return ctx.takeBack(categoryId);
     return false;
   }
 
-  /** The people in a shared category, for anyone in it: the owner sees everyone it was shared with. */
+  /**
+   * The people in a shared category, for anyone in it: the owner sees everyone it was shared with.
+   * @param {string} categoryId
+   * @returns {Promise<Person[]>}
+   */
   async function people(categoryId) {
     const pin = ctx.pinsOf(categoryId);
     if (!pin) throw makeError('missing');
-    const named = new Map((await ctx.ask(client.rpc('noticas_category_names', { p_category_id: categoryId })) ?? []).map(row => [row.user_id, row.name]));
+    const named = new Map((await ctx.ask(client.rpc('noticas_category_names', { p_category_id: categoryId })) ?? []).map((/** @type {Row} */ row) => [row.user_id, row.name]));
     if (pin.owner !== owner) {
       const email = await ctx.ask(client.rpc('noticas_category_owner_email', { p_category_id: categoryId })).catch(() => null);
       return [{ id: pin.owner, email: email ?? '', state: 'owner', ...(named.get(pin.owner) ? { name: named.get(pin.owner) } : {}) }];
     }
-    /** @type {any[] | null} */
+    /** @type {Row[] | null} */
     let rows = null;
     try { rows = await ctx.ask(client.from('noticas_category_members').select('user_id,accepted_at').eq('category_id', categoryId)); } catch { /* Shown without it. */ }
     return (pin.members ?? []).map(({ id, email, pending }) => {
@@ -411,7 +430,11 @@ export function createCategoryInvites(ctx) {
     });
   }
 
-  /** Takes someone out of a shared category: an invite is cancelled, and anyone given the key is removed with a change of key. */
+  /**
+   * Takes someone out of a shared category: an invite is cancelled, and anyone given the key is removed with a change of key.
+   * @param {string} categoryId
+   * @param {string} memberId
+   */
   async function remove(categoryId, memberId) {
     let pin = ctx.owned(categoryId);
     let member = (pin.members ?? []).find(each => each.id === memberId);
@@ -420,7 +443,8 @@ export function createCategoryInvites(ctx) {
       // Wait for any in-flight invite settlement so an invite that just became an active grant is rotated out.
       await settle(categoryId).catch(() => {});
       pin = ctx.owned(categoryId);
-      const updated = (pin.members ?? []).find(each => each.id === memberId || each.email === member.email);
+      const { email } = member;
+      const updated = (pin.members ?? []).find(each => each.id === memberId || each.email === email);
       if (!updated) return;
       if (updated.pending) {
         await ctx.ask(client.rpc('noticas_cancel_category_invite', { p_category_id: categoryId, p_email: updated.email }));
@@ -432,12 +456,14 @@ export function createCategoryInvites(ctx) {
     // Complete any missing record entries before marking removing (which dirties sync.inStep).
     await ctx.completeRecord(categoryId).catch(() => {});
     // Persist removal intent before rotating so interrupted/offline revocations are retried across syncs.
-    ctx.keepMembers(categoryId, members => members.map(each => each.id === member.id ? { ...each, removing: now() } : each));
-    await ctx.rotate(categoryId, [member.id]);
+    const { id } = member;
+    ctx.keepMembers(categoryId, members => members.map(each => each.id === id ? { ...each, removing: now() } : each));
+    await ctx.rotate(categoryId, [id]);
   }
 
   // What someone invited sees of a category before they answer: its name and how many lists it holds, read with
   // the grant its owner made them. Looking pins nothing and answers nothing.
+  /** @param {string} categoryId */
   async function glimpse(categoryId) {
     const row = await ctx.fetchRow(categoryId);
     if (!row) return null;
@@ -482,10 +508,12 @@ export function createCategoryInvites(ctx) {
       fetchOwnMembers(allowCached),
       ctx.ask(client.from('noticas_category_invites').select('category_id,invited_by,accepted_by,expires_at')),
     ]);
+    /** @type {CategoryOffer[]} */
     const found = [];
+    /** @param {string} categoryId @returns {Promise<Map<string, string>>} */
     const categoryNames = async categoryId => {
       const rows = await ctx.ask(client.rpc('noticas_category_names', { p_category_id: categoryId })).catch(() => null);
-      return new Map((rows ?? []).map(r => [r.user_id, r.name ?? '']));
+      return new Map((rows ?? []).map((/** @type {Row} */ r) => [r.user_id, r.name ?? '']));
     };
     for (const row of grants ?? []) {
       if (row.role === 'owner' || categoryOf(sync.workspace, row.category_id)) continue;
@@ -510,14 +538,18 @@ export function createCategoryInvites(ctx) {
     return found;
   }
 
-  /** Says yes to an invite to a category. Resolves 'added' once it is on the board, and 'waiting' until the owner's device gives the key. */
+  /**
+   * Says yes to an invite to a category. Resolves 'added' once it is on the board, and 'waiting' until the owner's device gives the key.
+   * @param {CategoryOffer} offer
+   * @returns {Promise<'added' | 'waiting'>}
+   */
   async function accept(offer) {
     // A board that has no room for another category is found out before the server is told yes, so the invite
     // stays open and the person is told why.
     if (!categoryOf(sync.workspace, offer.categoryId) && sync.workspace.categories.length >= MAX_CATEGORIES) throw makeError('categories-full');
     await ctx.ask(client.rpc('noticas_respond_to_category_invite', { p_category_id: offer.categoryId, p_accept: true }));
     const { data } = await client.from('noticas_category_members').select('category_id').eq('category_id', offer.categoryId).eq('user_id', owner).maybeSingle()
-      .then(answer => answer, () => ({ data: null }));
+      .then((/** @type {any} */ answer) => answer, () => ({ data: null }));
     if (!data) {
       await store?.put(acceptedCategoryKey(offer.categoryId), { at: now() }, null).catch(() => {});
       return 'waiting';
@@ -528,12 +560,14 @@ export function createCategoryInvites(ctx) {
     return 'added';
   }
 
+  /** @param {CategoryOffer} offer */
   async function decline(offer) {
     await ctx.ask(client.rpc('noticas_respond_to_category_invite', { p_category_id: offer.categoryId, p_accept: false }));
   }
 
   // Puts a category this account holds a grant for on its board: its owner and signing key are pinned now, and
   // every later grant is checked against them. `told` is whether a notice says it came, as when it comes by itself.
+  /** @param {string} categoryId */
   async function putOnBoard(categoryId, told = true) {
     if (categoryOf(sync.workspace, categoryId) || busy.has(categoryId)) return;
     if (sync.workspace.categories.length >= MAX_CATEGORIES) throw makeError('categories-full');

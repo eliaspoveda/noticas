@@ -5,6 +5,12 @@ import { isAccountPublicKey } from '../workspace-crypto.js';
 import { changePins } from './helpers.js';
 
 /**
+ * @import { SharedCategoryEntry } from '../shared-category.js'
+ * @import { Row } from '../shared-lists/state.js'
+ * @import { ProvenMember } from './state.js'
+ */
+
+/**
  * Epoch key rotation and owner grant-record reconciliation for shared categories.
  * @param {import('./state.js').SharedCategoriesContext} ctx
  * @returns {import('./state.js').SharedCategoryRotationMethods}
@@ -21,17 +27,21 @@ export function createCategoryRotation(ctx) {
    * nobody into the owner's record. The key and address come from the owner's other records when those know the
    * person, and otherwise from the server, whose key is then checked by the signature and whose address only
    * labels the person. People in `known` are left out.
+   * @param {string} categoryId
+   * @param {number} epoch
+   * @param {Set<string>} known
+   * @returns {Promise<ProvenMember[]>}
    */
   async function provenPeople(categoryId, epoch, known) {
     const rows = await ctx.ask(client.from('noticas_category_members').select('user_id,epoch,role,wrapped_key,signature').eq('category_id', categoryId)) ?? [];
-    const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
+    const others = rows.filter((/** @type {Row} */ row) => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
     if (!others.length) return [];
     const [found, keys] = await Promise.all([ctx.ask(client.rpc('noticas_category_people_keys', { p_category_id: categoryId })), accountKeys()]);
     const pinned = pinnedMembers(sync.workspace);
     const people = [];
     for (const row of others) {
       const before = pinned.find(member => member.id === row.user_id);
-      const told = (found ?? []).find(each => each.user_id === row.user_id);
+      const told = (found ?? []).find((/** @type {Row} */ each) => each.user_id === row.user_id);
       const publicKey = before?.publicKey ?? told?.public_key;
       const email = before?.email ?? (typeof told?.email === 'string' ? told.email.trim().toLowerCase() : '');
       if (!isAccountPublicKey(publicKey) || !email) continue;
@@ -52,6 +62,7 @@ export function createCategoryRotation(ctx) {
    * copy made before they were added. Another of the owner's devices puts someone into the record before it gives
    * them a grant, so only a device whose workspace is as the cloud has it does this. Resolves with whether anyone
    * was put back.
+   * @param {string} categoryId
    */
   async function completeRecord(categoryId) {
     const entry = entries.get(categoryId);
@@ -77,6 +88,8 @@ export function createCategoryRotation(ctx) {
   /**
    * Changes a category's key: the next epoch, a new key for every list in it, and a new grant for everyone who
    * stays. `removed` are taken out. The lists are saved again under the new key afterwards.
+   * @param {string} categoryId
+   * @param {string[]} [removed]
    * @returns {Promise<void>}
    */
   function rotate(categoryId, removed = []) {
@@ -86,12 +99,13 @@ export function createCategoryRotation(ctx) {
     return work;
   }
 
+  /** @param {string} categoryId @param {string[]} removed */
   async function rotateNow(categoryId, removed) {
     ctx.owned(categoryId);
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!await ctx.refresh(categoryId, { round: {} })) throw makeError('closed');
       const entry = entries.get(categoryId);
-      if (!entry.content || !entry.key) throw makeError('closed');
+      if (!entry?.content || !entry.key) throw makeError('closed');
       // The category as that one look gave it: its content goes up again whole, against the revision it was read
       // at, so the server refuses it when anyone saved since and it is put together again from what they saved.
       const { content: held, revision: expected, generation: saved, epoch: current, rows: listRows } = entry;
@@ -104,14 +118,15 @@ export function createCategoryRotation(ctx) {
       // put back when the owner's own signature gave them the current key; anyone else was added by another of the
       // owner's devices a moment ago, or by the server, and the change waits. Nobody is taken out over it.
       const record = (ctx.pinsOf(categoryId)?.members ?? []).filter(member => !member.pending && isAccountPublicKey(member.publicKey));
-      const staying = rows.map(row => row.user_id).filter(id => id !== owner && !removed.includes(id));
+      /** @type {string[]} */
+      const staying = rows.map((/** @type {Row} */ row) => row.user_id).filter((/** @type {string} */ id) => id !== owner && !removed.includes(id));
       if (staying.some(id => !record.some(member => member.id === id))) {
         if (await completeRecord(categoryId).catch(() => false)) continue;
         throw makeError('record-behind');
       }
       const grants = [];
       for (const id of [owner, ...staying]) {
-        const publicKey = id === owner ? keys.publicKey : record.find(member => member.id === id).publicKey;
+        const publicKey = /** @type {string} */ (id === owner ? keys.publicKey : record.find(member => member.id === id)?.publicKey);
         const role = id === owner ? 'owner' : 'editor';
         const made = await makeCategoryGrant({
           categoryKey: key, categoryId, epoch, ownerId: owner, signingKey: keys.signingKey, recipientId: id, recipientPublicKey: publicKey, role,
@@ -122,9 +137,10 @@ export function createCategoryRotation(ctx) {
       // rows were read, and the key of the epoch that is current until this change lands: a device may save the
       // list under that one at any moment up to then, and the server takes a list under no other. Those are all
       // the epochs the row can be under when the change lands, so the content never lacks the key that opens it.
+      /** @param {SharedCategoryEntry} each @returns {Promise<SharedCategoryEntry>} */
       const rekey = async each => {
         const fresh = await exportListKey((await newListKey(epoch)).key);
-        const kept = [current, listRows?.get(each.id)?.epoch].filter(known => known && each.keys[known]);
+        const kept = [current, listRows?.get(each.id)?.epoch ?? 0].filter(known => known && each.keys[known]);
         return { ...each, keys: { [epoch]: fresh, ...Object.fromEntries(kept.map(known => [known, each.keys[known]])) } };
       };
       const content = { ...held, lists: await Promise.all(held.lists.map(rekey)), deleted: await Promise.all(held.deleted.map(rekey)) };

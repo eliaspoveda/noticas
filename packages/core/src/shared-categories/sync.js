@@ -6,6 +6,13 @@ import {
 import { categoryOf, changePins, codeOf, RECORD, RETRY, same } from './helpers.js';
 
 /**
+ * @import { PinnedMember, SharedCategoryPin } from '../model.js'
+ * @import { SharedCategoryContent, SharedCategoryEntry } from '../shared-category.js'
+ * @import { RoundContext, Row } from '../shared-lists/state.js'
+ * @import { CategoryEntry, KeptKey, ListRow, OpenedKey } from './state.js'
+ */
+
+/**
  * Storage persistence, server row/grant fetching, commit queue, list-key tracking, and epoch resaving.
  * @param {import('./state.js').SharedCategoriesContext} ctx
  * @returns {import('./state.js').SharedCategorySyncMethods}
@@ -16,16 +23,20 @@ export function createCategorySync(ctx) {
   const { edit, tell, listEntry, error: makeError } = coordinator;
   const { entries, listKeys, texts, committing, resaved } = state;
 
+  /** @param {string} categoryId */
   const pinsOf = categoryId => categoryOf(sync.workspace, categoryId)?.sharedCategory ?? null;
 
+  /** @param {string} categoryId */
   const owned = categoryId => {
     const pin = pinsOf(categoryId);
     if (!pin || pin.owner !== owner) throw makeError('not-owner');
     return pin;
   };
 
+  /** @param {string} categoryId @param {(members: PinnedMember[]) => PinnedMember[]} change */
   const keepMembers = (categoryId, change) => edit(workspace => changePins(workspace, categoryId, ({ members = [], ...pins }) => ({ ...pins, members: change(members) })));
 
+  /** @param {PromiseLike<any>} request @returns {Promise<any>} */
   const ask = async request => {
     let answer;
     try { answer = await request; } catch (error) { throw makeError('offline', error); }
@@ -33,38 +44,40 @@ export function createCategorySync(ctx) {
     return answer.data;
   };
 
+  /** @param {string} categoryId @returns {CategoryEntry} */
   function entryOf(categoryId) {
-    let entry = entries.get(categoryId);
-    if (!entry) {
-      entry = { content: null, revision: null, generation: 0, epoch: 0, key: null, role: null, rows: null, status: 'loading', kept: new Map(), stamp: null };
-      entries.set(categoryId, entry);
-      // What this device read last time, so the category and its lists show without a connection, and the key
-      // that last opened each of its lists.
-      entry.loaded = store.get(RECORD + categoryId).then(stored => {
-        const saved = stored?.record;
-        entry.stamp = stored?.stamp ?? null;
-        for (const [listId, kept] of Object.entries(saved?.kept ?? {})) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
-        if (!saved?.content || entry.content) return;
-        entry.content = readSharedCategory(saved.content);
-        entry.rows = new Map(Object.entries(saved.rows ?? {}));
-        entry.role = saved.role ?? null;
-        entry.revision = typeof saved.revision === 'string' ? saved.revision : null;
-        entry.epoch = Number.isSafeInteger(saved.epoch) ? saved.epoch : 0;
-        entry.generation = Number.isSafeInteger(saved.generation) ? saved.generation : 0;
-        entry.status = 'stored';
-        tell();
-      }).catch(() => {});
-    }
+    const known = entries.get(categoryId);
+    if (known) return known;
+    /** @type {CategoryEntry} */
+    const entry = { content: null, revision: null, generation: 0, epoch: 0, key: null, role: null, rows: null, status: 'loading', kept: new Map(), stamp: null };
+    entries.set(categoryId, entry);
+    // What this device read last time, so the category and its lists show without a connection, and the key
+    // that last opened each of its lists.
+    entry.loaded = store.get(RECORD + categoryId).then(stored => {
+      const saved = stored?.record;
+      entry.stamp = stored?.stamp ?? null;
+      for (const [listId, kept] of Object.entries(/** @type {Record<string, KeptKey>} */ (saved?.kept ?? {}))) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
+      if (!saved?.content || entry.content) return;
+      entry.content = readSharedCategory(saved.content);
+      entry.rows = new Map(Object.entries(saved.rows ?? {}));
+      entry.role = saved.role ?? null;
+      entry.revision = typeof saved.revision === 'string' ? saved.revision : null;
+      entry.epoch = Number.isSafeInteger(saved.epoch) ? saved.epoch : 0;
+      entry.generation = Number.isSafeInteger(saved.generation) ? saved.generation : 0;
+      entry.status = 'stored';
+      tell();
+    }).catch(() => {});
     return entry;
   }
 
   // Stores what this device holds of a category. A record is written against the stamp it was read with: when
   // another tab wrote it since, the keys that tab kept are taken in and the record goes over its.
+  /** @param {string} categoryId */
   function persist(categoryId) {
     const entry = entries.get(categoryId);
     if (!entry?.content) return;
     const record = () => {
-      const held = new Set([...entry.content.lists, ...entry.content.deleted].map(each => each.id));
+      const held = new Set([...entry.content?.lists ?? [], ...entry.content?.deleted ?? []].map(each => each.id));
       return {
         content: entry.content, rows: Object.fromEntries(entry.rows ?? []), role: entry.role,
         revision: entry.revision, epoch: entry.epoch, generation: entry.generation,
@@ -76,7 +89,7 @@ export function createCategorySync(ctx) {
       let stamp = await store.put(RECORD + categoryId, record(), entry.stamp ?? null);
       if (stamp === false) {
         const stored = await store.get(RECORD + categoryId);
-        for (const [listId, kept] of Object.entries(stored?.record?.kept ?? {})) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
+        for (const [listId, kept] of Object.entries(/** @type {Record<string, KeptKey>} */ (stored?.record?.kept ?? {}))) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
         stamp = await store.put(RECORD + categoryId, record(), stored?.stamp ?? null);
       }
       if (stamp) entry.stamp = stamp;
@@ -87,9 +100,10 @@ export function createCategorySync(ctx) {
     const { data, error } = await client.from('noticas_shared_categories')
       .select('id,owner_id,epoch,revision,rotation_due');
     if (error) throw error;
-    return new Map((data ?? []).map(row => [row.id, row]));
+    return new Map((data ?? []).map((/** @type {Row} */ row) => [row.id, row]));
   }
 
+  /** @param {RoundContext | undefined} context @returns {Promise<Map<string, Row>>} */
   async function categoryHeads(context) {
     const round = context?.round;
     if (round?.syncHeads?.sharedCategories) return round.syncHeads.sharedCategories;
@@ -102,9 +116,10 @@ export function createCategorySync(ctx) {
     const { data, error } = await client.from('noticas_shared_lists')
       .select('id,owner_id,epoch,revision,rotation_due,category_id,deleted_at');
     if (error) throw error;
-    return new Map((data ?? []).map(row => [row.id, row]));
+    return new Map((data ?? []).map((/** @type {Row} */ row) => [row.id, row]));
   }
 
+  /** @param {string} categoryId @param {RoundContext | undefined} context @returns {Promise<Map<string, ListRow>>} */
   async function listRowsFromRound(categoryId, context) {
     const round = context?.round;
     if (!round) return fetchRows(categoryId);
@@ -118,6 +133,7 @@ export function createCategorySync(ctx) {
     return result;
   }
 
+  /** @param {string} categoryId @returns {Promise<Row | null>} */
   async function fetchRow(categoryId) {
     const { data, error } = await client.from('noticas_shared_categories')
       .select('id,owner_id,epoch,revision,generation,ciphertext,rotation_due').eq('id', categoryId).maybeSingle();
@@ -125,14 +141,22 @@ export function createCategorySync(ctx) {
     return data;
   }
 
+  /** @param {string} categoryId @returns {Promise<Map<string, ListRow>>} */
   async function fetchRows(categoryId) {
     const { data, error } = await client.from('noticas_shared_lists').select('id,epoch,revision,deleted_at').eq('category_id', categoryId);
     if (error) throw error;
-    return new Map((data ?? []).map(row => [row.id, { epoch: row.epoch, revision: row.revision, deleted_at: row.deleted_at ?? null }]));
+    return new Map((data ?? []).map((/** @type {Row} */ row) => [row.id, { epoch: row.epoch, revision: row.revision, deleted_at: row.deleted_at ?? null }]));
   }
 
   // Opens this account's grant for the category's epoch with the pinned owner. Null when it holds none: it is no
   // longer in the category.
+  /**
+   * @param {string} categoryId
+   * @param {number} epoch
+   * @param {SharedCategoryPin} pin
+   * @param {RoundContext | undefined} context
+   * @returns {Promise<OpenedKey | null>}
+   */
   async function openGrant(categoryId, epoch, pin, context) {
     const { data: grant, error } = await client.from('noticas_category_members')
       .select('epoch,role,wrapped_key,signature,accepted_at').eq('category_id', categoryId).eq('user_id', owner).maybeSingle();
@@ -155,6 +179,7 @@ export function createCategorySync(ctx) {
   // Reads a category's row and takes up what changed. Returns false when the category is gone for this account.
   // When `useHead` is true (routine sync rounds), checks the lightweight head first and skips downloading
   // ciphertext and the member grant when nothing moved.
+  /** @param {string} categoryId @param {RoundContext | undefined} context @returns {Promise<boolean>} */
   async function refresh(categoryId, context, { show = true, useHead = false } = {}) {
     const entry = entryOf(categoryId);
     await entry.loaded;
@@ -201,7 +226,7 @@ export function createCategorySync(ctx) {
       if (row.epoch > pin.epoch) edit(workspace => changePins(workspace, categoryId, pins => pins.epoch >= row.epoch ? pins : { ...pins, epoch: row.epoch }));
     }
     if (entry.revision !== row.revision) {
-      const { content, generation } = await decryptSharedCategory(entry.key,
+      const { content, generation } = await decryptSharedCategory(/** @type {CryptoKey} */ (entry.key),
         { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, pin.epoch);
       Object.assign(entry, { content: readSharedCategory(content), revision: row.revision, generation });
     }
@@ -216,14 +241,23 @@ export function createCategorySync(ctx) {
   /**
    * Changes a category's content on the server: `change` is given the content as it stands and returns the next,
    * or the same to change nothing. Tried again over someone else's save.
+   * @param {string} categoryId
+   * @param {(content: SharedCategoryContent) => SharedCategoryContent | null} change
+   * @returns {Promise<SharedCategoryContent>}
    */
-  function commit(categoryId, change, context = { round: {} }) {
+  function commit(categoryId, change, context = /** @type {RoundContext} */ ({ round: {} })) {
     const work = (committing.get(categoryId) ?? Promise.resolve()).catch(() => {}).then(() => commitNow(categoryId, change, context));
     committing.set(categoryId, work);
     void work.finally(() => { if (committing.get(categoryId) === work) committing.delete(categoryId); }).catch(() => {});
     return work;
   }
 
+  /**
+   * @param {string} categoryId
+   * @param {(content: SharedCategoryContent) => SharedCategoryContent | null} change
+   * @param {RoundContext | undefined} context
+   * @returns {Promise<SharedCategoryContent>}
+   */
   async function commitNow(categoryId, change, context) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const entry = entryOf(categoryId);
@@ -254,10 +288,12 @@ export function createCategorySync(ctx) {
   // A list still saved under an older epoch of its category is saved again under the current one, by whichever
   // device gets to it: a list on the board through its container, a deleted one straight to the server. Resolves
   // with whether a save was sent: a list this device has not read yet is tried again at the next look.
+  /** @param {string} categoryId @param {string} listId */
   async function resave(categoryId, listId) {
     const entry = entries.get(categoryId);
     const container = listEntry(listId)?.container;
-    if (container && entry?.rows?.get(listId) && !entry.rows.get(listId).deleted_at) {
+    const listed = entry?.rows?.get(listId);
+    if (container && listed && !listed.deleted_at) {
       await container.load();
       if (!container.known || container.unsent || !container.content) return false;
       container.save(container.content);
@@ -278,6 +314,7 @@ export function createCategorySync(ctx) {
   }
 
   // Sends that save, at most once in a while for each list and epoch.
+  /** @param {string} categoryId @param {string} listId */
   function saveAgain(categoryId, listId) {
     const name = `${listId}:${entries.get(categoryId)?.epoch}`;
     if (now() - (resaved.get(name) ?? -Infinity) < RETRY) return;
@@ -285,14 +322,15 @@ export function createCategorySync(ctx) {
     void resave(categoryId, listId).then(sent => { if (!sent) resaved.delete(name); }, () => {});
   }
 
+  /** @param {string} listId @param {number} epoch @param {string} text @returns {Promise<CryptoKey | null>} */
   async function imported(listId, epoch, text) {
     const name = `${listId}:${epoch}:${text}`;
-    if (!listKeys.has(name)) {
-      const key = await importListKey(text);
-      if (key) texts.set(key, text);
-      listKeys.set(name, key);
-    }
-    return listKeys.get(name);
+    const known = listKeys.get(name);
+    if (known !== undefined) return known;
+    const key = await importListKey(text);
+    if (key) texts.set(key, text);
+    listKeys.set(name, key);
+    return key;
   }
 
   /**
@@ -302,35 +340,42 @@ export function createCategorySync(ctx) {
    * `listKey` is the key for one of a category's lists at an epoch: the one this device kept when it has one for
    * that epoch, and otherwise the one the content gives. `otherKey` is the content's when the two differ, which the
    * list's container tries when the first doesn't open the list. `keyOpened` is told which key opened or saved it.
+   * @param {CategoryEntry | undefined} entry
+   * @param {string} listId
    */
   const contentEntry = (entry, listId) => entry?.content && [...entry.content.lists, ...entry.content.deleted].find(each => each.id === listId);
+  /** @param {CategoryEntry | undefined} entry @param {string} listId @param {number} epoch */
   const contentKey = (entry, listId, epoch) => contentEntry(entry, listId)?.keys[epoch];
+  /** @param {Record<string, string> | undefined} keys @param {number | undefined} fallback */
   const minKeyEpoch = (keys, fallback) => {
     const epochs = Object.keys(keys ?? {}).map(Number).filter(n => Number.isSafeInteger(n) && n >= 1);
     return epochs.length ? Math.min(...epochs) : (fallback || 1);
   };
+  /** @param {string} categoryId @param {string} listId */
   const listFloor = (categoryId, listId) => {
     const entry = entries.get(categoryId);
     const each = contentEntry(entry, listId);
     return each ? minKeyEpoch(each.keys, entry?.epoch) : (entry?.epoch || 1);
   };
 
+  /** @param {string} categoryId @param {string} listId @param {number} epoch @returns {Promise<OpenedKey | null>} */
   async function listKey(categoryId, listId, epoch) {
     const entry = entries.get(categoryId);
     await entry?.loaded;
     const floor = listFloor(categoryId, listId);
     if (epoch < floor) return null;
     const kept = entry?.kept.get(listId);
-    if (kept && kept.epoch < floor) {
+    if (entry && kept && kept.epoch < floor) {
       entry.kept.delete(listId);
       persist(categoryId);
     }
     const activeKept = entry?.kept.get(listId);
     const text = activeKept?.epoch === epoch ? activeKept.key : contentKey(entry, listId, epoch);
     const key = text && await imported(listId, epoch, text);
-    return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
+    return key ? { key, role: entry?.role === 'owner' ? 'owner' : 'editor' } : null;
   }
 
+  /** @param {string} categoryId @param {string} listId @param {number} epoch @returns {Promise<OpenedKey | null>} */
   async function otherKey(categoryId, listId, epoch) {
     const entry = entries.get(categoryId);
     await entry?.loaded;
@@ -339,9 +384,10 @@ export function createCategorySync(ctx) {
     const text = contentKey(entry, listId, epoch);
     if (!text || kept?.epoch !== epoch || kept.key === text) return null;
     const key = await imported(listId, epoch, text);
-    return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
+    return key ? { key, role: entry?.role === 'owner' ? 'owner' : 'editor' } : null;
   }
 
+  /** @param {string} categoryId @param {string} listId @param {number} epoch @param {CryptoKey} key @param {string} revision */
   function keyOpened(categoryId, listId, epoch, key, revision) {
     const entry = entries.get(categoryId);
     const text = texts.get(key);
@@ -355,7 +401,9 @@ export function createCategorySync(ctx) {
   // opened a list with, as the list stands on the server now, is put back where the content gives another or none;
   // and a list saved under the category's current epoch keeps only that epoch's key, so nothing made with an
   // earlier key can be passed off as the list any more.
+  /** @param {SharedCategoryContent} content @param {CategoryEntry} entry @returns {SharedCategoryContent} */
   function keysSettled(content, entry) {
+    /** @param {SharedCategoryEntry} each @returns {SharedCategoryEntry} */
     const settle = each => {
       const row = entry.rows?.get(each.id);
       if (!row) return each;

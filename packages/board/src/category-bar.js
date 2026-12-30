@@ -29,6 +29,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   const tabs = /** @type {HTMLElement[]} */ ([...bar.querySelectorAll('.category-bar-tab')]);
   const more = /** @type {HTMLElement} */ (bar.querySelector('#category-bar-more'));
   const indicator = /** @type {HTMLElement} */ (bar.querySelector('.category-bar-indicator'));
+  /** @type {Set<string>} */
   let hiddenIds = new Set();
 
   const selectedTab = () => tabs.find(tab => tab.hasAttribute('aria-current'));
@@ -70,7 +71,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     for (const tab of tabs) tab.hidden = !visible.has(tab);
     if (focused?.hidden && bar.contains(focused)) (more.hidden ? selected : more)?.focus({ preventScroll: true });
     placeIndicator();
-    const nextHidden = new Set(tabs.filter(tab => tab.hidden).map(tab => tab.dataset.id));
+    const nextHidden = new Set(tabs.filter(tab => tab.hidden).map(tab => tab.dataset.id ?? ''));
     const changed = nextHidden.size !== hiddenIds.size || [...nextHidden].some(id => !hiddenIds.has(id));
     hiddenIds = nextHidden;
     if (changed) onChange();
@@ -182,6 +183,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   return {
     get hiddenIds() { return hiddenIds; },
     shown: () => bar.offsetWidth > 0,
+    /** @param {string | null} id */
     tab: id => tabs.find(tab => tab.dataset.id === id && !tab.hidden),
     more,
     select,

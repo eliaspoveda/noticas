@@ -806,7 +806,7 @@ export function createTaskAndNoteOps(deps) {
     if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
     if (!list) return false;
     const listId = list.id;
-    const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
+    const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '', done: false }
       : list.tasks.find(item => item.id === card.dataset.task);
     if (!task) return false;
     const noteMode = isNew ? (prefill ? prefill.kind : reminders.lastKind(reminders.addKindKey(listId))) === 'note' : isNote(task);

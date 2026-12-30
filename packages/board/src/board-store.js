@@ -13,6 +13,8 @@ const OTHER_TAB_RETRY_MS = 400;
  * @typedef {{ category: Category, list: List, task: Item }} LocatedItem
  * @typedef {{ id: string, name: string, category: Category, lists: List[] }} ListGroup
  *
+ * @typedef {import('./task-screen.js').TaskScreen & { taskId: string, trackHistoryAfterBack?: boolean }} OpenTaskScreen
+ *
  * @typedef {object} OpenMenu The popover menu that is open.
  * @property {HTMLElement} element
  * @property {HTMLElement} backdrop
@@ -42,7 +44,7 @@ const OTHER_TAB_RETRY_MS = 400;
  * @property {OpenMenu | null} menu
  * @property {Animation | null} menuExit
  * @property {FinishInlineEdit | null} activeInlineEdit
- * @property {any} activeTaskScreen
+ * @property {OpenTaskScreen | null} activeTaskScreen
  * @property {boolean} accountActionPending
  * @property {(categoryId: string, listId: string) => void} rememberList
  * @property {(categoryId: string) => string | null} getRememberedList

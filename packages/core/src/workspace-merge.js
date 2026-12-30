@@ -934,6 +934,10 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
     if (!devIdx.categories.has(cldCat.id)) {
       if (pick(`cat:${cldCat.id}`) === 'cloud') {
         const added = structuredClone(cldCat);
+        added.lists = added.lists.filter(list => !devIdx.lists.has(list.id));
+        for (const list of added.lists) {
+          if (list.sharedId === undefined) list.tasks = list.tasks.filter(task => !devIdx.tasks.has(task.id));
+        }
         result.categories.push(added);
         catById.set(added.id, added);
       }
@@ -966,6 +970,7 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
         const dest = catById.get(cldCat.id);
         if (dest) {
           const added = structuredClone(cldList);
+          if (added.sharedId === undefined) added.tasks = added.tasks.filter(task => !devIdx.tasks.has(task.id));
           listLoc.set(listId, { cat: dest, index: dest.lists.length });
           dest.lists.push(added);
         }
@@ -984,6 +989,17 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
           dirtyCats.add(loc.cat);
           listLoc.set(listId, { cat: destCat, index: destCat.lists.length });
           destCat.lists.push(target);
+        }
+      } else {
+        const destCat = catById.get(cldCat.id);
+        const devList = devIdx.lists.get(listId)?.list;
+        if (destCat && devList) {
+          const rescued = structuredClone(devList);
+          rescued.name = cldList.name;
+          if (cldList.sortOrder !== undefined) rescued.sortOrder = cldList.sortOrder; else delete rescued.sortOrder;
+          if (cldList.archivedAt !== undefined) rescued.archivedAt = cldList.archivedAt; else delete rescued.archivedAt;
+          listLoc.set(listId, { cat: destCat, index: destCat.lists.length });
+          destCat.lists.push(rescued);
         }
       }
     }
@@ -1020,9 +1036,9 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
       }
     } else if (pick(`task:${taskId}`) === 'cloud') {
       const loc = taskLoc.get(taskId);
+      const destList = listById.get(cldList.id);
       if (loc) {
         const replacement = structuredClone(cldTask);
-        const destList = listById.get(cldList.id);
         if (destList && destList.sharedId === undefined && destList.id !== loc.list.id) {
           /** @type {(Item | null)[]} */ (loc.list.tasks)[loc.index] = null;
           dirtyLists.add(loc.list);
@@ -1031,6 +1047,10 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
         } else {
           loc.list.tasks[loc.index] = replacement;
         }
+      } else if (destList && destList.sharedId === undefined) {
+        const replacement = structuredClone(cldTask);
+        taskLoc.set(taskId, { list: destList, index: destList.tasks.length });
+        destList.tasks.push(replacement);
       }
     }
   }

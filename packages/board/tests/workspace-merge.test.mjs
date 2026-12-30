@@ -516,3 +516,171 @@ test('mergeWorkspace ignores __proto__, constructor, and prototype keys on top-l
   assert.equal(merged.workspace.polluted, undefined);
   assert.equal(({}).polluted, undefined);
 });
+
+test('sync treats PostgREST 5xx and transient Postgres errors as waiting, and 4xx auth/limit errors as error', async t => {
+  const owner = 'sync-error-owner';
+  const base = exampleWorkspace();
+  const key = await newWorkspaceKey();
+  const revision = crypto.randomUUID();
+  const row = { revision, ciphertext: await encryptWorkspace(key, owner, revision, base, 1) };
+
+  const cases = [
+    {
+      name: 'rpc 500 with statement timeout code 57014',
+      rpcResponse: { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null }, status: 500 },
+      expectedMode: 'waiting',
+    },
+    {
+      name: 'rpc 503 with PGRST000 code',
+      rpcResponse: { data: null, error: { code: 'PGRST000', message: 'Could not query the database', details: null, hint: null }, status: 503 },
+      expectedMode: 'waiting',
+    },
+    {
+      name: 'table select 502 with error code',
+      tableResponse: { data: null, error: { code: 'XX000', message: 'Bad Gateway', details: null, hint: null }, status: 502 },
+      expectedMode: 'waiting',
+    },
+    {
+      name: 'table select 429 rate limit with error code',
+      tableResponse: { data: null, error: { code: 'PGRST999', message: 'Too Many Requests', details: null, hint: null }, status: 429 },
+      expectedMode: 'waiting',
+    },
+    {
+      name: 'table select statement timeout 57014 without HTTP status',
+      tableResponse: { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } },
+      expectedMode: 'waiting',
+    },
+    {
+      name: 'table select 401 JWT expired stays error',
+      tableResponse: { data: null, error: { code: 'PGRST301', message: 'JWT expired', details: null, hint: null }, status: 401 },
+      expectedMode: 'error',
+    },
+    {
+      name: 'upload 504 gateway timeout with code is waiting',
+      uploadResponse: { data: null, error: { code: '57014', message: 'Gateway Timeout', details: null, hint: null }, status: 504 },
+      expectedMode: 'waiting',
+    },
+    {
+      name: 'upload 400 ciphertext size constraint stays error',
+      uploadResponse: { data: null, error: { code: '23514', message: 'new row violates check constraint "noticas_workspaces_ciphertext_size"', details: null, hint: null }, status: 400 },
+      expectedMode: 'error',
+    },
+  ];
+
+  for (const tc of cases) {
+    await t.test(tc.name, async () => {
+      const storage = Object.create({
+        getItem(name) { return this[name] ?? null; },
+        setItem(name, value) { this[name] = value; },
+      });
+      const storageKey = `noticas.account.${owner}.sync.v1`;
+      storage.setItem(storageKey, JSON.stringify({
+        workspace: tc.uploadResponse ? add(base, 'pending-task') : base,
+        revision,
+        generation: 1,
+        pending: tc.uploadResponse ? crypto.randomUUID() : null,
+        sent: null,
+        keyVerified: true,
+        base: tc.uploadResponse ? { revision, workspace: base } : undefined,
+      }));
+      const client = {
+        ...(tc.rpcResponse ? { rpc: async () => tc.rpcResponse } : {}),
+        from: () => {
+          const query = type => ({
+            eq() { return this; },
+            select() { return this; },
+            async maybeSingle() {
+              if (type === 'write' && tc.uploadResponse) return tc.uploadResponse;
+              if (tc.tableResponse) return tc.tableResponse;
+              return { data: row, error: null, status: 200 };
+            },
+          });
+          return {
+            select: () => query('read'),
+            update: () => query('write'),
+            insert: () => query('write'),
+          };
+        },
+      };
+      const sync = createSync({
+        owner, storage, client,
+        readKey: async () => key,
+        online: () => true,
+        applyWorkspace() {}, canApply: () => true, changed() {},
+      });
+      try {
+        await sync.start();
+        await sync.refresh();
+        assert.equal(sync.status.mode, tc.expectedMode, `got ${JSON.stringify(sync.status)}`);
+        if (tc.expectedMode === 'waiting') {
+          assert.match(sync.status.detail, /will retry/);
+        }
+      } finally {
+        sync.stop();
+      }
+    });
+  }
+});
+
+test('resolveDiffs succeeds when a list was moved into a cloud-only category and user picks the cloud category', async () => {
+  const owner = 'sync-diff-owner';
+  const base = exampleWorkspace();
+  const key = await newWorkspaceKey();
+  const device = add(base, 'device-only-task');
+  const cloudWithCat = act(
+    act(base, 'category.add', { id: 'cloud-cat', name: 'Cloud Only' }),
+    'list.move', { categoryId: 'work', listId: 'today', toCategoryId: 'cloud-cat', index: 0 },
+  );
+  const cloudRev = crypto.randomUUID();
+  let row = { revision: cloudRev, ciphertext: await encryptWorkspace(key, owner, cloudRev, cloudWithCat, 2) };
+  const client = {
+    from: () => {
+      const query = (type, values) => ({
+        eq() { return this; },
+        select() { return this; },
+        async maybeSingle() {
+          if (type === 'write') row = values;
+          return { data: row, error: null, status: 200 };
+        },
+      });
+      return {
+        select: () => query('read'),
+        update: values => query('write', values),
+        insert: values => query('write', values),
+      };
+    },
+  };
+  const storage = Object.create({
+    getItem(name) { return this[name] ?? null; },
+    setItem(name, value) { this[name] = value; },
+  });
+  const storageKey = `noticas.account.${owner}.sync.v1`;
+  // No merge base -> triggers diff-based conflict resolution (resolveDiffs).
+  storage.setItem(storageKey, JSON.stringify({
+    workspace: device, revision: crypto.randomUUID(), generation: 1, pending: crypto.randomUUID(), sent: null, keyVerified: true,
+  }));
+  const sync = createSync({
+    owner, storage, client,
+    readKey: async () => key,
+    online: () => true,
+    applyWorkspace() {}, canApply: () => true, changed() {},
+  });
+  try {
+    await sync.start();
+    await sync.refresh();
+    assert.equal(sync.status.mode, 'conflict');
+    assert.equal(sync.conflict.issues, undefined);
+    const choices = new Map([
+      ['cat:cloud-cat', 'cloud'],
+      ['list:today', 'cloud'],
+      ['task:device-only-task', 'device'],
+    ]);
+    assert.equal(sync.resolveDiffs(choices, sync.conflict), true);
+    const cloudCat = sync.workspace.categories.find(c => c.id === 'cloud-cat');
+    assert.ok(cloudCat);
+    assert.deepEqual(cloudCat.lists.map(l => l.id), ['today']);
+    assert.ok(cloudCat.lists[0].tasks.some(t => t.id === 'device-only-task'));
+  } finally {
+    sync.stop();
+  }
+});

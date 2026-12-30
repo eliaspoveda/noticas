@@ -33,6 +33,7 @@ export const taskMoveTiming = { duration: TASK_MOVE_DURATION, easing: easeMove, 
 
 // A new subtask line grows in from nothing, so its editor gets taller smoothly instead of jumping. Its min-height is
 // lifted while it grows, so a line with one, such as Add subtask on a task's page, grows too instead of popping in.
+/** @param {Element} row */
 export function growInSubtaskRow(row) {
   if (reduce.matches) return;
   const height = row.getBoundingClientRect().height;
@@ -44,29 +45,38 @@ export function growInSubtaskRow(row) {
 
 // Add list ends the tab row and slides along with the tabs. Tapping it gives it the open list's id, so it goes by its
 // action instead.
+/** @param {HTMLElement} button */
 const stripKey = button => button.matches('.list-tab') ? button.dataset.id : button.dataset.action;
 
+/** @param {Element} strip */
 export function captureListTabs(strip) {
-  const selected = strip.querySelector('.list-tab[aria-current]');
+  const selected = /** @type {HTMLElement | null} */ (strip.querySelector('.list-tab[aria-current]'));
   const indicator = selected?.querySelector('.list-tab-indicator');
   return {
     bounds: strip.getBoundingClientRect(),
     scrollLeft: strip.scrollLeft,
     indicator: indicator?.getBoundingClientRect(),
     selectedId: selected?.dataset.id,
-    indicatorOpacity: indicator && Number(getComputedStyle(indicator).opacity) * Number(getComputedStyle(selected).opacity),
-    buttons: new Map(Array.from(strip.children, button => [stripKey(button), button.getBoundingClientRect().left])),
+    indicatorOpacity: indicator && selected ? Number(getComputedStyle(indicator).opacity) * Number(getComputedStyle(selected).opacity) : undefined,
+    buttons: new Map(Array.from(/** @type {HTMLCollectionOf<HTMLElement>} */ (strip.children), button => [stripKey(button), button.getBoundingClientRect().left])),
   };
 }
 
+/**
+ * @param {Element} strip
+ * @param {ReturnType<typeof captureListTabs>} before
+ * @param {string | null | undefined} [restoringId]
+ * @param {string | null | undefined} [fadedTabId]
+ */
 export function slideListTabs(strip, before, restoringId, fadedTabId) {
   const selected = strip.querySelector('.list-tab[aria-current]');
   const marker = selected?.querySelector('.list-tab-indicator');
   const target = marker?.getBoundingClientRect();
+  /** @type {Animation[]} */
   const animations = [];
   let moved = false;
   let selectedShift = 0;
-  for (const button of strip.children) {
+  for (const button of /** @type {HTMLCollectionOf<HTMLElement>} */ (strip.children)) {
     const oldLeft = before.buttons.get(stripKey(button));
     if (oldLeft === undefined || stripKey(button) === restoringId) continue;
     const shift = oldLeft - button.getBoundingClientRect().left;
@@ -76,11 +86,11 @@ export function slideListTabs(strip, before, restoringId, fadedTabId) {
       moved = true;
     }
   }
-  if (before.indicator?.width && target?.width) {
+  if (before.indicator?.width && target?.width && marker) {
     // The selected tab may be sliding under the indicator at the same time.
     const shift = before.indicator.left - target.left - selectedShift;
     const scale = before.indicator.width / target.width;
-    const opacity = before.selectedId === fadedTabId ? 0 : before.indicatorOpacity;
+    const opacity = before.selectedId === fadedTabId ? 0 : (before.indicatorOpacity ?? 1);
     const moves = shift !== 0 || scale !== 1;
     if (moves || opacity !== 1) animations.push(marker.animate({
       transform: [`translateX(${shift}px) scaleX(${scale})`, 'none'],
@@ -91,6 +101,7 @@ export function slideListTabs(strip, before, restoringId, fadedTabId) {
   return { moved, animations };
 }
 
+/** @param {Element} input @param {number | false | null | undefined} beforeHeight */
 export function animateInlineTitle(input, beforeHeight) {
   if (!beforeHeight) return () => {};
   const afterHeight = input.getBoundingClientRect().height;
@@ -102,6 +113,7 @@ export function animateInlineTitle(input, beforeHeight) {
   return () => motion.cancel();
 }
 
+/** @param {Element} card @param {number} beforeHeight */
 export function animateClosedInlineTitle(card, beforeHeight) {
   const title = card.querySelector('.task-title>h3.task-field');
   if (!title || !beforeHeight) return;
@@ -115,12 +127,16 @@ export function animateClosedInlineTitle(card, beforeHeight) {
   if (text) text.animate({ overflow: ['visible', 'visible'] }, inlineEditCloseTiming);
 }
 
+/** @param {Element} field @param {Element} [text] */
 export function inlineDetailsLayout(field, text = field) {
   const { marginBlockStart } = getComputedStyle(field);
   const { fontSize, lineHeight, height, paddingBlock } = getComputedStyle(text);
   return { marginBlockStart, fontSize, lineHeight, height, paddingBlock };
 }
 
+/** @typedef {ReturnType<typeof inlineDetailsLayout>} InlineDetailsLayout */
+
+/** @param {Element} field @param {Element} input @param {InlineDetailsLayout | false | null | undefined} before */
 export function animateInlineDetails(field, input, before) {
   if (!before) return () => {};
   const { marginBlockStart, ...textStyle } = before;
@@ -130,6 +146,7 @@ export function animateInlineDetails(field, input, before) {
   return () => { spacing.cancel(); text.cancel(); };
 }
 
+/** @param {Element} panel @param {number} height */
 function animateClosingInlinePanel(panel, height) {
   const track = 'minmax(0,1fr)';
   return panel.animate([
@@ -138,6 +155,7 @@ function animateClosingInlinePanel(panel, height) {
   ], inlineEditCloseTiming);
 }
 
+/** @param {Element} card @param {InlineDetailsLayout} before */
 export function animateClosedInlineDetails(card, before) {
   const details = card.querySelector('.task-text>p.task-field');
   if (details) {
@@ -149,42 +167,57 @@ export function animateClosedInlineDetails(card, before) {
     }
   } else {
     const height = parseFloat(before.height) + parseFloat(before.marginBlockStart);
-    animateClosingInlinePanel(card.querySelector('.task-details-prompt'), height);
+    const prompt = card.querySelector('.task-details-prompt');
+    if (prompt) animateClosingInlinePanel(prompt, height);
   }
 }
 
 // While a card is edited its reminder shows in the reminder row; otherwise as a chip under the
 // text. The two glide into each other's place, bell to bell, and the row skips its own open and
 // close motion, because the chip already took about the same space.
+/** @param {Element | null | undefined} container */
 export function reminderPill(container) {
   const row = container?.querySelector('.task-edit-tools .task-reminder-row')
     ?? container?.querySelector(':scope>.task-reminder-prompt .task-reminder-row');
   return row?.querySelector(':scope>.has-value') ? row : null;
 }
 
+/** @param {Element} card @param {boolean} hold */
 export function holdReminderRow(card, hold) {
   card.querySelector(':scope>.task-reminder-prompt')?.classList.toggle('is-instant', hold);
 }
 
-/** Moves `element` from where `anchor`, inside it, was at `before`. */
+/**
+ * Moves `element` from where `anchor`, inside it, was at `before`.
+ * @param {Element | null | undefined} element
+ * @param {DOMRect | null | undefined} before
+ * @param {Element | null | undefined} [anchor]
+ */
 export function glideFrom(element, before, anchor = element) {
-  if (!element || !before) return;
+  if (!element || !before || !anchor) return;
   const after = anchor.getBoundingClientRect();
   const x = before.left - after.left, y = before.top - after.top;
   if (Math.abs(x) < .5 && Math.abs(y) < .5) return;
   element.animate({ translate: [`${x}px ${y}px`, '0 0'] }, inlineEditTiming);
 }
 
+/** @param {HTMLElement} panel @param {() => void} onCollapsed */
 export function collapseInlinePanel(panel, onCollapsed) {
   panel.inert = true;
   if (!reduce.matches) panel.getBoundingClientRect();
-  const gridTransition = () => panel.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows');
+  const gridTransition = () => panel.getAnimations().find(animation => /** @type {CSSTransition} */ (animation).transitionProperty === 'grid-template-rows');
   const collapse = !reduce.matches && gridTransition();
   const finish = () => { if (panel.inert) onCollapsed(); };
   if (collapse) collapse.finished.then(finish, () => { if (!gridTransition()) finish(); });
   else finish();
 }
 
+/**
+ * @param {Element[]} cards
+ * @param {boolean} entering
+ * @param {number} [delay]
+ * @param {KeyframeAnimationOptions} [timing]
+ */
 export function animateTaskRows(cards, entering, delay = 0, timing = taskMoveTiming) {
   const heights = cards.map(card => card.getBoundingClientRect().height);
   return cards.map((card, index) => {
@@ -312,7 +345,24 @@ export function celebrateClearedListOnBoard(app, listId, clearedListEnds) {
   }, { signal: ending.signal });
 }
 
-/** @param {Record<string, any>} options */
+/**
+ * @typedef {{ card: HTMLElement, id: string, nextId?: string | null }} TransitionRow
+ * @param {{
+ *   doc?: Document,
+ *   app: ParentNode,
+ *   rows: TransitionRow[],
+ *   listId: string,
+ *   taskId: string,
+ *   completed: boolean,
+ *   scrollTop: number,
+ *   delays?: Map<string, number>,
+ *   run?: boolean,
+ *   relocating?: TransitionRow[],
+ *   hold?: number,
+ *   extendTaskMotion?: (until: number) => void,
+ *   onClearSettle?: (settle: unknown) => void,
+ * }} options
+ */
 export function animateTaskStatusTransition({
   doc = document, app, rows, listId, taskId, completed, scrollTop,
   delays = new Map(), run = false, relocating = [], hold = 0, extendTaskMotion, onClearSettle,

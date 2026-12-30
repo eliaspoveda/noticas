@@ -14,7 +14,11 @@ const collapseBelow = (sidebarWidths.collapsed + sidebarWidths.min) / 2;
 /** The width the sidebar shows open, which a narrow window may hold below the chosen one. */
 export const shownSidebarWidth = (windowWidth = window.innerWidth) => Math.min(sidebarWidth(), widestSidebar(windowWidth));
 
-/** Where a drag that would put the edge `edge` pixels from the window's side leaves the sidebar. */
+/**
+ * Where a drag that would put the edge `edge` pixels from the window's side leaves the sidebar.
+ * @param {number} edge
+ * @param {number} widest
+ */
 export function draggedSidebar(edge, widest) {
   if (edge < collapseBelow) return { collapsed: true };
   return { collapsed: false, width: Math.round(Math.min(widest, Math.max(sidebarWidths.min, edge))) };
@@ -23,6 +27,8 @@ export function draggedSidebar(edge, widest) {
 /**
  * Where a key on the handle leaves the sidebar, or null for a key it leaves alone. Narrowing it at its narrowest
  * collapses it, and widening it collapsed opens it at its chosen width.
+ * @param {string} key
+ * @param {{ width: number, collapsed: boolean, widest: number, rtl?: boolean, shift?: boolean }} state
  */
 export function keyedSidebar(key, { width, collapsed, widest, rtl = false, shift = false }) {
   const wider = key === (rtl ? 'ArrowLeft' : 'ArrowRight') || key === 'ArrowUp';
@@ -50,14 +56,21 @@ export function syncSidebarResize(root = document) {
 /**
  * Listens for the handle on `document`. `onCollapse(collapsed)` collapses or opens the sidebar, as a double-click on
  * its empty space does; `onChange` runs after each width it takes.
+ * @param {{ onCollapse: (collapsed: boolean) => void, onChange?: () => void }} options
  */
 export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
   /** @type {{ pointerId: number, x: number, rtl: boolean, widest: number, edge: number, collapsed: boolean, width: number, start: { collapsed: boolean, width: number, chosen: number } } | null} */
   let drag = null;
-  let snapTimer = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let snapTimer;
   const root = document.documentElement;
+  /** @param {Element} handle */
   const rtl = handle => getComputedStyle(handle).direction === 'rtl';
 
+  /**
+   * @param {number} width
+   * @param {boolean} keep
+   */
   const show = (width, keep) => {
     setSidebarWidth(width, { keep });
     syncSidebarResize();
@@ -65,6 +78,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
   };
   // Collapsing or opening mid-drag slides, as a double-click does, though the width follows the pointer the rest of the
   // time.
+  /** @param {boolean} collapsed */
   const snap = collapsed => {
     root.classList.add('sidebar-snapping');
     const sidebar = document.querySelector('.sidebar');
@@ -73,6 +87,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
     snapTimer = setTimeout(() => root.classList.remove('sidebar-snapping'), duration);
     onCollapse(collapsed);
   };
+  /** @param {boolean} cancelled */
   const end = cancelled => {
     if (!drag) return;
     const { start, collapsed, width } = drag;
@@ -96,6 +111,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
       show(width, true);
     }
   };
+  /** @param {PointerEvent} event */
   const move = event => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     const moved = (event.clientX - drag.x) * (drag.rtl ? -1 : 1);
@@ -114,8 +130,10 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
     drag.width = next.width;
     show(next.width, false);
   };
+  /** @param {PointerEvent} event */
   const up = event => { if (drag && event.pointerId === drag.pointerId) end(false); };
   const cancel = () => end(true);
+  /** @param {KeyboardEvent} event */
   const escape = event => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
@@ -160,7 +178,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
     if (!next) return;
     event.preventDefault();
     if (next.collapsed !== collapsed) onCollapse(next.collapsed);
-    else if (next.width !== width) show(next.width, true);
+    else if (next.width !== undefined && next.width !== width) show(next.width, true);
   });
   window.addEventListener('resize', () => syncSidebarResize());
 }

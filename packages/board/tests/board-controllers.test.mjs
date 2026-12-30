@@ -767,3 +767,35 @@ test('Blocked people slides in once, and is drawn again in place as it loads', a
   assert.equal(slides, 1);
   assert.ok(classes.has('dialog-navigating'), 'the redraw does not play the opening motion either');
 });
+
+test('deleting a non-empty list in a shared category names the list instead of its task count', () => {
+  const confirmed = [];
+  const category = {
+    id: 'cat-1', name: 'Work', sharedCategoryId: 'sc-1',
+    lists: [{
+      id: 'list-1', name: 'Groceries', sharedId: 'sl-1', shared: { category: 'sc-1', owner: 'owner-1' },
+      tasks: [{ id: 't1', title: 'Milk', done: false }, { id: 't2', title: 'Eggs', done: false }],
+    }],
+  };
+  const store = {
+    state: { selectedId: 'cat-1', categories: [category], trash: [] },
+    current: () => category,
+  };
+  const ops = createCategoryAndListOps({
+    doc: globalThis.document,
+    app: { querySelector: () => null },
+    dialog: createMockDialog(),
+    categoryManager: createMockDialog(),
+    store,
+    getSettingsController: () => ({ confirmAction: opts => { confirmed.push(opts); } }),
+    getShared: () => null,
+    compactCategories: () => false,
+    dispatch: () => true,
+    renderApp() {},
+    pulse() {},
+  });
+  ops.removeEntity('list', 'list-1');
+  assert.equal(confirmed.length, 1);
+  assert.equal(confirmed[0].id, 'category-list-delete');
+  assert.match(confirmed[0].body, /“Groceries” will be deleted for everyone in “Work”/);
+});

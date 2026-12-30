@@ -3,6 +3,11 @@
 // single compositor animation that matches the keyboard frame for frame.
 import { prefersReducedMotion } from './motion.js';
 
+/**
+ * @param {HTMLElement} dialog
+ * @param {HTMLElement} surface
+ * @param {{ signal: AbortSignal, onLift?: (lift: number) => void, onDismiss?: () => void }} options
+ */
 export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
   /** @type {Animation | null} */
   let slide = null;
@@ -10,6 +15,7 @@ export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
   let waiting = true;
   dialog.classList.add('task-sheet-awaiting-keyboard');
   // The sheet waits below the screen for the keyboard, then slides in with the keyboard's own timing.
+  /** @param {{ duration: number, easing: string } | null} [timing] */
   const release = timing => {
     if (!waiting) return;
     waiting = false;

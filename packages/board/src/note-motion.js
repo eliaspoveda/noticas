@@ -6,8 +6,11 @@ import { inlineEditCloseTiming, inlineEditTiming, reduce } from './board-motion.
 
 const BLANK_LINES = /(\n(?:[ \t]*\n)+)/;
 
+/** @typedef {{ height: number, tops: number[] }} NoteLayout */
+
 // A copy of the field's text laid out as the field lays it out, with each paragraph the card shows in a box of its
 // own, so where each starts can be measured and moved.
+/** @param {HTMLElement} field @param {HTMLTextAreaElement} input */
 function layOutLikeField(field, input) {
   const style = getComputedStyle(input);
   const lineHeight = parseFloat(style.lineHeight);
@@ -24,6 +27,7 @@ function layOutLikeField(field, input) {
     paddingBlock: style.paddingBlock, paddingInline: style.paddingInline,
     borderStyle: 'solid', borderColor: 'transparent', borderWidth: style.borderWidth,
   });
+  /** @type {HTMLDivElement[]} */
   const paragraphs = [];
   input.value.split(BLANK_LINES).forEach((part, index) => {
     const box = document.createElement('div');
@@ -41,10 +45,13 @@ function layOutLikeField(field, input) {
   return { copy, paragraphs };
 }
 
+/** @param {Element[]} elements @param {number} origin */
 const topsFrom = (elements, origin) => elements.map(element => element.getBoundingClientRect().top - origin);
+/** @param {Element | null | undefined} card */
 const cardText = card => card?.querySelector('.task-text>.note-text, .task-title>.note-text');
 
 // Where a note's card shows its paragraphs, before it becomes fields.
+/** @param {Element | null | undefined} card @returns {NoteLayout | null} */
 export function captureNoteCard(card) {
   if (reduce.matches) return null;
   const text = cardText(card);
@@ -56,8 +63,9 @@ export function captureNoteCard(card) {
 }
 
 // Where the text field shows the note's paragraphs, before it goes back to its card.
+/** @param {HTMLElement | null} field @param {HTMLTextAreaElement} input @returns {NoteLayout | null} */
 export function captureNoteField(field, input) {
-  if (reduce.matches || !input.value.trim()) return null;
+  if (!field || reduce.matches || !input.value.trim()) return null;
   const { copy, paragraphs } = layOutLikeField(field, input);
   const before = {
     height: field.getBoundingClientRect().height,
@@ -68,6 +76,7 @@ export function captureNoteField(field, input) {
 }
 
 // A paragraph with no place to come from, cut off below the card's last line, moves with the last that had one.
+/** @param {number[]} from @param {number[]} to */
 function shifts(from, to) {
   let last = 0;
   return to.map((top, index) => {
@@ -76,6 +85,7 @@ function shifts(from, to) {
   });
 }
 
+/** @param {Element} field @param {number} from @param {KeyframeAnimationOptions} timing */
 function growField(field, from, timing) {
   const to = field.getBoundingClientRect().height;
   if (Math.abs(from - to) < .5) return null;
@@ -84,12 +94,13 @@ function growField(field, from, timing) {
 
 // The text field's paragraphs glide from where the card showed them: a copy of the field's text glides into place
 // over the field, which shows its own text, and its caret, once the copy has arrived. Typing ends the glide at once.
+/** @param {HTMLElement} field @param {HTMLTextAreaElement} input @param {NoteLayout | null | undefined} before */
 export function glideNoteIntoField(field, input, before) {
   if (!before || reduce.matches) return;
   const { copy, paragraphs } = layOutLikeField(field, input);
   const moves = shifts(before.tops, topsFrom(paragraphs, field.getBoundingClientRect().top));
-  const glides = paragraphs.map((paragraph, index) => Math.abs(moves[index]) >= .5
-    && paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditTiming)).filter(Boolean);
+  const glides = /** @type {Animation[]} */ (paragraphs.map((paragraph, index) => Math.abs(moves[index]) >= .5
+    && paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditTiming)).filter(Boolean));
   const grow = growField(field, before.height, inlineEditTiming);
   if (grow) glides.push(grow);
   if (!glides.length) {
@@ -109,6 +120,7 @@ export function glideNoteIntoField(field, input, before) {
 
 // The fields have gone back to the card: its paragraphs glide together from where the field showed them and the text
 // shrinks to the lines the card shows.
+/** @param {Element | null | undefined} card @param {NoteLayout | null | undefined} before */
 export function glideNoteIntoCard(card, before) {
   if (!card || !before || reduce.matches) return;
   const text = cardText(card);

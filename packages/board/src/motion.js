@@ -26,8 +26,10 @@ export function scrollToOpened(section, heading, scroller) {
 }
 
 // A newly loaded screen fades in briefly once the startup screen gives way, instead of snapping onto the page.
+/** @type {KeyframeAnimationOptions} */
 export const screenRevealTiming = { duration: 180, easing: 'ease-out', fill: 'backwards' };
 
+/** @param {Element | null | undefined} element */
 export function revealScreen(element) {
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return null;
   return element.animate([{ opacity: 0 }, { opacity: 1 }], screenRevealTiming);
@@ -40,6 +42,7 @@ export const pulseScale = 1.16;
 export const pulseOut = 'cubic-bezier(.2,.7,.3,1)';
 export const pulseSettle = easeMove;
 
+/** @param {Element | null | undefined} element */
 export function pulseElement(element) {
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return null;
   return element.animate([
@@ -56,6 +59,7 @@ export const pressScale = 0.88;
 export const pressOvershoot = 1.02;
 export const pressPulseDuration = pressDownDuration + pressReleaseDuration;
 
+/** @param {Element | null | undefined} element */
 export function pressElement(element) {
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return null;
   return element.animate([

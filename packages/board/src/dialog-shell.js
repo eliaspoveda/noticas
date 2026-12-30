@@ -1,10 +1,24 @@
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 
+/**
+ * @param {string} action
+ * @param {string} label
+ * @param {string | null} glyph
+ * @param {string} [className]
+ * @param {string} [attrs]
+ */
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
 
+/**
+ * @param {string} action
+ * @param {string} label
+ * @param {string | null} glyph
+ * @param {string} [attrs]
+ * @param {string | null} [tooltip]
+ */
 export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
   return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);

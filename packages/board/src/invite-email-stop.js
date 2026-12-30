@@ -6,7 +6,13 @@ import { copy as t } from './text.js';
 
 const PARAM = 'stop-invite-emails';
 
-/** Asks the server to stop invite emails for the token's address: 'stopped', 'invalid' for a link that is not one of ours, or 'failed'. */
+/**
+ * Asks the server to stop invite emails for the token's address: 'stopped', 'invalid' for a link that is not one of ours, or 'failed'.
+ * @typedef {'stopped' | 'invalid' | 'failed'} InviteEmailStopResult
+ * @param {string} token
+ * @param {{ endpoint: string, fetch?: typeof globalThis.fetch }} options
+ * @returns {Promise<InviteEmailStopResult>}
+ */
 export async function stopInviteEmails(token, { endpoint, fetch = globalThis.fetch }) {
   try {
     const response = await fetch(`${endpoint}?stop=${encodeURIComponent(token)}`, { method: 'POST' });
@@ -15,7 +21,10 @@ export async function stopInviteEmails(token, { endpoint, fetch = globalThis.fet
   } catch { return 'failed'; }
 }
 
-/** The dialog's contents: the question, or what became of it. */
+/**
+ * The dialog's contents: the question, or what became of it.
+ * @param {InviteEmailStopResult | null} [result]
+ */
 export function inviteEmailStopHTML(result = null) {
   const message = result === 'stopped' ? t.inviteStopDone : result === 'invalid' ? t.inviteStopInvalid : t.inviteStopScope;
   const failed = result === 'failed' ? `<p role="alert" class="danger-text share-error">${t.inviteStopFailed}</p>` : '';
@@ -33,6 +42,7 @@ export function inviteEmailStopHTML(result = null) {
 /**
  * Shows the question when the page was opened from a stop link, over whatever the page shows. The token leaves
  * the address bar once the dialog closes, so reloading in between asks again.
+ * @param {{ endpoint: string }} options
  */
 export function offerInviteEmailStop({ endpoint }) {
   const token = new URL(location.href).searchParams.get(PARAM);
@@ -40,6 +50,7 @@ export function offerInviteEmailStop({ endpoint }) {
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-labelledby', 'invite-stop-title');
+  /** @param {InviteEmailStopResult | null} result */
   const draw = result => {
     dialog.innerHTML = inviteEmailStopHTML(result);
     const closeButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-invite-stop="close"]'));

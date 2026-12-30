@@ -2,6 +2,12 @@ import { DEFAULT_REMINDER_TIME, localDate, pendingReminders } from './core.js';
 
 export { pendingReminders };
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').PendingReminder} PendingReminder
+ * @typedef {import('./core.js').Untrusted} Untrusted
+ */
+
 // Upcoming reminders for open tasks. Android schedules them with the system so they arrive
 // while the app is closed. A browser without web push shows them from an open tab. With web push
 // (reminder-push.js) only the service worker shows them, even with a tab open, because some
@@ -9,8 +15,10 @@ export { pendingReminders };
 const MAX_TIMER = 24 * 60 * 60 * 1000;
 const shownKey = 'noticas.reminders.shown';
 let pushDelivers = () => false;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 let checkedAt = Date.now();
+/** @type {PendingReminder[]} */
 let latest = [];
 /** @type {((reminders: { id: string, title: string, details: string, date: string, time: string }[]) => void) | null} */
 let nativeSchedule = null;
@@ -18,11 +26,14 @@ let onDue = () => {};
 /** @type {(taskId: string) => void} */
 let onOpen = () => {};
 
+/** @param {Pick<PendingReminder, 'id' | 'date' | 'time'>} reminder */
 const keyOf = reminder => `${reminder.id}@${reminder.date}T${reminder.time}`;
 
+/** @returns {Set<string>} */
 function readShown() {
   try { return new Set(JSON.parse(localStorage.getItem(shownKey) || '[]')); } catch { return new Set(); }
 }
+/** @param {string[]} keys @param {Set<string>} [existing] */
 function remember(keys, existing = readShown()) {
   if (!keys.length) return;
   try {
@@ -31,6 +42,7 @@ function remember(keys, existing = readShown()) {
   } catch { /* A repeated notification is better than none. */ }
 }
 
+/** @param {PendingReminder} reminder */
 async function notify(reminder) {
   const options = {
     body: reminder.details.slice(0, 200), tag: keyOf(reminder), icon: './icon-192.png', badge: './icon-192.png',
@@ -42,6 +54,7 @@ async function notify(reminder) {
     if (registration) {
       const shownAt = new Date();
       const hour = shownAt.getHours() + 3;
+      /** @param {number} n */
       const pad = n => String(n).padStart(2, '0');
       const day = hour <= 21 ? shownAt : new Date(shownAt.getFullYear(), shownAt.getMonth(), shownAt.getDate() + 1);
       const laterDate = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
@@ -60,6 +73,7 @@ async function notify(reminder) {
   } catch { /* Some browsers only allow notifications from a service worker. */ }
 }
 
+/** @param {number} now */
 function nextMidnightMs(now) {
   const d = new Date(now);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 50).getTime();
@@ -108,6 +122,7 @@ export function startReminderAlerts({ schedule, due, pushDelivers: delivers, ope
 }
 
 let lastSent = '';
+/** @param {Workspace} state */
 export function updateReminderAlerts(state) {
   latest = pendingReminders(state);
   if (nativeSchedule) {
@@ -127,8 +142,10 @@ export const notificationsUnsupported = () => !nativeSchedule && !('Notification
 
 // A browser signed in to a workspace that already has reminders gets one prompt to turn on
 // notifications, since otherwise it only asks when a reminder is saved there.
+/** @param {string} owner */
 const promptDismissedKey = owner => `noticas.account.${owner}.notification-prompt-dismissed`;
 
+/** @param {{ state: Workspace, owner: string | null | undefined, now?: number }} options */
 export function notificationPromptDue({ state, owner, now = Date.now() }) {
   if (nativeSchedule || !owner || globalThis.Notification?.permission !== 'default') return false;
   try { if (localStorage.getItem(promptDismissedKey(owner)) !== null) return false; }
@@ -136,6 +153,7 @@ export function notificationPromptDue({ state, owner, now = Date.now() }) {
   return pendingReminders(state).some(reminder => reminder.at > now);
 }
 
+/** @param {string} owner */
 export function dismissNotificationPrompt(owner) {
   try { localStorage.setItem(promptDismissedKey(owner), new Date().toISOString()); }
   catch { /* It stays hidden until the app reloads. */ }
@@ -152,11 +170,12 @@ export async function requestReminderPermission() {
 // with, and the rest go back to wait, for example while an edit can't be closed.
 const reminderActionsCacheName = 'noticas-reminder-actions';
 let taking = Promise.resolve();
-/** @param {(actions: any[]) => string[]} apply */
+/** @param {(actions: Untrusted[]) => string[]} apply */
 export function takeReminderActions(apply) {
   taking = taking.then(async () => {
     if (!globalThis.caches || !await caches.has(reminderActionsCacheName)) return;
     const cache = await caches.open(reminderActionsCacheName);
+    /** @type {{ request: Request, action: Untrusted }[]} */
     const taken = [];
     for (const request of await cache.keys()) {
       const action = await (await cache.match(request))?.json().catch(() => null);

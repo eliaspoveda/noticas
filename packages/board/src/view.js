@@ -12,20 +12,33 @@ import { isAndroid } from './platform.js';
 import { button, compactDialogHTML, iconButton } from './dialog-shell.js';
 export { button, compactDialogHTML, iconButton };
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {import('./core.js').Item} Item
+ * @typedef {import('../../core/src/reminders.js').Reminder} Reminder
+ * @typedef {{ category: Category, list: List, task: Item, excerpt: string, titleMatches: Array<[number, number]>, excerptMatches: Array<[number, number]> }} SearchResult
+ */
+
+/** @param {Category} category */
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
-/** @param {import('./core.js').Workspace} state */
+/** @param {Workspace} state */
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
 
 // Where an item is: its category, quieter, then its list. Screen readers hear "Home, This week".
+/** @param {string | null | undefined} category @param {string} list */
 export const placeHTML = (category, list) => (category
   ? `<span class="place-category">${e(category)}</span><span class="place-separator" aria-hidden="true">/</span><span class="sr-only">, </span>${e(list)}`
   : e(list));
 
 // When sync pauses for a newer Noticas, the Android app links to the newer APK, which the browser downloads.
+/** @param {string} attrs */
 const androidDownloadHTML = attrs => `<a class="banner-action" href="" data-android-download ${attrs}><span>${t.androidUpdateDownload}</span></a>`;
 
+/** @param {string} name @param {string} className @param {string} helpId @param {boolean} [disabled] */
 export function reorderHandleHTML(name, className, helpId, disabled = false) {
   return `<button type="button" class="icon-button ${className}" data-drag aria-label="${e(p.drag(name))}"
     aria-describedby="${helpId}"${disabled ? ' disabled' : ''}>${icon('grip')}</button>`;
@@ -33,6 +46,7 @@ export function reorderHandleHTML(name, className, helpId, disabled = false) {
 
 export const workspaceLimitHTML = '<p class="danger-text" data-workspace-limit role="alert" hidden></p>';
 
+/** @param {string} id */
 export function storageWarningHTML(id) {
   return `<div id="${id}" class="storage-warning banner-warning" hidden>
     <div class="storage-warning-copy" role="alert">
@@ -46,6 +60,7 @@ export function storageWarningHTML(id) {
 
 // While a signed-in device waits for its first lists, only Settings can be used.
 // An archived category shows in the sidebar and the bar only while it is open, at the end, marked as archived.
+/** @param {Workspace} state @param {Category | undefined} cat @param {boolean} [loading] */
 function categoryNavigationHTML(state, cat, loading = false) {
   const waiting = loading ? ' inert' : '';
   const tabs = shownCategories(state).map(category => {
@@ -126,6 +141,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
 // Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. Hidden when
 // there is only one category, since Settings also opens Manage categories. category-bar.js hides the categories that
 // don't fit behind More, which leads to Manage categories too and shows only when needed.
+/** @param {Workspace} state @param {Category | undefined} cat @param {boolean} [loading] */
 function categoryBarHTML(state, cat, loading = false) {
   const categories = shownCategories(state);
   if (categories.length < 2) return '';
@@ -141,6 +157,7 @@ function categoryBarHTML(state, cat, loading = false) {
   </nav>`;
 }
 
+/** @param {List[]} lists */
 function listNavigationHTML(lists) {
   const tabs = lists.map(list => {
     const { id, name } = list;
@@ -153,6 +170,7 @@ function listNavigationHTML(lists) {
   </nav>`;
 }
 
+/** @param {Item} task @param {'title' | 'details'} field */
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
     return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.addDescription, t.description)}</div></div>`;
@@ -167,13 +185,21 @@ export function taskFieldHTML(task, field) {
   return `<${tag} class="task-field">${text}${open}${edit}</${tag}>`;
 }
 
+/** @param {HTMLElement} input */
 export function resizeTaskInput(input) {
   input.style.height = '0';
   input.style.height = `${input.scrollHeight}px`;
 }
 
+/**
+ * @param {EventTarget} scope
+ * @param {HTMLInputElement | HTMLTextAreaElement} title
+ * @param {() => unknown} hasContent
+ * @param {AbortSignal} signal
+ */
 export function watchUntitledDraftUnload(scope, title, hasContent, signal) {
   const needsConfirmation = () => !title.value.trim() && hasContent();
+  /** @param {BeforeUnloadEvent} event */
   const confirmUnload = event => {
     if (!needsConfirmation()) return;
     event.preventDefault();
@@ -189,6 +215,7 @@ export function watchUntitledDraftUnload(scope, title, hasContent, signal) {
   return update;
 }
 
+/** @param {HTMLElement} input @param {(message: string) => void} announce */
 export function showTaskTitleRequired(input, announce) {
   input.setAttribute('aria-invalid', 'true');
   input.focus();
@@ -221,7 +248,8 @@ export function showTaskTitleRequired(input, announce) {
   input.addEventListener('input', () => {
     for (const tint of tints) {
       if (tint.playState === 'idle' || tint.playState === 'finished') continue;
-      const part = tint.effect.target;
+      const part = /** @type {KeyframeEffect | null} */ (tint.effect)?.target;
+      if (!part) continue;
       const currentTint = getComputedStyle(part).getPropertyValue('--task-title-tint');
       tint.cancel();
       part.animate([{ '--task-title-tint': currentTint }, { '--task-title-tint': '0%' }],
@@ -231,10 +259,12 @@ export function showTaskTitleRequired(input, announce) {
   void Promise.allSettled(tints.map(tint => tint.finished)).then(() => typing.abort());
 }
 
+/** @param {Item} task */
 export function taskToggleLabel(task) {
   return task.done ? p.reopen(task.title) : p.complete(task.title);
 }
 
+/** @param {Item | null} [task] @param {string | null} [action] */
 export function taskCheckHTML(task, action) {
   const mark = `<span>${icon('task-check')}</span>`;
   if (!task) return `<span class="task-check" aria-hidden="true">${mark}</span>`;
@@ -244,6 +274,7 @@ export function taskCheckHTML(task, action) {
   </label>`;
 }
 
+/** @param {Item} task @param {string} listId @param {string} [parentId] */
 export function taskHTML(task, listId, parentId) {
   return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"${parentId ? ` data-parent-task="${parentId}"` : ''}
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
@@ -264,8 +295,10 @@ export function taskHTML(task, listId, parentId) {
 
 // On the board a clamped note collapses blank lines into a small gap between paragraphs so its lines go to text;
 // when a note has room to show whole, `--blank-lines` restores each blank-line gap at full line height.
+/** @param {string} details */
 export function noteTextHTML(details) {
   const parts = details.split(/(\n(?:[ \t]*\n)+)/);
+  /** @type {string[]} */
   const html = [];
   let pendingBlankLines = 0;
   for (let i = 0; i < parts.length; i++) {
@@ -283,6 +316,7 @@ export function noteTextHTML(details) {
   return html.join('');
 }
 
+/** @param {Item} note */
 export function noteTitleRowHTML(note) {
   const name = itemName(note);
   const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
@@ -293,6 +327,7 @@ export function noteTitleRowHTML(note) {
   </div>`;
 }
 
+/** @param {Item} note */
 export function noteDetailsHTML(note) {
   return note.title && note.details
     ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span></p>`
@@ -300,6 +335,7 @@ export function noteDetailsHTML(note) {
 }
 
 // A note shows its title, if it has one, and the start of its text. The whole card opens the note.
+/** @param {Item} note @param {string} listId */
 export function noteHTML(note, listId) {
   const name = itemName(note);
   return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
@@ -315,6 +351,7 @@ export function noteHTML(note, listId) {
   </article>`;
 }
 
+/** @param {string} field @param {string} hint @param {string} [label] */
 function taskPromptFieldHTML(field, hint, label = hint) {
   const tag = field === 'title' ? 'h3' : field === 'details' ? 'p' : 'div';
   const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="${TITLE_LIMIT}"${field === 'title' ? ' required' : ''}`;
@@ -336,6 +373,7 @@ export const inlineSubtasksHTML = `<div class="task-inline-subtasks" inert><div>
   <div class="task task-subtask-editor"><div class="task-done-subtasks" hidden></div><div class="task-text task-subtask-inputs"></div></div>
 </div></div>`;
 
+/** @param {Item} task */
 export function inlineDoneSubtaskHTML(task) {
   return `<div class="task-subtask-prompt task-done-subtask" data-done-subtask="${task.id}">
     ${taskCheckHTML(task)}<span class="task-field">${e(task.title)}</span>
@@ -344,11 +382,13 @@ export function inlineDoneSubtaskHTML(task) {
 
 // First in the row of an item's tools, before Add image and Add reminder, where it never moves, a button shows or hides the checkbox before an item's title: an item with one is
 // a task, and one without a note.
+/** @param {boolean} on */
 export function checkboxToolHTML(on) {
   return `<button type="button" class="icon-button checkbox-tool" aria-label="${t.checkbox}" aria-pressed="${on}"
     data-tooltip="${on ? t.removeCheckbox : t.addCheckbox}">${icon('checkbox')}</button>`;
 }
 // Shared bottom-left toolbar for desktop inline editing (new drafts, saved tasks, and saved notes).
+/** @param {boolean} checked */
 export function inlineEditToolsHTML(checked) {
   return `<div class="task-edit-tools">${checkboxToolHTML(checked)}${imageAddHTML}<div class="task-reminder-row">
       <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
@@ -356,13 +396,16 @@ export function inlineEditToolsHTML(checked) {
       <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div>`;
 }
 // `locked` once a draft has been saved, as leaving the page does: from then on its card's menu changes it.
+/** @param {Element} tool @param {boolean} on @param {boolean} [locked] */
 export function showCheckboxTool(tool, on, locked = false) {
-  tool.setAttribute('aria-pressed', String(on));
-  tool.dataset.tooltip = on ? t.removeCheckbox : t.addCheckbox;
-  tool.disabled = locked;
+  const button = /** @type {HTMLButtonElement} */ (tool);
+  button.setAttribute('aria-pressed', String(on));
+  button.dataset.tooltip = on ? t.removeCheckbox : t.addCheckbox;
+  button.disabled = locked;
 }
 // `press` hears whether the keyboard pressed it. A tap leaves the focus, and a phone's keyboard, with the field being
 // typed in.
+/** @param {HTMLElement} tool @param {(keyboard: boolean) => void} press @param {AbortSignal} signal */
 export function attachCheckboxTool(tool, press, signal) {
   for (const type of ['pointerdown', 'mousedown']) tool.addEventListener(type, event => event.preventDefault(), { signal });
   tool.addEventListener('click', event => {
@@ -380,20 +423,27 @@ export const pageReminderHTML = `
     </button>
     ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
   </div>`;
+/** @param {Element} row @param {Reminder | null | undefined} reminder @param {boolean} overdue */
 export function showPageReminder(row, reminder, overdue) {
-  const button = row.querySelector('.task-screen-reminder-button');
-  const label = button.querySelector('.task-screen-reminder-label');
+  const button = /** @type {HTMLElement} */ (row.querySelector('.task-screen-reminder-button'));
+  const label = /** @type {HTMLElement} */ (button.querySelector('.task-screen-reminder-label'));
   label.textContent = reminder ? formatReminder(reminder) : t.addReminder;
   const repeat = reminder?.repeat ? describeRepeat(reminder.repeat) : '';
   button.classList.toggle('has-value', Boolean(reminder));
   button.classList.toggle('is-overdue', Boolean(reminder) && overdue);
-  button.querySelector('svg:last-child').style.display = repeat ? '' : 'none';
+  /** @type {SVGElement} */ (button.querySelector('svg:last-child')).style.display = repeat ? '' : 'none';
   button.setAttribute('aria-label', reminder
     ? `Reminder ${label.textContent}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder` : t.addReminder);
-  row.querySelector('[data-action="task.remove-reminder"]').hidden = !reminder;
+  /** @type {HTMLElement} */ (row.querySelector('[data-action="task.remove-reminder"]')).hidden = !reminder;
 }
 
-/** Keeps an `.item-links` container synced to the URLs inside `title` and `details` fields. */
+/**
+ * Keeps an `.item-links` container synced to the URLs inside `title` and `details` fields.
+ * @param {HTMLElement | null} container
+ * @param {HTMLInputElement | HTMLTextAreaElement} title
+ * @param {HTMLInputElement | HTMLTextAreaElement} details
+ * @param {AbortSignal} signal
+ */
 export function bindLiveLinks(container, title, details, signal) {
   if (!container) return;
   const showLinks = () => {
@@ -405,7 +455,12 @@ export function bindLiveLinks(container, title, details, signal) {
   details.addEventListener('input', showLinks, { signal });
 }
 
-/** Capture-phase Ctrl+Enter / Cmd+Enter submit handler for textareas inside a page dialog surface. */
+/**
+ * Capture-phase Ctrl+Enter / Cmd+Enter submit handler for textareas inside a page dialog surface.
+ * @param {HTMLElement} surface
+ * @param {() => void} onSubmit
+ * @param {AbortSignal} signal
+ */
 export function bindCtrlEnterSubmit(surface, onSubmit, signal) {
   surface.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing
@@ -463,6 +518,12 @@ export const COMPLETED_BATCH = 100;
 // The cards of a list's first `count` completed tasks, as its Completed section shows them, with how many were drawn
 // and how many left out. Subtasks stay with their parent, so a few more than `count` can be drawn. `from` leaves out
 // the cards of the first ones, for adding to a section that already shows those.
+/**
+ * @param {List} list
+ * @param {number} count
+ * @param {{ completed: Item[], parents: Map<string, string> }} [groups]
+ * @param {number} [from]
+ */
 export function completedCards(list, count, { completed, parents } = sortedTaskGroups(list.tasks, sortOrderOf(list)), from = 0) {
   let drawn = Math.max(0, Math.min(count, completed.length));
   while (drawn > 0 && drawn < completed.length && parents.has(completed[drawn].id)) drawn++;
@@ -474,6 +535,7 @@ export function completedCards(list, count, { completed, parents } = sortedTaskG
 
 // A list holds tasks and notes in one order. Consecutive tasks share a .list-card.list-card-tasks container,
 // and each standalone note gets its own .list-card.list-card-note container.
+/** @param {Item[]} active @param {string} listId @param {Map<string, string>} parents */
 export function activeCardsHTML(active, listId, parents) {
   let html = '';
   let taskRun = '';
@@ -497,6 +559,7 @@ export function activeCardsHTML(active, listId, parents) {
 // Re-groups items inside .task-list into .list-card containers so every standalone note has its own
 // .list-card.list-card-note and every maximal run of non-note items shares one .list-card.list-card-tasks.
 // Reuses existing .list-card elements in place and performs no DOM writes when already grouped.
+/** @param {Element | null | undefined} taskList */
 export function syncListCards(taskList) {
   if (!taskList?.classList?.contains?.('task-list')) return;
   const raw = [];
@@ -705,6 +768,7 @@ export function workspaceHTML(state, cat, expandedCompleted, loading = '', openA
   </main>`;
 }
 
+/** @param {string} text @param {Array<[number, number]>} ranges */
 function searchHighlightHTML(text, ranges) {
   let html = '', cursor = 0;
   for (const [start, end] of ranges) {
@@ -714,10 +778,15 @@ function searchHighlightHTML(text, ranges) {
   return html + e(text.slice(cursor));
 }
 
+/** @param {Category} category */
 export function searchScopeCurrentHTML(category) {
   return `${categoryIconHTML(category)}<span class="search-scope-name">${e(category.name)}</span>`;
 }
 
+/**
+ * @param {SearchResult[]} results
+ * @param {{ scopedToCategory?: boolean, totalCount?: number, shownCount?: number }} [options]
+ */
 export function searchResultsHTML(results, { scopedToCategory = false, totalCount = results.length, shownCount = results.length } = {}) {
   const rows = results.map(({ category, list, task, excerpt, titleMatches, excerptMatches }) => `<li>
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
@@ -732,6 +801,7 @@ export function searchResultsHTML(results, { scopedToCategory = false, totalCoun
   </li>`;
 }
 
+/** @param {string[]} queries */
 export function recentSearchesHTML(queries) {
   return queries.map(query => {
     const attrs = `data-query="${e(query)}"`;

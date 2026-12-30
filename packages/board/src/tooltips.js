@@ -2,8 +2,11 @@ import { keyboardFocus } from './focus.js';
 import { phoneLayout } from './platform.js';
 
 export function attachTooltips() {
-  let tooltip;
-  let trigger;
+  /** @type {HTMLDivElement | null} */
+  let tooltip = null;
+  /** @type {HTMLElement | null} */
+  let trigger = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
 
   function hasKeyboardFocus() {
@@ -11,6 +14,7 @@ export function attachTooltips() {
     return Boolean(active && trigger?.contains(active) && active.matches(keyboardFocus));
   }
 
+  /** @param {Node | null} [surface] */
   function hide(surface) {
     if (surface && (!trigger || !surface.contains(trigger))) return;
     clearTimeout(timer);
@@ -24,11 +28,15 @@ export function attachTooltips() {
     element.setAttribute('aria-hidden', 'true');
     element.append(document.createElement('span'));
     element.addEventListener('pointerleave', event => {
-      if (!trigger?.contains(event.relatedTarget) && !hasKeyboardFocus()) hide();
+      if (!trigger?.contains(/** @type {Node | null} */ (event.relatedTarget)) && !hasKeyboardFocus()) hide();
     });
     return element;
   }
 
+  /**
+   * @param {HTMLElement} control
+   * @param {number} delay
+   */
   function show(control, delay) {
     hide();
     trigger = control;
@@ -40,7 +48,7 @@ export function attachTooltips() {
       const host = control.closest('dialog') || document.body;
       tooltip ??= createTooltip();
       if (tooltip.parentElement !== host) host.append(tooltip);
-      tooltip.firstElementChild.textContent = control.dataset.tooltip;
+      if (tooltip.firstElementChild) tooltip.firstElementChild.textContent = control.dataset.tooltip ?? '';
       // Controls in the sidebar name themselves to its right, over the lists, rather than below. The layout says where:
       // a phone's or Android tablet's top bar keeps them below.
       const beside = getComputedStyle(control).getPropertyValue('--tooltip-side').trim() === 'end';
@@ -64,7 +72,7 @@ export function attachTooltips() {
 
   document.addEventListener('pointerover', event => {
     const target = /** @type {Element | null} */ (event.target);
-    const control = target?.closest?.('[data-tooltip]');
+    const control = /** @type {HTMLElement | null} */ (target?.closest?.('[data-tooltip]') ?? null);
     if (event.pointerType !== 'touch' && !event.buttons && control && control !== trigger) show(control, 350);
   });
   document.addEventListener('pointerout', event => {
@@ -75,19 +83,19 @@ export function attachTooltips() {
   document.addEventListener('focusin', event => {
     if (window.matchMedia?.(phoneLayout)?.matches) return;
     const target = /** @type {Element | null} */ (event.target);
-    const control = target?.closest?.('[data-tooltip]');
+    const control = /** @type {HTMLElement | null} */ (target?.closest?.('[data-tooltip]') ?? null);
     if (control && target?.matches(keyboardFocus)) show(control, control.closest('dialog') ? 200 : 0);
   });
   document.addEventListener('focusout', event => {
-    if (trigger?.contains(event.target) && !trigger.contains(event.relatedTarget)) hide();
+    if (trigger?.contains(/** @type {Node | null} */ (event.target)) && !trigger.contains(/** @type {Node | null} */ (event.relatedTarget))) hide();
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       if (tooltip && !tooltip.hidden && tooltip.parentElement?.matches('dialog')) event.preventDefault();
       hide();
-    } else if (trigger?.contains(event.target) && [' ', 'Enter'].includes(event.key)) hide();
+    } else if (trigger?.contains(/** @type {Node | null} */ (event.target)) && [' ', 'Enter'].includes(event.key)) hide();
   });
-  document.addEventListener('close', event => hide(event.target), true);
+  document.addEventListener('close', event => hide(/** @type {Node | null} */ (event.target)), true);
   document.addEventListener('pointerdown', () => hide(), true);
   document.addEventListener('scroll', () => hide(), true);
   window.addEventListener('resize', () => hide());

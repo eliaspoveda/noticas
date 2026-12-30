@@ -40,14 +40,23 @@ export function recoveryImages(recoveries) {
   return found;
 }
 
-/** @typedef {ReturnType<typeof createImageLibrary>} ImageLibrary */
+/**
+ * @typedef {import('./core.js').ImageRef} ImageRef
+ * @typedef {import('./core.js').ImageHolder} ImageHolder
+ * @typedef {import('./core.js').Item} Item
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').SharedListContent} SharedListContent
+ * @typedef {ReturnType<typeof import('./core.js').createImageFiles>} ImageFiles
+ * @typedef {{ id: string, folder: string, from: string, refused?: boolean }} PendingCopy
+ * @typedef {ReturnType<typeof createImageLibrary>} ImageLibrary
+ */
 
 /**
  * @param {{
- *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,
- *   listFiles?: ((sharedId: string) => ReturnType<typeof import('./core.js').createImageFiles>) | null,
+ *   owner: string, files?: ImageFiles | null, workspace: () => Workspace,
+ *   listFiles?: ((sharedId: string) => ImageFiles) | null,
  *   online?: () => boolean, full?: (shared: boolean) => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
- *   waitingChanged?: () => void, kept?: () => Map<string, { image: import('./core.js').ImageRef, folders: string[] }>,
+ *   waitingChanged?: () => void, kept?: () => Map<string, { image: ImageRef, folders: string[] }>,
  *   store?: ReturnType<typeof createImageStore>, starterBytes?: () => Promise<ArrayBuffer>,
  * }} options
  * `files` is the account's storage on the server; without it images stay on this device. `listFiles` gives the
@@ -64,9 +73,10 @@ export function createImageLibrary({
   owner, files = null, listFiles = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
   waitingChanged = () => {}, kept = () => new Map(), store = createImageStore(owner), starterBytes = bundledStarterImage,
 }) {
-  /** The folders of shared lists, by list ID. @type {Map<string, ReturnType<typeof import('./core.js').createImageFiles>>} */
+  /** The folders of shared lists, by list ID. @type {Map<string, ImageFiles>} */
   const folders = new Map();
   // The files of a folder: '' is the account's own, anything else a shared list's.
+  /** @param {string} folder */
   const filesOf = folder => {
     if (!folder) return files;
     if (!listFiles) return null;
@@ -81,15 +91,19 @@ export function createImageLibrary({
   /** When each image last failed to load. @type {Map<string, number>} */
   const failed = new Map();
   // Images added in this session, some of which belong to a draft that the workspace doesn't hold yet.
-  /** @type {Map<string, import('./core.js').ImageRef>} */
+  /** @type {Map<string, ImageRef>} */
   const added = new Map();
-  let indexed = null, index = new Map();
+  /** @type {Workspace | null} */
+  let indexed = null;
+  /** @type {Map<string, { image: ImageRef, folders: string[] }>} */
+  let index = new Map();
   /** The pictures the last change took off the board, with the folders they were in. @type {Map<string, string[]>} */
   let left = new Map();
   let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false;
   let pendingKnown = false, hasPending = true;
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
+  /** @param {number} count */
   const setWaiting = count => {
     if (count === waiting) return;
     waiting = count;
@@ -103,7 +117,9 @@ export function createImageLibrary({
   // is `{ id, folder, from }`, a file still to be copied into `folder`. Kept until the copy is made, so a device
   // that stops in between finishes it.
   const copiesKey = `noticas.account.${owner}.image-copies`;
+  /** @param {string} key */
   const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
+  /** @param {string} key @param {string | null} value */
   const write = (key, value) => {
     try {
       if (value === null) storage?.removeItem(key);
@@ -140,16 +156,17 @@ export function createImageLibrary({
     return index;
   }
 
-  /** The reference for an image ID, from the workspace or from this session's additions. */
+  /** The reference for an image ID, from the workspace or from this session's additions. @param {string} id */
   const find = id => onBoard().get(id)?.image ?? added.get(id);
 
-  /** @returns {{ id: string, folder: string, from: string, refused?: boolean }[]} */
+  /** @returns {PendingCopy[]} */
   function readCopies() {
     try {
       const copies = JSON.parse(read(copiesKey) ?? '[]');
       return Array.isArray(copies) ? copies.filter(copy => typeof copy?.id === 'string' && typeof copy.folder === 'string') : [];
     } catch { return []; }
   }
+  /** @param {PendingCopy[]} copies */
   const writeCopies = copies => write(copiesKey, copies.length ? JSON.stringify(copies) : null);
 
   /** @type {Promise<ArrayBuffer> | null} */
@@ -161,6 +178,7 @@ export function createImageLibrary({
   }
 
   // The encrypted file of an image, from this device's copy or from a folder that holds it.
+  /** @param {ImageRef} image @param {string[]} sources */
   async function encrypted(image, sources) {
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return encryptImage(image, kept.bytes);
@@ -172,6 +190,7 @@ export function createImageLibrary({
   }
 
   // Puts an image's file in a folder. Returns false when no copy of it could be found.
+  /** @param {ImageRef} image @param {string} folder @param {string[]} sources */
   async function place(image, folder, sources) {
     if (isStarterImage(image)) return true;
     const to = filesOf(folder);
@@ -182,6 +201,7 @@ export function createImageLibrary({
     return true;
   }
 
+  /** @param {ImageQuotaError} error */
   function reportFull(error) {
     if (error.shared ? toldSharedFull : toldFull) return;
     if (error.shared) toldSharedFull = true;
@@ -189,6 +209,7 @@ export function createImageLibrary({
     full(Boolean(error.shared));
   }
 
+  /** @param {string} id @param {ArrayBuffer | Uint8Array<ArrayBuffer>} bytes */
   const remember = (id, bytes) => {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
     urls.set(id, url);
@@ -197,6 +218,7 @@ export function createImageLibrary({
 
   // The file as the server keeps it, from whichever folder the board says holds it
   // (plus any source folder a pending copy hasn't finished moving from yet).
+  /** @param {ImageRef} image */
   async function download(image) {
     if (!online()) return null;
     const sources = [...(onBoard().get(image.id)?.folders ?? [''])];
@@ -210,6 +232,7 @@ export function createImageLibrary({
     return null;
   }
 
+  /** @param {ImageRef} image */
   async function fetchImage(image) {
     if (isStarterImage(image)) return remember(image.id, await readStarter());
     const kept = await store.get(image.id).catch(() => undefined);
@@ -221,7 +244,11 @@ export function createImageLibrary({
     return remember(image.id, bytes);
   }
 
-  /** An address for showing the image, or null when it can't be had now. @returns {Promise<string | null>} */
+  /**
+   * An address for showing the image, or null when it can't be had now.
+   * @param {ImageRef} image
+   * @returns {Promise<string | null>}
+   */
   function url(image) {
     const known = urls.get(image.id);
     if (known) return Promise.resolve(known);
@@ -275,7 +302,8 @@ export function createImageLibrary({
         for (const entry of allStored) {
           if (!entry.pending) continue;
           remainingPending++;
-          if (referenced.has(entry.id) && !isStarterImage(referenced.get(entry.id).image)) due.push(entry);
+          const known = referenced.get(entry.id);
+          if (known && !isStarterImage(known.image)) due.push(entry);
         }
         // A copy is only owed while the board still has the image in that folder, unless that shared list is still loading.
         const allCopies = readCopies();
@@ -319,6 +347,7 @@ export function createImageLibrary({
         }
         for (const copy of readyCopies) {
           const known = referenced.get(copy.id);
+          if (!known) continue;
           try {
             // A picture nobody holds any more can't be copied, and is not waited for.
             await place(known.image, copy.folder, [copy.from, ...known.folders, '']);
@@ -356,6 +385,8 @@ export function createImageLibrary({
    * Compares the server's files with a workspace that was just confirmed to be the cloud's: removes files nothing
    * refers to, uploads again what the server lost and this device still has, and drops this device's copies of
    * images nothing refers to. Runs at most once a day unless `force`.
+   * @param {ImageHolder} synced
+   * @param {{ force?: boolean, now?: number }} [options]
    */
   async function collect(synced, { force = false, now = Date.now() } = {}) {
     if (!files || !online()) return;
@@ -422,6 +453,12 @@ export function createImageLibrary({
 
   // Removes a folder's files that nothing refers to, and marks for upload the ones it lacks that are kept here.
   // `spared` are files to leave though nothing refers to them; they are not uploaded again if the server lacks them.
+  /**
+   * @param {ImageFiles} folder
+   * @param {Map<string, ImageRef>} referenced
+   * @param {number} now
+   * @param {Map<string, { image: ImageRef, folders: string[] }>} [spared]
+   */
   async function clearFolder(folder, referenced, now, spared = new Map()) {
     const sorted = sortImageFiles(await folder.list(), referenced, now);
     const remove = sorted.remove.filter(id => !spared.has(id)), missing = sorted.missing;
@@ -445,6 +482,9 @@ export function createImageLibrary({
    * The same for a shared list's folder, given the list's contents as this device and the server both hold them:
    * files that neither the list nor its trash refers to go once they are a day old. For someone who can edit the
    * list; at most once a day for each list unless `force`.
+   * @param {string} sharedId
+   * @param {SharedListContent} content
+   * @param {{ force?: boolean, now?: number }} [options]
    */
   async function collectList(sharedId, content, { force = false, now = Date.now() } = {}) {
     const folder = filesOf(sharedId);
@@ -465,6 +505,8 @@ export function createImageLibrary({
   /**
    * Copies the pictures of items into a shared list's folder, as when a list is shared. Resolves once the folder
    * holds every one that could be found, and rejects when the server could not be reached or refused one.
+   * @param {Item[]} items
+   * @param {string} sharedId
    */
   async function copy(items, sharedId) {
     for (const item of items) {
@@ -478,6 +520,9 @@ export function createImageLibrary({
    * the others: what this device keeps of it is uploaded once the list's folder is gone and there is room again.
    * Rejects when the server could not be reached, and with `all`, when there is no room for a picture: a list
    * that is taken back without being asked for waits until every picture of it can come along.
+   * @param {Item[]} items
+   * @param {string} sharedId
+   * @param {{ all?: boolean }} [options]
    */
   async function take(items, sharedId, { all = false } = {}) {
     const to = filesOf('');
@@ -510,7 +555,10 @@ export function createImageLibrary({
     }
   }
 
-  /** Removes every file of a shared list's folder, as before the list is deleted for everyone. */
+  /**
+   * Removes every file of a shared list's folder, as before the list is deleted for everyone.
+   * @param {string} sharedId
+   */
   async function empty(sharedId) {
     const folder = filesOf(sharedId);
     if (!folder) return;
@@ -520,7 +568,7 @@ export function createImageLibrary({
 
   /**
    * Queues copies of carried items' pictures into `sharedId`'s folder and schedules an upload once the board holds them.
-   * @param {any[]} items
+   * @param {Item[]} items
    * @param {string} sharedId
    * @param {string} [from]
    */
@@ -544,6 +592,8 @@ export function createImageLibrary({
   /**
    * Notes the pictures that a change to the board moved into another folder, as when an item moves between the
    * person's own lists and a shared list, and copies them there.
+   * @param {ImageHolder} previous
+   * @param {ImageHolder} next
    */
   function moved(previous, next) {
     if (!files) return;
@@ -571,7 +621,11 @@ export function createImageLibrary({
     void upload();
   }
 
-  /** The picture itself, from this device or the server; null when it can't be had now. @returns {Promise<Uint8Array | null>} */
+  /**
+   * The picture itself, from this device or the server; null when it can't be had now.
+   * @param {ImageRef} image
+   * @returns {Promise<Uint8Array | null>}
+   */
   async function picture(image) {
     if (isStarterImage(image)) return new Uint8Array(await readStarter());
     const kept = await store.get(image.id).catch(() => undefined);
@@ -636,13 +690,13 @@ export function createImageLibrary({
 
   return {
     add, url, find, upload, collect, collectList, copy, queue, take, empty, moved, picture, restore,
-    /** Whether a folder has every picture this device still owes it: a list's contents wait for them. */
+    /** Whether a folder has every picture this device still owes it: a list's contents wait for them. @param {string} folder */
     ready: folder => !readCopies().some(copy => copy.folder === folder && !copy.refused),
     /** Has the next collect run whatever the day's check, as when images were deleted for good. */
     collectSoon() { soon = true; },
     /** How many pictures in the workspace are kept here and not yet uploaded, as of the last upload attempt. */
     waiting: () => waiting,
-    /** The address of an image already shown in this session. */
+    /** The address of an image already shown in this session. @param {string} id */
     shown: id => urls.get(id),
     /** Lets images that could not be loaded be tried again, as when the connection returns. */
     retry() { failed.clear(); },

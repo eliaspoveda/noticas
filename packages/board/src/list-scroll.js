@@ -137,6 +137,7 @@ export function fadeOutListDragScrollbar(sourceList, ghostList) {
  */
 export function syncDroppedListScrollbar(list) {
   if (!hasWebkitScrollbar || !list?.querySelector) return;
+  /** @param {Element | null | undefined} el */
   const syncElement = el => {
     if (!el?.isConnected) return;
     const body = /** @type {HTMLElement | null} */ (el.querySelector('.list-body'));
@@ -201,6 +202,7 @@ function animateScrollbarOpacity(scroller, target, duration) {
   scrollbarFades.set(scroller, state);
   scrollbarValues.set(scroller, from);
   scroller.style.setProperty('--list-scrollbar-opacity', from.toFixed(3));
+  /** @param {number} now */
   const step = now => {
     if (scrollbarFades.get(scroller) !== state || !scroller.isConnected) {
       scrollbarFades.delete(scroller);
@@ -250,6 +252,10 @@ function syncHoverScrollbar(scroller, container) {
  */
 export function observeHoverScrollbars(doc = document) {
   if (!hasWebkitScrollbar || !doc?.addEventListener) return () => {};
+  /**
+   * @param {EventTarget | null} target
+   * @param {EventTarget | null} relatedTarget
+   */
   const syncOnBoundary = (target, relatedTarget) => {
     if (!(target instanceof Element)) return;
     const related = relatedTarget instanceof Node ? relatedTarget : null;
@@ -262,14 +268,17 @@ export function observeHoverScrollbars(doc = document) {
       syncHoverScrollbar(/** @type {HTMLElement | null} */ (sidebar.querySelector('.category-tabs')), sidebar);
     }
   };
+  /** @param {PointerEvent} event */
   const onPointerOver = event => {
     if (event.pointerType === 'touch') return;
     syncOnBoundary(event.target, event.relatedTarget);
   };
+  /** @param {PointerEvent} event */
   const onPointerOut = event => {
     if (event.pointerType === 'touch') return;
     syncOnBoundary(event.target, event.relatedTarget);
   };
+  /** @param {PointerEvent} event */
   const onPointerMove = event => {
     if (event.pointerType === 'touch' || !(event.target instanceof Element)) return;
     const list = event.target.closest('.list');
@@ -277,7 +286,9 @@ export function observeHoverScrollbars(doc = document) {
     const sidebar = event.target.closest('.sidebar');
     if (sidebar) syncHoverScrollbar(/** @type {HTMLElement | null} */ (sidebar.querySelector('.category-tabs')), sidebar);
   };
+  /** @param {FocusEvent} event */
   const onFocusIn = event => syncOnBoundary(event.target, event.relatedTarget);
+  /** @param {FocusEvent} event */
   const onFocusOut = event => syncOnBoundary(event.target, event.relatedTarget);
   doc.addEventListener('pointerover', onPointerOver, true);
   doc.addEventListener('pointerout', onPointerOut, true);
@@ -419,19 +430,22 @@ export function syncCompletedToggle(section) {
 
 // Reading layout after a style change makes the browser lay out the whole board again, so
 // updates for many lists measure them all first and then apply the styles.
+/** @param {HTMLElement} body */
 function measureListScroll(body) {
   const { parentElement: list, scrollTop } = body;
-  const control = hasListScrollbar ? body.querySelector('.list-scrollbar') : null;
-  const limit = !list.hasAttribute('data-overflowing') ? null
+  const control = hasListScrollbar ? /** @type {HTMLInputElement | null} */ (body.querySelector('.list-scrollbar')) : null;
+  const limit = !list?.hasAttribute('data-overflowing') ? null
     : control ? Number(control.max) : body.scrollHeight - body.clientHeight;
   return { list, control, scrollTop, limit };
 }
 
+/** @param {ReturnType<typeof measureListScroll>} measurement */
 function applyListScroll({ list, control, scrollTop, limit }) {
+  if (!list) return;
   // The header's shadow comes in as the list scrolls, and is whole once the first card reaches the header.
   const shadow = String(Math.min(1, Math.max(0, scrollTop) / HEADER_GAP));
   if ((list.style.getPropertyValue('--list-head-shadow') || '0') !== shadow) list.style.setProperty('--list-head-shadow', shadow);
-  if (control) control.value = Math.round(scrollTop);
+  if (control) control.value = String(Math.round(scrollTop));
   if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
 }
 
@@ -467,6 +481,7 @@ function showTouchScrollbar(body) {
   }, TOUCH_SCROLLBAR_HIDE_MS));
 }
 
+/** @param {HTMLElement} body */
 export function updateListScroll(body) {
   applyListScroll(measureListScroll(body));
   showTouchScrollbar(body);
@@ -483,6 +498,7 @@ export function updateBoardScroll(board) {
   }
 }
 
+/** @param {HTMLElement[]} bodies */
 function updateListScrolls(bodies) {
   for (const measurement of bodies.map(measureListScroll)) applyListScroll(measurement);
 }
@@ -732,7 +748,8 @@ export function observeListPadding(board, { narrow }) {
   };
 }
 
+/** @param {Element | null | undefined} board */
 export function captureListScroll(board) {
-  return new Map(Array.from(board?.querySelectorAll('.list-body') ?? [],
-    body => [body.parentElement.dataset.list, body.scrollTop]));
+  return new Map(Array.from(/** @type {NodeListOf<HTMLElement>} */ (board?.querySelectorAll('.list-body') ?? []),
+    body => [body.parentElement?.dataset.list ?? '', body.scrollTop]));
 }

@@ -16,7 +16,10 @@ const MIN_CROP = 0.05;
 /** @type {((options?: { fromHistory?: boolean, popHistory?: boolean }) => void) | null} */
 let cancelOpen = null;
 
-/** Cancels the picture editor if it is open, and says whether it was. */
+/**
+ * Cancels the picture editor if it is open, and says whether it was.
+ * @param {{ fromHistory?: boolean, popHistory?: boolean }} [options]
+ */
 export function closeImageEditor(options) {
   if (!cancelOpen) return false;
   cancelOpen(options);
@@ -289,6 +292,12 @@ export function editImage({ url, returnTo = null }) {
       canvas.addEventListener('pointercancel', end);
     });
 
+    /**
+     * @param {{ x: number, y: number, w: number, h: number }} from
+     * @param {string} part
+     * @param {number} du
+     * @param {number} dv
+     */
     function adjustCrop(from, part, du, dv) {
       if (part === 'move') {
         crop = { ...from, x: Math.max(0, Math.min(1 - from.w, from.x + du)), y: Math.max(0, Math.min(1 - from.h, from.y + dv)) };

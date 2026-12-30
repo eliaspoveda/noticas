@@ -3,20 +3,31 @@ import { isNote, itemName, TRASH_DAYS, TRASH_LIMIT } from './core.js';
 import { button, categoryIconHTML, compactDialogHTML, iconButton } from './view.js';
 import { icon } from './icons.js';
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {import('./core.js').TrashEntry} TrashEntry
+ * @typedef {import('./core.js').DeletedItem} DeletedItem
+ */
+
 // Recently deleted shows what the undo history keeps, newest first, so a deletion whose toast is gone can still be
 // brought back. It is the same history Undo uses: restoring here is an undo of that one deletion.
 
 // Every list and category an entry may name: those in the workspace, then those waiting in the trash, deleted
 // lists inside deleted categories included.
+/** @param {Workspace} state @returns {Category[]} */
 function allCategories(state) {
-  return [...state.categories, ...state.trash.filter(entry => entry.kind === 'category').map(entry => entry.entity)];
+  return [...state.categories, ...state.trash.flatMap(entry => entry.kind === 'category' ? [entry.entity] : [])];
 }
+/** @param {Workspace} state @returns {List[]} */
 function allLists(state) {
   return [...allCategories(state).flatMap(category => category.lists),
-    ...state.trash.filter(entry => entry.kind === 'list').map(entry => entry.entity)];
+    ...state.trash.flatMap(entry => entry.kind === 'list' ? [entry.entity] : [])];
 }
 
 // Why an entry can't come back yet: what holds it is deleted too, and comes back first, or is gone for good.
+/** @param {Workspace} state @param {TrashEntry} entry */
 function blockedReason(state, entry) {
   if (entry.kind === 'category') return '';
   const category = state.categories.find(cat => cat.id === entry.categoryId);
@@ -24,12 +35,14 @@ function blockedReason(state, entry) {
   if (category && (entry.kind === 'list' || list)) return '';
   const container = state.trash.find(other => other !== entry && (other.kind === 'category'
     ? other.entity.id === entry.categoryId : other.kind === 'list' && other.entity.id === entry.listId));
-  return container ? p.restoreFirst(container.entity.name) : t.trashContainerGone;
+  return container && container.kind !== 'task' ? p.restoreFirst(container.entity.name) : t.trashContainerGone;
 }
 
 // A replaced text is named by the text itself, its first line when it is long.
+/** @param {DeletedItem & { replaced: NonNullable<DeletedItem['replaced']> }} entry */
 const replacedName = entry => String(entry.entity[entry.replaced.field] ?? '').trim().split('\n')[0].slice(0, 120) || itemName(entry.entity);
 
+/** @param {Workspace} state @param {TrashEntry} entry */
 export function trashEntryDetails(state, entry) {
   const blocked = blockedReason(state, entry);
   const categoryName = allCategories(state).find(category => category.id === entry.categoryId)?.name;
@@ -49,7 +62,7 @@ export function trashEntryDetails(state, entry) {
   // A deletion from a shared list is shown under that list's name, and marked as everyone's. A text that lost
   // to a newer edit there is shown as what it is: restoring it puts it back into its task or note.
   return {
-    kind: entry.replaced ? t.trashReplaced : note ? t.trashNote : t.trashTask, name: entry.replaced ? replacedName(entry) : itemName(entry.entity), blocked,
+    kind: entry.replaced ? t.trashReplaced : note ? t.trashNote : t.trashTask, name: entry.replaced ? replacedName({ ...entry, replaced: entry.replaced }) : itemName(entry.entity), blocked,
     where: [[categoryName, list?.name].filter(Boolean).join(' › '), entry.shared ? t.trashShared : '', subtasks].filter(Boolean).join(' · '),
   };
 }
@@ -57,13 +70,14 @@ export function trashEntryDetails(state, entry) {
 /**
  * What Recently deleted shows: not what was deleted in a list someone else owns, which only they can delete for good
  * and which takes none of this person's space. A replaced text stays: it may be this person's, and its notice leads here.
- * @param {any} state @param {Set<string>} owned the shared lists this account owns
+ * @param {Workspace} state @param {Set<string>} owned the shared lists this account owns
  */
-export const shownTrash = (state, owned) => state.trash.filter(entry => !entry.shared || owned.has(entry.shared) || entry.replaced);
+export const shownTrash = (state, owned) => state.trash.filter(entry => !entry.shared || owned.has(entry.shared) || (entry.kind === 'task' && entry.replaced));
 
-/** @param {any} state @param {Set<string>} [owned] the shared lists this account owns: only their deletions can be deleted for good here */
+/** @param {Workspace} state @param {Set<string>} [owned] the shared lists this account owns: only their deletions can be deleted for good here */
 export function trashHTML(state, owned = new Set()) {
   const entries = shownTrash(state, owned).reverse();
+  /** @param {TrashEntry} entry */
   const mine = entry => !entry.shared || owned.has(entry.shared);
   const rows = entries.map(entry => {
     const { kind, name, where, blocked, category } = trashEntryDetails(state, entry);

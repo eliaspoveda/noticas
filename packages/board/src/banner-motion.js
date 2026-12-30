@@ -7,32 +7,35 @@ const ENTERING = 'banner-entering';
 const LEAVING = 'banner-leaving';
 const PULSING = 'banner-pulsing';
 
-/** What a banner says, as far as sliding it in again goes: which banner, the sync state it shows, and a stale tab. */
+/**
+ * What a banner says, as far as sliding it in again goes: which banner, the sync state it shows, and a stale tab.
+ * @param {HTMLElement} banner
+ */
 function bannerKey(banner) {
   return `${banner.id}:${banner.dataset?.mode ?? ''}:${banner.classList.contains('can-reload')}`;
 }
 
 /**
- * @typedef {{ banners: () => ArrayLike<any> }} Place
+ * @typedef {{ banners: () => ArrayLike<Element | null> | null | undefined }} Place
  * @param {{
  *   places: Place[],
  *   schedule?: (run: () => void) => void,
- *   enter?: (banner: any) => void,
- *   leave?: (banner: any, live: any) => void,
+ *   enter?: (banner: HTMLElement) => void,
+ *   leave?: (banner: HTMLElement, live: HTMLElement) => void,
  * }} options
  * `enter` runs when a banner comes on screen or changes what it says.
  * `leave` shows a banner that has gone sliding out, given the banner as it was last on screen and the element now
  * drawn for it, hidden. It isn't called when the banner went with the board itself.
  */
 export function createBannerMotion({ places, schedule = queueMicrotask, enter = () => {}, leave = () => {} }) {
-  /** @type {Array<{ key: string | null, banner: any }>} */
+  /** @type {Array<{ key: string | null, banner: HTMLElement | null }>} */
   const shown = places.map(() => ({ key: null, banner: null }));
   let pending = false;
 
   function update() {
     pending = false;
     places.forEach((place, index) => {
-      const banners = Array.from(place.banners() ?? []).filter(Boolean);
+      const banners = /** @type {HTMLElement[]} */ (Array.from(place.banners() ?? []).filter(Boolean));
       const banner = banners.find(element => !element.hidden) ?? null;
       const key = banner ? bannerKey(banner) : null;
       const last = shown[index];
@@ -49,6 +52,7 @@ export function createBannerMotion({ places, schedule = queueMicrotask, enter = 
       shown[index] = { key, banner };
       if (!banner) return;
       banner.classList.add(ENTERING);
+      /** @param {AnimationEvent} event */
       const finishEnter = event => {
         if (event?.animationName && event.animationName !== 'banner-enter') return;
         banner.classList.remove(ENTERING);
@@ -107,6 +111,7 @@ export function slideOut(banner, live, anchor) {
  */
 export function pulseBanner(banner) {
   banner.classList.add(PULSING);
+  /** @param {AnimationEvent} event */
   const finish = event => {
     if (event?.animationName && !event.animationName.startsWith('share-invite-pulse')) return;
     banner.classList.remove(PULSING);

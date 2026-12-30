@@ -311,7 +311,7 @@ export function createWorkspacePersistence({
       const ok = sharedLists.save(workspace, preferenceOnly && !store.storageError);
       return { ok, readOnly: sync.readOnly, error: sync.error };
     }
-    const result = save(storage, workspace, local.raw);
+    const result = save(storage, workspace, local.raw ?? null);
     if (!result.ok && result.invalid) throw new Error(result.error);
     if (result.ok) {
       local.raw = result.raw;

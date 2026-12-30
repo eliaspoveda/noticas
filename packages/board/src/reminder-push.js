@@ -12,11 +12,25 @@ const keyCacheName = 'noticas.push.public-key';
 const publishedCachePrefix = 'noticas.push.published.';
 const KEY_CACHE_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('../../core/src/loose-types.js').Answer} Answer
+ * @typedef {{ revision: string, signature: string }} PublishedSchedule
+ * @typedef {{
+ *   rpc: (fn: string, params?: Record<string, unknown>) => PromiseLike<Answer>,
+ *   functions: { invoke: (name: string, options?: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' }) => Promise<Answer> },
+ * }} ReminderPushClient
+ */
+
 export const webPushSupported = () => 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
 
+/** @param {string} value */
 const unpadded = value => value.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 
-/** What a schedule depends on, to skip publishing one the server already has. */
+/**
+ * What a schedule depends on, to skip publishing one the server already has.
+ * @param {Workspace} workspace
+ */
 function scheduleSignature(workspace) {
   return JSON.stringify(pendingReminders(workspace).map(({ id, title, details, date, time, at }) => [id, title, details, date, time, at]));
 }
@@ -25,15 +39,15 @@ function scheduleSignature(workspace) {
  * Decides when to publish. `publish(revision, workspace)` resolves true when the server took the
  * schedule and false when the revision was no longer current; it rejects when it couldn't tell.
  * @param {{
- *   publish: (revision: any, workspace: any) => Promise<boolean>,
+ *   publish: (revision: string, workspace: Workspace) => Promise<boolean>,
  *   delay?: number,
- *   loadPublished?: (() => { revision: string, signature: string } | null) | null,
- *   savePublished?: ((entry: { revision: string, signature: string } | null) => void) | null,
+ *   loadPublished?: (() => PublishedSchedule | null) | null,
+ *   savePublished?: ((entry: PublishedSchedule | null) => void) | null,
  * }} options
  */
 export function createSchedulePublisher({ publish, delay = 1500, loadPublished = null, savePublished = null }) {
-  /** @typedef {{ revision: any, workspace: any }} Job */
-  /** @type {{ revision: any, signature: string } | null} */
+  /** @typedef {{ revision: string, workspace: Workspace }} Job */
+  /** @type {PublishedSchedule | null} */
   let published = null;
   let loaded = false;
   /** @type {Job | null} */
@@ -56,6 +70,7 @@ export function createSchedulePublisher({ publish, delay = 1500, loadPublished =
     } catch { /* Ignore unreadable cache entries. */ }
   }
 
+  /** @param {PublishedSchedule | null} entry */
   function rememberPublished(entry) {
     published = entry;
     if (!savePublished) return;
@@ -85,7 +100,10 @@ export function createSchedulePublisher({ publish, delay = 1500, loadPublished =
   }
 
   return {
-    /** After this device uploads a workspace. */
+    /**
+     * After this device uploads a workspace.
+     * @param {{ revision: string, previous: string | null, workspace: Workspace }} info
+     */
     uploaded({ revision, previous, workspace }) {
       ensureLoaded();
       reconciled = true;
@@ -98,7 +116,11 @@ export function createSchedulePublisher({ publish, delay = 1500, loadPublished =
       owed = { revision, workspace };
       schedule();
     },
-    /** Whenever the sync status changes. `revision` is set while the workspace matches the cloud. */
+    /**
+     * Whenever the sync status changes. `revision` is set while the workspace matches the cloud.
+     * @param {string | null} revision
+     * @param {Workspace} workspace
+     */
     synced(revision, workspace) {
       if (!revision) return;
       ensureLoaded();
@@ -115,6 +137,8 @@ export function createSchedulePublisher({ publish, delay = 1500, loadPublished =
     /**
      * When what the reminders depend on changed without the workspace being uploaded, as when a shared list did.
      * `revision` is set while the workspace matches the cloud; otherwise its upload publishes.
+     * @param {string | null} revision
+     * @param {Workspace} workspace
      */
     changed(revision, workspace) {
       if (!revision) return;
@@ -149,7 +173,10 @@ function cachedKey() {
   } catch { return null; }
 }
 
-/** `receive` is whether this device can get web push; Android shows reminders itself. */
+/**
+ * `receive` is whether this device can get web push; Android shows reminders itself.
+ * @param {{ client: ReminderPushClient, owner: string, receive: boolean }} options
+ */
 export function createReminderPush({ client, owner, receive }) {
   let available = false, receiving = false, stopped = false;
   /** @type {Promise<void> | null} */

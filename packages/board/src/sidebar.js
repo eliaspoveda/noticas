@@ -17,7 +17,10 @@ export function applySidebar(collapsed = sidebarCollapsed()) {
   else delete document.documentElement.dataset.sidebar;
 }
 
-/** Collapses or expands the sidebar and keeps the choice. */
+/**
+ * Collapses or expands the sidebar and keeps the choice.
+ * @param {boolean} collapsed
+ */
 export function setSidebarCollapsed(collapsed) {
   session = collapsed ? 'collapsed' : 'expanded';
   applySidebar(collapsed);
@@ -34,9 +37,13 @@ export const sidebarWidths = Object.freeze({ min: 140, max: 320, standard: 170, 
 /** @type {string | null} */
 let sessionWidth = null;
 
+/** @param {number} width */
 const clampSidebarWidth = width => Math.round(Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, width)));
 
-/** The widest the sidebar shows in a window `windowWidth` wide. */
+/**
+ * The widest the sidebar shows in a window `windowWidth` wide.
+ * @param {number} windowWidth
+ */
 export const widestSidebar = windowWidth => Math.max(sidebarWidths.min, Math.min(sidebarWidths.max, Math.floor(windowWidth / 3)));
 
 /** The chosen width, which the window may narrow. */
@@ -53,7 +60,11 @@ export function applySidebarWidth(width = sidebarWidth()) {
   else style.setProperty('--sidebar-chosen-width', `${width}px`);
 }
 
-/** Shows the sidebar `width` wide; `keep` also saves it for this device. Returns the width it took. */
+/**
+ * Shows the sidebar `width` wide; `keep` also saves it for this device. Returns the width it took.
+ * @param {number} width
+ * @param {{ keep?: boolean }} [options]
+ */
 export function setSidebarWidth(width, { keep = true } = {}) {
   const clamped = clampSidebarWidth(width);
   applySidebarWidth(clamped);

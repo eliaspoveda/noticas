@@ -103,7 +103,7 @@ export function createShareInvitesController(deps) {
   let shareAnswerTimer = 0;
   let shareInviteFocused = false;
   let clearSharedImagesSoon = false;
-  /** @type {Array<{ entry: string, kept: string }>} */
+  /** @type {Array<{ entry: string, kept: 'mine' | 'theirs' }>} */
   let clashesToReview = [];
   /** @type {string | null} */
   let replacedToShow = null;
@@ -338,7 +338,7 @@ export function createShareInvitesController(deps) {
       notify: confirmChange,
       open: (/** @type {string} */ content) => openBackupsPanel('backup.recovery', content),
       confirm: (/** @type {string} */ content) => openSettingsSurface(content, 'forward'),
-      restore: (/** @type {string} */ content) => openSettingsSurface(content, 'back'),
+      restore: (/** @type {Element} */ content) => openSettingsSurface(content, 'back'),
     });
   }
 

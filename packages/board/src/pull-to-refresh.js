@@ -8,6 +8,7 @@ const THRESHOLD = 52;
 const PULL_DAMPING = 110;
 const MIN_REFRESH_MS = 350;
 
+/** @param {Document} doc */
 function createIndicator(doc) {
   const host = doc.createElement('div');
   host.id = 'pull-refresh';

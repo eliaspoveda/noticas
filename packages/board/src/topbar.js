@@ -16,7 +16,10 @@ export function applyTopbar(hidden = topbarHidden()) {
   else delete document.documentElement.dataset.topbar;
 }
 
-/** Shows or hides the desktop top bar, persists the choice for this device, and reports whether it was saved. */
+/**
+ * Shows or hides the desktop top bar, persists the choice for this device, and reports whether it was saved.
+ * @param {boolean} hidden
+ */
 export function setTopbarHidden(hidden) {
   session = hidden ? 'hidden' : 'shown';
   applyTopbar(hidden);

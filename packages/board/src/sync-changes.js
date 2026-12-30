@@ -1,10 +1,19 @@
 // Compares the board before and after a sync brings another device's changes, so the board can show
 // what arrived instead of redrawing everything at once. It reads only workspace data, never the page.
 
-import { isArchivedCategory, isArchivedList, shownLists } from './core.js';
+import { isArchivedCategory, isArchivedList, isSharedCategory, shownLists } from './core.js';
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {import('./core.js').Item} Item
+ */
+
+/** @param {Item} task */
 const taskSignature = task => JSON.stringify([task.title, task.details, Boolean(task.done), task.reminder ?? null]);
 
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
 function valuesEqual(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -13,33 +22,40 @@ function valuesEqual(a, b) {
     for (let i = 0; i < a.length; i++) if (!valuesEqual(a[i], b[i])) return false;
     return true;
   }
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
+  const recA = /** @type {Record<string, unknown>} */ (a);
+  const recB = /** @type {Record<string, unknown>} */ (b);
+  const keysA = Object.keys(recA);
+  const keysB = Object.keys(recB);
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
-    if (!Object.prototype.hasOwnProperty.call(b, key) || !valuesEqual(a[key], b[key])) return false;
+    if (!Object.prototype.hasOwnProperty.call(recB, key) || !valuesEqual(recA[key], recB[key])) return false;
   }
   return true;
 }
 
+/** @param {Category} a @param {Category} b */
 function categoryChromeEqual(a, b) {
   return a.id === b.id && a.name === b.name && a.icon === b.icon
     && isArchivedCategory(a) === isArchivedCategory(b)
-    && Boolean(a.shared) === Boolean(b.shared);
+    && isSharedCategory(a) === isSharedCategory(b);
 }
 
+/** @param {List} a @param {List} b */
 function listMetaEqual(a, b) {
   if (a === b) return true;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
+  const recA = /** @type {Record<string, unknown>} */ (/** @type {object} */ (a));
+  const recB = /** @type {Record<string, unknown>} */ (/** @type {object} */ (b));
+  const keysA = Object.keys(recA);
+  const keysB = Object.keys(recB);
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
     if (key === 'tasks') continue;
-    if (!Object.prototype.hasOwnProperty.call(b, key) || !valuesEqual(a[key], b[key])) return false;
+    if (!Object.prototype.hasOwnProperty.call(recB, key) || !valuesEqual(recA[key], recB[key])) return false;
   }
   return true;
 }
 
+/** @param {Workspace | null | undefined} workspace */
 const hasAnyTask = workspace => Boolean(
   workspace?.categories?.some(category => category.lists.some(list => list.tasks.length > 0)),
 );
@@ -47,12 +63,11 @@ const hasAnyTask = workspace => Boolean(
 /**
  * Structurally compares two workspaces to determine what the open board must redraw,
  * avoiding full HTML serialization just to detect equality.
- * @param {any} before
- * @param {any} after
+ * @param {Workspace | null | undefined} before
+ * @param {Workspace | null | undefined} after
  * @param {string | null} [openArchivedListId]
  * @returns {{ kind: 'none' } | { kind: 'lists', listIds: string[] } | { kind: 'full' }}
  */
-/** @param {any} before @param {any} after @param {string | null} [openArchivedListId] */
 export function boardDiff(before, after, openArchivedListId = null) {
   if (before === after) return { kind: 'none' };
   if (!before?.categories?.length || !after?.categories?.length) return { kind: 'full' };
@@ -82,8 +97,11 @@ export function boardDiff(before, after, openArchivedListId = null) {
   return { kind: 'lists', listIds: changedListIds };
 }
 
+/** @param {Workspace | null | undefined} workspace */
 function index(workspace) {
+  /** @type {Map<string, { task: Item, listId: string }>} */
   const tasks = new Map();
+  /** @type {Map<string, { list: List, categoryId: string }>} */
   const lists = new Map();
   for (const category of workspace?.categories ?? []) {
     for (const list of category.lists) {
@@ -105,16 +123,24 @@ function index(workspace) {
 /**
  * Tasks and lists whose content differs between two workspaces.
  * A task that only changed position is left out: the board slides it to its new place instead.
+ * @param {Workspace | null | undefined} before
+ * @param {Workspace | null | undefined} after
  * @returns {WorkspaceChanges}
  */
 export function workspaceChanges(before, after) {
   const old = index(before);
   const next = index(after);
+  /** @type {Set<string>} */
   const addedTasks = new Set();
+  /** @type {Set<string>} */
   const editedTasks = new Set();
+  /** @type {Set<string>} */
   const removedTasks = new Set();
+  /** @type {Set<string>} */
   const addedLists = new Set();
+  /** @type {Set<string>} */
   const renamedLists = new Set();
+  /** @type {Set<string>} */
   const removedLists = new Set();
 
   for (const [id, { task, listId }] of next.tasks) {

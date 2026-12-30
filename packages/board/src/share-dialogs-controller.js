@@ -789,10 +789,10 @@ export function createShareDialogsController(deps) {
     async function confirm() {
       if (busy) return;
       const now = entries();
-      const unanswered = now.find(({ list }) => {
+      const unanswered = now.find((/** @type {import('./sharing.js').SharedListChoiceEntry} */ { list }) => {
         const pick = picks[list.id];
         if (pick?.choice !== 'hand-over') return !pick;
-        const heir = heirs.get(list.sharedId);
+        const heir = list.sharedId ? heirs.get(list.sharedId) : undefined;
         return !heir || heir.failed;
       });
       failure = null;
@@ -806,7 +806,7 @@ export function createShareDialogsController(deps) {
       }
       const full = moveWithoutRoom(board(), categoryId, picks);
       if (full) {
-        const matching = now.find(each => ['move', 'hand-over'].includes(picks[each.list.id].choice) && picks[each.list.id].to === full.to);
+        const matching = now.find((/** @type {import('./sharing.js').SharedListChoiceEntry} */ each) => ['move', 'hand-over'].includes(picks[each.list.id].choice) && picks[each.list.id].to === full.to);
         if (matching) {
           failure = { listId: matching.list.id, message: p.categoryDeleteNoRoom(full.category?.name ?? '') };
           error = `${p.categoryDeleteFailed(matching.list.name, 'move')} ${t.categoryDeleteStillHere}`;

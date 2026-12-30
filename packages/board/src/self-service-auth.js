@@ -9,6 +9,23 @@ import { claimAccount } from './sign-up-claim.js';
 import { icon } from './icons.js';
 import { prefersReducedMotion, revealScreen } from './motion.js';
 
+/**
+ * @typedef {import('./supabase.js').SupabaseClient} SupabaseClient
+ * @typedef {import('./supabase.js').Session} Session
+ * @typedef {import('./supabase.js').User} User
+ * @typedef {SupabaseClient['auth']} AuthClient
+ * @typedef {{ name?: string, status?: number, code?: string, message?: string } | null | undefined} AuthFailure
+ * @typedef {'signup' | 'recovery'} PendingCodeType
+ * @typedef {{ email: string, type: PendingCodeType, sentAt: number }} PendingCode
+ * @typedef {{ owned: number, people: number, joined: number, categories: number, categoryPeople: number, joinedCategories: number }} SharedListsStake
+ * @typedef {{ label: string, go: () => void }} FormLeave
+ * @typedef {{ prompt: string, label: string }} FormSwitchTo
+ * @typedef {{ resumed?: boolean, fromSignIn?: boolean, sentAt?: number, createOptions?: { leave?: FormLeave, switchTo?: FormSwitchTo } }} EnterCodeOptions
+ * @typedef {Record<string, HTMLInputElement>} FormFields
+ * @typedef {(fields: FormFields, isCurrent: () => boolean) => Promise<string | null | undefined | void>} FormAction
+ */
+
+/** @param {string} email */
 const emailField = email => `
   <label class="field-label" for="auth-email">${t.email}</label>
   <input id="auth-email" name="email" type="email" autocomplete="username" value="${e(email)}" required>`;
@@ -30,16 +47,20 @@ const pendingCodeKey = 'noticas.pending-email-code';
 export const emailCodeLifetime = 10 * 60 * 1000;
 const resendCooldownSeconds = 30;
 
+/** @param {unknown} record @param {number} [now] @returns {PendingCode | null} */
 export function freshPendingCode(record, now = Date.now()) {
-  if (!record || typeof record.email !== 'string' || !record.email || !['signup', 'recovery'].includes(record.type)) return null;
-  const age = now - record.sentAt;
+  if (!record || typeof record !== 'object') return null;
+  const { email, type, sentAt } = /** @type {{ email?: unknown, type?: unknown, sentAt?: unknown }} */ (record);
+  if (typeof email !== 'string' || !email || (type !== 'signup' && type !== 'recovery') || typeof sentAt !== 'number') return null;
+  const age = now - sentAt;
   return Number.isFinite(age) && age >= 0 && age < emailCodeLifetime
-    ? { email: record.email, type: record.type, sentAt: record.sentAt }
+    ? { email, type, sentAt }
     : null;
 }
 
+/** @param {number | undefined} sentAt @param {number} [now] */
 export function remainingResendCooldown(sentAt, now = Date.now()) {
-  if (!Number.isFinite(sentAt)) return 0;
+  if (typeof sentAt !== 'number' || !Number.isFinite(sentAt)) return 0;
   return Math.max(0, Math.ceil((sentAt + resendCooldownSeconds * 1000 - now) / 1000));
 }
 
@@ -51,6 +72,7 @@ export function pendingEmailCode() {
   } catch { return null; }
 }
 
+/** @param {string} email @param {PendingCodeType} type */
 export function rememberPendingCode(email, type) {
   try { localStorage.setItem(pendingCodeKey, JSON.stringify({ email, type, sentAt: Date.now() })); }
   catch { /* The code screen just won't come back after a reload. */ }
@@ -69,13 +91,16 @@ export function forgetPendingCode() {
  * and the same for shared categories, as `categories`, `categoryPeople` and `joinedCategories`.
  * Null when the server couldn't say. "Delete account and start over" runs with nothing unlocked, so it can't read
  * the lists themselves.
+ * @param {SupabaseClient} client
+ * @returns {Promise<SharedListsStake | null>}
  */
 export async function sharedListsAtStake(client) {
   try {
     const { data, error } = await client.rpc('noticas_account_shared_lists');
     const row = Array.isArray(data) ? data[0] : data;
     if (error || !row) return null;
-    const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+    /** @param {unknown} value */
+    const count = value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
     return {
       owned: count(row.owned_lists), people: count(row.owned_people), joined: count(row.joined_lists),
       categories: count(row.owned_categories), categoryPeople: count(row.category_people), joinedCategories: count(row.joined_categories),
@@ -87,6 +112,7 @@ export async function sharedListsAtStake(client) {
  * The warning on the start-over screen: the server's counts, and for an owner that the lists can't be passed on
  * from here, only after signing in with the notes open. When the count couldn't be read, it says what happens to
  * any shared lists. Empty for an account that has none.
+ * @param {SharedListsStake | null} stake
  */
 export function startOverWarningHTML(stake) {
   if (!stake) return `<p class="signin-hint danger-text">${e(t.startOverUnknown)}</p>`;
@@ -100,26 +126,45 @@ export function startOverWarningHTML(stake) {
   return lines.map(line => `<p class="signin-hint danger-text">${e(line)}</p>`).join('');
 }
 
+/** @param {AuthFailure} error */
 export function authUnavailable(error) {
-  return error?.name === 'AuthRetryableFetchError' || error?.status >= 500
-    || (error?.status === 401 && /\bapi key\b/i.test(error.message));
+  return error?.name === 'AuthRetryableFetchError' || (error?.status ?? 0) >= 500
+    || (error?.status === 401 && /\bapi key\b/i.test(error.message ?? ''));
 }
 
+/** @param {unknown} error @param {string} [fallback] */
 function errorMessage(error, fallback = t.accountRequestFailed) {
-  if (error?.status === 429) return t.codeRateLimit;
-  if (error?.code === 'weak_password') return t.passwordTooWeak;
-  if (error?.code === 'same_password') return t.samePassword;
-  if (authUnavailable(error)) return t.signInUnavailable;
+  const failure = /** @type {AuthFailure} */ (error);
+  if (failure?.status === 429) return t.codeRateLimit;
+  if (failure?.code === 'weak_password') return t.passwordTooWeak;
+  if (failure?.code === 'same_password') return t.samePassword;
+  if (authUnavailable(failure)) return t.signInUnavailable;
   return fallback;
 }
 
+/** @param {AuthClient} auth */
 async function discardSession(auth) {
   try { await auth.signOut({ scope: 'local' }); }
   catch { /* This session exists only in this client’s memory. */ }
   finally { await auth.dispose(); }
 }
 
+/**
+ * @param {{
+ *   panel: Element | null,
+ *   createClient: () => Promise<SupabaseClient>,
+ *   showSignIn: (details?: { email?: string, notice?: string }) => void,
+ *   showAccountDeleted: (details?: { localDataRemains?: boolean }) => void,
+ *   deleteVerifiedAccount: (client: SupabaseClient, id: string) => Promise<{ error?: string, localDataRemains?: boolean }>,
+ *   openSession: (session: Session, wrappingKey: CryptoKey, isCurrent: () => boolean) => Promise<{ saved: boolean, error?: string }>,
+ * }} options
+ */
 export function selfServiceForms({ panel, createClient, showSignIn, showAccountDeleted, deleteVerifiedAccount, openSession }) {
+  /**
+   * @template T
+   * @param {(auth: AuthClient) => Promise<T>} action
+   * @returns {Promise<T>}
+   */
   async function request(action) {
     const { auth } = await createClient();
     try { return await action(auth); }
@@ -129,9 +174,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
   /**
-   * @param {{ step?: string, title: string, description?: string, fields: string, submit: string, working?: string, danger?: boolean, action: any, email: string, resend?: any, resendCooldown?: boolean | number, back?: any, leave?: any, switchTo?: any, footer?: string }} opts
+   * @param {{
+   *   step?: string, title: string, description?: string, fields: string, submit: string, working?: string,
+   *   danger?: boolean, action: FormAction, email: string, resend?: () => Promise<AuthFailure>,
+   *   resendCooldown?: boolean | number, back?: () => void, leave?: FormLeave, switchTo?: FormSwitchTo, footer?: string,
+   * }} opts
    */
   function render({ step = '', title, description = '', fields, submit, working = t.accountWorking, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo, footer = '' }) {
+    const host = /** @type {Element} */ (panel);
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -148,18 +198,18 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
         <button type="button" class="text-button" data-auth-back>${leave?.label ?? t.backToSignIn}</button>
         ${resendHTML}
       </div>`;
-    panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
+    host.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
       ${step ? `<p class="signin-step">${e(step)}</p>` : ''}
       <h1 id="auth-title" tabindex="-1">${title}</h1>
       ${body}${submitHTML}${leaveHTML}${footer}
     </form>`;
-    const form = panel.querySelector('form');
+    const form = /** @type {HTMLFormElement} */ (host.querySelector('form'));
     prepareAccountForm(form);
-    const alert = form.querySelector('[role="alert"]');
-    const status = form.querySelector('[role="status"]');
+    const alert = /** @type {HTMLElement} */ (form.querySelector('[role="alert"]'));
+    const status = /** @type {HTMLElement} */ (form.querySelector('[role="status"]'));
     const buttons = form.querySelectorAll('button');
-    const submitButton = form.querySelector('[type="submit"]');
-    const resendButton = form.querySelector('[data-auth-resend]');
+    const submitButton = /** @type {HTMLButtonElement | null} */ (form.querySelector('[type="submit"]'));
+    const resendButton = /** @type {HTMLButtonElement | null} */ (form.querySelector('[data-auth-resend]'));
     const isCurrent = () => form.isConnected;
     let busy = false;
     let resendCooldownUntil = 0;
@@ -196,6 +246,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       cooldownTimer = setInterval(updateResendCooldown, 1000);
     }
 
+    /** @param {HTMLButtonElement} button @param {FormAction} operation @param {string} [busyLabel] */
     async function run(button, operation, busyLabel = working) {
       if (button.disabled || busy || !isCurrent()) return;
       busy = true;
@@ -203,7 +254,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       for (const control of buttons) control.disabled = true;
       button.textContent = busyLabel;
       alert.textContent = status.textContent = '';
-      try { alert.textContent = await operation(form.elements, isCurrent) || ''; }
+      try { alert.textContent = await operation(/** @type {FormFields} */ (/** @type {unknown} */ (form.elements)), isCurrent) || ''; }
       catch (error) { alert.textContent = errorMessage(error); }
       finally {
         busy = false;
@@ -221,10 +272,11 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       alert.textContent = problem;
       if (!problem) void run(submitButton, action, working);
     };
-    form.querySelector('[data-auth-back]').onclick = () => {
+    /** @type {HTMLButtonElement} */ (form.querySelector('[data-auth-back]')).onclick = () => {
       if (cooldownTimer !== null) clearInterval(cooldownTimer);
       cooldownTimer = null;
-      const address = form.elements.email?.value.trim() || email;
+      const emailInput = /** @type {HTMLInputElement | null} */ (form.elements.namedItem('email'));
+      const address = emailInput?.value.trim() || email;
       back?.();
       if (leave) leave.go();
       else showSignIn({ email: address });
@@ -239,13 +291,13 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
         startResendCooldown();
       }, t.sendingCode);
     }
-    form.querySelector('h1').focus();
+    /** @type {HTMLElement} */ (form.querySelector('h1')).focus();
     return form;
   }
 
   /**
    * @param {string} email
-   * @param {{ leave?: any, switchTo?: any }} [options]
+   * @param {{ leave?: FormLeave, switchTo?: FormSwitchTo }} [options]
    */
   function createAccount(email, { leave, switchTo } = {}) {
     render({ step: phrases.signUpStep(1, 3), title: t.createAccount,
@@ -261,16 +313,19 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
           }
           return result.error;
         });
-        if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
+        const code = /** @type {AuthFailure} */ (error)?.code;
+        if (error && !['user_already_exists', 'email_exists'].includes(code ?? '')) return errorMessage(error);
         if (isCurrent()) verifyEmail(address, undefined, { createOptions: { leave, switchTo } });
       },
     });
   }
 
+  /** @param {string} email */
   function sendResetCode(email) {
     return request(async auth => (await auth.resetPasswordForEmail(email)).error);
   }
 
+  /** @param {string} email */
   function forgotPassword(email) {
     render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, working: t.sendingCode, email,
       async action(fields, isCurrent) {
@@ -285,11 +340,13 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
   // Whoever enters the code owns the account, so their password and keys are saved once it is accepted, replacing
   // what an earlier sign-up with the same address may have left. Sign-up asks for the password after the code;
   // a redirect from Sign in keeps the typed password in memory to finish automatically when it is long enough.
+  /** @param {string} email @param {string} [password] @param {EnterCodeOptions} [options] */
   function verifyEmail(email, password, options) {
     enterCode(email, 'signup', password, options);
   }
 
   // Saves the person's password and keys on the account their code just proved, then opens it on this device.
+  /** @param {SupabaseClient} client @param {Session} session @param {string} email @param {string} password @param {() => boolean} isCurrent @param {CryptoKey | null} [trusted] */
   async function finishSignUp(client, session, email, password, isCurrent, trusted = null) {
     const { user, wrappingKey } = await claimAccount(client.auth, { email, password, trusted });
     if (!isCurrent()) return { saved: false };
@@ -297,14 +354,16 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
   }
 
   // Brief confirmation after a sign-up code is accepted, before moving to password creation.
+  /** @param {SupabaseClient} client @param {Session} session @param {string} email @param {{ fromSignUp?: boolean }} [options] */
   function showEmailVerified(client, session, email, { fromSignUp = false } = {}) {
-    panel.innerHTML = `<div class="auth-verified" role="status">
+    const host = /** @type {Element} */ (panel);
+    host.innerHTML = `<div class="auth-verified" role="status">
       <span class="auth-verified-mark" aria-hidden="true">${icon('check')}</span>
       <h1 id="auth-title" tabindex="-1">${t.emailVerifiedTitle}</h1>
       <p class="signin-hint">${e(email)}</p>
     </div>`;
-    const view = panel.firstElementChild;
-    view.querySelector('h1').focus();
+    const view = /** @type {HTMLElement} */ (host.firstElementChild);
+    /** @type {HTMLElement} */ (view.querySelector('h1')).focus();
     const delay = prefersReducedMotion() ? 700 : 1200;
     setTimeout(() => {
       if (!view.isConnected) {
@@ -312,11 +371,12 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
         return;
       }
       firstPassword(client, session, email, { fromSignUp });
-      revealScreen(panel.firstElementChild);
+      revealScreen(host.firstElementChild);
     }, delay);
   }
 
   // The address is proved and this device holds the only session, and the account now gets its password and keys.
+  /** @param {SupabaseClient} client @param {Session} session @param {string} email @param {{ error?: string, trusted?: CryptoKey | null, fromSignUp?: boolean }} [options] */
   function firstPassword(client, session, email, { error = '', trusted = null, fromSignUp = false } = {}) {
     const { auth } = client;
     let finished = false;
@@ -346,14 +406,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
         finish();
       },
     });
-    form.querySelector('[role="alert"]').textContent = error;
+    /** @type {HTMLElement} */ (form.querySelector('[role="alert"]')).textContent = error;
   }
 
   /**
    * @param {string} email
-   * @param {'signup' | 'recovery'} type
+   * @param {PendingCodeType} type
    * @param {string} [password]
-   * @param {{ resumed?: boolean, fromSignIn?: boolean, sentAt?: number, createOptions?: { leave?: any, switchTo?: any } }} [options]
+   * @param {EnterCodeOptions} [options]
    */
   function enterCode(email, type, password, { resumed = false, fromSignIn = false, sentAt, createOptions } = {}) {
     const recovering = type === 'recovery';
@@ -405,7 +465,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
               const hasRecovery = trusted ? true : await readRecoveryEnvelope(client, user.id).then(Boolean, () => true);
               if (!isCurrent()) return;
               choosePassword(client, user, trusted, hasRecovery);
-            } else firstPassword(client, data.session, email, /** @type {any} */ ({ trusted }));
+            } else firstPassword(client, data.session, email, { trusted });
             keepSession = true;
             return;
           }
@@ -432,12 +492,12 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       },
     });
     // Auto-submit once an 8-digit code is entered or pasted (without re-submitting the same rejected code).
-    const codeInput = form.elements.code;
-    const submitButton = form.querySelector('[type="submit"]');
+    const codeInput = /** @type {HTMLInputElement | null} */ (form.elements.namedItem('code'));
+    const submitButton = /** @type {HTMLButtonElement | null} */ (form.querySelector('[type="submit"]'));
     let lastAutoSubmitted = '';
     codeInput?.addEventListener('input', () => {
       const digits = codeInput.value.replace(/\s+/g, '');
-      if (/^[0-9]{8}$/.test(digits) && digits !== lastAutoSubmitted && !submitButton.disabled) {
+      if (/^[0-9]{8}$/.test(digits) && digits !== lastAutoSubmitted && !submitButton?.disabled) {
         lastAutoSubmitted = digits;
         form.requestSubmit();
       } else if (digits.length < 8) {
@@ -446,6 +506,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
     });
   }
 
+  /** @param {SupabaseClient} client @param {User} user @param {CryptoKey | null} trusted @param {boolean} [hasRecovery] */
   function choosePassword(client, user, trusted, hasRecovery = true) {
     const { auth } = client;
     let finished = false;
@@ -454,6 +515,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       finished = true;
       void discardSession(auth);
     }
+    const userEmail = user.email || '';
     const recoveryField = trusted ? '' : hasRecovery ? `
       <label class="field-label" for="auth-recovery-code">${t.recoveryCode}</label>
       <input id="auth-recovery-code" name="recoveryCode" type="text" autocomplete="off"
@@ -466,9 +528,9 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       </div>`;
     const form = render({ title: t.newPassword,
       description: trusted ? t.newPasswordTrustedIntro : hasRecovery ? t.newPasswordRecoveryIntro : 'Without a recovery code or another signed-in device, your encrypted tasks and notes can’t be unlocked.',
-      fields: `<input type="email" name="email" autocomplete="username" value="${e(user.email || '')}" hidden readonly>`
+      fields: `<input type="email" name="email" autocomplete="username" value="${e(userEmail)}" hidden readonly>`
         + recoveryField + (trusted || hasRecovery ? newPasswordFields({ id: 'auth-password', label: t.newPassword }) : ''),
-      submit: trusted || hasRecovery ? t.savePassword : '', working: t.savingPassword, email: user.email,
+      submit: trusted || hasRecovery ? t.savePassword : '', working: t.savingPassword, email: userEmail,
       back: finish, footer,
       async action(fields, isCurrent) {
         const password = fields.password.value;
@@ -482,18 +544,18 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
           if (!key) return t.recoveryCodeRejected;
         }
         if (!key) return t.recoveryRequired;
-        const credentials = await changeAccountCredentials(user.email, password, key);
+        const credentials = await changeAccountCredentials(userEmail, password, key);
         if (!isCurrent()) return;
         const { error } = await auth.updateUser(credentials);
         if (error) {
-          const expired = error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code);
+          const expired = error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code ?? '');
           return errorMessage(error, expired ? t.resetSessionExpired : undefined);
         }
-        if (isCurrent()) showSignIn({ email: user.email, notice: t.passwordUpdated });
+        if (isCurrent()) showSignIn({ email: userEmail, notice: t.passwordUpdated });
         finish();
       },
     });
-    const startOver = form.querySelector('#start-over');
+    const startOver = /** @type {HTMLButtonElement | null} */ (form.querySelector('#start-over'));
     if (startOver) startOver.onclick = async () => {
       if (startOver.disabled) return;
       startOver.disabled = true;
@@ -501,7 +563,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
       const stake = await sharedListsAtStake(client);
       if (!form.isConnected) return;
       render({ title: t.deleteAccountTitle, description: t.deleteAccountDetail,
-        fields: startOverWarningHTML(stake), submit: t.deleteAccount, danger: true, email: user.email,
+        fields: startOverWarningHTML(stake), submit: t.deleteAccount, danger: true, email: userEmail,
         back: finish,
         async action(_fields, isCurrent) {
           const { error, localDataRemains } = await deleteVerifiedAccount(client, user.id);
@@ -514,6 +576,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
   }
 
   // Reopens the code screen saved before a reload. Without the password, a verified sign-up then chooses one.
+  /** @param {PendingCode} pending */
   function resumeCode({ email, type, sentAt }) {
     enterCode(email, type, undefined, { resumed: true, sentAt });
   }

@@ -53,6 +53,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
   const submit = part(form, '[type="submit"]');
   const intro = part(form, '#recovery-code-intro');
   const savedCard = part(form, '#recovery-code-saved');
+  /** @param {string} title @param {string} text @param {boolean} [celebrate] */
   const showSaved = (title, text, celebrate = false) => {
     part(form, '#recovery-saved-title').textContent = title;
     part(form, '#recovery-saved-text').textContent = text;
@@ -85,7 +86,10 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     alert.hidden = !message;
     alert.textContent = message;
   };
-  let previous, envelope;
+  /** @type {string | null} */
+  let previous = null;
+  /** @type {string | undefined} */
+  let envelope;
   setDirty?.(() => (envelope ? {
     title: 'Recovery code isn’t active yet',
     body: 'This code won’t work until you choose Activate recovery code. Leave without activating it?',
@@ -93,7 +97,13 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     cancelLabel: 'Stay',
   } : false));
 
-  try { previous = await readRecoveryEnvelope(client, owner); }
+  if (!owner) {
+    showError('Couldn’t check your recovery code settings. Check your connection and try again.');
+    return;
+  }
+  const ownerId = owner;
+
+  try { previous = await readRecoveryEnvelope(client, ownerId); }
   catch {
     if (isOpen()) showError('Couldn’t check your recovery code settings. Check your connection and try again.');
     return;
@@ -112,7 +122,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     generate.disabled = true;
     showError('');
     const code = newRecoveryCode();
-    try { envelope = await prepareRecoveryCode(owner, code); }
+    try { envelope = await prepareRecoveryCode(ownerId, code); }
     catch {
       if (isOpen()) showError('Couldn’t create a recovery code. Sign in again on this device and try again.');
       generate.disabled = false;
@@ -143,7 +153,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     submit.disabled = true;
     showError('');
     try {
-      if (!await saveRecoveryEnvelope(client, owner, envelope, previous)) {
+      if (!await saveRecoveryEnvelope(client, ownerId, envelope, previous)) {
         if (isOpen()) showError('Your recovery code changed on another device. Reopen Recovery code to try again.');
         return;
       }

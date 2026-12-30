@@ -22,12 +22,14 @@ export function watchPointerTypes() {
   sync();
 }
 
+/** @param {boolean} isMouse */
 export function setMousePointer(isMouse) {
   if (mouse === isMouse) return;
   mouse = isMouse;
   sync();
 }
 
+/** @param {boolean} paused */
 export function pauseMouseHover(paused) {
   if (dragging === paused) return;
   dragging = paused;

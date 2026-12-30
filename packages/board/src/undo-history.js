@@ -324,6 +324,7 @@ function buildHistoryEntry(before, action, after) {
       };
     }
     case 'category.import': {
+      /** @type {string[]} */
       const addedIds = (action.categories ?? [])
         .map((/** @type {any} */ c) => c?.id)
         .filter((/** @type {any} */ id) => id && after.categories.some((/** @type {any} */ c) => c.id === id));
@@ -342,6 +343,7 @@ function buildHistoryEntry(before, action, after) {
     case 'category.archive': {
       const prev = locate(before, { categoryId: catId });
       if (!prev.category) return null;
+      /** @type {string[]} */
       const archivedListIds = prev.category.lists
         .filter((/** @type {any} */ l) => l.archivedAt)
         .map((/** @type {any} */ l) => l.id);
@@ -367,6 +369,7 @@ function buildHistoryEntry(before, action, after) {
       const prev = locate(before, { categoryId: catId });
       if (!prev.category) return null;
       if (!after.trash?.some((/** @type {any} */ entry) => entry.entity?.id === prev.category.id)) return null;
+      /** @type {string[]} */
       const archivedListIds = prev.category.lists
         .filter((/** @type {any} */ l) => l.archivedAt)
         .map((/** @type {any} */ l) => l.id);

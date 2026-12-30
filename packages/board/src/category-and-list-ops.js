@@ -826,7 +826,7 @@ export function createCategoryAndListOps(deps) {
       settings.confirmAction({
         id: 'category-list-delete',
         title: p.deleteTitle('list', list.name),
-        body: p.categoryListDeleteScope(list.tasks.length, cat.name),
+        body: p.categoryListDeleteScope(list.name, cat.name),
         confirmLabel: t.shareDeleteForEveryone,
         returnTo,
         onConfirm: deleteForAll,

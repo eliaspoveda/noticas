@@ -1,28 +1,64 @@
 import { phoneLayout } from './platform.js';
 import { ease } from './motion.js';
+import { closestTo, find, findAll, part } from './dom.js';
 
-const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
-const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
+/**
+ * @typedef {{ time: number, x: number }} SwipeSample
+ * @typedef {object} Swipe A touch on the board, followed once it moves sideways.
+ * @property {number} id
+ * @property {number} x
+ * @property {number} y
+ * @property {number} time
+ * @property {number} from
+ * @property {number | null} caughtTarget
+ * @property {number} caughtDir
+ * @property {number} caughtSpeed
+ * @property {number} startScroll
+ * @property {HTMLElement[]} order
+ * @property {number[]} positions
+ * @property {boolean} caught
+ * @property {boolean} active
+ * @property {SwipeSample[]} samples
+ * @property {number} [scroll] Where the board was as the swipe took hold.
+ * @property {(scroll: number) => void} [track]
+ */
+
+/** @param {Element} tab */
+const indicatorFor = tab => part(tab, '.list-tab-indicator');
+/** @param {Element} tab */
+const listFor = tab => /** @type {HTMLElement} */ (document.getElementById(tab.getAttribute('aria-controls') ?? ''));
+/** @param {number} start @param {number} end @param {number} progress */
 const mix = (start, end, progress) => start + (end - start) * progress;
 const repeatDelay = 250;
 const repeatInterval = 25;
-const isEditing = target => target?.isContentEditable || target?.closest('input, textarea, select, #task-search');
+/** @param {EventTarget | null} target */
+const isEditing = target => {
+  const element = /** @type {HTMLElement | null} */ (target);
+  return Boolean(element?.isContentEditable || element?.closest('input, textarea, select, #task-search'));
+};
+/** @param {KeyboardEvent} event */
 const hasModifier = event => event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
+/** @param {HTMLElement} board @param {() => boolean} reducedMotion @param {() => boolean} canUseArrowKeys */
 export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
   const keyDirections = new Map([['ArrowLeft', -1], ['ArrowRight', 1]]);
   const pressEvents = new AbortController();
   const { signal } = pressEvents;
+  /** @type {string | undefined} */
   let repeatInput;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let repeatTimer;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const canScroll = () => board.clientWidth > 0 && scrollLimit() > 0;
+  /** @param {number} position */
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
+  /** @param {number} direction */
   const atEdge = direction => {
     const position = motion?.destination ?? board.scrollLeft;
     return direction < 0 ? position <= .5 : position >= scrollLimit() - .5;
   };
-  let motion;
+  /** @type {{ destination: number, frame: number } | null} */
+  let motion = null;
 
   function cancel() {
     if (!motion) return;
@@ -30,22 +66,25 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
     motion = null;
   }
 
+  /** @param {number} direction */
   function move(direction) {
-    const first = board.firstElementChild;
-    if (!first?.nextElementSibling) return;
-    const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
+    const [first, second] = /** @type {Iterable<HTMLElement>} */ (board.children);
+    if (!first || !second) return;
+    const step = second.offsetLeft - first.offsetLeft;
     // Count repeated steps from the pending destination, even while the board is moving.
     const from = motion?.destination ?? board.scrollLeft;
     const destination = clamp(from + step * direction);
     if (destination !== from) scrollTo(destination);
   }
 
+/** @param {HTMLElement} list */
   function reveal(list) {
     const padding = parseFloat(getComputedStyle(board).scrollPaddingRight);
     const overflow = list.getBoundingClientRect().right - (board.getBoundingClientRect().right - padding);
     if (overflow > 0) scrollTo(clamp(board.scrollLeft + overflow));
   }
 
+/** @param {number} destination */
   function scrollTo(destination) {
     const start = board.scrollLeft;
     cancel();
@@ -56,17 +95,19 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
 
     const started = performance.now();
     let position = start;
+/** @param {number} now */
     function animate(now) {
       if (board.scrollLeft !== position) return cancel();
       const time = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started) / 240));
       board.scrollLeft = mix(start, destination, 1 - (1 - time) ** 3);
       position = board.scrollLeft;
       if (time === 1) cancel();
-      else motion.frame = requestAnimationFrame(animate);
+      else if (motion) motion.frame = requestAnimationFrame(animate);
     }
     motion = { destination, frame: requestAnimationFrame(animate) };
   }
 
+/** @param {KeyboardEvent} event */
   function handleKey(event) {
     const direction = keyDirections.get(event.key);
     if (!direction || event.defaultPrevented || event.isComposing || hasModifier(event) || isEditing(event.target)
@@ -82,6 +123,7 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
     repeatInput = undefined;
   }
 
+/** @param {number} direction @param {string} input */
   function startRepeat(direction, input) {
     stopRepeat();
     repeatInput = input;
@@ -115,19 +157,23 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
   // Pressing the board's background with a mouse—on the board itself or the transparent padding and gaps of its
   // lists—and dragging sideways scrolls the board, as a sideways wheel does. A press that doesn't move stays a click.
   const panBackground = '.list, .list-body, .list-content, .task-list, .board-end-actions';
+/** @param {Element} element @param {PointerEvent} event */
   function onNativeScrollbar(element, event) {
     if (element.scrollHeight <= element.clientHeight) return false;
     const rect = element.getBoundingClientRect();
     if (getComputedStyle(element).direction === 'rtl') return event.clientX < rect.left + element.clientLeft;
     return event.clientX >= rect.left + element.clientLeft + element.clientWidth;
   }
+/** @param {PointerEvent} event */
   function isPanBackground(event) {
-    const { target } = event;
+    const target = /** @type {Element | null} */ (event.target);
     if (target === board) return true;
     if (!target?.matches?.(panBackground)) return false;
     return !(target.classList?.contains('list-body') && onNativeScrollbar(target, event));
   }
-  let pan;
+  /** @type {{ id: number, x: number, scroll: number, moved: boolean } | null} */
+  let pan = null;
+  /** @param {PointerEvent} event */
   function endPan(event) {
     if (!pan || event.pointerId !== pan.id) return;
     const { moved } = pan;
@@ -137,6 +183,7 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
     if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
     if (moved && event.type === 'pointerup') {
       // Keep the release from counting as a click on whatever is under the pointer now.
+/** @param {Event} stop */
       const swallow = stop => {
         stop.preventDefault();
         stop.stopImmediatePropagation();
@@ -162,7 +209,7 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
     // The background under the pointer stays under it, as if the board were held.
     board.scrollLeft = clamp(pan.scroll - distance);
   }, { signal });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) board.addEventListener(type, endPan, { signal });
+  for (const type of /** @type {const} */ (['pointerup', 'pointercancel', 'lostpointercapture'])) board.addEventListener(type, endPan, { signal });
   // The background holds no text, so a press there starts no selection across the lists beside it.
   document.addEventListener('selectstart', event => { if (pan) event.preventDefault(); }, { signal });
   window.addEventListener('blur', () => {
@@ -182,27 +229,44 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
 
 // onStep runs when a swipe lands on another list, a tapped tab's list comes into view (show with step), or carrying a
 // task across the board brings another list into view.
+/**
+ * @param {HTMLElement} board
+ * @param {HTMLElement} strip
+ * @param {() => boolean} reducedMotion
+ * @param {(tab: HTMLElement) => boolean | void} onReorder
+ * @param {(listId: string) => void} onSelect
+ * @param {() => void} [onStep]
+ * @param {() => void} [onHold]
+ */
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect, onStep = () => {}, onHold = () => {}) {
-  const tabs = [...strip.querySelectorAll('.list-tab')];
+  const tabs = [...findAll(strip, '.list-tab')];
   const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
+  /** @type {WeakMap<Element, Animation>} */
   const tabShifts = new WeakMap();
-  let motion;
+  /** @type {{ frame?: number } | null} */
+  let motion = null;
+  /** @type {number | null} */
   let recenterFrame = null;
+  /** @type {HTMLElement | undefined} */
   let transformedIndicator;
-  let dragTab;
-  let dragGlide;
+  /** @type {HTMLElement | null} */
+  let dragTab = null;
+  /** @type {number | null} */
+  let dragGlide = null;
   let stripWidth = strip.clientWidth;
-  const currentTab = () => strip.querySelector('[aria-current]');
+  const currentTab = () => find(strip, '[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
-  const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
+  /** @param {HTMLElement} tab */
+  const offset = tab => listFor(tab).offsetLeft - /** @type {HTMLElement} */ (board.firstElementChild).offsetLeft;
   const fadeDistance = 36;
 
   function updateEdges() {
     const { scrollLeft, scrollWidth, clientWidth } = strip;
     // Allow for fractional scroll positions against rounded layout widths.
+/** @param {number} distance */
     const edgeAlpha = distance => 1 - Math.min(1, Math.max(0, distance - 1) / (fadeDistance - 1));
-    strip.style.setProperty('--tab-fade-left', edgeAlpha(clientWidth ? scrollLeft : 0));
-    strip.style.setProperty('--tab-fade-right', edgeAlpha(clientWidth ? scrollWidth - clientWidth - scrollLeft : 0));
+    strip.style.setProperty('--tab-fade-left', String(edgeAlpha(clientWidth ? scrollLeft : 0)));
+    strip.style.setProperty('--tab-fade-right', String(edgeAlpha(clientWidth ? scrollWidth - clientWidth - scrollLeft : 0)));
   }
 
   const edgeObserver = new ResizeObserver(updateEdges);
@@ -211,21 +275,24 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   strip.addEventListener('scroll', updateEdges, { passive: true });
   updateEdges();
 
+/** @param {HTMLElement} tab @param {boolean} [remember] */
   function markCurrent(tab, remember = true) {
     const previous = currentTab();
     if (previous !== tab) {
       previous?.removeAttribute('aria-current');
       tab.setAttribute('aria-current', 'true');
-      if (remember) onSelect(tab.dataset.id);
+      if (remember) onSelect(tab.dataset.id ?? '');
     }
   }
 
-  function transformIndicator(indicator, shift, scale) {
+/** Moves a tab's line, or without one puts the last moved line back. @param {HTMLElement} [indicator] @param {number} [shift] @param {number} [scale] */
+  function transformIndicator(indicator, shift = 0, scale = 1) {
     if (transformedIndicator && transformedIndicator !== indicator) transformedIndicator.style.transform = '';
     transformedIndicator = indicator;
     if (indicator) indicator.style.transform = `translateX(${shift}px) scaleX(${scale})`;
   }
 
+/** @param {Element} tab */
   function centeredTabPosition(tab) {
     const { left, right } = tab.getBoundingClientRect();
     const viewportCenter = document.documentElement.clientWidth / 2;
@@ -233,6 +300,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     return Math.max(0, Math.min(strip.scrollLeft + shift, strip.scrollWidth - strip.clientWidth));
   }
 
+/** @param {HTMLElement | null} tab */
   function markDragTab(tab) {
     if (dragTab === tab) return;
     dragTab?.removeAttribute('data-drag-current');
@@ -241,9 +309,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     strip.toggleAttribute('data-drag-preview', Boolean(tab));
   }
 
+/** @param {number} scroll @param {number} limit */
   function syncPosition(scroll, limit) {
     const previous = currentTab();
-    let before, after;
+    /** @type {HTMLElement | undefined} */
+    let before;
+    /** @type {HTMLElement | undefined} */
+    let after;
     let start = -Infinity, end = Infinity;
     for (const tab of tabs) {
       const position = Math.min(offset(tab), limit);
@@ -257,12 +329,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
         end = position;
       }
     }
-    const between = before && after && start < scroll && scroll < end;
+    const between = Boolean(before && after && start < scroll && scroll < end);
     const progress = between ? (scroll - start) / (end - start) : 0;
     const nearest = progress > 0.5 || (progress === 0.5 && after === previous) ? after : before ?? after;
+    if (!nearest) return;
     markCurrent(nearest);
 
-    if (between && !reducedMotion()) {
+    if (between && before && after && !reducedMotion()) {
       const first = indicatorFor(before);
       const second = indicatorFor(after);
       const from = before.getBoundingClientRect();
@@ -295,6 +368,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   // A carried task's line stays under the tab of the list it would land in, and glides only when that list changes.
+/** @param {HTMLElement} tab */
   function glideDragTab(tab) {
     const previous = dragTab ?? currentTab();
     if (previous === tab) return;
@@ -312,6 +386,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const indicator = indicatorFor(tab);
     const to = indicator.getBoundingClientRect();
     const started = performance.now();
+/** @param {number} now */
     const step = now => {
       const time = Math.min(1, Math.max(0, (now - started) / 190));
       const progress = 1 - (1 - time) ** 3;
@@ -326,6 +401,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     step(started);
   }
 
+/** @param {string} listId @param {number} distance */
   function previewTask(listId, distance) {
     const tab = tabsById.get(listId);
     if (strip.inert || !strip.clientWidth || !tab) return;
@@ -345,11 +421,12 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     glideDragTab(nearest);
   }
 
+/** @param {string} listId @param {number} index */
   function previewOrder(listId, index) {
     const tab = tabsById.get(listId);
     // A list carried in from another category has no tab here yet.
     if (!tab) return;
-    const order = [...strip.querySelectorAll('.list-tab')];
+    const order = orderedTabs();
     const changed = order.indexOf(tab) !== index;
     const visible = !strip.inert && strip.clientWidth;
     const animate = changed && visible && !reducedMotion();
@@ -408,6 +485,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     }
     const started = performance.now();
     let position = start;
+/** @param {number} now */
     const step = now => {
       if (Math.abs(strip.scrollLeft - position) > 1) {
         recenterFrame = null;
@@ -427,17 +505,19 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     stopRecenter();
     transformIndicator();
     if (!motion) return;
-    cancelAnimationFrame(motion.frame);
+    if (motion.frame) cancelAnimationFrame(motion.frame);
     motion = null;
     board.classList.remove('list-switching');
   }
 
+/** @param {Event} [event] */
   function interrupt(event) {
     if (!motion) return;
     // A phone touch catching a swipe glide hands straight off to startSwipe without dropping .list-switching first,
     // so CSS scroll-snap cannot yank the board back between capture and bubble.
-    if (event?.type === 'pointerdown' && swipeFrom !== null && phone.matches
-        && event.pointerType !== 'mouse' && event.isPrimary && tabs.length >= 2
+    const press = event?.type === 'pointerdown' ? /** @type {PointerEvent} */ (event) : null;
+    if (press && swipeFrom !== null && phone.matches
+        && press.pointerType !== 'mouse' && press.isPrimary && tabs.length >= 2
         && !strip.inert && !board.classList.contains('drag-active')) return;
     swipeFrom = null;
     glideTarget = null;
@@ -447,6 +527,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     sync();
   }
 
+/**
+ * @param {HTMLElement} tab
+ * @param {{ animate?: boolean, reveal?: boolean, remember?: boolean, scroll?: boolean, step?: boolean }} [options]
+ */
   function show(tab, { animate = false, reveal = true, remember = true, scroll = true, step = false } = {}) {
     const width = strip.clientWidth;
     const center = reveal || width !== stripWidth;
@@ -463,7 +547,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
     if (animateSelection && previous === tab && motion) return;
-    const from = animateSelection && previous !== tab ? indicatorFor(previous).getBoundingClientRect() : null;
+    const from = animateSelection && previous && previous !== tab ? indicatorFor(previous).getBoundingClientRect() : null;
     cancel();
     if (!from) {
       board.classList.remove('list-switching');
@@ -486,9 +570,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const to = indicator.getBoundingClientRect();
     const duration = Math.min(500, 360 + 50 * Math.abs(boardEnd - boardStart) / board.clientWidth);
     const started = performance.now();
-    motion = {};
+    /** @type {{ frame?: number }} */
+    const ride = {};
+    motion = ride;
 
+    /** @param {number} now */
     function move(now) {
+      if (!from) return;
       const time = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started) / duration));
       const progress = 1 - (1 - time) ** 3;
       board.scrollLeft = mix(boardStart, boardEnd, progress);
@@ -497,7 +585,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const scale = mix(from.width / to.width, 1, progress);
       transformIndicator(indicator, shift, scale);
       if (time < 1) {
-        motion.frame = requestAnimationFrame(move);
+        ride.frame = requestAnimationFrame(move);
         return;
       }
       cancel();
@@ -512,21 +600,27 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   // Rapid consecutive swipes advance further immediately instead of waiting for each list to settle.
   const phone = matchMedia(phoneLayout);
   const flickSpeed = .3;
-  let swipe;
+  /** @type {Swipe | null} */
+  let swipe = null;
+  /** @type {number | null} */
   let swipeFrom = null;
+  /** @type {number | null} */
   let glideTarget = null;
   let glideDir = 0;
   let glideSpeed = 0;
   let suppressClick = false;
   // Reordering the tabs moves them in place without a new render, so read their order at each swipe.
-  const orderedTabs = () => [...strip.querySelectorAll('.list-tab')];
+  const orderedTabs = () => [...findAll(strip, '.list-tab')];
   const listPositions = (order = orderedTabs()) => {
     const limit = scrollLimit();
     return order.map(tab => Math.min(offset(tab), limit));
   };
+/** @param {number[]} positions @param {number} scroll */
   const nearestIndex = (positions, scroll) => positions.reduce((best, position, index) =>
     Math.abs(position - scroll) < Math.abs(positions[best] - scroll) ? index : best, 0);
+/** @param {number} index @param {number} count */
   const clampTarget = (index, count) => Math.max(0, Math.min(count - 1, index));
+/** @param {number[]} positions @param {number} scroll */
   function scrollPage(positions, scroll) {
     if (positions.length <= 1) return 0;
     let lo = 0;
@@ -536,6 +630,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     return span > 0 ? lo + Math.max(0, Math.min(1, (scroll - positions[lo]) / span)) : lo;
   }
 
+/** @param {PointerEvent} event */
   function startSwipe(event) {
     swipe = null;
     if (!phone.matches || event.pointerType === 'mouse' || !event.isPrimary || tabs.length < 2
@@ -562,6 +657,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
 
   // Measure tab indicator and strip scroll positions once before a swipe or glide so neither forces layout per frame.
   // Tab widths are invariant across active/inactive states, so switching aria-current at the midpoint never shifts layout.
+/** @param {HTMLElement[]} order @param {number[]} positions */
   function measureTabTrack(order, positions) {
     const stripOffset = strip.scrollLeft;
     const viewportCenter = document.documentElement.clientWidth / 2;
@@ -574,6 +670,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const center = Math.max(0, Math.min(stripOffset + (rect.left + rect.right) / 2 - viewportCenter, maxStripScroll));
       return { tab, indicator, pos: positions[i], left, width, center };
     });
+    /** @param {number} scroll */
     return scroll => {
       if (reducedMotion() || !items.length) return;
       let lo = 0;
@@ -593,6 +690,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     };
   }
 
+/** @param {PointerEvent} event */
   function moveSwipe(event) {
     if (!swipe || event.pointerId !== swipe.id) return;
     if (!swipe.active) {
@@ -610,7 +708,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const { positions } = swipe;
     const min = positions[0];
     const max = positions[positions.length - 1];
-    const next = Math.max(min, Math.min(max, swipe.scroll - (event.clientX - swipe.x)));
+    const next = Math.max(min, Math.min(max, (swipe.scroll ?? 0) - (event.clientX - swipe.x)));
     board.scrollLeft = next;
     swipe.track?.(next);
     swipe.samples.push({ time: event.timeStamp, x: event.clientX });
@@ -619,10 +717,12 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
 
   // Once the lists follow the finger, however it drifts the browser must not scroll the list under it, which
   // would cancel the swipe partway.
+/** @param {TouchEvent} event */
   function holdSwipe(event) {
     if (swipe?.active && event.cancelable) event.preventDefault();
   }
 
+/** @param {PointerEvent} event */
   function endSwipe(event) {
     if (!swipe || event.pointerId !== swipe.id) return;
     const ended = swipe;
@@ -651,8 +751,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     }
     const { order, positions, from, caughtTarget, caughtDir, caughtSpeed, startScroll, samples } = ended;
     const first = samples[0];
-    const last = samples.at(-1);
-    const elapsed = last && last.time - first.time;
+    const last = samples[samples.length - 1];
+    const elapsed = last ? last.time - first.time : 0;
     // Positive when the board moves toward later lists.
     const velocity = elapsed > 0 && event.timeStamp - last.time < 100 ? (first.x - last.x) / elapsed : 0;
     const currentPage = scrollPage(positions, board.scrollLeft);
@@ -697,6 +797,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     glide(order, from, target, velocity);
   }
 
+/** @param {HTMLElement[]} order @param {number} from @param {number} target */
   function land(order, from, target) {
     swipeFrom = null;
     glideTarget = null;
@@ -708,6 +809,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     if (order[target] !== order[from]) onStep();
   }
 
+/**
+ * @param {HTMLElement[]} order @param {number} from @param {number} target @param {number} velocity
+ * @param {{ boosted?: boolean }} [options]
+ */
   function glide(order, from, target, velocity, { boosted = false } = {}) {
     const positions = listPositions(order);
     const end = positions[target];
@@ -733,16 +838,19 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     glideSpeed = Math.max(speed, Math.abs(distance) / duration);
     board.classList.add('list-switching');
     board.classList.remove('list-swiping');
-    motion = {};
+    /** @type {{ frame?: number }} */
+    const ride = {};
+    motion = ride;
+    /** @param {number} now */
     function step(now) {
       const time = Math.min(1, Math.max(0, (now - started) / duration));
       const next = mix(start, end, 1 - (1 - time) ** 3);
       board.scrollLeft = next;
       if (time === 1) return land(order, from, target);
       track(next);
-      motion.frame = requestAnimationFrame(step);
+      ride.frame = requestAnimationFrame(step);
     }
-    motion.frame = requestAnimationFrame(step);
+    ride.frame = requestAnimationFrame(step);
   }
 
   board.addEventListener('scroll', sync, { passive: true });
@@ -770,21 +878,23 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const recenterThreshold = 12;
   const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
   const recenterEvents = new AbortController();
+  /** @type {{ body: HTMLElement, startTop: number, triggered: boolean } | null} */
   let listScroll = null;
-  let listScrollTimer = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let listScrollTimer;
   const clearListScroll = () => {
     clearTimeout(listScrollTimer);
-    listScrollTimer = null;
+    listScrollTimer = undefined;
     listScroll = null;
   };
   const expireListScroll = () => {
     clearTimeout(listScrollTimer);
     listScrollTimer = setTimeout(clearListScroll, 400);
   };
+  /** @param {HTMLElement} body @param {boolean} [timed] */
   const trackListScroll = (body, timed = false) => {
-    if (!body) return;
     clearTimeout(listScrollTimer);
-    listScrollTimer = null;
+    listScrollTimer = undefined;
     if (listScroll?.body !== body) {
       listScroll = { body, startTop: body.scrollTop, triggered: false };
     }
@@ -792,17 +902,17 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   };
   strip.addEventListener('pointerdown', stopRecenter, { passive: true, signal: recenterEvents.signal });
   board.addEventListener('pointerdown', event => {
-    const body = event.target?.closest?.('.list-body');
+    const body = /** @type {HTMLElement | null | undefined} */ (/** @type {Element | null} */ (event.target)?.closest?.('.list-body'));
     if (body) trackListScroll(body);
   }, { passive: true, signal: recenterEvents.signal });
   board.addEventListener('wheel', event => {
     if (Math.abs(event.deltaY) === 0 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
-    const body = event.target?.closest?.('.list-body');
+    const body = /** @type {HTMLElement | null | undefined} */ (/** @type {Element | null} */ (event.target)?.closest?.('.list-body'));
     if (body) trackListScroll(body, true);
   }, { passive: true, signal: recenterEvents.signal });
   board.addEventListener('keydown', event => {
     if (isEditing(event.target) || !scrollKeys.has(event.key)) return;
-    const body = event.target?.closest?.('.list-body');
+    const body = /** @type {HTMLElement | null | undefined} */ (/** @type {Element | null} */ (event.target)?.closest?.('.list-body'));
     if (body) trackListScroll(body, true);
   }, { passive: true, signal: recenterEvents.signal });
   board.addEventListener('scroll', event => {
@@ -824,6 +934,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const HOLD_MS = 350;
   const HOLD_SLOP = 8;
   const holdEvents = new AbortController();
+  /** @type {{ pointerId: number, startX: number, startY: number, timer: ReturnType<typeof setTimeout> } | null} */
   let hold = null;
   let suppressTabClick = false;
   function cancelHold() {
@@ -833,7 +944,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
   strip.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || event.pointerType === 'pen') return;
-    const tab = event.target.closest('.list-tab');
+    const tab = closestTo(event.target, '.list-tab');
     if (!tab) return;
     cancelHold();
     suppressTabClick = false;
@@ -869,10 +980,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     event.stopImmediatePropagation();
   }, { capture: true, signal: holdEvents.signal });
   strip.addEventListener('contextmenu', event => {
-    if (event.pointerType === 'touch') event.preventDefault();
+    if (/** @type {PointerEvent} */ (event).pointerType === 'touch') event.preventDefault();
   });
   strip.addEventListener('keydown', event => {
-    const tab = event.target.closest('.list-tab');
+    const tab = closestTo(event.target, '.list-tab');
     if (tab && event.shiftKey && event.key === ' ' && !event.repeat && onReorder(tab)) event.preventDefault();
   });
   function dispose() {

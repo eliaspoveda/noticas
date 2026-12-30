@@ -65,6 +65,7 @@
     "packages/board/src/keyboard-sheet.js",
     "packages/board/src/landing.js",
     "packages/board/src/limit-messages.js",
+    "packages/board/src/list-navigation.js",
     "packages/board/src/list-picker.js",
     "packages/board/src/list-records.js",
     "packages/board/src/list-scroll.js",

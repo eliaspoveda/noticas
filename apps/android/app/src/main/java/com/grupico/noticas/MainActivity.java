@@ -178,6 +178,7 @@ public class MainActivity extends Activity
 
     private String storageDir;
     private boolean signedIn;
+    private long authSessionGen;
     // Back on the screens before signing in: a code screen steps back to Sign in, Sign in to the landing page.
     private java.util.function.BooleanSupplier authBack;
     private volatile String accountEmail = "";
@@ -920,7 +921,8 @@ public class MainActivity extends Activity
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
             public void call(String kind, JSONObject args, java.util.function.Consumer<JSONObject> result) {
-                netPool.execute(() -> {
+                final long gen = authSessionGen;
+                runOnPool(netPool, () -> {
                     String url = BuildConfig.SUPABASE_URL, key = BuildConfig.SUPABASE_PUBLISHABLE_KEY;
                     String raw;
                     if ("signIn".equals(kind)) {
@@ -938,8 +940,10 @@ public class MainActivity extends Activity
                     }
                     final JSONObject obj = parsed;
                     mainHandler.post(() -> {
+                        if (!isSessionCurrent(gen, authSessionGen)) return;
                         result.accept(obj);
                         if (obj.optBoolean("ok") && obj.optBoolean("signedIn")) {
+                            authSessionGen++;
                             authBack = null;
                             applyCoreResponse(obj);
                         }
@@ -4394,14 +4398,22 @@ public class MainActivity extends Activity
         }
     }
 
-    private boolean runOnPool(ExecutorService pool, Runnable task) {
-        if (pool == null || pool.isShutdown()) return false;
+    static boolean runOnPoolSafely(ExecutorService pool, Runnable task) {
+        if (pool == null || task == null || pool.isShutdown()) return false;
         try {
             pool.execute(task);
             return true;
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             return false;
         }
+    }
+
+    static boolean isSessionCurrent(long capturedGen, long currentGen) {
+        return capturedGen == currentGen;
+    }
+
+    private boolean runOnPool(ExecutorService pool, Runnable task) {
+        return runOnPoolSafely(pool, task);
     }
 
     private void startPickerIntent(Intent intent, int requestCode) {
@@ -4747,10 +4759,12 @@ public class MainActivity extends Activity
 
     @Override
     public void requestGenerateRecoveryCode(Consumer<JSONObject> onResult) {
-        netPool.execute(() -> {
+        final long gen = authSessionGen;
+        runOnPool(netPool, () -> {
             String raw = NoticasCore.nativeGenerateRecoveryCode(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
+                if (!isSessionCurrent(gen, authSessionGen) || !signedIn) return;
                 try {
                     onResult.accept(new JSONObject(raw));
                 } catch (JSONException e) {
@@ -4792,14 +4806,23 @@ public class MainActivity extends Activity
             syncDeferredMayShowLine = syncDeferredMayShowLine || mayShowLine;
             return;
         }
+        final long gen = authSessionGen;
         syncInFlightCount++;
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
-        netPool.execute(() -> {
+        if (!runOnPool(netPool, () -> {
             JSONObject obj = coreResult(NoticasCore.nativeSyncBoard(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
+                if (syncInFlightCount == 0) {
+                    mainHandler.removeCallbacks(showSyncBarRunnable);
+                    if (syncBar != null) syncBar.setShowing(false);
+                }
+                if (!isSessionCurrent(gen, authSessionGen) || !signedIn) {
+                    if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+                    return;
+                }
                 boolean reachedCloud = false;
                 String status = "";
                 if (obj != null && obj.optBoolean("ok")) {
@@ -4809,10 +4832,6 @@ public class MainActivity extends Activity
                         reachedCloud = true;
                         resumeOfflineRetryUsed = false;
                     }
-                }
-                if (syncInFlightCount == 0) {
-                    mainHandler.removeCallbacks(showSyncBarRunnable);
-                    if (syncBar != null) syncBar.setShowing(false);
                 }
                 boolean isTransientNetworkStatus = "offline".equals(status) || "unavailable".equals(status);
                 if (!inView && isTransientNetworkStatus) {
@@ -4846,14 +4865,16 @@ public class MainActivity extends Activity
                 boolean needsMaintenance = obj == null || !obj.optBoolean("unchanged", false)
                         || obj.optBoolean("needsMaintenance", true);
                 if (reachedCloud && needsMaintenance && maintenanceInFlight.compareAndSet(false, true)) {
-                    netPool.execute(() -> {
+                    if (!runOnPool(netPool, () -> {
                         try {
                             NoticasCore.nativeSyncMaintenance(
                                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
                         } finally {
                             maintenanceInFlight.set(false);
                         }
-                    });
+                    })) {
+                        maintenanceInFlight.set(false);
+                    }
                 }
                 if (syncDeferred && syncInFlightCount == 0) {
                     boolean show = syncDeferredMayShowLine;
@@ -4862,7 +4883,14 @@ public class MainActivity extends Activity
                     requestSync(show);
                 }
             });
-        });
+        })) {
+            syncInFlightCount = Math.max(0, syncInFlightCount - 1);
+            if (syncInFlightCount == 0) {
+                mainHandler.removeCallbacks(showSyncBarRunnable);
+                if (syncBar != null) syncBar.setShowing(false);
+            }
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+        }
     }
 
     // What a sync brought is shown once nothing is open, being edited or moved, and the screen has been still for
@@ -5001,6 +5029,17 @@ public class MainActivity extends Activity
     }
 
     private void clearSignedOutState() {
+        accountEmail = "";
+        accountName = "";
+        accountId = "";
+        syncStatus = "local";
+        hasPendingSync = false;
+        syncError = "";
+        sessionEnded = false;
+        syncConflict = null;
+        recoveryCopies = new JSONArray();
+        syncDeferred = false;
+        syncDeferredMayShowLine = false;
         Reminders.clear(getApplicationContext());
         ShareTargets.clear(getApplicationContext());
         if (uiPrefs != null) {
@@ -5022,11 +5061,23 @@ public class MainActivity extends Activity
     }
 
     private void leaveToAuthScreen(boolean accountDeleted) {
-        netPool.execute(() -> {
+        final long exitGen = ++authSessionGen;
+        signedIn = false;
+        syncDeferred = false;
+        syncDeferredMayShowLine = false;
+        syncInFlightCount = 0;
+        mainHandler.removeCallbacks(editSync);
+        mainHandler.removeCallbacks(periodicSync);
+        mainHandler.removeCallbacks(resumeOfflineRetry);
+        mainHandler.removeCallbacks(showSyncBarRunnable);
+        mainHandler.removeCallbacks(showHeldSync);
+        if (syncBar != null) syncBar.setShowing(false);
+        runOnPool(netPool, () -> {
             JSONObject obj = parseCoreJson(NoticasCore.nativeSignOut(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             SharedTask.forget(getApplicationContext());
             mainHandler.post(() -> {
+                if (!isSessionCurrent(exitGen, authSessionGen)) return;
                 clearSignedOutState();
                 offlineNoticeDismissed = false;
                 board = null;
@@ -5154,7 +5205,8 @@ public class MainActivity extends Activity
     }
     @Override public void refreshImageUsage(java.util.function.LongConsumer onUsage) {
         String key = imageUsageKey();
-        netPool.execute(() -> {
+        final long gen = authSessionGen;
+        runOnPool(netPool, () -> {
             String raw = NoticasCore.nativeImageUsage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             if (raw == null) return;
@@ -5163,6 +5215,7 @@ public class MainActivity extends Activity
                 if (!obj.optBoolean("ok")) return;
                 long used = obj.optLong("used", 0L);
                 mainHandler.post(() -> {
+                    if (!isSessionCurrent(gen, authSessionGen) || !signedIn) return;
                     uiPrefs.edit().putLong(key, used).apply();
                     onUsage.accept(used);
                 });
@@ -5178,11 +5231,13 @@ public class MainActivity extends Activity
 
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
-        netPool.execute(() -> {
+        final long gen = authSessionGen;
+        runOnPool(netPool, () -> {
             JSONObject parsed = coreResult(NoticasCore.nativeShareAction(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString()));
             final JSONObject obj = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {
+                if (!isSessionCurrent(gen, authSessionGen)) return;
                 if (obj.optBoolean("ok") && obj.has("board")) {
                     applyCoreResponse(obj);
                 }
@@ -5205,7 +5260,8 @@ public class MainActivity extends Activity
     public void refreshOffersCount() {
         if (!BuildConfig.AUTHENTICATED || !signedIn) return;
         lastOffersCheck = System.currentTimeMillis();
-        netPool.execute(() -> {
+        final long gen = authSessionGen;
+        runOnPool(netPool, () -> {
             try {
                 String raw = NoticasCore.nativeShareAction(
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
@@ -5216,7 +5272,8 @@ public class MainActivity extends Activity
                         + (obj.optJSONArray("categoryOffers") != null ? obj.optJSONArray("categoryOffers").length() : 0)
                         + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
                 mainHandler.post(() -> {
-                    if (inviteBanner != null && signedIn) inviteBanner.setOffers(obj);
+                    if (!isSessionCurrent(gen, authSessionGen) || !signedIn) return;
+                    if (inviteBanner != null) inviteBanner.setOffers(obj);
                     checkRecoveryReminder();
                     if (count != pendingOffersCount) {
                         pendingOffersCount = count;

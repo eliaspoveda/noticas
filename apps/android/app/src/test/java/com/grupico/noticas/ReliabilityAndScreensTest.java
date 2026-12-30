@@ -122,4 +122,27 @@ public final class ReliabilityAndScreensTest {
                     synced.optBoolean("hasPendingSync", false) || !"synced".equals(synced.optString("syncStatus")));
         }
     }
+
+    @Test
+    public void runOnPoolSafelyAndSessionGenerationGuardPreventShutdownAndStaleSessionRaces() throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        AtomicInteger ran = new AtomicInteger();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        assertTrue(MainActivity.runOnPoolSafely(pool, () -> {
+            ran.incrementAndGet();
+            latch.countDown();
+        }));
+        assertTrue(latch.await(2, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(1, ran.get());
+
+        // After shutdown (as in onDestroy), submitting must return false instead of throwing RejectedExecutionException.
+        pool.shutdownNow();
+        assertFalse(MainActivity.runOnPoolSafely(pool, ran::incrementAndGet));
+        assertFalse(MainActivity.runOnPoolSafely(null, ran::incrementAndGet));
+        assertFalse(MainActivity.runOnPoolSafely(pool, null));
+
+        // Session generation guard rejects stale callbacks after sign-out / account-switch.
+        assertTrue(MainActivity.isSessionCurrent(3L, 3L));
+        assertFalse(MainActivity.isSessionCurrent(3L, 4L));
+    }
 }

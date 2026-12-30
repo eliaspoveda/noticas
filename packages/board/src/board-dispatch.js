@@ -19,6 +19,26 @@ const LIST_ACTIONS = new Set([
   'list.sort', 'list.delete-completed', 'list.restore-completed',
 ]);
 
+/**
+ * @typedef {import('./core.js').WorkspaceAction} WorkspaceAction
+ * @typedef {import('./toasts.js').Toast} Toast
+ * @typedef {import('./board-store.js').List} List
+ *
+ * @typedef {object} DispatchOptions
+ * @property {boolean} [render] Whether to draw the board again. Without it, the caller updates what it changed.
+ * @property {string} [message] Announced once the change is on screen.
+ * @property {string | null} [focus] What to focus afterwards, as a selector.
+ * @property {Toast | null} [banner] The notice for the change.
+ * @property {Toast | null} [dismissBanner] The notice whose Undo this is.
+ * @property {Promise<unknown> | null} [arrival] Motion to wait for before the notice shows.
+ * @property {() => (Promise<unknown> | void | null)} [afterRender]
+ * @property {(error: unknown, state: import('./core.js').Workspace) => void} [refused] Reports a refused change in place of the usual notice.
+ * @property {boolean} [recordHistory]
+ *
+ * Applies an action to the board. Returns false when it was refused or something kept it from happening.
+ * @typedef {(action: WorkspaceAction, options?: DispatchOptions) => boolean} Dispatch
+ */
+
 /** @param {Record<string, any>} deps */
 export function createBoardDispatcher(deps) {
   const {
@@ -96,7 +116,7 @@ export function createBoardDispatcher(deps) {
     doc.querySelector('dialog[open] dialog[open] [data-workspace-limit]') || doc.querySelector('dialog[open] [data-workspace-limit]')
   );
 
-  /** @param {string} message @param {any} [action] */
+  /** @param {string} message @param {Toast['action']} [action] */
   function showActionError(message, action = undefined) {
     const alert = workspaceLimitAlert();
     if (alert) { alert.hidden = false; alert.textContent = message; return; }
@@ -104,6 +124,7 @@ export function createBoardDispatcher(deps) {
     announce(message);
   }
 
+  /** @param {any} action */
   function deleteCompletedOffer(action) {
     const lists = store.current()?.lists ?? [];
     const list = [action.toListId, action.listId].map(id => lists.find((/** @type {any} */ each) => each.id === id)).find(hasCompleted)
@@ -112,6 +133,7 @@ export function createBoardDispatcher(deps) {
     return list && !topDialog() ? { name: 'list.delete-completed', label: t.deleteCompleted, id: list.id } : undefined;
   }
 
+  /** @param {number} [fill] */
   function warnNearlyFull(fill) {
     const share = fill ?? workspaceFill(store.state);
     const below = share < WORKSPACE_NEARLY_FULL;
@@ -128,10 +150,12 @@ export function createBoardDispatcher(deps) {
     announce(message);
   }
 
+  /** @param {WorkspaceLimitError} error @param {WorkspaceAction} action */
   function showLimitError(error, action) {
     showActionError(limitMessage(error, action, store.state), error.code === 'size' ? deleteCompletedOffer(action) : undefined);
   }
 
+  /** @param {any} action */
   function changedLists(action) {
     const { selectedId } = store.state;
     if (action.type === 'task.move' && action.toCategoryId) {
@@ -145,7 +169,8 @@ export function createBoardDispatcher(deps) {
     return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];
   }
 
-  /** @param {any} action @param {Record<string, any>} [options] */
+  // `action` is read across its many shapes here; callers get the precise type through `Dispatch`.
+  /** @param {any} action @param {DispatchOptions} [options] */
   function dispatch(action, {
     render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender, refused = undefined, recordHistory = true,
   } = {}) {
@@ -259,7 +284,7 @@ export function createBoardDispatcher(deps) {
     const limitAlert = workspaceLimitAlert();
     if (limitAlert) limitAlert.hidden = true;
     toasts.clearError();
-    const gaveWay = trashGaveWay(report.trashDropped, banner?.undoAction === 'undo' ? (banner.deletedIds ?? [banner.deletedId]) : []);
+    const gaveWay = trashGaveWay(report.trashDropped, banner?.undoAction === 'undo' ? (banner.deletedIds ?? (banner.deletedId ? [banner.deletedId] : [])) : []);
     if (gaveWay.deleted && banner) {
       delete banner.undoAction;
       banner.message = message = gaveWay.deleted;
@@ -415,12 +440,14 @@ export function createBoardDispatcher(deps) {
     }
   }
 
+  /** @param {Toast | null | undefined} banner */
   function undo(banner) {
     if (!banner) return;
-    if (banner.deletedIds) {
+    const { deletedIds } = banner;
+    if (deletedIds) {
       let restored = 0;
       undoHistory.withoutRecording(() => {
-        for (const deletedId of [...banner.deletedIds].reverse()) {
+        for (const deletedId of [...deletedIds].reverse()) {
           if (store.state.trash.some((/** @type {any} */ entry) => entry.entity.id === deletedId)
             && dispatch({ type: 'undo', deletedId }, { render: false, dismissBanner: banner, recordHistory: false })) restored++;
         }
@@ -478,6 +505,7 @@ export function createBoardDispatcher(deps) {
 
   // ---- Completed section lazy rendering, search reveal, and drag assembly ----
 
+  /** @param {HTMLElement} section @param {number} undrawn */
   function markUndrawn(section, undrawn) {
     if (undrawn > 0) section.dataset.undrawn = String(undrawn);
     else section.removeAttribute('data-undrawn');
@@ -485,10 +513,11 @@ export function createBoardDispatcher(deps) {
     if (more) more.hidden = !(undrawn > 0);
   }
 
+  /** @param {HTMLElement | null | undefined} listElement */
   function drawCompleted(listElement, count = COMPLETED_BATCH, redraw = false) {
     const section = /** @type {HTMLDetailsElement | null} */ (listElement?.querySelector('.completed-section') ?? null);
-    const list = section ? store.current()?.lists.find((/** @type {any} */ item) => item.id === listElement.dataset.list) : null;
-    if (!section || !list) return;
+    const list = section && listElement ? store.current()?.lists.find((/** @type {any} */ item) => item.id === listElement.dataset.list) : null;
+    if (!section || !list || !listElement) return;
     const group = /** @type {HTMLElement} */ (section.querySelector('.completed-task-list'));
     const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
     const shown = /** @type {HTMLElement[]} */ ([...group.querySelectorAll(':scope > [data-task]')]);
@@ -509,8 +538,9 @@ export function createBoardDispatcher(deps) {
     selection.paintSelection();
   }
 
+  /** @param {HTMLElement} btn */
   function showMoreCompleted(btn) {
-    const listElement = btn.closest('[data-list]');
+    const listElement = /** @type {HTMLElement | null} */ (btn.closest('[data-list]'));
     if (!listElement) return;
     const cards = () => /** @type {NodeListOf<HTMLElement>} */ (listElement.querySelectorAll('.completed-task-list > [data-task]'));
     const drawn = cards().length;
@@ -519,6 +549,7 @@ export function createBoardDispatcher(deps) {
     announce(t.moreCompletedShown);
   }
 
+  /** @param {List} list */
   function settleCompleted(list) {
     const listElement = app.querySelector(`[data-list="${CSS.escape(list.id)}"]`);
     const section = /** @type {HTMLDetailsElement | null} */ (listElement?.querySelector('.completed-section') ?? null);
@@ -532,6 +563,7 @@ export function createBoardDispatcher(deps) {
     if (section.open) drawCompleted(listElement, COMPLETED_BATCH, true);
   }
 
+  /** @param {string} taskId */
   function taskCard(taskId) {
     const find = () => /** @type {HTMLElement | null} */ (app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
     const card = find();
@@ -553,6 +585,7 @@ export function createBoardDispatcher(deps) {
     card.scrollIntoView({ block: alignment, inline: 'nearest', behavior: 'instant' });
   }
 
+  /** @param {string} categoryId @param {string} id */
   function goToTask(categoryId, id) {
     const located = store.locateTask(id);
     const openingArchived = Boolean(located && !isArchivedCategory(located.category) && isArchivedList(located.list));
@@ -591,6 +624,12 @@ export function createBoardDispatcher(deps) {
 
   const openSearchResult = (/** @type {{ categoryId: string, id: string }} */ { categoryId, id }) => goToTask(categoryId, id);
 
+  /**
+   * @param {HTMLElement | null} board
+   * @param {HTMLElement | null} tabs
+   * @param {HTMLElement | null} listTabs
+   * @param {boolean} keepNavigation
+   */
   function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     const catListOps = getCategoryListOps(), taskOps = getTaskNoteOps();
     const options = {
@@ -650,7 +689,7 @@ export function createBoardDispatcher(deps) {
     placeOutgoingBoard,
     showActionError,
     showLimitError,
-    dispatch,
+    dispatch: /** @type {Dispatch} */ (dispatch),
     runKeyboardUndo,
     undo,
     drawCompleted,

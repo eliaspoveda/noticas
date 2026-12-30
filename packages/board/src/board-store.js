@@ -6,15 +6,76 @@ const INTERACTION_PAUSE_MS = 450;
 const OTHER_TAB_RETRY_MS = 400;
 
 /**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {import('./core.js').Item} Item
+ * @typedef {{ category: Category, list: List, task: Item }} LocatedItem
+ * @typedef {{ id: string, name: string, category: Category, lists: List[] }} ListGroup
+ *
+ * @typedef {object} OpenMenu The popover menu that is open.
+ * @property {HTMLElement} element
+ * @property {HTMLElement} backdrop
+ * @property {HTMLElement} trigger
+ * @property {string} kind
+ * @property {{ x: number, y: number }} [point]
+ * @property {string} collapsedTransform
+ * @property {string[] | null} batch The items it acts on, when it was opened on one of several selected.
+ *
+ * Ends the inline edit or draft that is open. It returns false when that has to stay open.
+ * @typedef {(options?: { cancel?: boolean, focus?: boolean, submit?: boolean, escape?: boolean, flush?: boolean }) => boolean | void} FinishInlineEdit
+ *
+ * @typedef {object} BoardStore
+ * @property {Workspace} state The board: the workspace with shared lists filled in.
+ * @property {string} storageError
+ * @property {boolean} otherTabUnreadable
+ * @property {boolean} boardBehind
+ * @property {boolean} sharedBehind
+ * @property {boolean} appStarted
+ * @property {string | null} openArchivedListId
+ * @property {boolean} showingLoading
+ * @property {boolean} boardRevealed
+ * @property {number} waitingImages
+ * @property {Map<string, number>} expandedCompleted How many completed tasks each open completed section shows, by list ID.
+ * @property {Map<string, string>} activeLists The list last shown in each category.
+ * @property {Map<Promise<unknown>, string>} listArrivals
+ * @property {OpenMenu | null} menu
+ * @property {Animation | null} menuExit
+ * @property {FinishInlineEdit | null} activeInlineEdit
+ * @property {any} activeTaskScreen
+ * @property {boolean} accountActionPending
+ * @property {(categoryId: string, listId: string) => void} rememberList
+ * @property {(categoryId: string) => string | null} getRememberedList
+ * @property {(now?: number) => void} noteInteraction
+ * @property {(until: number) => void} extendTaskMotion
+ * @property {(wakeSync?: () => void) => boolean} interactionSettled
+ * @property {(run: () => void, delay?: number) => void} scheduleCatchUp
+ * @property {() => void} clearTimers
+ * @property {(predicate: () => boolean) => void} addSyncBlocker
+ * @property {() => boolean} canApplySync
+ * @property {() => Category | undefined} current
+ * @property {(taskId: string) => LocatedItem | null} locateTask
+ * @property {(listId: string, taskId: string) => Item | undefined} findTask
+ * @property {(keep?: string | null) => Category[]} destinationCategories
+ * @property {(keepCategoryId?: string | null, keepListId?: string | null) => ListGroup[]} destinationListGroups
+ * @property {(fromListId: string | null) => ListGroup[]} taskMoveGroups
+ * @property {(syncError?: string | null) => boolean} behindOtherTab
+ * @property {(syncError?: string | null) => boolean} tabIsStale
+ *
+ * @typedef {ReturnType<typeof import('./core.js').createSync>} Sync
+ * @typedef {ReturnType<typeof import('./core.js').createSharedLists>} SharedLists
+ */
+
+/**
  * Finds a task and its containing category and list across all categories in `state`.
- * @param {any} state
+ * @param {Workspace | null | undefined} state
  * @param {string} taskId
- * @returns {{ category: any, list: any, task: any } | null}
+ * @returns {LocatedItem | null}
  */
 export function locateTaskInState(state, taskId) {
   for (const category of state?.categories ?? []) {
     for (const list of category.lists) {
-      const task = list.tasks.find((/** @type {any} */ peer) => peer.id === taskId);
+      const task = list.tasks.find(peer => peer.id === taskId);
       if (task) return { category, list, task };
     }
   }
@@ -23,13 +84,13 @@ export function locateTaskInState(state, taskId) {
 
 /**
  * Finds a task and its containing list within a single category.
- * @param {any} category
+ * @param {Category | null | undefined} category
  * @param {string} taskId
- * @returns {{ list: any, task: any } | null}
+ * @returns {{ list: List, task: Item } | null}
  */
 export function findTaskIn(category, taskId) {
   for (const list of category?.lists ?? []) {
-    const task = list.tasks.find((/** @type {any} */ entry) => entry.id === taskId);
+    const task = list.tasks.find(entry => entry.id === taskId);
     if (task) return { list, task };
   }
   return null;
@@ -37,20 +98,20 @@ export function findTaskIn(category, taskId) {
 
 /**
  * Returns non-archived categories plus `keep` (even when `keep` is archived, since an open archived category stays editable).
- * @param {any} state
+ * @param {Workspace | null | undefined} state
  * @param {string | null | undefined} [keep]
- * @returns {any[]}
+ * @returns {Category[]}
  */
 export function destinationCategoriesInState(state, keep = state?.selectedId) {
-  return (state?.categories ?? []).filter((/** @type {any} */ cat) => !isArchivedCategory(cat) || cat.id === keep);
+  return (state?.categories ?? []).filter(cat => !isArchivedCategory(cat) || cat.id === keep);
 }
 
 /**
  * Groups destination lists by non-archived category (plus `keepCategoryId` and `keepListId` if open).
- * @param {any} state
+ * @param {Workspace | null | undefined} state
  * @param {string | null | undefined} [keepCategoryId]
  * @param {string | null} [keepListId]
- * @returns {Array<{ id: string, name: string, category: any, lists: any[] }>}
+ * @returns {ListGroup[]}
  */
 export function destinationListGroupsInState(state, keepCategoryId = state?.selectedId, keepListId = null) {
   return destinationCategoriesInState(state, keepCategoryId)
@@ -58,19 +119,19 @@ export function destinationListGroupsInState(state, keepCategoryId = state?.sele
       id: cat.id,
       name: cat.name,
       category: cat,
-      lists: cat.lists.filter((/** @type {any} */ list) => !isArchivedList(list) || list.id === keepListId),
+      lists: cat.lists.filter(list => !isArchivedList(list) || list.id === keepListId),
     }))
     .filter(group => group.lists.length > 0);
 }
 
 /**
  * Lists that an item in `fromListId` can move to, grouped by category in workspace order.
- * @param {any} state
+ * @param {Workspace | null | undefined} state
  * @param {string | null} fromListId
- * @returns {Array<{ id: string, name: string, category: any, lists: any[] }>}
+ * @returns {ListGroup[]}
  */
 export function taskMoveGroupsInState(state, fromListId) {
-  const home = state?.categories.find((/** @type {any} */ cat) => cat.lists.some((/** @type {any} */ list) => list.id === fromListId))?.id
+  const home = state?.categories.find(cat => cat.lists.some(list => list.id === fromListId))?.id
     ?? state?.selectedId;
   return destinationListGroupsInState(state, home, fromListId)
     .map(group => ({ ...group, lists: group.lists.filter(list => list.id !== fromListId) }))
@@ -81,7 +142,7 @@ export function taskMoveGroupsInState(state, fromListId) {
  * Creates the per-board runtime state store and overlay blocker registry.
  * State fields are exposed as direct mutable properties on `store`; behavioral queries and timers remain methods.
  * @param {{
- *   initialState: any,
+ *   initialState: Workspace,
  *   initialError?: string,
  *   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
  *   listPreferencePrefix: string,
@@ -98,42 +159,34 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
   /** @type {Array<() => boolean>} */
   const syncBlockers = [];
 
+  /** @type {BoardStore} */
   const store = {
-    /** @type {any} */
     state: initialState,
     storageError: initialError,
     otherTabUnreadable: false,
     boardBehind: false,
     sharedBehind: false,
     appStarted: false,
-    /** @type {string | null} */
     openArchivedListId: null,
     showingLoading: false,
     boardRevealed: false,
     waitingImages: 0,
 
-    /** @type {Map<string, number>} */
     expandedCompleted: new Map(),
-    /** @type {Map<string, string>} */
     activeLists: new Map(),
-    /** @type {Map<Promise<any>, string>} */
     listArrivals: new Map(),
 
-    /** @type {any} */
     menu: null,
-    /** @type {Animation | null} */
     menuExit: null,
-    /** @type {((options?: any) => any) | null} */
     activeInlineEdit: null,
-    /** @type {any} */
     activeTaskScreen: null,
     accountActionPending: false,
 
-    rememberList(/** @type {string} */ categoryId, /** @type {string} */ listId) {
+    rememberList(categoryId, listId) {
       store.activeLists.set(categoryId, listId);
       try { storage.setItem(listPreferencePrefix + categoryId, listId); } catch { /* Keep the current tab's preference. */ }
     },
-    getRememberedList(/** @type {string} */ categoryId) {
+    getRememberedList(categoryId) {
       let remembered = store.activeLists.get(categoryId) ?? null;
       if (!remembered) {
         try { remembered = storage.getItem(listPreferencePrefix + categoryId); } catch { /* Use the first list. */ }
@@ -144,10 +197,10 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
     noteInteraction(now = performance.now()) {
       lastInteraction = now;
     },
-    extendTaskMotion(/** @type {number} */ until) {
+    extendTaskMotion(until) {
       taskMotionUntil = Math.max(taskMotionUntil, until);
     },
-    interactionSettled(/** @type {(() => void) | undefined} */ wakeSync) {
+    interactionSettled(wakeSync) {
       const wait = Math.max(lastInteraction + INTERACTION_PAUSE_MS, taskMotionUntil) - performance.now();
       if (wait <= 0) return true;
       if (interactionWake !== null) clearTimeout(interactionWake);
@@ -158,7 +211,7 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
       return false;
     },
 
-    scheduleCatchUp(/** @type {() => void} */ run, delay = 0) {
+    scheduleCatchUp(run, delay = 0) {
       if (catchUpTimer === null) {
         catchUpTimer = setTimeout(() => {
           catchUpTimer = null;
@@ -172,7 +225,7 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
       if (interactionWake !== null) { clearTimeout(interactionWake); interactionWake = null; }
     },
 
-    addSyncBlocker(/** @type {() => boolean} */ predicate) {
+    addSyncBlocker(predicate) {
       syncBlockers.push(predicate);
     },
     canApplySync() {
@@ -181,23 +234,25 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
     },
 
     current() {
-      return store.state?.categories.find((/** @type {any} */ c) => c.id === store.state.selectedId);
+      return store.state?.categories.find(c => c.id === store.state.selectedId);
     },
-    locateTask: (/** @type {string} */ taskId) => locateTaskInState(store.state, taskId),
-    findTask(/** @type {string} */ listId, /** @type {string} */ taskId) {
-      return store.current()?.lists.find((/** @type {any} */ list) => list.id === listId)
-        ?.tasks.find((/** @type {any} */ item) => item.id === taskId);
+    locateTask(taskId) { return locateTaskInState(store.state, taskId); },
+    findTask(listId, taskId) {
+      return store.current()?.lists.find(list => list.id === listId)
+        ?.tasks.find(item => item.id === taskId);
     },
-    destinationCategories: (/** @type {string | null | undefined} */ keep = store.state?.selectedId) =>
-      destinationCategoriesInState(store.state, keep),
-    destinationListGroups: (/** @type {string | null | undefined} */ keepCategoryId = store.state?.selectedId, /** @type {string | null} */ keepListId = null) =>
-      destinationListGroupsInState(store.state, keepCategoryId, keepListId),
-    taskMoveGroups: (/** @type {string | null} */ fromListId) => taskMoveGroupsInState(store.state, fromListId),
+    destinationCategories(keep = store.state?.selectedId) {
+      return destinationCategoriesInState(store.state, keep);
+    },
+    destinationListGroups(keepCategoryId = store.state?.selectedId, keepListId = null) {
+      return destinationListGroupsInState(store.state, keepCategoryId, keepListId);
+    },
+    taskMoveGroups(fromListId) { return taskMoveGroupsInState(store.state, fromListId); },
 
-    behindOtherTab(/** @type {string | null | undefined} */ syncError) {
+    behindOtherTab(syncError) {
       return (store.storageError || syncError) === STORAGE_CONFLICT;
     },
-    tabIsStale(/** @type {string | null | undefined} */ syncError) {
+    tabIsStale(syncError) {
       return (store.storageError || syncError) === STORAGE_CONFLICT && store.otherTabUnreadable;
     },
   };
@@ -208,33 +263,53 @@ export function createBoardStore({ initialState, initialError = '', storage, lis
 /**
  * Wires local/synced workspace persistence, cross-tab storage adoption, and incoming sync workspace application
  * onto a `BoardStore`.
- * @param {Record<string, any>} deps
+ * @param {{
+ *   win?: Window & typeof globalThis,
+ *   store: BoardStore,
+ *   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+ *   loaded: ReturnType<typeof load> | null,
+ *   sync: Sync | null,
+ *   shared: SharedLists | null,
+ *   images: Pick<import('./image-library.js').ImageLibrary, 'upload'>,
+ *   getToasts: () => Pick<import('./toasts.js').Toasts, 'clear'>,
+ *   announce: (text: string) => void,
+ *   refreshStatus: () => void,
+ *   renderApp: (focus?: string | null, options?: { listIds?: string[] }) => void,
+ *   takeSharedLists: () => boolean,
+ *   onPersisted: (workspace: Workspace) => void,
+ *   diffBoard: (previous: Workspace, next: Workspace, openArchivedListId: string | null) => ReturnType<typeof import('./sync-changes.js').boardDiff>,
+ *   captureLayout: () => ReturnType<typeof import('./sync-motion.js').captureSyncLayout> | null,
+ *   animateIncomingChanges: (previous: Workspace, next: Workspace, layout: ReturnType<typeof import('./sync-motion.js').captureSyncLayout> | null) => number,
+ * }} deps
  */
 export function createWorkspacePersistence({
   win = window, store, storage, loaded, sync, shared, images, getToasts, announce,
   refreshStatus, renderApp, takeSharedLists, onPersisted, diffBoard, captureLayout, animateIncomingChanges,
 }) {
+  // An account's board has both sync and shared lists; a board without one was loaded from this device's storage.
+  const sharedLists = /** @type {SharedLists} */ (shared);
+  const local = /** @type {ReturnType<typeof load>} */ (loaded);
   const behindOtherTab = () => store.behindOtherTab(sync?.error);
   const scheduleCatchUp = (delay = 0) => store.scheduleCatchUp(catchUpWithOtherTab, delay);
 
   /**
-   * @param {any} workspace
+   * @param {Workspace} workspace
    * @param {boolean} [preferenceOnly]
    */
   function writeWorkspace(workspace, preferenceOnly = false) {
     if (sync) {
-      const ok = shared.save(workspace, preferenceOnly && !store.storageError);
+      const ok = sharedLists.save(workspace, preferenceOnly && !store.storageError);
       return { ok, readOnly: sync.readOnly, error: sync.error };
     }
-    const result = save(storage, workspace, loaded.raw);
+    const result = save(storage, workspace, local.raw);
     if (!result.ok && result.invalid) throw new Error(result.error);
     if (result.ok) {
-      loaded.raw = result.raw;
-      loaded.readOnly = false;
+      local.raw = result.raw;
+      local.readOnly = false;
       return { ok: true, readOnly: false, error: '' };
     }
-    loaded.readOnly = Boolean(result.readOnly);
-    return { ok: false, readOnly: loaded.readOnly, error: result.error };
+    local.readOnly = Boolean(result.readOnly);
+    return { ok: false, readOnly: local.readOnly, error: result.error };
   }
 
   function persist(preferenceOnly = false) {
@@ -246,31 +321,32 @@ export function createWorkspacePersistence({
     void images.upload();
   }
 
-  /** @param {any} entry */
+  /** Whether what a toast's Undo needs is still on the board. @param {import('./toasts.js').Toast} entry */
   function undoStillApplies(entry) {
     const { state } = store;
+    const { taskMoves, listMove, completedRestore, archiveUndo, archiveListUndo } = entry;
     const deleted = entry.deletedIds ?? (entry.deletedId ? [entry.deletedId] : null);
-    if (deleted) return deleted.every((/** @type {string} */ id) => state.trash.some((/** @type {any} */ item) => item.entity.id === id));
-    if (entry.taskMoves) return entry.taskMoves.every((/** @type {any} */ move) => Boolean(store.locateTask(move.taskId)));
-    if (entry.listMove) {
-      return Boolean(state.categories.find((/** @type {any} */ cat) => cat.id === entry.listMove.categoryId)
-        ?.lists.some((/** @type {any} */ list) => list.id === entry.listMove.listId));
+    if (deleted) return deleted.every(id => state.trash.some(item => item.entity.id === id));
+    if (taskMoves) return taskMoves.every(move => Boolean(store.locateTask(move.taskId)));
+    if (listMove) {
+      return Boolean(state.categories.find(cat => cat.id === listMove.categoryId)
+        ?.lists.some(list => list.id === listMove.listId));
     }
-    if (entry.completedRestore) {
-      return state.categories.some((/** @type {any} */ cat) => cat.lists.some((/** @type {any} */ list) => list.id === entry.completedRestore.listId));
+    if (completedRestore) {
+      return state.categories.some(cat => cat.lists.some(list => list.id === completedRestore.listId));
     }
-    if (entry.archiveUndo) {
-      return isArchivedCategory(state.categories.find((/** @type {any} */ cat) => cat.id === entry.archiveUndo.categoryId));
+    if (archiveUndo) {
+      return isArchivedCategory(state.categories.find(cat => cat.id === archiveUndo.categoryId));
     }
-    if (entry.archiveListUndo) {
-      const cat = state.categories.find((/** @type {any} */ c) => c.id === entry.archiveListUndo.categoryId);
-      const ids = entry.archiveListUndo.listIds ?? (entry.archiveListUndo.listId ? [entry.archiveListUndo.listId] : []);
-      return ids.length > 0 && ids.every((/** @type {string} */ id) => isArchivedList(cat?.lists.find((/** @type {any} */ l) => l.id === id)));
+    if (archiveListUndo) {
+      const cat = state.categories.find(c => c.id === archiveListUndo.categoryId);
+      const ids = archiveListUndo.listIds ?? (archiveListUndo.listId ? [archiveListUndo.listId] : []);
+      return ids.length > 0 && ids.every(id => isArchivedList(cat?.lists.find(l => l.id === id)));
     }
     return false;
   }
 
-  /** @param {any} workspace */
+  /** @param {Workspace} workspace */
   function applyWorkspace(workspace) {
     const previous = store.state;
     const diff = diffBoard(previous, workspace, store.openArchivedListId);
@@ -288,9 +364,9 @@ export function createWorkspacePersistence({
   }
 
   function takeOtherTabWorkspace() {
-    /** @type {any} */
+    /** @type {Workspace | null} */
     let workspace = null;
-    if (sync) workspace = sync.adopt() ? shared.board(sync.workspace) : null;
+    if (sync) workspace = sync.adopt() ? sharedLists.board(sync.workspace) : null;
     else if (loaded) {
       const fresh = load(storage);
       if (!fresh.error && !fresh.fresh) {
@@ -307,7 +383,7 @@ export function createWorkspacePersistence({
     }
     if (store.storageError === STORAGE_CONFLICT) store.storageError = '';
     const { selectedId } = store.state;
-    if (workspace.selectedId !== selectedId && workspace.categories.some((/** @type {any} */ category) => category.id === selectedId)) {
+    if (workspace.selectedId !== selectedId && workspace.categories.some(category => category.id === selectedId)) {
       workspace = { ...workspace, selectedId };
     }
     store.state = workspace;

@@ -11,6 +11,112 @@ import { trustedStamp, trustedTime } from './trusted-time.js';
 import { TITLE_LIMIT, oneLine } from './auth-core.js';
 export { TITLE_LIMIT, oneLine };
 
+/**
+ * What a workspace holds, as `validateState` accepts it. On the board, shared lists are filled in with their contents
+ * and their deletions are in the trash: see "A list shared with other people" below.
+ *
+ * @typedef {'manual' | 'name' | 'reminder'} SortOrder
+ *
+ * @typedef {object} Item A task, or a note when `kind` says so.
+ * @property {string} id
+ * @property {string} title
+ * @property {string} details
+ * @property {boolean} done
+ * @property {'note'} [kind]
+ * @property {number} [created] When a note was made, in Unix ms.
+ * @property {number} [edited] When a note was last edited, in Unix ms.
+ * @property {number} [completedOrder]
+ * @property {string} [parentId]
+ * @property {import('./reminders.js').Reminder} [reminder]
+ * @property {import('./images.js').ImageRef[]} [images]
+ * @property {Record<string, number>} [at] When each field last changed, for an item of a shared list.
+ *
+ * @typedef {{ owner: string, signingKey: string, epoch: number }} HandedOver
+ * @typedef {{ owner: string, signingKey: string, epoch: number, members?: any[], viewer?: true, category?: string, handedOver?: HandedOver }} SharedListPin
+ * @typedef {{ owner: string, signingKey: string, epoch: number, members?: any[], joined?: boolean }} SharedCategoryPin
+ *
+ * @typedef {object} List
+ * @property {string} id
+ * @property {string} name
+ * @property {Item[]} tasks
+ * @property {SortOrder} [sortOrder]
+ * @property {number} [archivedAt]
+ * @property {string} [sharedId]
+ * @property {SharedListPin} [shared]
+ * @property {Record<string, { date: string, time?: string, note?: true }>} [reminders]
+ * @property {Record<string, number>} [at]
+ * @property {boolean} [unavailable] Set on the board while a shared list can't be shown.
+ *
+ * @typedef {object} Category
+ * @property {string} id
+ * @property {string} name
+ * @property {List[]} lists
+ * @property {string} [icon]
+ * @property {number} [archivedAt]
+ * @property {string} [sharedCategoryId]
+ * @property {SharedCategoryPin} [sharedCategory]
+ *
+ * @typedef {{ index: number, deleted?: number, shared?: string }} Deletion
+ * @typedef {Deletion & { kind: 'category', entity: Category, categoryId?: undefined, listId?: undefined, children?: undefined }} DeletedCategory
+ * @typedef {Deletion & { kind: 'list', entity: List, categoryId: string, listId?: undefined, children?: undefined }} DeletedList
+ * @typedef {Deletion & { kind: 'task', entity: Item, categoryId: string, listId: string, children?: Item[], replaced?: { id: string, field: 'title' | 'details' } }} DeletedItem
+ * @typedef {DeletedCategory | DeletedList | DeletedItem} TrashEntry
+ *
+ * @typedef {object} Workspace
+ * @property {number} version
+ * @property {Category[]} categories
+ * @property {string | null} selectedId
+ * @property {boolean} haptics
+ * @property {TrashEntry[]} trash
+ * @property {number} [updatedAt]
+ */
+
+/**
+ * The changes `transition` makes. `categoryId` is the open category when an action leaves it out, and `now` is when
+ * the action happened, for one that is applied later or by a test.
+ *
+ * @typedef {{ id?: string, title: string, details?: string, done?: boolean }} NewSubtask
+ * @typedef {{ categoryId?: string, now?: number }} ActionPlace
+ * @typedef {ActionPlace & { listId: string }} ListPlace
+ * @typedef {ListPlace & { taskId: string }} ItemPlace
+ * @typedef {ActionPlace & (
+ *   { type: 'category.add', id?: string, name: string, icon?: string }
+ *   | { type: 'category.import', categories: Category[] }
+ *   | { type: 'category.rename', name: string, icon?: string }
+ *   | { type: 'category.select' | 'category.archive' | 'category.unarchive' | 'category.delete' }
+ *   | { type: 'category.move', index: number }
+ *   | { type: 'list.add', id?: string, name: string }
+ *   | { type: 'list.import', list: List }
+ *   | { type: 'workspace.delete-completed' }
+ *   | { type: 'undo', deletedId?: string, values?: { title?: string, details?: string } }
+ *   | { type: 'trash.purge', deletedId?: string, owned?: string[] }
+ *   | { type: 'haptics', enabled: boolean }
+ * )} WorkspaceOnlyAction
+ * @typedef {ListPlace & (
+ *   { type: 'list.rename', name: string }
+ *   | { type: 'list.sort', sortOrder: SortOrder }
+ *   | { type: 'list.archive' | 'list.unarchive' | 'list.delete' | 'list.unpin' | 'list.discard' | 'list.delete-completed' }
+ *   | { type: 'list.restore-completed', items: { index: number, task: Item }[] }
+ *   | { type: 'list.move', toCategoryId?: string, index: number, selectDestination?: boolean }
+ *   | { type: 'task.add', id?: string, kind?: 'task' | 'note', title?: string, details?: string, reminder?: import('./reminders.js').Reminder,
+ *       images?: import('./images.js').ImageRef[], subtasks?: NewSubtask[], before?: string, last?: boolean }
+ *   | { type: 'task.restore', index: number, items: Item[] }
+ * )} ListAction
+ * @typedef {ItemPlace & (
+ *   { type: 'task.subtask.add', id?: string, title: string, details?: string }
+ *   | { type: 'task.edit', title?: string, details?: string, subtasks?: NewSubtask[], subtaskParentId?: string }
+ *   | { type: 'task.toggle', reopenSubtaskIds?: string[], nextId?: string }
+ *   | { type: 'task.images', images?: import('./images.js').ImageRef[], removeId?: string }
+ *   | { type: 'task.reminder', reminder: import('./reminders.js').Reminder | null }
+ *   | { type: 'task.later', date: string, time: string }
+ *   | { type: 'task.reminder-done' | 'task.delete' }
+ *   | { type: 'task.kind', kind: 'task' | 'note' }
+ *   | { type: 'task.move', toCategoryId?: string, toListId: string, index: number, parentId?: string | null, done?: boolean,
+ *       completedIndex?: number, withSubtasks?: boolean }
+ * )} ItemAction
+ * @typedef {WorkspaceOnlyAction | ListAction | ItemAction} WorkspaceAction
+ */
+
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
 /** How many tasks and how many notes the lists hold. */

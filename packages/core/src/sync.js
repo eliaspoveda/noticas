@@ -56,6 +56,34 @@ const KEY_READ_PATIENCE = 60_000;
 /** @param {unknown} error */
 const describeError = error => error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
+const transientErrorCodes = new Set([
+  '57014', // query_canceled (statement timeout)
+  '57P01', '57P02', '57P03', // admin/crash shutdown, cannot connect now
+  '53300', // too_many_connections
+  '08000', '08001', '08003', '08004', '08006', // connection exceptions
+  'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003', // PostgREST DB/cache/timeout
+]);
+
+/** @param {Caught} error @param {number | undefined} status */
+function withStatus(error, status) {
+  if (typeof status !== 'number' || !error || typeof error !== 'object' || typeof error.status === 'number') return error;
+  if (error instanceof Error) {
+    try { return Object.assign(error, { status }); } catch { /* Frozen Error: wrap below. */ }
+    const code = /** @type {Caught} */ (error).code;
+    return Object.assign(new Error(error.message, { cause: error }), { name: error.name, ...(code !== undefined ? { code } : {}), status });
+  }
+  return { ...error, status };
+}
+
+/** @param {Caught} error */
+function isTransientError(error) {
+  const status = error?.status;
+  const code = error?.code;
+  if (!code && !status) return true;
+  if (typeof status === 'number' && (status === 0 || status === 408 || status === 429 || status >= 500)) return true;
+  return typeof code === 'string' && transientErrorCodes.has(code);
+}
+
 // Whether two workspaces hold the same things, whatever order their fields were written in. The open category is
 // each device's own.
 /** @param {unknown} value */
@@ -442,7 +470,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   async function remoteRevision(round = null) {
     if (verifySession && !await verifySession()) throw new Error(unavailable);
     if (round && !syncHeadsUnsupported && typeof client.rpc === 'function') {
-      const { data, error } = await client.rpc('noticas_sync_heads');
+      const { data, error, status } = await client.rpc('noticas_sync_heads');
       if (!error && data && typeof data === 'object' && 'workspace_revision' in data) {
         round.syncHeads = {
           sharedCategories: new Map((data.shared_categories ?? []).map((/** @type {Row} */ row) => [row.id, row])),
@@ -454,21 +482,21 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         if (error.code === '42883' || error.code === 'PGRST202') {
           syncHeadsUnsupported = true;
         } else {
-          throw error;
+          throw withStatus(error, status);
         }
       } else {
         syncHeadsUnsupported = true;
       }
     }
-    const { data, error } = await table().select('revision').eq('user_id', owner).maybeSingle();
-    if (error) throw error;
+    const { data, error, status } = await table().select('revision').eq('user_id', owner).maybeSingle();
+    if (error) throw withStatus(error, status);
     return data?.revision ?? null;
   }
 
   /** @param {string} revision */
   async function remoteWorkspace(revision) {
-    const { data, error } = await table().select('revision,ciphertext').eq('user_id', owner).eq('revision', revision).maybeSingle();
-    if (error) throw error;
+    const { data, error, status } = await table().select('revision,ciphertext').eq('user_id', owner).eq('revision', revision).maybeSingle();
+    if (error) throw withStatus(error, status);
     return data;
   }
 
@@ -535,8 +563,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const write = revision
       ? table().update(values).eq('user_id', owner).eq('revision', revision)
       : table().insert({ user_id: owner, ...values });
-    const { data, error } = await write.select('revision').maybeSingle();
-    if (error && (revision || error.code !== '23505')) throw error;
+    const { data, error, status } = await write.select('revision').maybeSingle();
+    if (error && (revision || error.code !== '23505')) throw withStatus(error, status);
     if (!active(started)) return;
     if (data?.revision === pending) {
       keyVerified = true;
@@ -585,9 +613,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   /** @param {Caught} error */
   function report(error) {
-    if (error instanceof WorkspaceLimitError || (error.code === '23514' && error.message?.includes('noticas_workspaces_ciphertext_size'))) {
+    if (error instanceof WorkspaceLimitError || (error?.code === '23514' && error?.message?.includes('noticas_workspaces_ciphertext_size'))) {
       setStatus(attention, 'error', error instanceof WorkspaceLimitError ? error.message : WORKSPACE_SIZE_ERROR);
-    } else if (!online() || (!error.code && !error.status) || error.status >= 500) {
+    } else if (!online() || isTransientError(error)) {
       setStatus(unavailable, 'waiting', 'Your saved workspace stays on this device. Noticas will retry when it can connect.');
     } else {
       setStatus(attention, 'error', 'Noticas could not access cloud sync. Try again or sign in again if your session has expired.');

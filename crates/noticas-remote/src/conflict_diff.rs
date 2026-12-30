@@ -422,7 +422,17 @@ pub fn combine_by_choice(
         let key = format!("cat:{}", cld_cat.id);
         if !dev_ix.categories.contains_key(cld_cat.id.as_str()) {
             if pick_cloud(&key) {
-                result.categories.push(cld_cat.clone());
+                let mut added = cld_cat.clone();
+                added
+                    .lists
+                    .retain(|list| !dev_ix.lists.contains_key(list.id.as_str()));
+                for list in &mut added.lists {
+                    if list.shared_id.is_none() {
+                        list.tasks
+                            .retain(|task| !dev_ix.tasks.contains_key(task.id.as_str()));
+                    }
+                }
+                result.categories.push(added);
             }
         } else if pick_cloud(&key) {
             if let Some(target) = result.categories.iter_mut().find(|c| c.id == cld_cat.id) {
@@ -462,7 +472,13 @@ pub fn combine_by_choice(
                     && !existing_lists.contains(&cld_list.id)
                 {
                     if let Some(dest) = result.categories.iter_mut().find(|c| c.id == cld_cat.id) {
-                        dest.lists.push(cld_list.clone());
+                        let mut added = cld_list.clone();
+                        if added.shared_id.is_none() {
+                            added
+                                .tasks
+                                .retain(|task| !dev_ix.tasks.contains_key(task.id.as_str()));
+                        }
+                        dest.lists.push(added);
                         existing_lists.insert(cld_list.id.clone());
                     }
                 }
@@ -485,6 +501,15 @@ pub fn combine_by_choice(
                             let moved = result.categories[ci].lists.remove(li);
                             result.categories[dci].lists.push(moved);
                         }
+                    }
+                } else if let Some((dev_list, _)) = dev_ix.lists.get(cld_list.id.as_str()) {
+                    if let Some(dest) = result.categories.iter_mut().find(|c| c.id == cld_cat.id) {
+                        let mut rescued = (*dev_list).clone();
+                        rescued.name = cld_list.name.clone();
+                        rescued.sort_order = cld_list.sort_order.clone();
+                        rescued.archived_at = cld_list.archived_at;
+                        dest.lists.push(rescued);
+                        existing_lists.insert(cld_list.id.clone());
                     }
                 }
             }
@@ -555,16 +580,16 @@ pub fn combine_by_choice(
                             }
                         }
                     }
-                    if let Some((ci, li, ti)) = found {
-                        let mut dest: Option<(usize, usize)> = None;
-                        'dest: for (dci, c) in result.categories.iter().enumerate() {
-                            for (dli, l) in c.lists.iter().enumerate() {
-                                if l.id == cld_list.id && l.shared_id.is_none() {
-                                    dest = Some((dci, dli));
-                                    break 'dest;
-                                }
+                    let mut dest: Option<(usize, usize)> = None;
+                    'dest: for (dci, c) in result.categories.iter().enumerate() {
+                        for (dli, l) in c.lists.iter().enumerate() {
+                            if l.id == cld_list.id && l.shared_id.is_none() {
+                                dest = Some((dci, dli));
+                                break 'dest;
                             }
                         }
+                    }
+                    if let Some((ci, li, ti)) = found {
                         if let Some((dci, dli)) = dest {
                             if (dci, dli) != (ci, li) {
                                 result.categories[ci].lists[li].tasks.remove(ti);
@@ -577,6 +602,10 @@ pub fn combine_by_choice(
                         } else {
                             result.categories[ci].lists[li].tasks[ti] = cld_task.clone();
                         }
+                    } else if let Some((dci, dli)) = dest {
+                        result.categories[dci].lists[dli]
+                            .tasks
+                            .push(cld_task.clone());
                     }
                 }
             }
@@ -768,5 +797,110 @@ mod tests {
             "dangling parentId must be repaired to top-level"
         );
         assert!(list.tasks.iter().any(|t| t.id == "cld-only-task"));
+    }
+
+    #[test]
+    fn combine_by_choice_handles_list_moved_into_cloud_only_category_without_duplicates() {
+        let base = initial_state(Some("me"));
+        let c1_id = base.categories[0].id.clone();
+        let l1_id = base.categories[0].lists[0].id.clone();
+        let t0_id = base.categories[0].lists[0].tasks[0].id.clone();
+
+        let mut device = base.clone();
+        device.categories[0].lists[0].tasks[0].title = "Device Edit".into();
+        let mut dev_only_list = device.categories[0].lists[0].clone();
+        dev_only_list.id = "dev-only-list".into();
+        dev_only_list.name = "Dev Only".into();
+        dev_only_list.tasks.clear();
+        device.categories[0].lists.push(dev_only_list);
+
+        let mut cloud = base.clone();
+        let mut moved_list = cloud.categories[0].lists.remove(0);
+        moved_list.name = "Moved On Cloud".into();
+        moved_list.tasks[0].title = "Cloud Edit".into();
+        let mut cloud_only_cat = cloud.categories[0].clone();
+        cloud_only_cat.id = "cloud-only-cat".into();
+        cloud_only_cat.name = "Cloud Only Cat".into();
+        cloud_only_cat.lists = vec![moved_list];
+        cloud.categories.push(cloud_only_cat);
+
+        let mut choices = HashMap::new();
+        choices.insert("cat:cloud-only-cat".to_string(), "cloud".to_string());
+        choices.insert(format!("list:{l1_id}"), "cloud".to_string());
+        choices.insert("list:dev-only-list".to_string(), "device".to_string());
+        choices.insert(format!("task:{t0_id}"), "device".to_string());
+
+        let MergeOutcome::Merged(merged) =
+            combine_by_choice(&device, &cloud, &choices, 1_800_000_000_000)
+        else {
+            panic!("expected Merged outcome when list moved into cloud-only category");
+        };
+        let c1 = merged.categories.iter().find(|c| c.id == c1_id).unwrap();
+        let c2 = merged
+            .categories
+            .iter()
+            .find(|c| c.id == "cloud-only-cat")
+            .unwrap();
+        assert!(!c1.lists.iter().any(|l| l.id == l1_id));
+        assert!(c1.lists.iter().any(|l| l.id == "dev-only-list"));
+        assert_eq!(c2.lists.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), vec![l1_id.as_str()]);
+        assert_eq!(c2.lists[0].name, "Moved On Cloud");
+        assert_eq!(
+            c2.lists[0].tasks.iter().find(|t| t.id == t0_id).unwrap().title,
+            "Device Edit"
+        );
+    }
+
+    #[test]
+    fn combine_by_choice_handles_task_moved_into_cloud_only_list_and_rescued_list() {
+        let base = initial_state(Some("me"));
+        let c1_id = base.categories[0].id.clone();
+        let l1_id = base.categories[0].lists[0].id.clone();
+        let t0_id = base.categories[0].lists[0].tasks[0].id.clone();
+
+        let mut device = base.clone();
+        let mut shared_list = device.categories[0].lists[0].clone();
+        shared_list.id = "shared-list".into();
+        shared_list.name = "Shared".into();
+        shared_list.tasks.clear();
+        let mut dev_only_cat = device.categories[0].clone();
+        dev_only_cat.id = "dev-only-cat".into();
+        dev_only_cat.name = "Dev Cat".into();
+        dev_only_cat.lists = vec![shared_list.clone()];
+        device.categories.push(dev_only_cat);
+
+        let mut cloud = base.clone();
+        let mut moved_task = cloud.categories[0].lists[0].tasks.remove(0);
+        moved_task.title = "Moved To Cloud List".into();
+        let mut cloud_only_list = cloud.categories[0].lists[0].clone();
+        cloud_only_list.id = "cloud-only-list".into();
+        cloud_only_list.name = "Cloud List".into();
+        cloud_only_list.tasks = vec![moved_task];
+        cloud.categories[0].lists.push(cloud_only_list);
+        shared_list.name = "Shared Renamed".into();
+        cloud.categories[0].lists.push(shared_list);
+
+        let mut choices = HashMap::new();
+        choices.insert("cat:dev-only-cat".to_string(), "cloud".to_string());
+        choices.insert("list:cloud-only-list".to_string(), "cloud".to_string());
+        choices.insert("list:shared-list".to_string(), "cloud".to_string());
+        choices.insert(format!("task:{t0_id}"), "cloud".to_string());
+
+        let MergeOutcome::Merged(merged) =
+            combine_by_choice(&device, &cloud, &choices, 1_800_000_000_000)
+        else {
+            panic!("expected Merged outcome");
+        };
+        assert!(!merged.categories.iter().any(|c| c.id == "dev-only-cat"));
+        let c1 = merged.categories.iter().find(|c| c.id == c1_id).unwrap();
+        let l1 = c1.lists.iter().find(|l| l.id == l1_id).unwrap();
+        assert!(!l1.tasks.iter().any(|t| t.id == t0_id));
+        let cld_list = c1.lists.iter().find(|l| l.id == "cloud-only-list").unwrap();
+        assert_eq!(
+            cld_list.tasks.iter().find(|t| t.id == t0_id).unwrap().title,
+            "Moved To Cloud List"
+        );
+        let rescued = c1.lists.iter().find(|l| l.id == "shared-list").unwrap();
+        assert_eq!(rescued.name, "Shared Renamed");
     }
 }

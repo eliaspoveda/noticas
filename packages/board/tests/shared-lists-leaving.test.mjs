@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isSharedList, listAsWorkspace, listFromCopy, serializeBackup, transition, validateState } from '../src/core.js';
+import { takenBack } from '../../core/src/shared-lists/helpers.js';
 import { memoryRecordStore } from './memory-record-store.mjs';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, ok, pin, task } from './shared-lists-devices.mjs';
@@ -224,4 +225,14 @@ test('the device that finds a list deleted for everyone keeps none of it, unsent
   assert.equal(phone.list('Groceries'), undefined);
   assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.kept, notice.reason]), [['gone', false, 'list_deleted']]);
   assert.deepEqual([phone.sync.recoveries(), phone.shared.recoveries(), await phone.store.ids()], [[], [], []]);
+});
+
+test('taking a list back keeps Recently deleted in the order of its dates, with an entry saved without one first', () => {
+  const entry = (id, deleted) => ({ kind: 'task', entity: task(id), index: 0, listId: 'own', categoryId: 'home', ...(deleted ? { deleted } : {}) });
+  const workspace = {
+    version: 1, selectedId: 'home', haptics: true, trash: [entry('late', 30), entry('undated'), entry('early', 10)],
+    categories: [{ id: 'home', name: 'Home', lists: [{ id: 'groceries', name: 'Groceries', tasks: [], sharedId: 'shared', shared: { owner: 'pat', signingKey: 'key', epoch: 1 } }] }],
+  };
+  const { trash } = takenBack(workspace, 'shared', { version: 1, name: 'Groceries', tasks: [], trash: [] }, 40);
+  assert.deepEqual(trash.map(each => each.entity.id), ['undated', 'early', 'late']);
 });

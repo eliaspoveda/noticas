@@ -102,12 +102,13 @@ export async function clearTransientCaches() {
 
 // `beforeSignOut` can stop server-side work for this device while the session still works.
 /**
- * @param {Pick<SupabaseClient['auth'], 'signOut'>} auth @param {() => boolean} prepareToLeave @param {() => void} onSignedOut
+ * @param {Pick<SupabaseClient['auth'], 'signOut'>} auth @param {(() => boolean) | null} prepareToLeave Null until the board is up.
+ * @param {() => void} onSignedOut
  * @param {() => unknown} [beforeSignOut]
  * @returns {Promise<string | null>} What to tell the person when it didn't work.
  */
 export async function signOutAccount(auth, prepareToLeave, onSignedOut, beforeSignOut) {
-  if (!prepareToLeave()) return t.accountSaveBeforeSignOut;
+  if (prepareToLeave && !prepareToLeave()) return t.accountSaveBeforeSignOut;
   if (beforeSignOut) await Promise.race([Promise.resolve().then(beforeSignOut).catch(() => {}), new Promise(done => setTimeout(done, 3000))]);
   try {
     const { error } = await auth.signOut({ scope: 'local' });

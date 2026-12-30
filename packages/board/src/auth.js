@@ -351,7 +351,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   window.addEventListener('pageshow', event => {
     if (event.persisted && account.id) checkSessionRemoval();
   });
-  const signOut = () => signOutAccount(client.auth, () => account.prepareToLeave?.() ?? true, sessionEnded, () => account.beforeSignOut?.());
+  const signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded, () => account.beforeSignOut?.());
   account.signOut = signOut;
   account.deleteAccount = async ({ password }) => {
     deleting = true;

@@ -48,6 +48,12 @@ test('sign-out keeps a task in the open workspace after a failed save and succee
   assert.ok(JSON.parse(data.get(storageKey)).pending);
 });
 
+test('signing out before the board is up, with nothing to save yet, still signs out', async () => {
+  let closed = false;
+  assert.equal(await signOutAccount({ signOut: async () => ({ error: null }) }, null, () => { closed = true; }), null);
+  assert.equal(closed, true);
+});
+
 function fakeLogin(result) {
   const calls = { signIn: null, signedOut: false, disposed: false };
   const login = {

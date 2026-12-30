@@ -20,6 +20,7 @@
     "packages/board/src/account.js",
     "packages/board/src/account-keys.js",
     "packages/board/src/android-update.js",
+    "packages/board/src/app.js",
     "packages/board/src/appearance.js",
     "packages/board/src/auth-core.js",
     "packages/board/src/backups.js",

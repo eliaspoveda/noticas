@@ -13,7 +13,7 @@ const SHARE_ANSWER_TIME = 6000;
  * @param {{
  *   doc?: Document,
  *   accountKeys: () => Promise<any>,
- *   animateArrival: (el: Element | null, options?: any) => void,
+ *   animateArrival: (element: HTMLElement | null) => void,
  *   announce: (text: string) => void,
  *   app: HTMLElement,
  *   getBackups: () => any,
@@ -26,10 +26,10 @@ const SHARE_ANSWER_TIME = 6000;
  *   images: any,
  *   narrow: MediaQueryList,
  *   noticesChanged: () => void,
- *   openAccountDetails: (action: string, content: string, direction?: string) => void,
+ *   openAccountDetails: (action: string, content: string, direction?: import('./dialogs.js').PanelDirection | 'none') => void,
  *   openBackupsPanel: (action: string, content: string) => void,
  *   openDialog: (content: string | Node, returnTo?: any) => void,
- *   openSettingsSurface: (content: string | Node, direction?: string, options?: any) => void,
+ *   openSettingsSurface: (content: string | Node, direction?: import('./dialogs.js').PanelDirection | 'none', options?: any) => void,
  *   refreshNotificationPrompt: () => void,
  *   refreshWhatsNewNotice: () => void,
  *   renderApp: (focus?: string | null, options?: any) => void,
@@ -336,9 +336,9 @@ export function createShareInvitesController(deps) {
       restoreWorkspace: restoreRecoveryCopy,
       email: getAccount().email,
       notify: confirmChange,
-      open: content => openBackupsPanel('backup.recovery', content),
-      confirm: content => openSettingsSurface(content, 'forward'),
-      restore: content => openSettingsSurface(content, 'back'),
+      open: (/** @type {string} */ content) => openBackupsPanel('backup.recovery', content),
+      confirm: (/** @type {string} */ content) => openSettingsSurface(content, 'forward'),
+      restore: (/** @type {string} */ content) => openSettingsSurface(content, 'back'),
     });
   }
 
@@ -533,7 +533,7 @@ export function createShareInvitesController(deps) {
     }
     if (!found) return;
     selectCategory(found.cat.id, () => {
-      const element = app.querySelector(`#board-list-${CSS.escape(found.list.id)}`);
+      const element = /** @type {HTMLElement | null} */ (app.querySelector(`#board-list-${CSS.escape(found.list.id)}`));
       showList(found.list.id, { animate: true });
       if (element && !narrow.matches) {
         const nav = getBoardNavigation();
@@ -633,7 +633,8 @@ export function createShareInvitesController(deps) {
     let busy = false;
     const entityKey = 'blocked-people';
     const here = () => dialog.open && dialog.dataset.shareEntity === entityKey;
-    const draw = (direction = 'none') => {
+    /** @param {import('./dialogs.js').PanelDirection | 'none'} direction */
+    const draw = direction => {
       openAccountDetails('account.blocked', blockedPeopleHTML(people, loadError), direction);
       dialog.dataset.shareEntity = entityKey;
       dialog.querySelectorAll('[data-unblock-person]').forEach(btn => {

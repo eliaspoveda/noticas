@@ -15,6 +15,7 @@ export { button, compactDialogHTML, iconButton };
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
+/** @param {import('./core.js').Workspace} state */
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
 
 // Where an item is: its category, quieter, then its list. Screen readers hear "Home, This week".
@@ -571,6 +572,7 @@ export function insertBeforeItem(container, element, reference = null) {
 // closed Completed section holds no cards, and an open one its first `expanded` (true for the first batch);
 // `data-undrawn` says how many were left out. The app draws them when the section opens or more are asked for
 // (drawCompleted in app.js).
+/** @param {import('./core.js').List} list @param {number | boolean} expanded @param {string} [emptyHint] */
 export function listHTML(list, expanded, emptyHint = '') {
   const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   const { active, completed, parents } = groups;
@@ -613,6 +615,13 @@ export function listHTML(list, expanded, emptyHint = '') {
 
 // `loading` is the status shown instead of an empty board until the first sync brings the lists. `expandedCompleted`
 // maps each list whose Completed section is open to how many of its completed tasks to draw.
+/**
+ * @param {import('./core.js').Category | undefined} cat
+ * @param {Map<string, number>} expandedCompleted
+ * @param {string} [loading]
+ * @param {string} [emptyHint]
+ * @param {string | null} [openArchivedListId]
+ */
 export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '', openArchivedListId = null) {
   const lists = shownLists(cat, openArchivedListId);
   const openArchivedList = !isArchivedCategory(cat) && openArchivedListId
@@ -657,7 +666,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('notificationPrompt.enable', t.notificationPromptAction, null, 'banner-action', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
-        ${isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
+        ${cat && isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
           <span id="archived-banner-text"><strong>${icon('archive')}${t.categoryArchivedTitle}</strong> ${t.categoryArchivedBanner}</span>
           ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
         </div>` : openArchivedList && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
@@ -681,6 +690,13 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
     </div>`;
 }
 
+/**
+ * @param {import('./core.js').Workspace} state
+ * @param {import('./core.js').Category | undefined} cat
+ * @param {Map<string, number>} expandedCompleted
+ * @param {string} [loading]
+ * @param {string | null} [openArchivedListId]
+ */
 export function workspaceHTML(state, cat, expandedCompleted, loading = '', openArchivedListId = null) {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
     <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>

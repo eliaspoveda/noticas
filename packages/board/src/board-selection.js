@@ -4,7 +4,7 @@
 const SELECTION_CLASS = { task: 'task-selected', list: 'list-selected' };
 
 /**
- * @typedef {{ primaryId: string, order: string[], categoryId?: string, historyToken: symbol | null }} SelectionBatch
+ * @typedef {{ primaryId: string, order: string[], categoryId?: string | null, historyToken: symbol | null }} SelectionBatch
  */
 
 /**
@@ -12,7 +12,7 @@ const SELECTION_CLASS = { task: 'task-selected', list: 'list-selected' };
  *   doc?: Document,
  *   app: HTMLElement,
  *   announce: (text: string) => void,
- *   getSelectedCategoryId: () => string,
+ *   getSelectedCategoryId: () => string | null,
  *   isDragging: () => boolean,
  *   isEscapeBlocked: () => boolean,
  * }} options

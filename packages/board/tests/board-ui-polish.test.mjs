@@ -701,7 +701,7 @@ test('consecutive same-direction swipes keep heading to the target, completion f
   assert.match(listNavJs, /boosted:\s*true/);
   assert.match(snapHelper, /caughtTarget/);
   assert.match(snapHelper, /boosted = true/);
-  assert.match(appJs, /document\.querySelector\(focus\)\?\.focus\(\{\s*preventScroll:\s*true\s*\}\)/);
+  assert.match(appJs, /find\(document, focus\)\?\.focus\(\{\s*preventScroll:\s*true\s*\}\)/);
   assert.doesNotMatch(mediaCss, /\.task-sheet-tools \.task-screen-reminder-button\.has-value\s*\{[^}]*margin-inline-start/);
   assert.match(dialogsCss, /#task-screen\.task-sheet \.task-screen-footer > \.task-sheet-tools\s*\{[^}]*gap:var\(--space-1\)/);
   assert.match(taskScreens, /showStagedImageViewer\(/);

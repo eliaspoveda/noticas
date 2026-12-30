@@ -45,7 +45,7 @@ export { TITLE_LIMIT, oneLine };
  * @property {SharedListPin} [shared]
  * @property {Record<string, { date: string, time?: string, note?: true }>} [reminders]
  * @property {Record<string, number>} [at]
- * @property {boolean} [unavailable] Set on the board while a shared list can't be shown.
+ * @property {boolean | string} [unavailable] Set on the board while a shared list can't be shown: why it can't, or true.
  *
  * @typedef {object} Category
  * @property {string} id

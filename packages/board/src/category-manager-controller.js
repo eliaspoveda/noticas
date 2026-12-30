@@ -143,7 +143,7 @@ export function createCategoryManagerController(deps) {
   const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
   const categoryManagerFromSettings = () => categoryManager.hasAttribute('data-from-settings');
   const managerCloseButton = () => [...findAll(categoryManager, '[data-action="category.manage-close"], [data-action="dialog.back"]')]
-    .find(btn => btn.checkVisibility());
+    .find(btn => btn.checkVisibility()) ?? null;
   const cancelCategoryManagerMotion = () => categoryManagerMotion.cancel();
 
   function reopenAfterChildDialog() {
@@ -168,7 +168,7 @@ export function createCategoryManagerController(deps) {
     if (managerShowsArchived) {
       categoryManagerDrag = null;
       const categoryRows = archived.length
-        ? `${archivedListEntries.length ? `<h3 class="archived-section-heading">${t.archivedCategoriesHeading}</h3>` : ''}<ol class="archived-category-rows" role="list">${archived.map(category => {
+        ? `${archivedListEntries.length ? `<h3 class="archived-section-heading">${t.archivedCategoriesHeading}</h3>` : ''}<ol class="archived-category-rows" role="list">${archived.map((/** @type {Category} */ category) => {
           const { id, name } = category;
           const attrs = `data-id="${e(id)}"`;
           return `<li data-managed-category="${e(id)}">
@@ -179,7 +179,7 @@ export function createCategoryManagerController(deps) {
             ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
         }).join('')}</ol>` : '';
       const listRows = archivedListEntries.length
-        ? `${archived.length ? `<h3 class="archived-section-heading">${t.archivedListsHeading}</h3>` : ''}<ol class="archived-category-rows" role="list">${archivedListEntries.map(({ category, list }) => {
+        ? `${archived.length ? `<h3 class="archived-section-heading">${t.archivedListsHeading}</h3>` : ''}<ol class="archived-category-rows" role="list">${archivedListEntries.map((/** @type {{ category: Category, list: List }} */ { category, list }) => {
           const { id, name } = list;
           const attrs = `data-id="${e(id)}" data-category-id="${e(category.id)}"`;
           const sharedList = isSharedList(list) && !inSharedCategory(list);

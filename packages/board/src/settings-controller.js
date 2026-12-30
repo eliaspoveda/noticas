@@ -169,7 +169,8 @@ export function createSettingsController(deps) {
   /**
    * @param {string | Node} content
    * @param {Element | null} [returnTo] What gets focus once the dialog closes, unless a menu opened it.
-   * @param {PanelDirection} [direction] The way the panels slide, for a panel of the account's.
+   * @param {PanelDirection | 'none'} [direction] The way the panels slide, for a panel of the account's: 'none' redraws
+   *   the open one in place.
    * @param {{ accountPanel?: boolean, outgoing?: OutgoingPanel | null, navigating?: boolean, beside?: boolean }} [options]
    */
   function openDialog(content, returnTo, direction, {
@@ -186,7 +187,7 @@ export function createSettingsController(deps) {
     delete dialog.dataset.shareEntity;
     dialog.classList.remove('dialog-closing');
     const navigating = Boolean(accountPanel && direction && (dialog.open || externalNavigating));
-    const slides = navigating && !reduce.matches;
+    const slides = navigating && direction !== 'none' && !reduce.matches;
     const from = slides && !externalNavigating ? dialog.getBoundingClientRect() : null;
     const outgoing = externalOutgoing || (from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(dialog, from) : null);
     cancelDialogMotion();
@@ -301,7 +302,7 @@ export function createSettingsController(deps) {
 
   /**
    * @param {string | Node} content
-   * @param {PanelDirection} [direction]
+   * @param {PanelDirection | 'none'} [direction]
    * @param {{
    *   outgoing?: OutgoingPanel | null, navigating?: boolean, beside?: boolean, onBack?: (() => void) | null, focus?: string | null,
    * }} [options] With `focus`, the row with that action gets focus, or the title when it is null.
@@ -336,7 +337,7 @@ export function createSettingsController(deps) {
     openSettingsSurface(content, 'forward', { onBack: () => settings(action) });
   }
 
-  /** @param {string} action @param {string} content @param {PanelDirection} [direction] */
+  /** @param {string} action @param {string} content @param {PanelDirection | 'none'} [direction] */
   function openAccountDetails(action, content, direction = 'forward') {
     openSettingsSurface(content, direction, { onBack: () => showAccountMenu(action) });
   }

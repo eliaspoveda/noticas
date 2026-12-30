@@ -38,7 +38,7 @@ final class LauncherIcons {
             new Option("noticas-light", "Noticas Light", ".MainActivity",
                     R.mipmap.ic_launcher, 0xFF2546E8, 0xFFFFFFFF),
             new Option("noticas-dark", "Noticas Dark", ".LauncherIconNoticasDark",
-                    R.mipmap.ic_launcher_noticas_dark, 0xFF171A21, 0xFF8EA4FF),
+                    R.mipmap.ic_launcher_noticas_dark, 0xFF171A21, 0xFF7A97FF),
             new Option("miri-rosa", "Rosa Miri", ".LauncherIconMiriRosa",
                     R.mipmap.ic_launcher_miri_rosa, 0xFFEC4D8F, 0xFFFFFFFF),
             new Option("violet-light", "Violet Light", ".LauncherIconVioletLight",

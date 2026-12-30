@@ -193,4 +193,16 @@ public final class TaskAndNoteScreensTest {
         assertEquals("First line", multi[0]);
         assertEquals("Second line\nThird line", multi[1]);
     }
+
+    @Test
+    public void imageEditorWiresPageDialogOnBackToRequestCancel() throws Exception {
+        Path editor = Paths.get("src/main/java/com/grupico/noticas/ImageEditor.java");
+        if (!Files.exists(editor)) {
+            editor = Paths.get("apps/android/app/src/main/java/com/grupico/noticas/ImageEditor.java");
+        }
+        String src = new String(Files.readAllBytes(editor), StandardCharsets.UTF_8);
+        assertTrue(
+                "ImageEditor must wire PageDialog.onBack so predictive back on Android 13+ triggers discard confirmation",
+                src.contains("((UiStyle.PageDialog) d).onBack = requestCancel;"));
+    }
 }

@@ -73,6 +73,14 @@ public final class ReliabilityAndScreensTest {
     }
 
     @Test
+    public void earlySignOutBeforeWorkspaceInitSucceedsCleanly() throws Exception {
+        String dir = Files.createTempDirectory("noticas-early-signout-").toFile().getAbsolutePath();
+        JSONObject res = new JSONObject(NoticasCore.nativeSignOut(dir, "", ""));
+        assertTrue(res.optString("error"), res.getBoolean("ok"));
+        assertFalse(res.optBoolean("signedIn", true));
+    }
+
+    @Test
     public void syncReturnsErrorInsteadOfSilentSuccessWhenCasRetriesExhausted() throws Exception {
         try (MockSupabaseServer cloud = new MockSupabaseServer()) {
             String url = cloud.baseUrl();

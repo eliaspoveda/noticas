@@ -69,6 +69,9 @@ final class ImageEditor {
                     "Keep editing", "Discard", true, d::dismiss);
         };
         cancel.setOnClickListener(v -> requestCancel.run());
+        if (d instanceof UiStyle.PageDialog) {
+            ((UiStyle.PageDialog) d).onBack = requestCancel;
+        }
         d.setOnKeyListener((dlg, keyCode, ev) -> {
             if (keyCode == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP) {
                 requestCancel.run();

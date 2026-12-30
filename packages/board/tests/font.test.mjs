@@ -111,7 +111,7 @@ test('Noticas themes default to Inter in CSS tokens and user overrides set data-
     assert.match(face, /descent-override:26%/);
     assert.match(face, /line-gap-override:0%/);
   }
-  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'violet-light', 'violet-dark']) {
+  for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'violet-light', 'violet-dark', 'poppy-light', 'poppy-dark']) {
     assert.match(
       themesCss,
       new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-font:var\\(--font-sans\\);\\s*--theme-font-scale:1px`),

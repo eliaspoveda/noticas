@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * All 29 Noticas colour themes (8 light, 21 dark) with exact hex values and Omarchy CSS role tokens
+ * All 31 Noticas colour themes (9 light, 22 dark) with exact hex values and Omarchy CSS role tokens
  * from `packages/board/src/styles.css`. Pure integer ARGB arithmetic so palette resolution has zero
  * runtime parsing cost and works in host JVM unit tests.
  */
@@ -281,14 +281,14 @@ public final class ThemePalette {
 
     // @generated:themes:start
     public static final String[] LIGHT_IDS = {
-            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa", "violet-light"
+            "noticas-light", "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa", "violet-light", "poppy-light"
     };
 
     public static final String[] DARK_IDS = {
-            "noticas-dark", "violet-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
+            "noticas-dark", "violet-dark", "poppy-dark", "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin", "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon", "lumon", "matte-black", "miasma", "nord", "retro-82", "ristretto", "solitude", "starship", "vantablack"
     };
 
-    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "violet-light", "noticas-dark", "violet-dark");
+    private static final Set<String> NOTICAS_IDS = Set.of("noticas-light", "miri-rosa", "violet-light", "poppy-light", "noticas-dark", "violet-dark", "poppy-dark");
 
     /** The Corners setting's choices: control, card, panel, chip and check radii. */
     private static final Map<String, float[]> CORNERS = Map.of(
@@ -300,7 +300,7 @@ public final class ThemePalette {
 
     static {
         Map<String, ThemePalette> m = new LinkedHashMap<>();
-        // 8 Light palettes
+        // 9 Light palettes
         put(m, "noticas-light", "Noticas Light", false,
                 0xFFffffff, 0xFFf2f3f6, 0xFFeceef3, 0xFFdde3fc, 0xFFdcdfe6, 0xFF12151e,
                 0xFF2546e8, 0xFF2546e8, 0xFFffffff, 0xFFb1202c, 0xFF17704a, 0xFF156844,
@@ -346,8 +346,15 @@ public final class ThemePalette {
                 70, 90, 85, 49, 10, 5,
                 new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFFdee1fb, false),
                 new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
+        put(m, "poppy-light", "Poppy Light", false,
+                0xFFffffff, 0xFFf6f2ee, 0xFFf2efed, 0xFFffd8c6, 0xFFe5e5e5, 0xFF202020,
+                0xFFdc4c3e, 0xFFa81f00, 0xFFffffff, 0xFFb03d32, 0xFF058527, 0xFF04701f,
+                0xFFfecf05, 0xFF211600,
+                70, 90, 85, 52, 10, 5,
+                new Surface(6f, 6f, 6f, 4f, 12f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFFe5e5e5, false),
+                new Primary(0xFFd33322, 0xFFffffff, 0xFFc3392c));
 
-        // 21 Dark palettes
+        // 22 Dark palettes
         put(m, "noticas-dark", "Noticas Dark", true,
                 0xFF171a21, 0xFF0d0f14, 0xFF222631, 0xFF232b4d, 0xFF2a2e39, 0xFFe8eaf0,
                 0xFF2b8aff, 0xFF4da3ff, 0xFF171a21, 0xFFff8d8a, 0xFF74d3a0, 0xFF74d3a0,
@@ -362,6 +369,13 @@ public final class ThemePalette {
                 70, 90, 85, 40, 7, 0,
                 new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFF4a4658, false),
                 new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
+        put(m, "poppy-dark", "Poppy Dark", true,
+                0xFF282828, 0xFF1f1f1f, 0xFF333333, 0xFF472525, 0xFF3d3d3d, 0xFFffffff,
+                0xFFde4c4a, 0xFFff7f74, 0xFF282828, 0xFFff7f74, 0xFF08a531, 0xFF3cc25e,
+                0xFFfecf05, 0xFF211600,
+                70, 90, 85, 44, 8, 4,
+                new Surface(6f, 6f, 6f, 4f, 12f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFF3d3d3d, false),
+                new Primary(0xFFd04348, 0xFFffffff, 0xFFb03d32));
         put(m, "tokyo-night", "Tokyo Night", true,
                 0xFF1a1b26, 0xFF13141c, 0xFF24283b, 0xFF292e42, 0xFF414868, 0xFFa9b1d6,
                 0xFF7aa2f7, 0xFF7aa2f7, 0xFF1a1b26, 0xFFf7768e, 0xFF9ece6a, 0xFF9ece6a,

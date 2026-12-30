@@ -15,10 +15,10 @@ import static org.junit.Assert.assertTrue;
 
 public final class ThemePaletteTest {
     @Test
-    public void all29PalettesResolveWithValidContrastAndOmarchyRoles() {
-        assertEquals(8, ThemePalette.LIGHT_IDS.length);
-        assertEquals(21, ThemePalette.DARK_IDS.length);
-        assertEquals(29, ThemePalette.all().size());
+    public void all31PalettesResolveWithValidContrastAndOmarchyRoles() {
+        assertEquals(9, ThemePalette.LIGHT_IDS.length);
+        assertEquals(22, ThemePalette.DARK_IDS.length);
+        assertEquals(31, ThemePalette.all().size());
 
         for (String id : ThemePalette.LIGHT_IDS) {
             ThemePalette p = ThemePalette.byId(id);
@@ -125,8 +125,8 @@ public final class ThemePaletteTest {
 
     @Test
     public void noticasThemesAreKeptApartFromOmarchys() {
-        assertArrayEquals(new String[]{"noticas-light", "miri-rosa", "violet-light"}, ThemePalette.idsOf(false, false));
-        assertArrayEquals(new String[]{"noticas-dark", "violet-dark"}, ThemePalette.idsOf(true, false));
+        assertArrayEquals(new String[]{"noticas-light", "miri-rosa", "violet-light", "poppy-light"}, ThemePalette.idsOf(false, false));
+        assertArrayEquals(new String[]{"noticas-dark", "violet-dark", "poppy-dark"}, ThemePalette.idsOf(true, false));
         assertEquals(5, ThemePalette.idsOf(false, true).length);
         assertEquals(19, ThemePalette.idsOf(true, true).length);
         assertFalse(ThemePalette.isOmarchy("miri-rosa"));

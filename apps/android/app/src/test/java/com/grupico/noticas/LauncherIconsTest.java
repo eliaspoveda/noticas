@@ -33,7 +33,7 @@ public class LauncherIconsTest {
             assertEquals("label matches theme: " + opt.id, ThemePalette.byId(opt.id).label, opt.label);
         }
 
-        // All 5 Noticas original themes + 4 requested Omarchy themes.
+        // All 7 Noticas original themes + 4 requested Omarchy themes.
         for (boolean dark : new boolean[]{false, true}) {
             for (String originalId : ThemePalette.idsOf(dark, false)) {
                 assertTrue("missing original Noticas theme: " + originalId, ids.contains(originalId));
@@ -43,7 +43,7 @@ public class LauncherIconsTest {
         assertTrue(ids.contains("catppuccin-latte"));
         assertTrue(ids.contains("tokyo-night"));
         assertTrue(ids.contains("kanagawa"));
-        assertEquals(9, LauncherIcons.ALL.length);
+        assertEquals(11, LauncherIcons.ALL.length);
     }
 
     @Test

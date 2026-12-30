@@ -214,12 +214,12 @@ export const copy = {
   colorThemes: {
     'noticas-light': 'Noticas Light', 'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
     lupine: 'Lupine', white: 'White', 'miri-rosa': 'Rosa Miri', 'violet-light': 'Violet Light',
-    'noticas-dark': 'Noticas Dark', 'violet-dark': 'Violet Dark', 'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox',
-    kanagawa: 'Kanagawa', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin', ethereal: 'Ethereal',
-    everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse', 'last-horizon': 'Last Horizon',
-    lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
-    'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
-    vantablack: 'Vantablack',
+    'poppy-light': 'Poppy Light', 'noticas-dark': 'Noticas Dark', 'violet-dark': 'Violet Dark', 'poppy-dark': 'Poppy Dark',
+    'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox', kanagawa: 'Kanagawa', 'anduril-bluechip': 'Anduril Bluechip',
+    catppuccin: 'Catppuccin', ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman',
+    'jade-horse': 'Jade Horse', 'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black',
+    miasma: 'Miasma', nord: 'Nord', 'retro-82': 'Retro 82', ristretto: 'Ristretto',
+    solitude: 'Solitude', starship: 'Starship', vantablack: 'Vantablack',
   },
   // @generated:theme-labels:end
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',

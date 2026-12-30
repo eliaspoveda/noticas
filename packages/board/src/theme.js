@@ -2,17 +2,17 @@ import { copy as t } from './text.js';
 import { prefersReducedMotion } from './motion.js';
 import { playSound } from './sounds.js';
 
-// Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Violet Light and Violet Dark are Noticas's own; the other
+// Noticas Light and Noticas Dark, the defaults, Rosa Miri, and the Violet and Poppy pairs are Noticas's own; the other
 // colour themes are Omarchy's, which Appearance keeps in a section of their own. As in Omarchy, each is either light or dark. The mode
 // picks which of the two chosen themes shows: Auto follows the system.
 // @generated:theme-ids:start
 export const colorThemes = {
-  light: ['noticas-light', 'catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa', 'violet-light'],
+  light: ['noticas-light', 'catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa', 'violet-light', 'poppy-light'],
   dark: [
-    'noticas-dark', 'violet-dark', 'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman', 'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord', 'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
+    'noticas-dark', 'violet-dark', 'poppy-dark', 'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman', 'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord', 'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
   ],
 };
-const noticasThemes = ['noticas-light', 'miri-rosa', 'violet-light', 'noticas-dark', 'violet-dark'];
+const noticasThemes = ['noticas-light', 'miri-rosa', 'violet-light', 'poppy-light', 'noticas-dark', 'violet-dark', 'poppy-dark'];
 // @generated:theme-ids:end
 /**
  * @typedef {'auto' | 'light' | 'dark'} ThemeMode

@@ -936,10 +936,12 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
   border-radius:min(var(--radius-card),8px); background:var(--surface-fill); box-shadow:var(--card-shadow)
 }
 .theme-preview-list>i { display:flex; align-items:center; gap:var(--space-1); height:7px }
-.theme-preview-list>i::before { content:""; flex:none; width:7px; height:7px; border:1px solid var(--task-ink) }
+.theme-preview-list>i::before { content:""; flex:none; width:7px; height:7px; border:1px solid var(--task-ink);
+  /* The checkbox's corners at the preview's size, so round ones look round here too. */
+  border-radius:calc(var(--radius-check) * .35) }
 .theme-preview-list>i::after { content:""; width:55%; height:3px; background:var(--task-ink) }
 .theme-preview-list>i+i+i::after { width:38% }
-.theme-preview-list>.theme-preview-add::before { border:0; background:linear-gradient(var(--accent-text) 0 0) center / 100% 1px no-repeat,
+.theme-preview-list>.theme-preview-add::before { border:0; border-radius:0; background:linear-gradient(var(--accent-text) 0 0) center / 100% 1px no-repeat,
   linear-gradient(var(--accent-text) 0 0) center / 1px 100% no-repeat }
 .theme-preview-list>.theme-preview-add::after { width:45%; background:var(--accent-text) }
 .theme-status { margin:var(--space-1-5) 0 0; font-size:var(--text-xs); line-height:1.6 }

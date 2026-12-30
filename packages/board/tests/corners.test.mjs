@@ -144,7 +144,7 @@ test('Appearance orders Mode, Themes, Corners, Font, and keeps Omarchy themes cl
 
   const themesIn = fragment => [...fragment.matchAll(/name="(?:light|dark)-theme" value="([^"]+)"/g)].map(match => match[1]);
   const [own, omarchy] = html.split('<details class="omarchy-themes"');
-  assert.deepEqual(themesIn(own), ['noticas-light', 'miri-rosa', 'violet-light', 'noticas-dark', 'violet-dark']);
+  assert.deepEqual(themesIn(own), ['noticas-light', 'miri-rosa', 'violet-light', 'poppy-light', 'noticas-dark', 'violet-dark', 'poppy-dark']);
   assert.equal(themesIn(omarchy).length, 24);
   assert.doesNotMatch(omarchy, /^ open/);
   assert.match(html, /class="settings-value omarchy-themes-value">24<\/span>/);
@@ -210,12 +210,13 @@ test('scrollbars, list tab underlines, and drag ghosts follow corner radius toke
   assert.match(dialogsCss, /\.board>\.list::after\s*\{[^}]*border:2px solid color-mix\(in srgb,var\(--accent\) 45%,var\(--paper\)\)[^}]*border-radius:var\(--radius-card\)/);
 });
 
-test('Noticas themes default to rounder radii and Solitude to rounded radii in CSS tokens', () => {
+test('Noticas themes default to rounder radii, and Poppy and Solitude themes to rounded radii, with round checkboxes in Poppy in CSS tokens', () => {
   const themesCss = readFileSync(new URL('../src/styles/tokens-themes.css', import.meta.url), 'utf8');
-  for (const palette of ['solitude']) {
+  // 12px is over half of any checkbox, which makes Poppy's circles.
+  for (const [palette, check] of [['solitude', 4], ['poppy-light', 12], ['poppy-dark', 12]]) {
     assert.match(
       themesCss,
-      new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:6px;\\s*--theme-radius-card:6px;\\s*--theme-radius-panel:6px;\\s*--theme-radius-chip:4px;\\s*--theme-radius-check:4px`),
+      new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{[^}]*--theme-radius-control:6px;\\s*--theme-radius-card:6px;\\s*--theme-radius-panel:6px;\\s*--theme-radius-chip:4px;\\s*--theme-radius-check:${check}px`),
     );
   }
   for (const palette of ['noticas-light', 'noticas-dark', 'miri-rosa', 'violet-light', 'violet-dark']) {

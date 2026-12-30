@@ -161,7 +161,7 @@
   scrollbar-color:var(--scroll-thumb) transparent
 }
 :where(*) { scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent }
-/* Noticas Light and Noticas Dark, the defaults, Rosa Miri, and Violet Light and Violet Dark are Noticas's own.
+/* Noticas Light and Noticas Dark, the defaults, Rosa Miri, and the Violet and Poppy pairs are Noticas's own.
    The other colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
    colours come only from those roles, so adding a theme is copying its file. Where Omarchy's backgrounds are too close
    for lists to stand out from the page, as in the near-black themes, they are spread apart. Where Omarchy's accent, red or green is too
@@ -423,6 +423,16 @@
   --theme-sidebar-line:#1b1340; --theme-sidebar-accent-text:#ad9aff; --theme-sidebar-red:#f5385a; --theme-sidebar-highlight:color-mix(in srgb,#ffffff 8%,transparent);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #dee1fb,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
+[data-palette="poppy-light"] {
+  --theme-accent:#dc4c3e; --theme-selection:#ffd8c6; --theme-muted:#e5e5e5;
+  --theme-background:#ffffff; --theme-dark-background:#f6f2ee; --theme-lighter-background:#f2efed;
+  --theme-foreground:#202020;
+  --theme-red:#d1453b; --theme-yellow:#fecf05; --theme-green:#058527;
+  --theme-accent-text:#a81f00; --theme-red-text:#b03d32; --theme-green-text:#04701f; --theme-quiet-strength:52%; --theme-open-category-strength:5%;
+  --theme-primary-fill:#d33322; --theme-primary-ink:#ffffff; --theme-primary-pressed:#c3392c;
+  --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:12px; --theme-panel-shadow:0 0 0 1px #e5e5e5,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:13.333%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+}
 [data-palette="noticas-dark"] {
   --theme-accent:#2b8aff; --theme-selection:#232b4d; --theme-muted:#2a2e39;
   --theme-background:#171a21; --theme-dark-background:#0d0f14; --theme-lighter-background:#222631;
@@ -442,6 +452,16 @@
   --theme-primary-fill:#6d4aff; --theme-primary-ink:#ffffff; --theme-primary-pressed:#6243e6;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
+}
+[data-palette="poppy-dark"] {
+  --theme-accent:#de4c4a; --theme-selection:#472525; --theme-muted:#3d3d3d;
+  --theme-background:#282828; --theme-dark-background:#1f1f1f; --theme-lighter-background:#333333;
+  --theme-foreground:#ffffff;
+  --theme-red:#ff7066; --theme-yellow:#fecf05; --theme-green:#08a531;
+  --theme-accent-text:#ff7f74; --theme-red-text:#ff7f74; --theme-green-text:#3cc25e; --theme-quiet-strength:44%; --theme-highlight-strength:8%; --theme-open-category-strength:4%;
+  --theme-primary-fill:#d04348; --theme-primary-ink:#ffffff; --theme-primary-pressed:#b03d32;
+  --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:12px; --theme-panel-shadow:0 0 0 1px #3d3d3d,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:13.333%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;

@@ -1438,7 +1438,8 @@ final class SettingsAndScreens {
             ThemePalette.Surface sf = tp.surfaceStyle;
             float outerR = Math.min(sf.radiusControlDp * d, h * 0.25f);
             float cardR = Math.min(sf.radiusCardDp * d, (h - 12 * d) * 0.25f);
-            float checkR = 0f;
+            // The checkbox's corners at the preview's size, so round ones look round here too.
+            float checkR = sf.radiusCheckDp * 0.35f * d;
             paint.setStyle(Paint.Style.FILL);
             if (sf.paperGradientEnd != 0) {
                 paint.setShader(new android.graphics.LinearGradient(

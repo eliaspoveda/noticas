@@ -106,6 +106,7 @@
     "packages/board/src/sync-changes.js",
     "packages/board/src/sync-dialog.js",
     "packages/board/src/sync-motion.js",
+    "packages/board/src/task-drag.js",
     "packages/board/src/task-screen.js",
     "packages/board/src/task-search.js",
     "packages/board/src/text.js",

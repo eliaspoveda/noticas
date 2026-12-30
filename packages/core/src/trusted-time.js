@@ -9,13 +9,19 @@
 let latest = Infinity;
 let earliest = 0;
 
-/** `now`, or the latest time the server has vouched for when the device's clock is past it. */
+/** `now`, or the latest time the server has vouched for when the device's clock is past it. @param {number} now */
 export const trustedTime = now => Math.min(now, latest);
 
-/** `now`, raised to at least the earliest server-vouched issue time so a clock behind does not pre-expire new deletions. */
+/**
+ * `now`, raised to at least the earliest server-vouched issue time so a clock behind does not pre-expire new deletions.
+ * @param {number} now
+ */
 export const trustedStamp = now => Math.max(now, earliest);
 
-/** Learns from a sign-in token how late and how early it can be. Anything that is not a valid token is ignored. */
+/**
+ * Learns from a sign-in token how late and how early it can be. Anything that is not a valid token is ignored.
+ * @param {unknown} token
+ */
 export function trustSessionToken(token) {
   try {
     const payload = String(token).split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
@@ -28,14 +34,17 @@ export function trustSessionToken(token) {
   } catch { /* Not a token. */ }
 }
 
-/** The same from a session as Supabase's client saves it on the device, which it may hold long before it reads it. */
+/**
+ * The same from a session as Supabase's client saves it on the device, which it may hold long before it reads it.
+ * @param {string | null} saved
+ */
 export function trustSavedSession(saved) {
-  try { trustSessionToken(JSON.parse(saved).access_token); } catch { /* Nothing saved. */ }
+  try { trustSessionToken(JSON.parse(saved ?? 'null').access_token); } catch { /* Nothing saved. */ }
 }
 
-/** Keeps learning from the tokens a Supabase client is given, the one it starts with included. */
+/** Keeps learning from the tokens a Supabase client is given, the one it starts with included. @param {any} client */
 export function followSessionTime(client) {
-  try { client?.auth?.onAuthStateChange?.((_event, session) => trustSessionToken(session?.access_token)); }
+  try { client?.auth?.onAuthStateChange?.((/** @type {string} */ _event, /** @type {{ access_token?: string } | null} */ session) => trustSessionToken(session?.access_token)); }
   catch { /* The device's clock is used. */ }
 }
 

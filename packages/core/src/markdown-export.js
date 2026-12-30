@@ -14,6 +14,7 @@ const IMAGES_FOLDER = 'images';
 
 // A name every system accepts as a file or folder: no separators or characters Windows refuses, no leading or
 // trailing dots or spaces, and none of the names Windows keeps for devices.
+/** @param {string} name @param {string} fallback */
 export function fileName(name, fallback) {
   // eslint-disable-next-line no-control-regex -- control characters are what is being removed.
   let clean = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -42,24 +43,30 @@ function namer() {
 }
 
 // Text placed where Markdown would read it as formatting, such as a task's title, keeps its characters as typed.
+/** @param {string} text */
 const inline = text => text.replace(/[\\`*_[\]<>]/g, '\\$&').replace(/\s*\n\s*/g, ' ');
 
 // A note's or task's text keeps its lines: Noticas's bullets become Markdown's, and each line ends in a break
 // unless a blank line or a list item follows, which Markdown starts on a line of its own anyway. A line after a list
 // gets a blank line before it, or Markdown would take it as more of the last item.
+/** @param {string} line */
 const listItem = line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
 // Lines Markdown would turn into a heading, quote, divider or checkbox show as typed, as they do in Noticas.
 // Raw HTML tags and scriptable link schemes are escaped so plain text stays plain text in Markdown viewers.
 // Bullets typed as '- ' or '* ' stay lists, since Noticas shows those as bullets too.
+/** @param {string} line */
 const literalLine = line => line
   .replace(/^(\s*)(#{1,6}(?:\s|$)|>)/, '$1\\$2')
   .replace(/^(\s*)([-*_=])((?:\s*\2){2,}\s*)$/, '$1\\$2$3')
   .replace(/^(\s*[-*+]\s+)\[([ xX])\]/, '$1\\[$2]')
   .replace(/\](\(\s*<?(?:javascript|vbscript|data):)/gi, ']\\$1')
   .replace(/<(?=[a-zA-Z!/])/g, '\\<');
+/** @param {string} text */
 const textLines = text => text.replace(/\r\n?/g, '\n').trim().split('\n').map(line => literalLine(line.replace(/^(\s*)• /, '$1- ').trimEnd()));
+/** @param {string} text */
 const paragraphs = text => withBreaks(textLines(text));
 
+/** @param {string[]} lines */
 function withBreaks(lines) {
   return lines.flatMap((line, i) => {
     const next = lines[i + 1];
@@ -68,11 +75,17 @@ function withBreaks(lines) {
   });
 }
 
+/** @param {import('./model.js').Item} item @param {string} up */
 const imageLines = (item, up) => (item.images ?? []).map(image => `![](${up}${IMAGES_FOLDER}/${image.id}.jpg)`);
 
 /** The ISO date, the time when there is one, and how it repeats. @param {import('./reminders.js').Reminder} reminder */
 const plainReminder = reminder => [reminder.date, reminder.time].filter(Boolean).join(' ');
 
+/**
+ * @param {import('./model.js').Item} task
+ * @param {number} depth
+ * @param {(reminder: import('./reminders.js').Reminder) => string} describeReminder
+ */
 function taskLines(task, depth, describeReminder) {
   const indent = '  '.repeat(depth);
   // The details, reminder and pictures each start on a line of their own, as they do under the title.
@@ -86,6 +99,7 @@ function taskLines(task, depth, describeReminder) {
   return [title, ...body.map(line => line ? `${indent}  ${line}` : '')];
 }
 
+/** @param {import('./model.js').List} list @param {(reminder: import('./reminders.js').Reminder) => string} describeReminder */
 function tasksFile(list, describeReminder) {
   const { active, completed, parents } = groupTasks(list.tasks);
   const lines = [`# ${inline(list.name.trim())}`, ''];
@@ -94,11 +108,13 @@ function tasksFile(list, describeReminder) {
 }
 
 // What a note is called: its title, or for a note without one, the start of its text.
+/** @param {import('./model.js').Item} note */
 function noteName(note) {
   if (note.title.trim()) return note.title.trim();
   return note.details.trim().split('\n')[0].replace(/^\s*• /, '').trim();
 }
 
+/** @param {import('./model.js').Item} note @param {(reminder: import('./reminders.js').Reminder) => string} describeReminder */
 function noteFile(note, describeReminder) {
   const lines = [
     ...(note.title.trim() ? [`# ${inline(note.title.trim())}`, ''] : []),
@@ -109,7 +125,10 @@ function noteFile(note, describeReminder) {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-/** Every image the lists refer to, without those in Recently deleted. */
+/**
+ * Every image the lists refer to, without those in Recently deleted.
+ * @param {{ categories: import('./model.js').Category[] }} workspace
+ */
 function exportedImages({ categories }) {
   const images = new Map();
   for (const category of categories) for (const list of category.lists) if (!list.unavailable) for (const item of list.tasks) {
@@ -120,8 +139,8 @@ function exportedImages({ categories }) {
 
 /**
  * The Markdown files for a workspace, as paths and text, without the pictures.
- * @param {{ categories: any[] }} workspace
- * @param {{ describeReminder?: (reminder: any) => string }} [options]
+ * @param {{ categories: import('./model.js').Category[] }} workspace
+ * @param {{ describeReminder?: (reminder: import('./reminders.js').Reminder) => string }} [options]
  */
 export function markdownFiles({ categories }, { describeReminder = plainReminder } = {}) {
   /** @type {{ name: string, text: string }[]} */
@@ -153,9 +172,9 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
 /**
  * The .zip of a workspace as Markdown. `picture` gives an image's decrypted bytes, or null when they can't be had
  * now; `missing` counts those, and `unavailable` the shared lists left out because they haven't loaded.
- * @param {{ categories: any[] }} workspace
+ * @param {{ categories: import('./model.js').Category[] }} workspace
  * @param {(image: import('./images.js').ImageRef) => Promise<Uint8Array | null>} picture
- * @param {{ describeReminder?: (reminder: any) => string, progress?: (done: number, total: number) => void }} [options]
+ * @param {{ describeReminder?: (reminder: import('./reminders.js').Reminder) => string, progress?: (done: number, total: number) => void }} [options]
  */
 export async function createMarkdownExport(workspace, picture, { describeReminder, progress } = {}) {
   /** @type {{ name: string, bytes: Uint8Array }[]} */

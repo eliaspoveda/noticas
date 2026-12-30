@@ -43,8 +43,10 @@ export class NewerWorkspaceError extends Error {
   constructor() { super(NEWER_WORKSPACE_ERROR); }
 }
 // Whether a saved version number is one a later Noticas would write.
+/** @param {any} saved @param {number} current */
 export const isNewerVersion = (saved, current) => Number.isInteger(saved) && saved > current;
 
+/** @param {string} text */
 export function encodeWorkspaceData(text) {
   if (text.length > MAX_WORKSPACE_BYTES) throw workspaceSizeError();
   const bytes = encoder.encode(text);
@@ -52,9 +54,14 @@ export function encodeWorkspaceData(text) {
   return bytes;
 }
 
-/** `shared` is the shared lists a backup holds beside the workspace (backup-shared.js); none for a plain backup. */
+/**
+ * `shared` is the shared lists a backup holds beside the workspace (backup-shared.js); none for a plain backup.
+ * @param {import('./model.js').Workspace} workspace
+ * @param {import('./backup-shared.js').SharedBackupList[]} [shared]
+ */
 export function serializeBackup(workspace, shared = []) {
   // Keep the existing v1 list keys in backups and encrypted snapshots.
+  /** @param {import('./model.js').Category} category */
   const encodeCategory = ({ lists, ...category }) => ({ ...category, columns: lists });
   const categories = workspace.categories.map(encodeCategory);
   const trash = workspace.trash.map(entry => {

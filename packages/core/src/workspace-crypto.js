@@ -28,6 +28,7 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 export const GZIP_COMPRESS_THRESHOLD = 512;
 export const GZIP_DECOMPRESS_HEADROOM = 1024;
 
+/** @param {Uint8Array} bytes */
 const isGzip = bytes => bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 
 /** @param {Uint8Array} bytes @returns {Promise<Uint8Array>} */
@@ -106,8 +107,16 @@ export async function maybeGunzip(bytes, maxBytes, onLimitError) {
   return out;
 }
 
+/** @param {string} owner @param {string} revision @param {number} generation */
 const workspaceContext = (owner, revision, generation) => `noticas.v2:${owner}:${revision}:${generation}`;
 
+/**
+ * @param {CryptoKey} key
+ * @param {string} owner
+ * @param {string} revision
+ * @param {import('./model.js').Workspace} workspace
+ * @returns {Promise<string>}
+ */
 export async function encryptWorkspace(key, owner, revision, workspace, generation = 1) {
   if (!Number.isSafeInteger(generation) || generation < 1 || generation > MAX_WORKSPACE_GENERATION) {
     throw new Error('Invalid workspace generation.');
@@ -119,6 +128,7 @@ export async function encryptWorkspace(key, owner, revision, workspace, generati
 }
 
 // Returns the workspace and its generation.
+/** @param {CryptoKey} key @param {string} owner @param {{ revision: string, ciphertext: string }} snapshot */
 export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertext }) {
   if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw workspaceSizeError();
   const parts = ciphertext.split('.');

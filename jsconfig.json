@@ -92,6 +92,7 @@
     "packages/board/src/reminders-and-shares-bridge.js",
     "packages/board/src/self-service-auth.js",
     "packages/board/src/settings.js",
+    "packages/board/src/settings-controller.js",
     "packages/board/src/share-dialogs-controller.js",
     "packages/board/src/share-invites-controller.js",
     "packages/board/src/shared-task.js",

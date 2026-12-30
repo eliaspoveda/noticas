@@ -46,7 +46,7 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
   /** @type {number | null} */
   let backdropPointer = null;
   let releasedOutside = false;
-/** @param {PointerEvent} event */
+  /** @param {PointerEvent} event */
   function isOutside(event) {
     // A press on something floating over the dialog, even past its edges, is that thing's to handle.
     if (!isOwnPress(surface, event.target)) return false;

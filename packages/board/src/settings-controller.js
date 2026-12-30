@@ -31,7 +31,66 @@ import { count, createBackups } from './backups.js';
 import { shrinkImage } from './image-shrink.js';
 import { updateReminderAlerts } from './reminder-alerts.js';
 import { showSyncDialog } from './sync-dialog.js';
+import { closestTo, find, findAll, part } from './dom.js';
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').TrashEntry} TrashEntry
+ * @typedef {import('./dialogs.js').OutgoingPanel} OutgoingPanel
+ * @typedef {import('./dialogs.js').PanelDirection} PanelDirection
+ * @typedef {import('./board-store.js').BoardStore} BoardStore
+ *
+ * What closing a dialog would lose: true for the usual question, or the words of its own.
+ * @typedef {boolean | { title?: string, body?: string, cancelLabel?: string, confirmLabel?: string }} DialogDirt
+ *
+ * @typedef {object} SettingsDeps
+ * @property {Document} [doc]
+ * @property {HTMLElement} app
+ * @property {HTMLDialogElement} dialog
+ * @property {HTMLDialogElement} categoryManager
+ * @property {HTMLDialogElement} taskScreen
+ * @property {HTMLDialogElement} searchScreen
+ * @property {boolean} isAndroid
+ * @property {Pick<import('./platform.js').AndroidPlatform, 'exportToFiles'> | null} android
+ * @property {Pick<MediaQueryList, 'matches'>} narrow
+ * @property {typeof import('./account.js').account} account
+ * @property {BoardStore} store
+ * @property {ReturnType<typeof import('./undo-history.js').createUndoHistory>} undoHistory
+ * @property {import('./image-library.js').ImageLibrary} images
+ * @property {{ refresh: () => void }} imageViews
+ * @property {() => import('./toasts.js').Toasts} getToasts
+ * @property {() => { close: (restoreFocus?: boolean, options?: { animate?: boolean }) => unknown }} getTaskSearch
+ * @property {() => import('./board-store.js').Sync | null} getSync
+ * @property {() => { error?: string | null } | null} getLoaded What reading the saved workspace gave, on a device without an account.
+ * @property {() => import('./board-store.js').SharedLists | null} getShared
+ * @property {() => {
+ *   fullScreenManager: () => boolean,
+ *   categoryManagerFromSettings: () => boolean,
+ *   reopenAfterChildDialog: () => void,
+ * }} getCategoryManager
+ * @property {() => () => string[]} getOwnedSharedLists
+ * @property {() => { recoveries: () => unknown[] }} getRecoveryCopies
+ * @property {() => () => void} getRequestClearSharedImages
+ * @property {() => () => boolean} getTakeSharedLists
+ * @property {() => () => void} getSeeChanges
+ * @property {() => () => void} getRefreshStatus
+ * @property {() => (restoreFocus?: boolean) => void} getCloseMenu
+ * @property {() => () => void} getTrackOverlayHistory
+ * @property {() => () => void} getReleaseOverlayHistory
+ * @property {() => () => unknown} getSaveOpenEdits
+ * @property {() => (workspace: Workspace) => void} getUpdateShareTargets
+ * @property {() => boolean} behindOtherTab
+ * @property {() => boolean} takeOtherTabWorkspace
+ * @property {(workspace: Workspace) => { ok: boolean, error?: string, readOnly?: boolean }} writeWorkspace
+ * @property {import('./board-dispatch.js').Dispatch} dispatch
+ * @property {import('./board-store.js').RenderApp} renderApp
+ * @property {import('./board-store.js').FocusCategory} focusCategory
+ * @property {(text: string) => void} announce
+ * @property {(message: string) => void} confirmChange
+ * @property {import('./board-store.js').Pulse} pulse
+ */
+
+/** @param {SettingsDeps} deps */
 export function createSettingsController(deps) {
   const {
     doc = document, app, dialog, categoryManager, taskScreen, searchScreen,
@@ -45,7 +104,9 @@ export function createSettingsController(deps) {
 
   const dialogMotion = createPanelMotionController(dialog);
 
+  /** @type {Element | null} */
   let dialogReturn = null;
+  /** @type {() => DialogDirt} */
   let dialogDirty = () => false;
   let settingsScrollTop = 0;
   /** @type {boolean | null} */
@@ -53,8 +114,8 @@ export function createSettingsController(deps) {
 
   const isSettingsPanel = () => dialog.classList.contains('account-panel-dialog');
   const desktopHiddenTopbar = () => !isAndroid && !narrow.matches && doc.documentElement.dataset.topbar === 'hidden';
-  const searchTrigger = () => app.querySelector(desktopHiddenTopbar() ? '#desktop-sidebar-search' : '.category-actions [data-action="search"]');
-  const settingsTrigger = () => app.querySelector(desktopHiddenTopbar() ? '#desktop-sidebar-settings' : '.category-navigation > [data-action="settings"]');
+  const searchTrigger = () => find(app, desktopHiddenTopbar() ? '#desktop-sidebar-search' : '.category-actions [data-action="search"]');
+  const settingsTrigger = () => find(app, desktopHiddenTopbar() ? '#desktop-sidebar-settings' : '.category-navigation > [data-action="settings"]');
   const cancelDialogMotion = () => dialogMotion.cancel();
 
   function syncDialogViewport() {
@@ -87,20 +148,30 @@ export function createSettingsController(deps) {
   function prepareManagerTransition() {
     const fromSettings = dialog.open && isSettingsPanel();
     const beside = fromSettings && dialog.classList.contains('beside');
+    /** @type {OutgoingPanel | null} */
     let outgoing = null;
     if (fromSettings) {
-      const settingsPage = dialog.querySelector('.settings-page');
-      if (settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
+      settingsScrollTop = settingsScroller()?.scrollTop ?? settingsScrollTop;
       if (!reduce.matches) outgoing = snapshotAccountPanel(dialog, dialog.getBoundingClientRect());
     }
     if (dialog.open) closeDialog(true, { silent: true });
     return { fromSettings, beside, outgoing };
   }
 
+  /** @param {{ outgoing: OutgoingPanel | null, beside: boolean, returnAction?: string }} options */
   function returnFromCategoryManager({ outgoing, beside, returnAction = 'category.manage' }) {
     settings(returnAction, { outgoing, fromManager: true, beside });
   }
 
+  /** Where the page that holds the settings is scrolled to, to return to it. */
+  const settingsScroller = () => find(dialog, '.settings-page')?.parentElement;
+
+  /**
+   * @param {string | Node} content
+   * @param {Element | null} [returnTo] What gets focus once the dialog closes, unless a menu opened it.
+   * @param {PanelDirection} [direction] The way the panels slide, for a panel of the account's.
+   * @param {{ accountPanel?: boolean, outgoing?: OutgoingPanel | null, navigating?: boolean, beside?: boolean }} [options]
+   */
   function openDialog(content, returnTo, direction, {
     accountPanel = false, outgoing: externalOutgoing = null, navigating: externalNavigating = false, beside = undefined,
   } = {}) {
@@ -115,7 +186,8 @@ export function createSettingsController(deps) {
     delete dialog.dataset.shareEntity;
     dialog.classList.remove('dialog-closing');
     const navigating = Boolean(accountPanel && direction && (dialog.open || externalNavigating));
-    const from = navigating && !reduce.matches ? (externalNavigating ? true : dialog.getBoundingClientRect()) : null;
+    const slides = navigating && !reduce.matches;
+    const from = slides && !externalNavigating ? dialog.getBoundingClientRect() : null;
     const outgoing = externalOutgoing || (from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(dialog, from) : null);
     cancelDialogMotion();
     dialog.classList.toggle('dialog-navigating', navigating);
@@ -129,12 +201,13 @@ export function createSettingsController(deps) {
     dialogDirty = () => false;
     dialog.showModal();
     syncDialogViewport();
-    if (from) dialogMotion.start(direction, outgoing);
+    if (slides && direction) dialogMotion.start(direction, outgoing);
     getTrackOverlayHistory()();
   }
 
   function confirmDiscard(onConfirm = () => closeDialog(true)) {
     const dirty = dialogDirty();
+    /** @type {Exclude<DialogDirt, boolean>} */
     const copy = dirty && typeof dirty === 'object' ? dirty : {};
     confirmOver(dialog, {
       id: 'discard',
@@ -144,7 +217,7 @@ export function createSettingsController(deps) {
       confirmLabel: copy.confirmLabel ?? t.discard,
       onConfirm,
       onCancel() {
-        if (dialog.open) dialog.querySelector('input:not([type="checkbox"],[type="radio"]),textarea')?.focus({ preventScroll: true });
+        if (dialog.open) find(dialog, 'input:not([type="checkbox"],[type="radio"]),textarea')?.focus({ preventScroll: true });
       },
     });
   }
@@ -155,7 +228,7 @@ export function createSettingsController(deps) {
       confirmDiscard();
       return;
     }
-    dialog.querySelector(':scope > .discard-confirmation')?.close();
+    /** @type {HTMLDialogElement | null} */ (dialog.querySelector(':scope > .discard-confirmation'))?.close();
     cancelDialogMotion();
     if (!silent && isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
     dialog.close();
@@ -168,13 +241,13 @@ export function createSettingsController(deps) {
     dialogDirty = () => false;
     if (categoryManager.contains(returnTo) && !categoryManager.open) getCategoryManager().reopenAfterChildDialog();
     if (categoryManager.contains(returnTo)) getToasts().render();
-    if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
-    else doc.querySelector('#main')?.focus({ preventScroll: true });
+    if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) /** @type {HTMLElement} */ (returnTo).focus({ preventScroll: true });
+    else find(doc, '#main')?.focus({ preventScroll: true });
   }
 
   function dismissDialog(force = false) {
     if (store.accountActionPending) return;
-    const cancelRemoval = dialog.querySelector('#cancel-remove-recovery');
+    const cancelRemoval = find(dialog, '#cancel-remove-recovery');
     if (cancelRemoval) return cancelRemoval.click();
     const content = dialog.classList.contains('account-panel-dialog') ? dialog.firstElementChild
       : dialog.querySelector(':scope > :is(.list-reorder,.new-list-page)');
@@ -195,19 +268,20 @@ export function createSettingsController(deps) {
   }
 
   function goBackInDialog() {
-    const back = dialog.querySelector('[data-action="dialog.back"]');
+    const back = find(dialog, '[data-action="dialog.back"]');
     if (!back) return false;
     back.click();
     return true;
   }
 
+  /** @param {import('./dialogs.js').ConfirmActionOptions} options */
   function confirmAction({ id, title, body, confirmLabel, danger = true, returnTo, onConfirm }) {
     if (dialog.open) return confirmOver(dialog, { id, title, body, confirmLabel, danger, opener: returnTo, onConfirm });
     const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
       <button type="button" class="${danger ? 'danger-button' : 'primary-button'}" id="confirm-action">${e(confirmLabel)}</button>`;
     openDialog(compactDialogHTML(title, `<p class="dialog-description">${e(body)}</p>`, actions), returnTo);
-    dialog.querySelector('[data-action="dialog.close"]')?.focus();
-    const confirmBtn = dialog.querySelector('#confirm-action');
+    find(dialog, '[data-action="dialog.close"]')?.focus();
+    const confirmBtn = find(dialog, '#confirm-action');
     if (confirmBtn) {
       confirmBtn.onclick = () => {
         closeDialog(true);
@@ -218,20 +292,27 @@ export function createSettingsController(deps) {
 
   // ---- Settings panels, Backups, Imports, Storage, Trash, and Account flows ----
 
+  /** @param {string | null} [returnAction] The row's action, or none for the title. */
   function focusSettingsRow(returnAction) {
-    const row = returnAction && dialog.querySelector(`[data-action="${CSS.escape(returnAction)}"]`);
-    (row || dialog.querySelector('#dialog-title'))?.focus({ preventScroll: true });
+    const row = returnAction ? find(dialog, `[data-action="${CSS.escape(returnAction)}"]`) : null;
+    (row || find(dialog, '#dialog-title'))?.focus({ preventScroll: true });
     if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   }
 
+  /**
+   * @param {string | Node} content
+   * @param {PanelDirection} [direction]
+   * @param {{
+   *   outgoing?: OutgoingPanel | null, navigating?: boolean, beside?: boolean, onBack?: (() => void) | null, focus?: string | null,
+   * }} [options] With `focus`, the row with that action gets focus, or the title when it is null.
+   */
   function openSettingsSurface(content, direction, {
     outgoing = null, navigating = false, beside = undefined, onBack = null, focus = undefined,
   } = {}) {
-    const settingsPage = dialog.querySelector('.settings-page');
-    if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
+    if (direction === 'forward') settingsScrollTop = settingsScroller()?.scrollTop ?? settingsScrollTop;
     openDialog(content, settingsTrigger(), direction, { accountPanel: true, outgoing, navigating, beside });
     if (onBack) {
-      const back = dialog.querySelector('[data-action="dialog.back"]');
+      const back = find(dialog, '[data-action="dialog.back"]');
       if (back) {
         back.onclick = () => {
           if (dialogDirty()) {
@@ -245,14 +326,17 @@ export function createSettingsController(deps) {
     if (focus !== undefined) focusSettingsRow(focus);
   }
 
+  /** @param {string} action @param {string} content */
   function openBackupsPanel(action, content) {
     openSettingsSurface(content, 'forward', { onBack: () => showBackups(action) });
   }
 
+  /** @param {string} action @param {string} content */
   function openSettingsPanel(action, content) {
     openSettingsSurface(content, 'forward', { onBack: () => settings(action) });
   }
 
+  /** @param {string} action @param {string} content @param {PanelDirection} [direction] */
   function openAccountDetails(action, content, direction = 'forward') {
     openSettingsSurface(content, direction, { onBack: () => showAccountMenu(action) });
   }
@@ -274,14 +358,18 @@ export function createSettingsController(deps) {
         share.toggleAttribute('data-nearly-full', nearlyFull);
       }
       const row = dialog.querySelector('.image-usage');
-      const value = row?.isConnected && row.querySelector('.settings-value');
-      if (!value) return;
+      const value = row?.isConnected ? row.querySelector('.settings-value') : null;
+      if (!row || !value) return;
       value.textContent = imageUsageText(used);
       value.toggleAttribute('data-nearly-full', used >= IMAGE_NEARLY_FULL_BYTES);
-      row.querySelector('.storage-meter>span')?.style.setProperty('--share', Math.min(1, used / IMAGE_QUOTA_BYTES).toFixed(4));
+      find(row, '.storage-meter>span')?.style.setProperty('--share', Math.min(1, used / IMAGE_QUOTA_BYTES).toFixed(4));
     }).catch(() => {});
   }
 
+  /**
+   * @param {string} [returnAction] The row it goes back to.
+   * @param {{ outgoing?: OutgoingPanel | null, fromManager?: boolean, beside?: boolean }} [options]
+   */
   function settings(returnAction, { outgoing = null, fromManager = false, beside = undefined } = {}) {
     const { state } = store;
     const opening = !dialog.open && !fromManager;
@@ -299,36 +387,42 @@ export function createSettingsController(deps) {
       if (body) body.scrollTop = settingsScrollTop;
     }
     focusSettingsRow(returnAction);
-    const soundsToggle = dialog.querySelector('#sounds-toggle');
+    /** @type {HTMLInputElement | null} */
+    const soundsToggle = find(dialog, '#sounds-toggle');
     if (soundsToggle) {
-      soundsToggle.onchange = ({ target }) => {
-        const saved = setSoundsEnabled(target.checked);
+      soundsToggle.onchange = () => {
+        const { checked } = soundsToggle;
+        const saved = setSoundsEnabled(checked);
         const status = dialog.querySelector('.sounds-status');
         if (status) status.textContent = saved ? '' : t.soundsSaveFailed;
-        announce(target.checked ? t.soundsOn : t.soundsOff);
-        if (target.checked) playSound('switchOn');
+        announce(checked ? t.soundsOn : t.soundsOff);
+        if (checked) playSound('switchOn');
       };
     }
-    const topbarToggle = dialog.querySelector('#topbar-toggle');
+    /** @type {HTMLInputElement | null} */
+    const topbarToggle = find(dialog, '#topbar-toggle');
     if (topbarToggle) {
-      topbarToggle.onchange = ({ target }) => {
-        const saved = setTopbarHidden(!target.checked);
+      topbarToggle.onchange = () => {
+        const { checked } = topbarToggle;
+        const saved = setTopbarHidden(!checked);
         const status = dialog.querySelector('.topbar-status');
         if (status) status.textContent = saved ? '' : t.topBarSaveFailed;
-        announce(target.checked ? t.topBarShown : t.topBarHidden);
-        playSound(target.checked ? 'switchOn' : 'switchOff');
+        announce(checked ? t.topBarShown : t.topBarHidden);
+        playSound(checked ? 'switchOn' : 'switchOff');
       };
     }
     if (!android) return;
-    const hapticsToggle = dialog.querySelector('#haptics-toggle');
+    /** @type {HTMLInputElement | null} */
+    const hapticsToggle = find(dialog, '#haptics-toggle');
     if (hapticsToggle) {
-      hapticsToggle.onchange = event => {
-        dispatch({ type: 'haptics', enabled: event.target.checked }, {
+      hapticsToggle.onchange = () => {
+        const { checked } = hapticsToggle;
+        dispatch({ type: 'haptics', enabled: checked }, {
           render: false,
-          message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.',
+          message: checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.',
         });
-        if (event.target.checked) pulse('confirm');
-        playSound(event.target.checked ? 'switchOn' : 'switchOff');
+        if (checked) pulse('confirm');
+        playSound(checked ? 'switchOn' : 'switchOff');
       };
     }
   }
@@ -354,6 +448,7 @@ export function createSettingsController(deps) {
     return store.state.trash.filter(item => !item.shared || owned.includes(item.shared));
   }
 
+  /** @type {import('./backups.js').RestoreWorkspace} */
   function restoreWorkspace(workspace, pictures, sharedBackup = []) {
     if (behindOtherTab()) takeOtherTabWorkspace();
     getTakeSharedLists()();
@@ -365,10 +460,10 @@ export function createSettingsController(deps) {
     try { result = writeWorkspace(workspace); } catch { return t.restoreFailed; }
     if (!result.ok) {
       if (result.readOnly) {
-        store.storageError = result.error;
+        store.storageError = result.error ?? '';
         getRefreshStatus()();
       }
-      return result.readOnly ? result.error : t.restoreFailed;
+      return (result.readOnly && result.error) || t.restoreFailed;
     }
     store.storageError = '';
     store.state = workspace;
@@ -384,10 +479,11 @@ export function createSettingsController(deps) {
     if (pictures?.size) void images.restore(pictures).then(() => imageViews.refresh()).catch(() => {});
   }
 
+  /** @param {import('./backups.js').GoogleTasksLists} lists */
   function addGoogleTasks(lists) {
     let plan;
     try { plan = importGoogleTasks(store.state, lists); }
-    catch (error) { return error.message; }
+    catch (error) { return /** @type {Error} */ (error).message; }
     if (!dispatch({ type: 'category.import', categories: plan.categories }, { render: false })) return t.googleTasksFailed;
     closeDialog(true);
     renderApp();
@@ -395,7 +491,9 @@ export function createSettingsController(deps) {
     confirmChange(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
   }
 
+  /** @param {import('./backups.js').GoogleKeepExport} parsed @param {(done: number, total: number) => void} [onProgress] */
   async function addGoogleKeep(parsed, onProgress) {
+    /** @type {Awaited<ReturnType<typeof prepareGoogleKeepImages>> | null} */
     let prepared = null;
     if (parsed.imageCount > 0) {
       let maxBytes = IMAGE_QUOTA_BYTES;
@@ -405,7 +503,7 @@ export function createSettingsController(deps) {
     }
     let plan;
     try { plan = importGoogleKeep(store.state, parsed, prepared?.itemImages ?? new Map()); }
-    catch (error) { return error.message; }
+    catch (error) { return /** @type {Error} */ (error).message; }
     if (!dispatch({ type: 'category.import', categories: plan.categories }, { render: false })) return t.googleKeepFailed;
     closeDialog(true);
     renderApp();
@@ -452,12 +550,13 @@ export function createSettingsController(deps) {
     purgeable: purgeableTrash().length,
   });
 
+  /** @param {Element} page @param {string} message */
   function redrawStorage(page, message) {
     const next = doc.createElement('div');
     next.innerHTML = storagePage();
-    page.replaceWith(next.querySelector('.storage-page'));
+    page.replaceWith(part(next, '.storage-page'));
     if (images.synced) showImageUsage();
-    dialog.querySelector('#dialog-title')?.focus({ preventScroll: true });
+    find(dialog, '#dialog-title')?.focus({ preventScroll: true });
     confirmChange(message);
   }
 
@@ -470,11 +569,12 @@ export function createSettingsController(deps) {
       body: p.deleteAllCompletedScope(completedCount),
       confirmLabel: t.delete,
       confirmAction: 'storage.confirmDeleteCompleted',
-      opener: dialog.querySelector('[data-action="storage.deleteCompleted"]'),
+      opener: find(dialog, '[data-action="storage.deleteCompleted"]'),
       onConfirm: () => deleteAllCompleted(completedCount),
     });
   }
 
+  /** @param {number} completedCount */
   function deleteAllCompleted(completedCount) {
     const page = dialog.querySelector('.storage-page');
     if (!page || !dispatch({ type: 'workspace.delete-completed' })) return;
@@ -497,6 +597,7 @@ export function createSettingsController(deps) {
     return { label: 'In sync', danger: false, action: 'account.syncNow' };
   }
 
+  /** @param {string} [returnAction] */
   function showAccountMenu(returnAction) {
     openSettingsSurface(accountMenuHTML({ recoveryCodeSetUp, syncStatus: accountSyncStatus() }), returnAction ? 'back' : 'forward', {
       onBack: () => settings('account.menu'),
@@ -512,7 +613,7 @@ export function createSettingsController(deps) {
   }
 
   function runSyncNow() {
-    const statusEl = dialog.querySelector('.account-sync-status');
+    const statusEl = find(dialog, '.account-sync-status');
     if (statusEl) statusEl.textContent = 'Checking…';
     void getSync()?.refresh?.().catch(() => {}).finally(() => {
       const next = accountSyncStatus();
@@ -525,6 +626,7 @@ export function createSettingsController(deps) {
     });
   }
 
+  /** @param {string} action */
   function openRecoveryCode(action) {
     void showRecoveryCodeSettings({
       dialog,
@@ -536,14 +638,16 @@ export function createSettingsController(deps) {
     });
   }
 
+  /** @param {'account.name' | 'account.changePassword' | 'account.changeEmail'} action */
   function openCredentialSetting(action) {
     ({ 'account.name': showAccountName, 'account.changePassword': showChangePassword, 'account.changeEmail': showChangeEmail })[action]({
-      open: content => { openAccountDetails(action, content); return dialog; },
-      setPending: pending => { store.accountActionPending = pending; },
-      done: message => { showAccountMenu(action); confirmChange(message); },
+      open: (/** @type {string} */ content) => { openAccountDetails(action, content); return dialog; },
+      setPending: (/** @type {boolean} */ pending) => { store.accountActionPending = pending; },
+      done: (/** @type {string} */ message) => { showAccountMenu(action); confirmChange(message); },
     });
   }
 
+  /** @param {HTMLElement} target */
   function openSyncConflictDialog(target) {
     store.activeInlineEdit?.();
     showSyncDialog({
@@ -552,11 +656,12 @@ export function createSettingsController(deps) {
       dialog,
       close: closeDialog,
       download: backups.downloadCopy,
-      open: content => openDialog(content, target),
+      open: (/** @type {string} */ content) => openDialog(content, target),
       resolved: () => { images.collectSoon(); confirmChange(t.syncConflictResolved); },
     });
   }
 
+  /** @param {string} [returnAction] */
   function showBackups(returnAction) {
     openSettingsSurface(backupsPageHTML(), returnAction ? 'back' : 'forward', {
       onBack: () => settings('settings.backups'),
@@ -571,6 +676,7 @@ export function createSettingsController(deps) {
     focusSettingsRow();
   }
 
+  /** @param {string} [returnAction] */
   function showAbout(returnAction) {
     openSettingsSurface(aboutHTML({ headerBack: true }), returnAction ? 'back' : 'forward', {
       onBack: () => settings('settings.about'),
@@ -591,13 +697,14 @@ export function createSettingsController(deps) {
     focusSettingsRow();
   }
 
+  /** @param {string} id */
   function restoreFromTrash(id) {
     const { state } = store;
     const entry = state.trash.find(item => item.entity.id === id);
     const page = dialog.querySelector('.trash-page');
     if (!entry || !page) return;
     const { name } = trashEntryDetails(state, entry);
-    const index = [...page.querySelectorAll('[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
+    const index = [...findAll(page, '[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
     const banner = getToasts().findUndo(item => item.deletedId === id);
     const restored = undoHistory.withoutRecording(() => dispatch(
       { type: 'undo', deletedId: id },
@@ -609,12 +716,13 @@ export function createSettingsController(deps) {
     playSound('undo');
     const next = doc.createElement('div');
     next.innerHTML = trashHTML(store.state, new Set(getOwnedSharedLists()()));
-    page.replaceWith(next.querySelector('.trash-page'));
-    const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
-    (restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title'))?.focus({ preventScroll: true });
+    page.replaceWith(part(next, '.trash-page'));
+    const restoreButtons = [...findAll(dialog, '.trash-restore')];
+    (restoreButtons[Math.min(index, restoreButtons.length - 1)] || find(dialog, '#dialog-title'))?.focus({ preventScroll: true });
     confirmChange(p.restored(name));
   }
 
+  /** @param {string} [id] The deletion to delete for good, or all of the person's without one. */
   function confirmPurge(id) {
     const { state } = store;
     const entry = id === undefined ? null : state.trash.find(item => item.entity.id === id);
@@ -622,7 +730,7 @@ export function createSettingsController(deps) {
     if ((id !== undefined && !entry) || !purgeable.length) return;
     const name = entry ? trashEntryDetails(state, entry).name : '';
     const withImages = hasImages({ categories: [], trash: entry ? [entry] : purgeable });
-    const opener = dialog.querySelector(id === undefined
+    const opener = find(dialog, id === undefined
       ? '[data-action="trash.purgeAll"],[data-action="storage.emptyTrash"]'
       : `[data-action="trash.purge"][data-id="${CSS.escape(id)}"]`);
     confirmOver(dialog, {
@@ -636,11 +744,12 @@ export function createSettingsController(deps) {
     });
   }
 
+  /** @param {string | undefined} id @param {string} name @param {boolean} withImages */
   function purgeFromTrash(id, name, withImages) {
-    const storageEl = id === undefined && dialog.querySelector('.storage-page');
+    const storageEl = id === undefined ? dialog.querySelector('.storage-page') : null;
     const page = dialog.querySelector('.trash-page');
     if (!page && !storageEl) return;
-    const index = id === undefined ? 0 : [...page.querySelectorAll('[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
+    const index = id === undefined || !page ? 0 : [...findAll(page, '[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
     const toasts = getToasts();
     const banner = id === undefined ? undefined : toasts.findUndo(item => item.deletedId === id);
     if (id === undefined) toasts.clear(item => item.deletedId === undefined);
@@ -651,11 +760,12 @@ export function createSettingsController(deps) {
     playSound('delete');
     const emptied = shownTrash(store.state, new Set(owned)).length ? t.trashEmptiedOwn : t.trashEmptied;
     if (storageEl) { redrawStorage(storageEl, emptied); return; }
+    if (!page) return;
     const next = doc.createElement('div');
     next.innerHTML = trashHTML(store.state, new Set(owned));
-    page.replaceWith(next.querySelector('.trash-page'));
-    const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
-    (restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title'))?.focus({ preventScroll: true });
+    page.replaceWith(part(next, '.trash-page'));
+    const restoreButtons = [...findAll(dialog, '.trash-restore')];
+    (restoreButtons[Math.min(index, restoreButtons.length - 1)] || find(dialog, '#dialog-title'))?.focus({ preventScroll: true });
     confirmChange(id === undefined ? emptied : p.deletedForever(name));
   }
 
@@ -665,7 +775,7 @@ export function createSettingsController(deps) {
     if (sync) getSaveOpenEdits()();
     const prompt = () => signOutPrompt({ pendingChanges: sync?.hasPendingChanges, waitingImages: store.waitingImages });
     const shown = prompt();
-    const opener = dialog.querySelector('[data-action="account.signOut"]');
+    const opener = find(dialog, '[data-action="account.signOut"]');
     const confirmation = doc.createElement('dialog');
     confirmation.className = 'discard-confirmation';
     confirmation.setAttribute('role', 'alertdialog');
@@ -675,13 +785,15 @@ export function createSettingsController(deps) {
       <p class="danger-text" role="alert" hidden></p>`;
     const actions = `${button('dialog.keep', t.cancel, null, '', 'autofocus')}<button type="button" id="confirm-sign-out" class="danger-text">${shown.confirm}</button>`;
     confirmation.innerHTML = compactDialogHTML(t.signOutTitle, description, actions, { titleId: 'sign-out-title' });
-    const cancel = confirmation.querySelector('[data-action="dialog.keep"]');
-    const confirm = confirmation.querySelector('#confirm-sign-out');
-    const alert = confirmation.querySelector('[role="alert"]');
-    const detail = confirmation.querySelector('#sign-out-detail');
+    /** @type {HTMLButtonElement} */
+    const cancel = part(confirmation, '[data-action="dialog.keep"]');
+    /** @type {HTMLButtonElement} */
+    const confirm = part(confirmation, '#confirm-sign-out');
+    const alert = part(confirmation, '[role="alert"]');
+    const detail = part(confirmation, '#sign-out-detail');
     if (shown.unsynced) {
       void Promise.all([sync?.refresh()?.catch(() => {}), images.upload().catch(() => {})]).then(() => {
-        if (!detail?.isConnected || store.accountActionPending) return;
+        if (!detail.isConnected || store.accountActionPending) return;
         const next = prompt();
         detail.textContent = next.detail;
         confirm.textContent = next.confirm;
@@ -699,7 +811,7 @@ export function createSettingsController(deps) {
       store.accountActionPending = true;
       cancel.disabled = confirm.disabled = true;
       alert.hidden = true;
-      const error = await account.signOut();
+      const error = await account.signOut?.();
       store.accountActionPending = false;
       if (!error) return;
       cancel.disabled = confirm.disabled = false;
@@ -718,8 +830,13 @@ export function createSettingsController(deps) {
     const stake = shared ? accountSharedLists(state, account.id) : { owned: [], joined: [] };
     const categories = shared ? accountSharedCategories(state, account.id) : { owned: [], joined: [] };
     const sharing = stake.owned.length > 0 || stake.joined.length > 0 || categories.owned.length > 0 || categories.joined.length > 0;
+    // Whom each list would go to and its open request, by shared list ID, as core's untyped `heir` and `handoverRequest`
+    // give them.
+    /** @type {Map<string, any>} */
     const heirs = new Map();
+    /** @type {Map<string, any>} */
     const requests = new Map();
+    /** @type {{ listId: string, message: string } | null} */
     let failure = null;
     let unseenTold = '';
     const description = `<p class="dialog-description">${t.deleteAccountDetail}
@@ -741,7 +858,7 @@ export function createSettingsController(deps) {
       pendingLabel: t.deletingAccount,
       body: description,
       async action(fields) {
-        const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
+        const underWay = shared && stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
         getTakeSharedLists()();
         const found = shared && !underWay ? await ownedUnseen({ shared, stake, board: store.state }) : null;
         const unseen = found ? [...found.handed, ...found.offBoard].join(',') : '';
@@ -760,16 +877,18 @@ export function createSettingsController(deps) {
         }
         return underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
           : moreOwned && found ? p.accountDeleteMoreOwned(found.handed.length, found.offBoard.length)
-          : account.deleteAccount({ password: fields.password.value });
+          : account.deleteAccount?.({ password: fields.password.value });
       },
     });
-    const block = form.querySelector('.account-delete-shared');
+    const block = find(form, '.account-delete-shared');
     function drawShared() {
-      if (!block?.isConnected) return;
+      if (!shared || !block?.isConnected) return;
       stake.owned = stake.owned.filter(entry => shared.pins(entry.list.sharedId));
       block.innerHTML = accountDeleteSharedHTML({ stake, categories, heirs, requests, failure });
     }
+    /** @param {{ list: import('./category-delete.js').SharedList }} entry */
     function load(entry) {
+      if (!shared) return;
       const { sharedId } = entry.list;
       heirs.set(sharedId, undefined);
       void Promise.allSettled([shared.heir(sharedId), shared.handoverRequest(sharedId)]).then(([heir, request]) => {
@@ -778,18 +897,20 @@ export function createSettingsController(deps) {
         drawShared();
       });
     }
-    if (block) {
+    if (shared && block) {
       drawShared();
       for (const entry of stake.owned) if (entry.readable) load(entry);
       block.onclick = async ({ target }) => {
-        const ask = target.closest('[data-ask-list]');
+        /** @type {HTMLButtonElement | null} */
+        const ask = closestTo(target, '[data-ask-list]');
         if (!ask || ask.disabled) return;
         ask.disabled = true;
-        const entry = stake.owned.find(each => each.list.sharedId === ask.dataset.askList);
+        const { askList = '', heir: heirId = '' } = ask.dataset;
+        const entry = stake.owned.find(each => each.list.sharedId === askList);
         failure = null;
         try {
-          await shared.askToTakeOver(ask.dataset.askList, ask.dataset.heir);
-          const heir = heirs.get(ask.dataset.askList);
+          await shared.askToTakeOver(askList, heirId);
+          const heir = heirs.get(askList);
           announce(p.listHandOverAsked(p.person(heir?.name, heir?.email)));
         } catch (error) {
           if (entry) failure = { listId: entry.list.id, message: sharingError(error) };
@@ -799,13 +920,20 @@ export function createSettingsController(deps) {
     }
   }
 
-  dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder,.new-list-page)'));
+  dismissOnBackdrop(dialog, () => dismissDialog(), () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder,.new-list-page)'));
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) dismissDialog();
   });
   dialog.addEventListener('close', () => getReleaseOverlayHistory()());
 
+  /**
+   * Runs what a button in Settings, or one that opens a part of it, asks for. Returns false for any other action.
+   * @param {string} action
+   * @param {string} id
+   * @param {HTMLElement} target
+   * @param {{ hideRecoveryReminder: () => void, ownLists: (state: Workspace) => Workspace }} helpers
+   */
   function handleAction(action, id, target, { hideRecoveryReminder, ownLists }) {
     switch (action) {
       case 'backup.export':
@@ -854,7 +982,9 @@ export function createSettingsController(deps) {
     settingsTrigger,
     isSettingsPanel,
     getDialogReturn: () => dialogReturn,
-    setDialogReturn: next => { dialogReturn = next; },
+    /** @param {Element | null | undefined} next */
+    setDialogReturn: next => { dialogReturn = next ?? null; },
+    /** @param {() => DialogDirt} fn */
     setDialogDirty: fn => { dialogDirty = fn; },
     prepareManagerTransition,
     returnFromCategoryManager,

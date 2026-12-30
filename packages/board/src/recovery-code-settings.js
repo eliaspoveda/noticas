@@ -1,9 +1,16 @@
+import { part } from './dom.js';
 import { newRecoveryCode } from './core.js';
 import { prepareRecoveryCode, readRecoveryEnvelope, saveRecoveryEnvelope } from './account-keys.js';
 import { copy as t } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
+/**
+ * @param {{
+ *   dialog: HTMLDialogElement, open: (content: string) => void, client: any, owner: string | null, onSaved?: (hasCode: boolean) => void,
+ *   setDirty?: (dirty: () => import('./settings-controller.js').DialogDirt) => void,
+ * }} options
+ */
 export async function showRecoveryCodeSettings({ dialog, open, client, owner, onSaved, setDirty }) {
   const content = `
     <div role="status">
@@ -31,19 +38,24 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
   open(compactDialogHTML(t.recoveryCode, content,
     '<button type="submit" class="primary-button" hidden disabled>Activate recovery code</button>',
     { form: true, wide: true, headerBack: true }));
-  const form = dialog.querySelector('form');
+  /** @type {HTMLFormElement} */
+  const form = part(dialog, 'form');
   form.method = 'post';
-  form.querySelector('#dialog-title').focus();
-  const generate = form.querySelector('#generate-recovery-code');
-  const fields = form.querySelector('#recovery-code-fields');
-  const input = form.querySelector('#new-recovery-code');
-  const copy = form.querySelector('#copy-recovery-code');
-  const submit = form.querySelector('[type="submit"]');
-  const intro = form.querySelector('#recovery-code-intro');
-  const savedCard = form.querySelector('#recovery-code-saved');
+  part(form, '#dialog-title').focus();
+  /** @type {HTMLButtonElement} */
+  const generate = part(form, '#generate-recovery-code');
+  const fields = part(form, '#recovery-code-fields');
+  /** @type {HTMLInputElement} */
+  const input = part(form, '#new-recovery-code');
+  /** @type {HTMLButtonElement} */
+  const copy = part(form, '#copy-recovery-code');
+  /** @type {HTMLButtonElement} */
+  const submit = part(form, '[type="submit"]');
+  const intro = part(form, '#recovery-code-intro');
+  const savedCard = part(form, '#recovery-code-saved');
   const showSaved = (title, text, celebrate = false) => {
-    form.querySelector('#recovery-saved-title').textContent = title;
-    form.querySelector('#recovery-saved-text').textContent = text;
+    part(form, '#recovery-saved-title').textContent = title;
+    part(form, '#recovery-saved-text').textContent = text;
     savedCard.classList.toggle('just-saved', celebrate);
     savedCard.hidden = false;
     intro.hidden = true;
@@ -53,9 +65,10 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
     savedCard.classList.remove('just-saved');
     intro.hidden = false;
   };
-  const alert = form.querySelector('#recovery-code-error');
-  const saved = form.elements.savedCode;
-  const savedRow = form.querySelector('#saved-recovery-code');
+  const alert = part(form, '#recovery-code-error');
+  /** @type {HTMLInputElement} */
+  const saved = part(form, '[name="savedCode"]');
+  const savedRow = part(form, '#saved-recovery-code');
   const flagUnsaved = () => {
     savedRow.classList.remove('needs-attention');
     void savedRow.offsetWidth;
@@ -67,6 +80,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
   });
   saved.addEventListener('change', () => { if (saved.checked) savedRow.classList.remove('needs-attention'); });
   const isOpen = () => dialog.open && form.isConnected;
+  /** @param {string} message */
   const showError = message => {
     alert.hidden = !message;
     alert.textContent = message;
@@ -137,7 +151,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
       previous = envelope;
       envelope = undefined;
       input.value = '';
-      form.elements.savedCode.checked = false;
+      saved.checked = false;
       copy.textContent = 'Copy code';
       fields.hidden = submit.hidden = true;
       generate.hidden = generate.disabled = false;

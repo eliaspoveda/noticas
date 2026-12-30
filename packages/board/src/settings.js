@@ -67,7 +67,7 @@ export function blockedPeopleHTML(people, error = '') {
   return compactDialogHTML(t.blockedPeopleTitle, body, null, { headerBack: true });
 }
 
-/** Image storage as the Storage page shows it: the usage, or a note that it shows once known. */
+/** Image storage as the Storage page shows it: the usage, or a note that it shows once known. @param {number | null} used */
 export function imageUsageText(used) {
   return used === null ? t.imageUsageUnknown : p.imageUsage(used, IMAGE_QUOTA_BYTES);
 }
@@ -75,6 +75,8 @@ export function imageUsageText(used) {
 /**
  * The Storage row's figure: the fuller of the workspace's space and image storage, from 0 to 1, and whether either is
  * nearly full. `imageUsage` is in bytes, null when not yet known, or undefined when images stay on this device.
+ * @param {number} spaceUsed
+ * @param {number | null} [imageUsage]
  */
 export function storageSummary(spaceUsed, imageUsage) {
   const images = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
@@ -86,11 +88,14 @@ export function storageSummary(spaceUsed, imageUsage) {
 const nearlyFull = full => full ? ' data-nearly-full' : '';
 const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
 
+/** @typedef {{ space: ReturnType<typeof import('./core.js').workspaceSpace>, imageUsage?: number | null }} StorageShown */
+
 /**
  * What takes the space, as a bar and a row for each part, then the image storage when images go to the account.
  * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it. `completed`: how many completed tasks
  * the person's own lists hold, and `purgeable`: how much in Recently deleted they can delete for good. The page offers
  * to delete each.
+ * @param {StorageShown & { completed?: number, purgeable?: number }} options
  */
 function storageSectionsHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
   const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
@@ -153,7 +158,10 @@ export function dateTimeHTML() {
   return compactDialogHTML(t.dateTime, content, null, { headerBack: true });
 }
 
-// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
+/**
+ * `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
+ * @param {{ haptics: boolean, trashCount?: number, archivedCount?: number, imageUsage?: number | null, spaceUsed?: number }} options
+ */
 export function settingsHTML({ haptics, trashCount = 0, archivedCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
   const summary = storageSummary(spaceUsed, imageUsage);
   const dateTimeSummary = `${t.weekStarts[weekStartChoice()]} · ${t.timeFormats[timeFormatChoice()]}`;
@@ -219,6 +227,7 @@ const iconRow = (action, name, label, attrs) =>
  * storagePageHTML, and shows how full the fuller of the workspace and image storage is), then backups, then files for
  * other apps.
  * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it.
+ * @param {StorageShown & { hasRecoveryCopies: boolean, lastExport: string }} options
  */
 export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage = undefined }) {
   const summary = space ? storageSummary(space.used, imageUsage) : null;
@@ -252,6 +261,7 @@ export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage =
 }
 
 /** Storage, a page of its own under Data & backups: what takes the space, and the deletions that free it. */
+/** @param {StorageShown & { completed?: number, purgeable?: number }} options */
 export function storagePageHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
   const content = `<div class="settings-page storage-page">
     ${storageSectionsHTML({ space, imageUsage, completed, purgeable })}

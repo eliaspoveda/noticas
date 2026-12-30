@@ -579,6 +579,22 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     await pressEscape();
     await waitFor('!document.querySelector(".task-draft")', 'draft deleted elsewhere closed');
 
+    // Clicking outside a dialog with something typed in it asks before discarding, as Escape does.
+    await evaluate(`document.querySelector('#desktop-category-add').click()`);
+    await waitFor(`document.querySelector('#category-title')?.isConnected`, 'new category dialog');
+    const outside = JSON.parse(await evaluate(`(() => {
+      const input = document.querySelector('#category-title');
+      input.value = 'Half-typed';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const { right, top } = input.closest('dialog').getBoundingClientRect();
+      return JSON.stringify({ x: Math.round((right + innerWidth) / 2), y: Math.round(top / 2) });
+    })()`));
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, ...outside, button: 'left', clickCount: 1 });
+    }
+    await waitFor(`document.querySelector('.discard-confirmation')?.open || !document.querySelector('#category-title')?.closest('dialog').open`, 'click outside handled');
+    assert.equal(await evaluate(`document.querySelector('.discard-confirmation')?.open === true && document.querySelector('#category-title').value`), 'Half-typed');
+
     assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) ws.close();

@@ -1,4 +1,5 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
+import { part } from './dom.js';
 import { icon } from './icons.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, playDemoSound, wakeDemoSounds } from './sounds.js';
 import { ease, easeMove, prefersReducedMotion } from './motion.js';
@@ -234,8 +235,6 @@ export function startLandingDemo(root, onPlay = () => {}) {
 
 /** @param {HTMLElement} root @param {(playing: boolean) => void} onPlay */
 function playLandingDemo(root, onPlay) {
-  /** @param {ParentNode} scope @param {string} selector */
-  const part = (scope, selector) => /** @type {HTMLElement} */ (scope.querySelector(selector));
   const board = /** @type {HTMLElement} */ (root.querySelector('.landing-demo-board'));
   const tabs = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('[data-demo-category]')]);
   const shot = /** @type {HTMLElement} */ (root.querySelector('.landing-shot'));

@@ -80,6 +80,7 @@
     "packages/board/src/release-update.js",
     "packages/board/src/reminder-alerts.js",
     "packages/board/src/reminder-format.js",
+    "packages/board/src/reminder-picker.js",
     "packages/board/src/reminder-push.js",
     "packages/board/src/self-service-auth.js",
     "packages/board/src/settings.js",

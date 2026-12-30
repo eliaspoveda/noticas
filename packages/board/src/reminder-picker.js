@@ -5,11 +5,25 @@ import { asDate, describeRepeat, formatDay, formatReminder, formatTime, weekdayN
 import { weekStart as chosenWeekStart } from './week-start.js';
 import { timeFormatChoice } from './time-format.js';
 import { dismissOnBackdrop } from './dialogs.js';
+import { closestTo, find, findAll, part } from './dom.js';
 import { phoneLayout } from './platform.js';
 
+/**
+ * @typedef {import('./reminder-format.js').Reminder} Reminder
+ * @typedef {import('./reminder-format.js').ReminderRepeat} ReminderRepeat
+ * @typedef {ReminderRepeat & { start: string }} StartedRepeat
+ * @typedef {HTMLFormElement & { every: HTMLInputElement, unit: HTMLSelectElement, start: HTMLInputElement,
+ *   until: HTMLInputElement, count: HTMLInputElement, ends: RadioNodeList }} RepeatForm
+ * @typedef {{ close: () => void, dialog: HTMLDialogElement }} ReminderPicker
+ */
+
+/** @param {number} n */
 const pad = n => String(n).padStart(2, '0');
+/** @param {number} year @param {number} month @param {number} day */
 const dateFromParts = (year, month, day) => `${year}-${pad(month)}-${pad(day)}`;
+/** @param {string} date */
 const partsOf = date => date.split('-').map(Number);
+/** @param {string} date @param {number} days */
 const addDays = (date, days) => { const d = asDate(date); d.setDate(d.getDate() + days); return localDate(d); };
 
 // The time has a panel of its own, as in Google Tasks: a clock face where a tap on an hour turns the dial to the minutes,
@@ -18,12 +32,14 @@ const addDays = (date, days) => { const d = asDate(date); d.setDate(d.getDate() 
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
 // Where the numbers sit, as a share of the dial's width from its centre: 24-hour clocks put 12 to 23 on an inner ring.
 const OUTER_RING = 40, INNER_RING = 26;
+/** @type {ReminderPicker | null} */
 let openPicker = null;
 
 // Each tap on an hour, minute or AM/PM is felt as a light tick (the app passes its haptics in).
 let tick = () => {};
 
 export const reminderPickerOpen = () => Boolean(openPicker);
+/** @param {() => void} handler */
 export function setReminderPickerHaptics(handler) {
   tick = handler;
 }
@@ -35,13 +51,18 @@ export function closeReminderPicker() {
  * Opens the floating reminder panel next to `trigger`.
  * `save(reminder | null)` returns false when the change can't be saved, which keeps the panel open.
  * `repeats` is whether a repeat is offered: not in a shared list, where a reminder is one person's own alert.
+ * @param {{ trigger: HTMLElement, title: string, reminder?: Reminder | null, save: (reminder: Reminder | null) => boolean | void,
+ *   hint?: string, onClose?: () => void, repeats?: boolean }} options
+ * @returns {ReminderPicker}
  */
 export function showReminderPicker({ trigger, title, reminder, save, hint = '', onClose, repeats = !trigger?.closest?.('[data-shared]') }) {
   openPicker?.close();
   const todayDate = () => localDate();
+  /** @param {string} date @param {string} [time] */
   const isPastReminder = (date, time = '') => reminderMoment(time ? { date, time } : { date }) <= new Date();
   const today = todayDate();
   const initialDate = reminder?.date ?? today;
+  /** @type {{ date: string, time: string, repeat: ReminderRepeat | null }} */
   const draft = {
     date: initialDate,
     time: reminder?.time ?? '',
@@ -140,20 +161,22 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       </div>
     </form>`;
 
-  const dateView = dialog.querySelector('[data-view="date"]');
-  const repeatView = dialog.querySelector('[data-view="repeat"]');
-  const monthTitle = dialog.querySelector(`#${ids}-month`);
-  const calendar = dialog.querySelector('.reminder-calendar');
-  const days = dialog.querySelector('tbody');
-  const timeView = dialog.querySelector('[data-view="time"]');
-  const timeTitle = dialog.querySelector(`#${ids}-time`);
-  const timeButton = dialog.querySelector('[data-reminder="time"]');
-  const clock = timeView.querySelector('.reminder-clock');
-  const timeMode = timeView.querySelector('[data-reminder="time-mode"]');
-  const clearTime = dialog.querySelector('[data-reminder="clear-time"]');
-  const repeatButton = dialog.querySelector('[data-reminder="repeat"]');
-  const clearRepeat = dialog.querySelector('[data-reminder="clear-repeat"]');
-  const prevMonthButton = dialog.querySelector('[data-reminder="month"][data-step="-1"]');
+  const dateView = part(dialog, '[data-view="date"]');
+  /** @type {RepeatForm} */
+  const repeatView = part(dialog, '[data-view="repeat"]');
+  const monthTitle = part(dialog, `#${ids}-month`);
+  const calendar = part(dialog, '.reminder-calendar');
+  const days = part(dialog, 'tbody');
+  const timeView = part(dialog, '[data-view="time"]');
+  const timeTitle = part(dialog, `#${ids}-time`);
+  const timeButton = part(dialog, '[data-reminder="time"]');
+  const clock = part(timeView, '.reminder-clock');
+  const timeMode = part(timeView, '[data-reminder="time-mode"]');
+  const clearTime = part(dialog, '[data-reminder="clear-time"]');
+  const repeatButton = part(dialog, '[data-reminder="repeat"]');
+  const clearRepeat = part(dialog, '[data-reminder="clear-repeat"]');
+  /** @type {HTMLButtonElement} */
+  const prevMonthButton = part(dialog, '[data-reminder="month"][data-step="-1"]');
   const form = repeatView;
   const events = new AbortController();
   const { signal } = events;
@@ -203,12 +226,14 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     clearRepeat.hidden = !draft.repeat;
   }
 
+  /** @param {HTMLElement} view @param {string} message */
   function showError(view, message) {
-    const error = view.querySelector('.reminder-error');
+    const error = part(view, '.reminder-error');
     error.hidden = !message;
     error.textContent = message;
   }
 
+  /** @param {string} date @param {string} time @param {'date' | 'time' | 'repeat'} [view] */
   function pastTimeError(date, time, view = 'date') {
     const today = todayDate();
     if (date < today) {
@@ -239,9 +264,13 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     if (draft.date < today) return 1440;
     return now.getHours() * 60 + now.getMinutes() + 1;
   }
+  /** @param {number} min */
   const nextDialSlot = min => Math.ceil(min / 5) * 5;
+  /** @param {number} hour @param {number} min */
   const isPastDialHour = (hour, min) => hour * 60 + 55 < min;
+  /** @param {number} hour @param {number} minute @param {number} min */
   const isPastMinute = (hour, minute, min) => hour * 60 + minute < min;
+  /** @param {'am' | 'pm'} meridiem @param {number} min */
   const isPastMeridiem = (meridiem, min) => min >= 1440 || (meridiem === 'am' && 11 * 60 + (typing ? 59 : 55) < min);
   function suggestedTime() {
     const now = new Date();
@@ -251,13 +280,19 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     return `23:${pad(nextMinute)}`;
   }
   let shownTime = '';
+  /** @type {'hour' | 'minute'} */
   let dialMode = 'hour';
   let typing = false;
+  /**
+   * @param {'meridiem' | 'hour' | 'minute'} kind @param {string | number} value @param {string} label @param {boolean} checked
+   * @param {string} [text] @param {string} [style] @param {boolean} [disabled]
+   */
   function clockButton(kind, value, label, checked, text = label, style = '', disabled = false) {
     return `<button type="button" role="radio" data-clock="${kind}" data-value="${value}" aria-checked="${checked}"
       aria-label="${e(label)}" tabindex="${checked && !disabled ? 0 : -1}"${disabled ? ' class="is-past" disabled' : ''}${style}>${e(text)}</button>`;
   }
   // A number's place on the dial: the 12 o'clock spot first, then clockwise.
+  /** @param {number} index @param {number} ring @param {boolean} [inner] */
   const dialSpot = (index, ring, inner = false) => {
     const angle = index * Math.PI / 6;
     return ` style="--x:${(50 + ring * Math.sin(angle)).toFixed(2)}%;--y:${(50 - ring * Math.cos(angle)).toFixed(2)}%"${inner ? ' data-ring="inner"' : ''}`;
@@ -310,14 +345,15 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     // Each group keeps one stop for Tab: its chosen button, or its first enabled button.
     for (const group of clock.querySelectorAll('[role="radiogroup"]')) {
       if (!group.querySelector('[tabindex="0"]')) {
-        const firstEnabled = group.querySelector('button:not(:disabled)');
+        const firstEnabled = find(group, 'button:not(:disabled)');
         if (firstEnabled) firstEnabled.tabIndex = 0;
       }
     }
   }
   // The number a point on the dial is nearest: by its angle, and on a 24-hour clock by how far it is from the centre.
+  /** @param {PointerEvent} event */
   function dialValue(event) {
-    const dial = clock.querySelector('.reminder-dial').getBoundingClientRect();
+    const dial = part(clock, '.reminder-dial').getBoundingClientRect();
     const dx = event.clientX - (dial.left + dial.width / 2), dy = event.clientY - (dial.top + dial.height / 2);
     const index = Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360) / 30) % 12;
     if (dialMode === 'minute') return index * 5;
@@ -326,20 +362,23 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     return Math.hypot(dx, dy) < dial.width * (OUTER_RING + INNER_RING) / 200 ? 12 + index : index;
   }
   // While a finger drags round the dial, the hand and the number under it follow without choosing yet.
+  /** @param {number} value */
   function pointDial(value) {
     const inner = dialMode === 'hour' && !twelveHour() && value >= 12;
-    const hand = clock.querySelector('.reminder-dial-hand');
+    const hand = part(clock, '.reminder-dial-hand');
     hand.style.setProperty('--angle', `${(dialMode === 'hour' ? value % 12 * 30 : value * 6)}deg`);
     hand.toggleAttribute('data-ring', inner);
     if (inner) hand.dataset.ring = 'inner';
-    for (const button of clock.querySelectorAll('.reminder-dial [data-clock]')) {
+    for (const button of findAll(clock, '.reminder-dial [data-clock]')) {
       button.setAttribute('aria-checked', String(Number(button.dataset.value) === value));
     }
   }
+  /** @param {'hour' | 'minute'} name @returns {HTMLInputElement | null} */
+  const typedField = name => find(clock, `[name="${name}"]`);
   // The typed hour and minutes as a time, or null when they don't make one. On a 12-hour clock AM or PM decides.
   function typedTime() {
-    const hourText = clock.querySelector('[name="hour"]')?.value.trim() ?? '';
-    const minuteText = clock.querySelector('[name="minute"]')?.value.trim() || '0';
+    const hourText = typedField('hour')?.value.trim() ?? '';
+    const minuteText = typedField('minute')?.value.trim() || '0';
     if (!/^\d{1,2}$/.test(hourText) || !/^\d{1,2}$/.test(minuteText)) return null;
     let hours = Number(hourText);
     const minutes = Number(minuteText);
@@ -352,7 +391,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }
   const typedTimeError = () => twelveHour() ? 'Enter an hour from 1 to 12 and minutes from 0 to 59.' : 'Enter an hour from 0 to 23 and minutes from 0 to 59.';
   function focusHourField() {
-    const hour = clock.querySelector('[name="hour"]');
+    const hour = typedField('hour');
     hour?.focus();
     hour?.select();
   }
@@ -367,9 +406,10 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     dateView.hidden = true;
     timeView.hidden = false;
     position();
-    clock.querySelector('.reminder-dial [tabindex="0"]:not(:disabled)')?.focus();
+    find(clock, '.reminder-dial [tabindex="0"]:not(:disabled)')?.focus();
   }
   // A tap on an hour sets it and turns the dial to the minutes; a tap on the minutes sets them. OK keeps the time.
+  /** @param {HTMLButtonElement} button */
   function pickClock(button) {
     if (button.disabled) return;
     const min = minMinute();
@@ -402,8 +442,9 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       shownTime = `${pad(hours)}:${pad(Number(value))}`;
     }
     renderClock();
-    if (refocus) clock.querySelector(kind === 'meridiem' ? `[data-clock="meridiem"][data-value="${value}"]:not(:disabled)` : '.reminder-dial [tabindex="0"]:not(:disabled)')?.focus();
+    if (refocus) find(clock, kind === 'meridiem' ? `[data-clock="meridiem"][data-value="${value}"]:not(:disabled)` : '.reminder-dial [tabindex="0"]:not(:disabled)')?.focus();
   }
+  /** @param {string} time */
   function chooseTime(time) {
     draft.time = time;
     showError(dateView, '');
@@ -413,16 +454,17 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   // Repeat view
   function showRepeatView() {
     const currentToday = todayDate();
+    /** @type {ReminderRepeat} */
     const repeat = draft.repeat ?? { every: 1, unit: 'day' };
     repeatDirty = false;
-    form.every.value = repeat.every;
+    form.every.value = String(repeat.every);
     form.unit.value = repeat.unit;
     form.start.min = currentToday;
     form.start.value = draft.date < currentToday ? currentToday : draft.date;
     form.ends.value = repeat.until ? 'until' : repeat.count ? 'count' : 'never';
     form.until.min = form.start.value;
     form.until.value = repeat.until && repeat.until >= form.start.value ? repeat.until : addDays(form.start.value, 30);
-    form.count.value = repeat.count ?? 30;
+    form.count.value = String(repeat.count ?? 30);
     setWeekdays(repeat.weekdays ?? [weekdayOf(form.start.value)]);
     updateRepeatFields();
     showError(repeatView, '');
@@ -431,6 +473,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     position();
     form.every.focus();
   }
+  /** @param {HTMLElement | null} [focus] */
   function showDateView(focus = repeatButton) {
     repeatView.hidden = true;
     timeView.hidden = true;
@@ -438,26 +481,29 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     position();
     focus?.focus();
   }
+  /** @param {number[]} selected */
   function setWeekdays(selected) {
-    for (const button of form.querySelectorAll('[data-reminder="weekday"]')) {
+    for (const button of findAll(form, '[data-reminder="weekday"]')) {
       button.setAttribute('aria-pressed', String(selected.includes(Number(button.dataset.day))));
     }
   }
-  const selectedWeekdays = () => [...form.querySelectorAll('[data-reminder="weekday"][aria-pressed="true"]')].map(b => Number(b.dataset.day));
+  const selectedWeekdays = () => [...findAll(form, '[data-reminder="weekday"][aria-pressed="true"]')].map(b => Number(b.dataset.day));
   function updateRepeatFields() {
-    form.querySelector('.reminder-weekdays').hidden = form.unit.value !== 'week';
+    part(form, '.reminder-weekdays').hidden = form.unit.value !== 'week';
     form.until.disabled = form.ends.value !== 'until';
     form.count.disabled = form.ends.value !== 'count';
     const plural = Number(form.every.value) > 1;
     for (const option of form.unit.options) option.textContent = option.value + (plural ? 's' : '');
   }
+  /** The repeat the form holds, or null and what is wrong with it. @returns {[StartedRepeat, ''] | [null, string]} */
   function readRepeat() {
     const currentToday = todayDate();
     const every = Number(form.every.value);
     if (!Number.isInteger(every) || every < 1 || every > MAX_REPEAT_EVERY) return [null, `Repeat every 1 to ${MAX_REPEAT_EVERY}.`];
     if (!form.start.value) return [null, 'Choose a start date.'];
     if (form.start.value < currentToday) return [null, 'Choose a start date from today onwards.'];
-    const repeat = { every, unit: form.unit.value, start: form.start.value };
+    /** @type {StartedRepeat} */
+    const repeat = { every, unit: /** @type {ReminderRepeat['unit']} */ (form.unit.value), start: form.start.value };
     if (repeat.unit === 'week') {
       const weekdays = selectedWeekdays();
       if (!weekdays.length) return [null, 'Choose at least one day of the week.'];
@@ -474,15 +520,17 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     return [repeat, ''];
   }
   // The first occurrence is the first matching day on or after the start date.
+  /** @param {StartedRepeat} repeat */
   function firstOccurrence(repeat) {
     if (repeat.unit !== 'week') return repeat.start;
     for (let i = 0; i < 7; i++) {
       const date = addDays(repeat.start, i);
-      if (repeat.weekdays.includes(weekdayOf(date))) return date;
+      if (repeat.weekdays?.includes(weekdayOf(date))) return date;
     }
     return repeat.start;
   }
 
+  /** @param {Reminder | null} [result] */
   function finish(result) {
     if (result !== undefined && save(result) === false) return;
     close();
@@ -505,6 +553,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     finish(draftReminder());
   }
   function draftReminder() {
+    /** @type {Reminder} */
     const reminder = { date: draft.date };
     if (draft.time) reminder.time = draft.time;
     if (draft.repeat) reminder.repeat = { ...draft.repeat, start: draft.repeat.start ?? draft.date };
@@ -524,6 +573,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     onClose?.();
   }
 
+  /** @param {number} step */
   function stepMonth(step) {
     const [year, monthNumber] = partsOf(`${month}-01`);
     const next = new Date(year, monthNumber - 1 + step, 1);
@@ -535,9 +585,10 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }
 
   dialog.addEventListener('click', event => {
-    const control = event.target.closest('[data-reminder]');
+    const control = closestTo(event.target, '[data-reminder]');
     if (!control) {
-      const button = event.target.closest('[data-clock]');
+      /** @type {HTMLButtonElement | null} */
+      const button = closestTo(event.target, '[data-clock]');
       // A pointer picks on the dial when it lifts (see below); a click from the keyboard picks here.
       if (button && !button.disabled && (event.detail === 0 || !button.closest('.reminder-dial'))) pickClock(button);
       return;
@@ -547,16 +598,17 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         stepMonth(Number(control.dataset.step));
         break;
       case 'day':
-        if (control.dataset.date < todayDate()) break;
+        if (!control.dataset.date || control.dataset.date < todayDate()) break;
         draft.date = focusDate = control.dataset.date;
         if (draft.date.slice(0, 7) !== month) month = draft.date.slice(0, 7);
         if (draft.repeat) {
           draft.repeat.start = draft.date;
           if (draft.repeat.unit === 'week') {
-            if (draft.repeat.weekdays?.length === 1) {
+            const { weekdays } = draft.repeat;
+            if (weekdays?.length === 1) {
               draft.repeat.weekdays = [weekdayOf(draft.date)];
-            } else if (draft.repeat.weekdays?.length > 1 && !draft.repeat.weekdays.includes(weekdayOf(draft.date))) {
-              draft.date = focusDate = firstOccurrence(draft.repeat);
+            } else if (weekdays && weekdays.length > 1 && !weekdays.includes(weekdayOf(draft.date))) {
+              draft.date = focusDate = firstOccurrence({ ...draft.repeat, start: draft.date });
               if (draft.date.slice(0, 7) !== month) month = draft.date.slice(0, 7);
             }
           }
@@ -564,15 +616,15 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         showError(dateView, '');
         renderCalendar();
         renderRepeat();
-        days.querySelector(`[data-date="${draft.date}"]`)?.focus();
+        find(days, `[data-date="${draft.date}"]`)?.focus();
         break;
       case 'time': showTimeView(); break;
       case 'clear-time': chooseTime(''); timeButton.focus(); break;
       case 'dial-mode': {
         const refocus = clock.contains(document.activeElement);
-        dialMode = control.dataset.mode;
+        dialMode = control.dataset.mode === 'minute' ? 'minute' : 'hour';
         renderClock();
-        if (refocus) clock.querySelector(`[data-mode="${dialMode}"]`)?.focus();
+        if (refocus) find(clock, `[data-mode="${dialMode}"]`)?.focus();
         break;
       }
       // The keyboard button swaps the dial for typing, keeping what was typed when it swaps back if it makes a time.
@@ -600,6 +652,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }, { signal });
 
   days.addEventListener('keydown', event => {
+    /** @type {Record<string, number>} */
     const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
     let next;
     if (event.key in steps) next = addDays(focusDate, (getComputedStyle(dialog).direction === 'rtl' && Math.abs(steps[event.key]) === 1 ? -1 : 1) * steps[event.key]);
@@ -615,10 +668,11 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     focusDate = next;
     month = next.slice(0, 7);
     renderCalendar();
-    days.querySelector(`[data-date="${next}"]`)?.focus();
+    find(days, `[data-date="${next}"]`)?.focus();
   }, { signal });
 
   // Swipe left/right on the calendar with touch to step between months.
+  /** @type {{ pointerId: number, startX: number, startY: number, swiped: boolean } | null} */
   let calendarSwipe = null;
   let suppressCalendarClick = false;
   calendar.addEventListener('pointerdown', event => {
@@ -660,11 +714,14 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }, { capture: true, signal });
 
   // On the dial, the hand follows the pointer and the number it points at when the pointer lifts is the one chosen.
+  /** @type {number | null} */
   let dialPointer = null;
+  /** @type {number | null} */
   let dialPicked = null;
-  const dialButton = value => clock.querySelector(`.reminder-dial [data-value="${value}"]:not(:disabled)`);
+  /** @param {number} value @returns {HTMLButtonElement | null} */
+  const dialButton = value => find(clock, `.reminder-dial [data-value="${value}"]:not(:disabled)`);
   clock.addEventListener('pointerdown', event => {
-    const dial = event.target.closest('.reminder-dial');
+    const dial = closestTo(event.target, '.reminder-dial');
     if (!dial || event.button !== 0) return;
     event.preventDefault();
     dialPointer = event.pointerId;
@@ -700,18 +757,20 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }, { signal });
   // The arrow keys move round the dial or between AM and PM; Tab moves between groups.
   clock.addEventListener('keydown', event => {
-    const button = event.target.closest('[data-clock]');
-    if (!button) return;
-    const buttons = [...button.parentElement.children].filter(b => !b.disabled);
+    const button = closestTo(event.target, '[data-clock]');
+    if (!button?.parentElement) return;
+    const group = /** @type {HTMLButtonElement[]} */ ([...button.parentElement.children]);
+    const buttons = group.filter(b => !b.disabled);
     if (!buttons.length) return;
+    /** @type {Record<string, number>} */
     const steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-    let index = buttons.indexOf(button);
+    let index = buttons.findIndex(other => other === button);
     if (event.key in steps) index = (index + steps[event.key] + buttons.length) % buttons.length;
     else if (event.key === 'Home') index = 0;
     else if (event.key === 'End') index = buttons.length - 1;
     else return;
     event.preventDefault();
-    for (const other of button.parentElement.children) other.tabIndex = -1;
+    for (const other of group) other.tabIndex = -1;
     buttons[index].tabIndex = 0;
     buttons[index].focus();
   }, { signal });
@@ -725,10 +784,10 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     timeDirty = true;
     showError(timeView, '');
     if (field.name === 'hour' && digits.length >= 2) {
-      const minute = clock.querySelector('[name="minute"]');
-      minute.focus();
-      if (digits.length > 2) minute.value = digits.slice(2, 4);
-      else minute.select();
+      const minute = typedField('minute');
+      minute?.focus();
+      if (minute && digits.length > 2) minute.value = digits.slice(2, 4);
+      else minute?.select();
     }
   }, { signal });
   function applyTime({ feedback = false } = {}) {
@@ -763,7 +822,8 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   form.addEventListener('input', () => { repeatDirty = true; updateRepeatFields(); }, { signal });
   form.addEventListener('change', event => {
     repeatDirty = true;
-    if (event.target.name === 'ends') (event.target.value === 'until' ? form.until : event.target.value === 'count' ? form.count : null)?.focus();
+    const { name, value } = /** @type {HTMLInputElement | HTMLSelectElement} */ (event.target);
+    if (name === 'ends') (value === 'until' ? form.until : value === 'count' ? form.count : null)?.focus();
   }, { signal });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -795,7 +855,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   dialog.showModal();
   position();
   trigger.setAttribute?.('aria-expanded', 'true');
-  days.querySelector('[tabindex="0"]')?.focus();
+  find(days, '[tabindex="0"]')?.focus();
 
   function position() {
     // Narrow screens center the panel over a dimmed page, like a dialog.

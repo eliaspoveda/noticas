@@ -59,6 +59,7 @@
     "packages/board/src/init-chrome.js",
     "packages/board/src/invite-email-stop.js",
     "packages/board/src/keyboard-sheet.js",
+    "packages/board/src/landing.js",
     "packages/board/src/limit-messages.js",
     "packages/board/src/list-picker.js",
     "packages/board/src/list-records.js",

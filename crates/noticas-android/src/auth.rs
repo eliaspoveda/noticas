@@ -663,25 +663,31 @@ pub(crate) fn valid_token(
     let now_ms = now_unix_ms();
     if force || session_needs_refresh(&acc.session, now_ms / 1000) {
         let _refresh = hold(&runtime().refresh_lock);
-        // Another thread may have already rotated the single-use refresh token while we waited for the lock.
-        if let Some(latest) = read_account(dir) {
-            let latest_tok = latest
-                .session
-                .get("access_token")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let cur_tok = acc
-                .session
-                .get("access_token")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if !latest_tok.is_empty() && latest_tok != cur_tok {
-                acc.session = latest.session;
-                if !session_needs_refresh(&acc.session, now_unix_ms() / 1000) {
-                    trust_session_token(&latest_tok);
-                    return Ok(latest_tok);
+        // Another thread may have already rotated the single-use refresh token while we waited for the lock,
+        // or the user may have signed out / switched accounts.
+        match read_account(dir) {
+            Some(latest) if latest.id == acc.id => {
+                let latest_tok = latest
+                    .session
+                    .get("access_token")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let cur_tok = acc
+                    .session
+                    .get("access_token")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !latest_tok.is_empty() && latest_tok != cur_tok {
+                    acc.session = latest.session;
+                    if !session_needs_refresh(&acc.session, now_unix_ms() / 1000) {
+                        trust_session_token(&latest_tok);
+                        return Ok(latest_tok);
+                    }
                 }
+            }
+            _ => {
+                return Err(RemoteError::Unauthorized("Session ended.".to_string()));
             }
         }
         match refresh_session_if_needed(client, &acc.session, now_unix_ms(), force)? {
@@ -689,7 +695,9 @@ pub(crate) fn valid_token(
                 session,
                 access_token,
             } => {
-                let _ = update_account(dir, acc, |a| a.session = session.clone());
+                if update_account(dir, acc, |a| a.session = session.clone()).is_err() {
+                    return Err(RemoteError::Unauthorized("Session ended.".to_string()));
+                }
                 return Ok(access_token);
             }
             SessionRefreshOutcome::Valid(tok) => return Ok(tok),

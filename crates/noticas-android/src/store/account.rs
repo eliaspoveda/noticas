@@ -114,10 +114,13 @@ where
 {
     let _guard = hold_account_lock();
     let p = dir.join("account.json");
-    let mut latest = fs::read_to_string(&p)
+    let mut latest: AccountState = fs::read_to_string(&p)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| fallback.clone());
+        .ok_or_else(|| "Account is no longer signed in.".to_string())?;
+    if latest.id != fallback.id {
+        return Err("Active account changed.".to_string());
+    }
     mutate(&mut latest);
     let _ = ensure_wrapped_account(dir, &mut latest)?;
     *fallback = latest.clone();

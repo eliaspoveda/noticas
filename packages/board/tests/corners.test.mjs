@@ -161,6 +161,7 @@ test('existing v1 appearance choices reset to Noticas defaults while keeping mod
     dark: 'noticas-dark',
     corners: 'theme',
     font: 'theme',
+    favicon: false,
   });
   assert.equal(dataset.palette, 'noticas-dark');
   assert.equal(dataset.corners, undefined);

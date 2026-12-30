@@ -1,5 +1,5 @@
 import { copy as t } from './text.js';
-import { colorThemes, currentAppearance, isOmarchyTheme, selectColorTheme, selectCorners, selectFont, selectMode } from './theme.js';
+import { colorThemes, currentAppearance, isOmarchyTheme, selectColorTheme, selectCorners, selectFavicon, selectFont, selectMode } from './theme.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './dialog-shell.js';
 import { scrollToOpened } from './motion.js';
@@ -78,6 +78,13 @@ export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '')
       <summary><h3 id="omarchy-themes-label">${t.omarchyThemes}</h3></summary>
       <div class="omarchy-themes-sets">${['light', 'dark'].map(mode => themeCardsHTML(mode, appearance, true)).join('')}</div>
     </details>
+    <section class="settings-actions">
+      <label class="settings-toggle">
+        <span id="favicon-label">${t.matchFavicon}</span>
+        <input type="checkbox" role="switch" id="favicon-toggle" name="favicon" class="sr-only" aria-labelledby="favicon-label"${appearance.favicon ? ' checked' : ''}>
+        <span class="settings-switch" aria-hidden="true"></span>
+      </label>
+    </section>
     ${extra}
     <p class="theme-status danger-text" role="status"></p>
   </div>`;
@@ -93,6 +100,8 @@ export function attachThemePicker(dialog) {
   if (corners) corners.onchange = ({ target }) => selectCorners(target.value, saved => { status.textContent = saved ? '' : t.cornersSaveFailed; });
   const font = dialog.querySelector('#font-picker');
   if (font) font.onchange = ({ target }) => selectFont(target.value, saved => { status.textContent = saved ? '' : t.fontSaveFailed; });
+  const favicon = dialog.querySelector('#favicon-toggle');
+  if (favicon) favicon.onchange = ({ target }) => selectFavicon(target.checked, saved => { status.textContent = saved ? '' : t.faviconSaveFailed; });
   for (const cards of dialog.querySelectorAll('.theme-cards')) {
     cards.onchange = ({ target }) => selectColorTheme(cards.dataset.mode, target.value, target.closest('.theme-card'), report);
   }
@@ -117,6 +126,8 @@ export function updateThemePicker(dialog) {
     const input = dialog.querySelector(`[name="${name}"][value="${value}"]`);
     if (input) input.checked = true;
   }
+  const favicon = dialog.querySelector('#favicon-toggle');
+  if (favicon) favicon.checked = Boolean(appearance.favicon);
   const inUse = modesInUse(appearance.mode);
   let modeChanged = false;
   for (const section of dialog.querySelectorAll('.theme-cards-section')) {

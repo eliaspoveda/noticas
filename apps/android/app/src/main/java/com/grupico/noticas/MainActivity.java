@@ -72,7 +72,7 @@ import java.util.function.Consumer;
  * - Tablet mode: solid 68dp topbar with horizontal category icon+name tabs, list tab bar, and side-by-side
  *   316dp list columns.
  */
-public final class MainActivity extends Activity
+public class MainActivity extends Activity
         implements BoardAdapter.Listener, SharingDialogs.Host,
         ListTabBarView.Listener, CategoryBarView.Listener,
         TaskAndNoteScreens.Host, SettingsAndScreens.Host, SyncConflictDialog.Host {
@@ -476,6 +476,9 @@ public final class MainActivity extends Activity
         if (BuildConfig.AUTHENTICATED && signedIn && board != null && hasPendingSync) {
             mainHandler.removeCallbacks(editSync);
             requestSync();
+        }
+        if (LauncherIcons.applyPending(this) && board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
+            ShareTargets.replace(this, orderedShareTargets(board, null));
         }
         super.onStop();
     }
@@ -3595,6 +3598,7 @@ public final class MainActivity extends Activity
     @Override public String darkTheme() { return darkTheme; }
     @Override public String corners() { return themeCorners; }
     @Override public String font() { return themeFont; }
+    @Override public String launcherIcon() { return LauncherIcons.currentId(this); }
     @Override public boolean hapticsEnabled() { return hapticsEnabled; }
     @Override public boolean soundsEnabled() { return soundsEnabled; }
     @Override public boolean weekStartsMonday() { return weekStartsMonday; }
@@ -3674,6 +3678,11 @@ public final class MainActivity extends Activity
     @Override
     public void setFont(String font) {
         applyThemeChoice(themeMode, lightTheme, darkTheme, themeCorners, font);
+    }
+
+    @Override
+    public void setLauncherIcon(String id) {
+        LauncherIcons.choose(this, id);
     }
 
     private void applyThemeChoice(String mode, String light, String dark, String corners, String font) {

@@ -57,11 +57,11 @@ final class ShareTargets {
             String label = clip(target.optString("label"));
             if (id.isEmpty() || label.isEmpty()) continue;
             String longLabel = clip(target.optString("longLabel", label));
-            Intent open = new Intent(ADD_TASK).setClass(context, MainActivity.class).putExtra(EXTRA_LIST, id);
+            Intent open = new Intent(ADD_TASK).setClass(context, BoardActivity.class).putExtra(EXTRA_LIST, id);
             ShortcutInfo.Builder shortcut = new ShortcutInfo.Builder(context, PREFIX + id)
                     .setShortLabel(label)
                     .setLongLabel(longLabel.isEmpty() ? label : longLabel)
-                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                    .setIcon(Icon.createWithResource(context, LauncherIcons.currentIconRes(context)))
                     .setCategories(Set.of(CATEGORY))
                     .setLongLived(true)
                     .setRank(index)

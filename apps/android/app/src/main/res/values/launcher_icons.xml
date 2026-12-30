@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launcher_bg_noticas_dark">#171A21</color>
+    <color name="launcher_bg_miri_rosa">#EC4D8F</color>
+    <color name="launcher_bg_violet_light">#6D4AFF</color>
+    <color name="launcher_bg_violet_dark">#1F1F1F</color>
+    <color name="launcher_bg_catppuccin">#1E1E2E</color>
+    <color name="launcher_bg_catppuccin_latte">#EFF1F5</color>
+    <color name="launcher_bg_tokyo_night">#1A1B26</color>
+    <color name="launcher_bg_kanagawa">#1F1F28</color>
+</resources>

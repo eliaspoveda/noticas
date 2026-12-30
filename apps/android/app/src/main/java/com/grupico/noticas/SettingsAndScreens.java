@@ -87,6 +87,7 @@ final class SettingsAndScreens {
         String darkTheme();
         default String corners() { return "theme"; }
         default String font() { return "theme"; }
+        default String launcherIcon() { return LauncherIcons.DEFAULT_ID; }
         boolean hapticsEnabled();
         boolean soundsEnabled();
         boolean weekStartsMonday();
@@ -98,6 +99,7 @@ final class SettingsAndScreens {
         void setTheme(String mode, String light, String dark);
         default void setCorners(String corners) {}
         default void setFont(String font) {}
+        default void setLauncherIcon(String id) {}
         void setHapticsEnabled(boolean enabled);
         void setSoundsEnabled(boolean enabled);
         void setWeekStartsMonday(boolean monday);
@@ -855,6 +857,16 @@ final class SettingsAndScreens {
         body.addView(omarchyThemesToggle(ctx, p, fonts, dlg, fold, open));
         body.addView(fold);
 
+        settingsBreak(ctx, p, body);
+        body.addView(pageHeading(ctx, p, fonts, "App icon"));
+        body.addView(buildLauncherIconGrid(ctx, host, (iconId, v) -> {
+            Sounds.play("choose");
+            int savedScrollY = currentScrollY(container);
+            host.setLauncherIcon(iconId);
+            renderSettingsTop(ctx, host, container, stack, dlg, 0);
+            restoreScrollY(container, savedScrollY);
+        }));
+
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }
@@ -1265,6 +1277,122 @@ final class SettingsAndScreens {
             grid.addView(row, rlp);
         }
         return grid;
+    }
+
+    // 3-column grid of launcher icon colour presets matching Noticas's original themes and selected Omarchy themes.
+    private static View buildLauncherIconGrid(
+            Context ctx, Host host, java.util.function.BiConsumer<String, View> onPick) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        String activeId = host.launcherIcon();
+        LauncherIcons.Option[] options = LauncherIcons.ALL;
+        int cols = 3;
+        LinearLayout grid = new LinearLayout(ctx);
+        grid.setOrientation(LinearLayout.VERTICAL);
+
+        for (int i = 0; i < options.length; i += cols) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) clp.leftMargin = UiStyle.dp(ctx, 6);
+                if (idx >= options.length) {
+                    row.addView(new View(ctx), clp);
+                    continue;
+                }
+                LauncherIcons.Option opt = options[idx];
+                boolean selected = opt.id.equals(activeId);
+
+                LinearLayout card = new LinearLayout(ctx);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setGravity(Gravity.CENTER_HORIZONTAL);
+                card.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 8));
+                styleOption(ctx, p, card, selected);
+
+                LauncherIconPreviewView preview = new LauncherIconPreviewView(ctx, opt, p.line);
+                card.addView(preview, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 42), UiStyle.dp(ctx, 42)));
+
+                TextView name = new TextView(ctx);
+                name.setText(opt.label);
+                name.setTypeface(fonts.regular);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                name.setTextColor(selected ? p.foreground : p.muted);
+                name.setGravity(Gravity.CENTER_HORIZONTAL);
+                UiStyle.cssLines(name, 12 * 1.3f);
+                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                nlp.topMargin = UiStyle.dp(ctx, 8);
+                name.setIncludeFontPadding(false);
+                name.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+                card.addView(name, nlp);
+
+                card.setOnClickListener(v -> {
+                    if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    if (!selected) onPick.accept(opt.id, v);
+                });
+                row.addView(card, clp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rlp.topMargin = UiStyle.dp(ctx, 6);
+            grid.addView(row, rlp);
+        }
+        return grid;
+    }
+
+    /** Crisp 42dp preview of an adaptive launcher icon: rounded tile with the Noticas mark. */
+    private static final class LauncherIconPreviewView extends View {
+        private final LauncherIcons.Option option;
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint markPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path markPath = new Path();
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+
+        LauncherIconPreviewView(Context ctx, LauncherIcons.Option option, int borderColor) {
+            super(ctx);
+            this.option = option;
+            bgPaint.setStyle(Paint.Style.FILL);
+            bgPaint.setColor(option.backgroundColor);
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(UiStyle.dp(ctx, 1));
+            borderPaint.setColor(borderColor);
+            markPaint.setStyle(Paint.Style.FILL);
+            markPaint.setColor(option.markColor);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float inset = borderPaint.getStrokeWidth() / 2f;
+            float radius = w * 0.24f;
+            rect.set(inset, inset, w - inset, h - inset);
+            canvas.drawRoundRect(rect, radius, radius, bgPaint);
+            canvas.drawRoundRect(rect, radius, radius, borderPaint);
+
+            // Mirrors ic_noticas.xml's 42dp mark inside the 72dp adaptive safe zone (58.3% of tile).
+            float s = Math.min(w, h) / 72f;
+            float ox = (w - 42f * s) / 2f;
+            float oy = (h - 42f * s) / 2f;
+            markPath.rewind();
+            markPath.moveTo(ox, oy);
+            markPath.lineTo(ox + 25.2f * s, oy);
+            markPath.lineTo(ox + 25.2f * s, oy + 33.6f * s);
+            markPath.lineTo(ox + 33.6f * s, oy + 33.6f * s);
+            markPath.lineTo(ox + 33.6f * s, oy);
+            markPath.lineTo(ox + 42f * s, oy);
+            markPath.lineTo(ox + 42f * s, oy + 42f * s);
+            markPath.lineTo(ox + 16.8f * s, oy + 42f * s);
+            markPath.lineTo(ox + 16.8f * s, oy + 8.4f * s);
+            markPath.lineTo(ox + 8.4f * s, oy + 8.4f * s);
+            markPath.lineTo(ox + 8.4f * s, oy + 42f * s);
+            markPath.lineTo(ox, oy + 42f * s);
+            markPath.close();
+            canvas.drawPath(markPath, markPaint);
+        }
     }
 
     /** A board in the theme's own colours: a list holding Add task in the theme's highlight and two tasks (.theme-preview). */

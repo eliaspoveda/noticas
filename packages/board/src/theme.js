@@ -17,9 +17,10 @@ const noticasThemes = ['noticas-light', 'miri-rosa', 'violet-light', 'noticas-da
 export const isOmarchyTheme = theme => !noticasThemes.includes(theme);
 const cornerOptions = ['theme', 'sharp', 'rounded', 'rounder'];
 const fontOptions = ['theme', 'mono', 'sans'];
+const faviconOptions = ['true', 'false'];
 // Theme, corners and font keys bumped to v2 so existing users see Noticas Light and Noticas Dark as designed, while keeping Auto/Light/Dark mode.
-const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v2', dark: 'noticas.dark-theme.v2', corners: 'noticas.corners.v2', font: 'noticas.font.v2' };
-const defaults = { mode: 'auto', light: 'noticas-light', dark: 'noticas-dark', corners: 'theme', font: 'theme' };
+const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v2', dark: 'noticas.dark-theme.v2', corners: 'noticas.corners.v2', font: 'noticas.font.v2', favicon: 'noticas.favicon.v1' };
+const defaults = { mode: 'auto', light: 'noticas-light', dark: 'noticas-dark', corners: 'theme', font: 'theme', favicon: false };
 let choice = { ...defaults };
 let system;
 let storage;
@@ -27,6 +28,7 @@ let reveal;
 let stopRevealSound = () => {};
 let pendingSelection;
 let pendingChoice;
+let defaultFaviconHref;
 
 export function currentAppearance() {
   return { ...choice };
@@ -71,6 +73,28 @@ export function revealDirection(fromBackground, toBackground) {
   return to > from ? 'lighter' : 'darker';
 }
 
+export function faviconDataUrl(background, mark) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="3.2" fill="${background}"/><path d="M4.5 4.5h9v12h3v-12h3v15h-9v-12h-3v12h-3z" fill="${mark}"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function updateFavicon(next) {
+  const link = /** @type {HTMLLinkElement | null | undefined} */ (document.querySelector?.('link[rel="icon"]'));
+  if (!link) return;
+  if (defaultFaviconHref === undefined) defaultFaviconHref = link.getAttribute?.('href') ?? link.href ?? './favicon.svg';
+  if (!next.favicon) {
+    link.href = defaultFaviconHref;
+    return;
+  }
+  const style = getComputedStyle(document.documentElement);
+  const palette = shownTheme(next);
+  const lightNoticas = !isDark(next.mode) && !isOmarchyTheme(palette);
+  const background = style.getPropertyValue(lightNoticas ? '--theme-accent' : '--theme-background').trim();
+  const mark = lightNoticas ? '#ffffff' : style.getPropertyValue('--accent-text').trim();
+  if (!background || !mark) return;
+  link.href = faviconDataUrl(background, mark);
+}
+
 function applyAppearance(next) {
   choice = next;
   const root = document.documentElement;
@@ -82,6 +106,7 @@ function applyAppearance(next) {
   else root.dataset.font = next.font;
   const { background } = themeAppearance();
   for (const meta of /** @type {NodeListOf<HTMLMetaElement>} */ (document.querySelectorAll('meta[name="theme-color"]'))) meta.content = background;
+  updateFavicon(next);
   document.dispatchEvent(new Event('noticas-themechange'));
 }
 
@@ -98,6 +123,7 @@ function restoreAppearance() {
     dark: stored(keys.dark, colorThemes.dark, defaults.dark),
     corners: stored(keys.corners, cornerOptions, defaults.corners),
     font: stored(keys.font, fontOptions, defaults.font),
+    favicon: stored(keys.favicon, faviconOptions, String(defaults.favicon)) === 'true',
   });
 }
 
@@ -116,7 +142,7 @@ function select(field, value, origin, onSave, sound) {
     applyAppearance(wanted);
     let saved = false;
     try {
-      for (const name of Object.keys(keys)) storage.setItem(keys[name], wanted[name]);
+      for (const name of Object.keys(keys)) storage.setItem(keys[name], String(wanted[name]));
       saved = true;
     } catch { /* Keep the choice for this session. */ }
     onSave(saved);
@@ -177,6 +203,10 @@ export function selectCorners(corners, onSave) {
 
 export function selectFont(font, onSave) {
   select('font', font, null, onSave, 'choose');
+}
+
+export function selectFavicon(enabled, onSave) {
+  select('favicon', Boolean(enabled), null, onSave, 'choose');
 }
 
 // While a view transition runs, the browser sends every click to the root, whatever is under it, so a theme picked

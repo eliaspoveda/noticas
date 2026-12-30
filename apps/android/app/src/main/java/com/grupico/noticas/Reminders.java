@@ -394,7 +394,7 @@ final class Reminders {
 
         // Tapping the notification opens Noticas at its task. The data keeps each reminder's tap apart, so one
         // notification's task doesn't replace another's.
-        Intent open = new Intent(context, MainActivity.class)
+        Intent open = new Intent(context, BoardActivity.class)
                 .setAction(ACTION_OPEN_TASK)
                 .setData(Uri.fromParts("noticas-task", id, null))
                 .putExtra(EXTRA_TASK, id)

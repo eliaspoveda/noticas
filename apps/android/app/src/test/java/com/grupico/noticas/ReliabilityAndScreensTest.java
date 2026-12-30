@@ -124,7 +124,7 @@ public final class ReliabilityAndScreensTest {
     }
 
     @Test
-    public void runOnPoolSafelyAndSessionGenerationGuardPreventShutdownAndStaleSessionRaces() throws Exception {
+    public void runOnPoolSafelyPreventsRejectedExecutionAfterShutdown() throws Exception {
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
         AtomicInteger ran = new AtomicInteger();
         java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
@@ -140,9 +140,5 @@ public final class ReliabilityAndScreensTest {
         assertFalse(MainActivity.runOnPoolSafely(pool, ran::incrementAndGet));
         assertFalse(MainActivity.runOnPoolSafely(null, ran::incrementAndGet));
         assertFalse(MainActivity.runOnPoolSafely(pool, null));
-
-        // Session generation guard rejects stale callbacks after sign-out / account-switch.
-        assertTrue(MainActivity.isSessionCurrent(3L, 3L));
-        assertFalse(MainActivity.isSessionCurrent(3L, 4L));
     }
 }

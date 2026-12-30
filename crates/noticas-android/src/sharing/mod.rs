@@ -320,43 +320,33 @@ pub(super) fn sync_and_return_board_from(
     extra: &[(&str, Value)],
 ) -> Value {
     let now = trusted_stamp(now_unix_ms());
-    let mut has_conflict = false;
-    match sync_workspace_row(
-        session.acc,
-        session.ws_key,
-        session.client,
-        session.token,
-        store,
-        now,
-    ) {
-        Ok(()) => crate::conflict::clear(session.dir, &session.acc.id),
-        Err(SyncRowError::Conflict(mut c)) => {
-            c.account_id = session.acc.id.clone();
-            let _ = crate::conflict::write(session.dir, &c);
-            has_conflict = true;
+    let sync_row = |store: &mut LocalStore| -> bool {
+        match sync_workspace_row(
+            session.acc,
+            session.ws_key,
+            session.client,
+            session.token,
+            store,
+            now,
+        ) {
+            Ok(()) => {
+                crate::conflict::clear(session.dir, &session.acc.id);
+                false
+            }
+            Err(SyncRowError::Conflict(mut c)) => {
+                c.account_id = session.acc.id.clone();
+                let _ = crate::conflict::write(session.dir, &c);
+                true
+            }
+            Err(_) => false,
         }
-        Err(_) => {}
-    }
+    };
+    let mut has_conflict = sync_row(store);
     if !has_conflict {
         let dirty = hydrate::hydrate_and_sync_shared(session, store, &snap, now);
         if dirty {
             store.pending = true;
-            match sync_workspace_row(
-                session.acc,
-                session.ws_key,
-                session.client,
-                session.token,
-                store,
-                now,
-            ) {
-                Ok(()) => crate::conflict::clear(session.dir, &session.acc.id),
-                Err(SyncRowError::Conflict(mut c)) => {
-                    c.account_id = session.acc.id.clone();
-                    let _ = crate::conflict::write(session.dir, &c);
-                    has_conflict = true;
-                }
-                Err(_) => {}
-            }
+            has_conflict = sync_row(store);
         }
     }
     let _ = crate::commit_store(session.dir, store);

@@ -307,7 +307,7 @@
       "mode": "dark",
       "noticas": true,
       "colors": {
-        "accent": "#5c7cff",
+        "accent": "#2b8aff",
         "selection": "#232b4d",
         "muted": "#2a2e39",
         "background": "#171a21",
@@ -319,7 +319,7 @@
         "green": "#74d3a0"
       },
       "readable": {
-        "accentText": "#7a97ff"
+        "accentText": "#4da3ff"
       },
       "strengths": {
         "detail": 68,
@@ -338,9 +338,9 @@
         "chosenEdge": false
       },
       "primary": {
-        "fill": "#3b5fff",
+        "fill": "#2563eb",
         "ink": "#ffffff",
-        "pressed": "#3152e8"
+        "pressed": "#1d4ed8"
       }
     },
     {

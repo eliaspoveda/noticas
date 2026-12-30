@@ -110,8 +110,8 @@ public final class ThemePaletteTest {
         assertEquals(2f, noticasLight.surfaceStyle.panelBorderDp, 0.001f);
         assertEquals(6f, noticasLight.surfaceStyle.panelElevationDp, 0.001f);
         ThemePalette noticasDark = ThemePalette.byId("noticas-dark");
-        assertEquals(0xFF3b5fff, noticasDark.buttonFill);
-        assertEquals(0xFF3152e8, noticasDark.buttonFillPressed);
+        assertEquals(0xFF2563eb, noticasDark.buttonFill);
+        assertEquals(0xFF1d4ed8, noticasDark.buttonFillPressed);
         assertEquals(0, noticasDark.buttonLine);
         assertEquals(0xFFffffff, noticasDark.buttonInk);
         ThemePalette miriRosa = ThemePalette.byId("miri-rosa");

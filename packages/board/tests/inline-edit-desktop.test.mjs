@@ -546,6 +546,39 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     await waitFor('!document.querySelector(".task-editing")', 'edit of the deleted task closed');
     await waitFor(`![...document.querySelectorAll('[data-task]')].some(el => /Deleted elsewhere|Changed here/.test(el.textContent))`, 'deleted task gone from the board');
 
+    // A draft saved as the page was hidden, and then deleted by another tab, closes when it is left.
+    await evaluate(`document.querySelector('.list .task-add-button').click()`);
+    await waitFor('Boolean(document.querySelector(".task-draft:not([inert]) [name=title]"))', 'draft open to be deleted elsewhere');
+    await settle();
+    const deletedDraft = await evaluate(`(async () => {
+      const draft = document.querySelector('.task-draft');
+      const type = value => {
+        const title = draft.querySelector('[name="title"]');
+        title.value = value;
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      type('Draft deleted elsewhere');
+      const reminder = draft.querySelector('.task-inline-reminder');
+      reminder.focus();
+      reminder.click();
+      window.dispatchEvent(new Event('pagehide'));
+      const saved = JSON.parse(localStorage.getItem('still.local.v1'));
+      let removed = 0;
+      for (const category of saved.categories) {
+        for (const list of category.lists) {
+          list.tasks = list.tasks.filter(task => task.title !== 'Draft deleted elsewhere' || !++removed);
+        }
+      }
+      localStorage.setItem('still.local.v1', JSON.stringify(saved));
+      document.querySelector('.reminder-picker [data-reminder="cancel"]').click();
+      type('Draft typed in again');
+      draft.querySelector('[name="title"]').focus();
+      return removed;
+    })()`);
+    assert.equal(deletedDraft, 1, 'the open draft was saved as the page was hidden');
+    await pressEscape();
+    await waitFor('!document.querySelector(".task-draft")', 'draft deleted elsewhere closed');
+
     assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) ws.close();

@@ -17,15 +17,21 @@ import {
 } from './shared-list-crypto.js';
 import { NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 
-/** Whether an error from a shared list is one that checking again won't cure by itself. */
+/**
+ * @import { PinnedMember, SharedListContent } from './model.js'
+ *
+ * @typedef {{ owner: string, signingKey: string, epoch: number, handedOver?: import('./model.js').HandedOver }} SharedPin
+ */
+
+/** Whether an error from a shared list is one that checking again won't cure by itself. @param {any} error */
 const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status) || error?.name === 'OperationError'
   || [ListGrantError, StaleListEpochError, InvalidSharedListError, NewerWorkspaceError, WorkspaceLimitError].some(kind => error instanceof kind);
 
 /**
  * @param {{
  *   id: string, owner: string, client: any, store: import('./record-store.js').RecordStore,
- *   pins: () => { owner: string, signingKey: string, epoch: number, handedOver?: { owner: string, signingKey: string, epoch: number } } | null,
- *   repin: (pin: any, members: any[]) => void,
+ *   pins: () => SharedPin | null,
+ *   repin: (pin: SharedPin, members: PinnedMember[]) => void,
  *   accountKeys: (context: any) => Promise<{ publicKey: string, privateKey: CryptoKey }>,
  *   heads: (context: any) => Promise<Map<string, any>>,
  *   grantFor?: ((context: any) => Promise<any>) | null,
@@ -51,6 +57,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
 
   // Opens this account's grant for the row's epoch. Returns false when the account holds no grant: it is no
   // longer on the list.
+  /** @param {number} epoch @param {any} context */
   async function openGrant(epoch, context) {
     const pin = pins();
     if (!pin) throw new ListGrantError();
@@ -91,11 +98,15 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
   // the one it names, and that owner is pinned. Each is one the owner pinned before it signed, at an epoch no
   // lower than the floor and later than the handover before it, so an old handover is never followed again
   // after the list came back to someone.
+  /** @param {SharedPin} pin @param {string} ownerId */
   async function follow(pin, ownerId) {
     const { data, error } = await client.from('noticas_list_handovers').select('epoch,from_owner,to_owner,payload,signature,to_signature,challenge').eq('list_id', id);
     if (error) throw error;
+    /** @type {{ epoch: number, from_owner: string, to_owner: string, payload: string, signature: string, to_signature?: string | null, challenge?: string | null }[]} */
     const rows = data ?? [];
-    let current = pin, members = [], after = pin.epoch - 1;
+    let current = pin, after = pin.epoch - 1;
+    /** @type {PinnedMember[]} */
+    let members = [];
     for (let steps = 0; current.owner !== ownerId; steps++) {
       const next = rows.filter(row => row.from_owner === current.owner && row.epoch > after).sort((a, b) => a.epoch - b.epoch)[0];
       if (!next || steps >= rows.length) throw new ListGrantError();
@@ -117,6 +128,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
 
   // The key of a list in a shared category, from the category's content. Until the category has been read on this
   // device the list waits: it is not gone.
+  /** @param {number} epoch @param {any} context */
   async function categoryKey(epoch, context) {
     const found = await /** @type {any} */ (category).key(epoch, context);
     if (!found) throw new Error('This list’s key is not known yet.');
@@ -124,6 +136,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
   }
 
   const remote = {
+    /** @param {any} context */
     async head(context) {
       const row = (await heads(context)).get(id);
       if (!row) return null;
@@ -146,6 +159,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       if (granted?.epoch !== row.epoch && !await openGrant(row.epoch, context)) return null;
       return { revision: row.revision, epoch: row.epoch };
     },
+    /** @param {{ revision: string, epoch: number }} head */
     async open(head) {
       const { data: row, error } = await client.from('noticas_shared_lists')
         .select('revision,epoch,ciphertext').eq('id', id).eq('revision', head.revision).maybeSingle();
@@ -168,6 +182,11 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       category?.opened?.(row.epoch, /** @type {any} */ (granted).key, row.revision);
       return { content: readSharedList(opened.list, now()), generation: opened.generation };
     },
+    /**
+     * @param {{ expected: string | null, revision: string, generation: number, content: SharedListContent }} change
+     * @param {{ revision: string, epoch: number }} head
+     * @param {any} context
+     */
     async save({ expected, revision, generation, content }, head, context) {
       const grant = granted;
       if (!grant || grant.epoch !== head.epoch) return false;
@@ -214,6 +233,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
     /**
      * The list key this account holds, opened from its grant if it isn't yet: for the owner to give to someone
      * else. Null when the account holds no grant.
+     * @param {any} context
      * @returns {Promise<{ epoch: number, key: CryptoKey, role: string } | null>}
      */
     async grant(context) {

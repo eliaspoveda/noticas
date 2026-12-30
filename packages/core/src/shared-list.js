@@ -31,9 +31,19 @@ import { trustedStamp } from './trusted-time.js';
 import { isNewerVersion, NewerWorkspaceError } from './workspace-backup.js';
 import { placeMissing } from './workspace-merge.js';
 
+/**
+ * @import { Item, SharedDeletion, SharedListContent } from './model.js'
+ * @import { ImageRef } from './images.js'
+ *
+ * @typedef {{ id: string, field: 'title' | 'details', kept: 'mine' | 'theirs', mine: string, theirs: string, entry: string }} Clash Text both sides changed.
+ * @typedef {Item & Record<string, any>} Fields An item whose fields are gone through by name.
+ */
+
 const MAX_ITEMS = 500;
 const encoder = new TextEncoder();
+/** @param {unknown} a @param {unknown} b */
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** @param {unknown} value @returns {value is Record<string, any>} */
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 // `kind` was a list's, when a list was for tasks or for notes (convertNotesLists).
 const knownFields = new Set(['version', 'name', 'kind', 'tasks', 'trash', 'at']);
@@ -41,12 +51,18 @@ const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 // The fields of an item that hold what a person wrote. Text that loses a clash is kept; a tick or a date is not.
 const textFields = new Set(['title', 'details']);
 
-/** When a field of an item was last changed. An item's `at._` stands for every field without a time of its own. */
+/**
+ * When a field of an item was last changed. An item's `at._` stands for every field without a time of its own.
+ * @param {Fields} item
+ * @param {string} field
+ */
 const timeOf = (item, field) => item.at?.[field] ?? item.at?._ ?? 0;
+/** @param {Fields} item */
 const fieldsOf = item => Object.keys(item).filter(field => field !== 'id' && field !== 'at' && !unsafeKeys.has(field));
+/** @param {Fields} item @param {Fields} original */
 const edited = (item, original) => [...new Set([...fieldsOf(item), ...fieldsOf(original)])].some(field => !same(item[field], original[field]));
 
-/** Whether contents fit a shared list: its number of items and the size of its row. */
+/** Whether contents fit a shared list: its number of items and the size of its row. @param {SharedListContent} content */
 export function sharedListFits(content) {
   if (content.tasks.length > MAX_ITEMS) return false;
   const text = JSON.stringify(content);
@@ -55,8 +71,10 @@ export function sharedListFits(content) {
 
 // Times as another device wrote them. A clock that runs ahead would win every clash until the real time caught
 // up with it, so a time later than now counts as now from the moment this device first sees it.
+/** @param {unknown} value @param {number} now @returns {Record<string, number> | undefined} */
 function times(value, now) {
   if (!isObject(value)) return undefined;
+  /** @type {Record<string, number>} */
   const at = {};
   for (const [field, time] of Object.entries(value)) {
     if (unsafeKeys.has(field)) continue;
@@ -65,16 +83,18 @@ function times(value, now) {
   return Object.keys(at).length ? at : undefined;
 }
 
+/** @param {unknown} value @param {number} now @returns {Item} */
 function readItem(value, now) {
   if (!isObject(value) || typeof value.title !== 'string' || typeof value.details !== 'string') throw new InvalidSharedListError();
   // A reminder is each person's own and is never kept in the shared list.
-  const item = Object.fromEntries(Object.entries(value).filter(([field]) => field !== 'reminder' && field !== 'at' && !unsafeKeys.has(field)));
+  const item = /** @type {Item} */ (Object.fromEntries(Object.entries(value).filter(([field]) => field !== 'reminder' && field !== 'at' && !unsafeKeys.has(field))));
   const at = times(value.at, now);
   return at ? { ...item, at } : item;
 }
 
 // What a replaced text in the trash stands for: the item and the field it was the text of, and when it was written.
 // A marker that is not one is left out, and the entry is then a deleted item like any other.
+/** @param {unknown} value @param {number} now @returns {{ id: string, field: 'title' | 'details', at?: number } | undefined} */
 function readReplaced(value, now) {
   if (!isObject(value) || typeof value.id !== 'string' || !textFields.has(value.field)) return undefined;
   const at = Number.isSafeInteger(value.at) && value.at >= 0 ? { at: Math.min(value.at, now) } : {};
@@ -85,6 +105,8 @@ function readReplaced(value, now) {
  * Checks the contents of a shared list that have just been decrypted, and returns them ready to use: items take
  * the list's form, times from a clock that runs ahead are capped, and the trash is trimmed as it trims itself.
  * Throws InvalidSharedListError for contents that are not a list, and NewerWorkspaceError for a later format.
+ * @param {unknown} value
+ * @returns {SharedListContent}
  */
 export function readSharedList(value, now = trustedStamp(Date.now())) {
   if (!isObject(value)) throw new InvalidSharedListError();
@@ -96,9 +118,9 @@ export function readSharedList(value, now = trustedStamp(Date.now())) {
   }
   const tasks = value.tasks.map(item => readItem(item, now));
   // An item that doesn't fit its kind, as a completed note, takes its kind's form.
-  const trash = value.trash.map(entry => {
+  const trash = value.trash.map((/** @type {unknown} */ entry) => {
     if (!isObject(entry) || entry.kind !== 'task') throw new InvalidSharedListError();
-    /** @type {Record<string, any>} */
+    /** @type {SharedDeletion} */
     const read = { kind: 'task', entity: readItem(entry.entity, now), index: entry.index };
     if (entry.children !== undefined) {
       if (!Array.isArray(entry.children)) throw new InvalidSharedListError();
@@ -142,10 +164,16 @@ export function convertSharedListContent(content) {
  * and an item that is new here, added, moved in or brought back from the trash, counts as changed all over. A
  * time never goes back: an edit made on a clock that runs behind still counts as later than the one it replaced.
  * Fields of the contents this Noticas doesn't know are carried over from `previous`.
+ * @param {SharedListContent | null | undefined} previous
+ * @param {SharedListContent} next
+ * @returns {SharedListContent}
  */
 export function stampSharedList(previous, next, now = trustedStamp(Date.now())) {
   const before = new Map((previous?.tasks ?? []).map(item => [item.id, item]));
-  const tasks = next.tasks.map(({ at: _, ...item }) => {
+  const tasks = next.tasks.map(({ at: _, ...fields }) => {
+    /** @type {Fields} */
+    const item = fields;
+    /** @type {Fields | undefined} */
     const old = before.get(item.id);
     if (!old) return { ...item, at: { _: now } };
     let at = old.at;
@@ -163,9 +191,18 @@ export function stampSharedList(previous, next, now = trustedStamp(Date.now())) 
 }
 
 // The later edit wins; equal times break the same way on every device.
+/** @param {unknown} mine @param {unknown} theirs @param {number} mineAt @param {number} theirsAt */
 const newer = (mine, theirs, mineAt, theirsAt) => mineAt > theirsAt
   || (mineAt === theirsAt && JSON.stringify(mine ?? null) > JSON.stringify(theirs ?? null));
 
+/**
+ * @param {unknown} before
+ * @param {unknown} mine
+ * @param {unknown} theirs
+ * @param {number} mineAt
+ * @param {number} theirsAt
+ * @returns {ImageRef[] | undefined}
+ */
 function mergeImages(before, mine, theirs, mineAt, theirsAt) {
   const beforeList = Array.isArray(before) ? before : [];
   const mineList = Array.isArray(mine) ? mine : [];
@@ -173,6 +210,7 @@ function mergeImages(before, mine, theirs, mineAt, theirsAt) {
   const beforeIds = new Set(beforeList.map(img => img?.id).filter(Boolean));
   const mineIds = new Set(mineList.map(img => img?.id).filter(Boolean));
   const theirsIds = new Set(theirsList.map(img => img?.id).filter(Boolean));
+  /** @param {string} id */
   const keep = id => !beforeIds.has(id) || (mineIds.has(id) && theirsIds.has(id));
   const ordered = newer(mine, theirs, mineAt, theirsAt) ? [...mineList, ...theirsList] : [...theirsList, ...mineList];
   const seen = new Set();
@@ -190,18 +228,26 @@ function mergeImages(before, mine, theirs, mineAt, theirsAt) {
 /**
  * Combines this device's version of a shared list with the one saved in the cloud, given the saved version both
  * started from (null when it is not known). Nobody is asked: see the rules at the top of this file.
- * @returns {{ content: any, clashes?: { id: string, field: string, kept: 'mine' | 'theirs', mine: string, theirs: string, entry: string }[], overflow?: any[] }}
+ * @param {SharedListContent | null} base
+ * @param {SharedListContent} device
+ * @param {SharedListContent} cloud
+ * @returns {{ content: SharedListContent | null, clashes?: Clash[], overflow?: Item[] }}
  * `clashes` lists the text both sides changed without having seen the other's: which side's is in the list now,
  * both texts, and the ID of the trash entry that keeps the one that lost, so the person can be asked to choose.
  */
 export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now())) {
+  /** @param {SharedListContent | null} content */
   const live = content => new Map((content?.tasks ?? []).map(item => [item.id, item]));
   const [original, local, remote] = [base, device, cloud].map(live);
+  /** @type {(Omit<Clash, 'entry'> & { at: number })[]} */
   const clashes = [];
 
+  /** @param {string} id @param {Fields | undefined} before @param {Fields} mine @param {Fields} theirs @returns {Fields} */
   function mergeItem(id, before, mine, theirs) {
+    /** @type {Record<string, any>} */
     const item = { id };
     const born = theirs.at?._ ?? mine.at?._;
+    /** @type {Record<string, number>} */
     const at = born === undefined ? {} : { _: born };
     for (const field of new Set([...fieldsOf(theirs), ...fieldsOf(mine)])) {
       let from = theirs;
@@ -225,7 +271,7 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
           const lost = from === mine ? theirs : mine;
           // Text that was only cleared has nothing to keep.
           if (textFields.has(field) && typeof lost[field] === 'string' && lost[field].trim()) {
-            clashes.push({ id, field, kept: from === mine ? 'mine' : 'theirs', mine: mine[field] ?? '', theirs: theirs[field] ?? '', at: timeOf(lost, field) });
+            clashes.push({ id, field: /** @type {Clash['field']} */ (field), kept: from === mine ? 'mine' : 'theirs', mine: mine[field] ?? '', theirs: theirs[field] ?? '', at: timeOf(lost, field) });
           }
         }
       }
@@ -234,15 +280,17 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
       if (time !== (born ?? 0)) at[field] = time;
     }
     if (Object.keys(at).length) item.at = at;
-    return item;
+    return /** @type {Fields} */ (item);
   }
 
+  /** @param {SharedListContent | null} content */
   const trashedChildren = content => new Map(
     (content?.trash ?? []).flatMap(entry => (entry.children ?? []).map(child => [child.id, child])),
   );
   const localTrashedChildren = trashedChildren(device);
   const remoteTrashedChildren = trashedChildren(cloud);
 
+  /** @type {Map<string, Item>} */
   const merged = new Map();
   for (const id of new Set([...remote.keys(), ...local.keys()])) {
     const before = original.get(id), mine = local.get(id), theirs = remote.get(id);
@@ -254,7 +302,7 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
         const trashed = remoteTrashedChildren.get(id);
         merged.set(id, trashed && before && edited(trashed, before) ? mergeItem(id, before, mine, trashed) : { ...mine });
       }
-    } else if (!before || edited(theirs, before)) {
+    } else if (theirs && (!before || edited(theirs, before))) {
       const trashed = localTrashedChildren.get(id);
       merged.set(id, trashed && before && edited(trashed, before) ? mergeItem(id, before, trashed, theirs) : { ...theirs });
     }
@@ -282,6 +330,7 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
   const theirsSet = new Set(theirs);
   const baseCommon = before.filter(id => mineSet.has(id) && theirsSet.has(id));
   const everywhere = new Set(baseCommon);
+  /** @param {string[]} order */
   const moved = order => {
     let i = 0;
     for (const id of order) {
@@ -291,7 +340,7 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
     return false;
   };
   const order = moved(mine) && !moved(theirs) ? placeMissing(mine, theirs) : placeMissing(theirs, mine);
-  const tasks = order.map(id => merged.get(id));
+  const tasks = order.map(id => /** @type {Item} */ (merged.get(id)));
   // A subtask whose parent was deleted while it was edited stays as a task of its own.
   for (const item of tasks) {
     if (item.parentId !== undefined && !merged.has(item.parentId)) {
@@ -312,10 +361,13 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
 
   // Every deletion from both is kept. One that either side took out of the trash, by restoring it or by deleting
   // it for good, stays out.
+  /** @param {SharedListContent | null} content */
   const deletions = content => new Map((content?.trash ?? []).map(entry => [entry.entity.id, entry]));
   const [trashBefore, trashHere, trashThere] = [base, device, cloud].map(deletions);
   const kept = [...trashThere].filter(([id]) => !base || !trashBefore.has(id) || trashHere.has(id)).map(([, entry]) => entry);
   for (const [id, entry] of trashHere) if (!trashThere.has(id) && !trashBefore.has(id)) kept.push(entry);
+  /** @type {Clash[]} */
+  const found = [];
   // The text that lost a clash waits in the trash under an ID made from what it replaced, so finding the same
   // clash twice keeps it once.
   if (clashes.length) {
@@ -325,18 +377,20 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
       const item = merged.get(clash.id);
       if (!item) continue;
       const text = clash.kept === 'mine' ? clash.theirs : clash.mine;
-      clash.entry = `${clash.id.slice(0, 60)}-${clash.field[0]}${clash.at.toString(36)}`;
-      if (keptIds.has(clash.entry)) continue;
-      keptIds.add(clash.entry);
+      const { at: written, ...asked } = clash;
+      const entry = `${clash.id.slice(0, 60)}-${clash.field[0]}${written.toString(36)}`;
+      found.push({ ...asked, entry });
+      if (keptIds.has(entry)) continue;
+      keptIds.add(entry);
       kept.push({
-        kind: 'task', entity: { id: clash.entry, title: clash.field === 'title' ? text : item.title, details: clash.field === 'details' ? text : '', done: false },
+        kind: 'task', entity: { id: entry, title: clash.field === 'title' ? text : item.title, details: clash.field === 'details' ? text : '', done: false },
         index: taskIndex.get(item) ?? -1, deleted: now, replaced: { id: clash.id, field: clash.field, at: clash.at },
       });
     }
   }
   const seen = new Set(merged.keys());
   const trash = kept.map((entry, index) => ({ entry, index })).sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.index - b.index)
-    .flatMap(({ entry }) => {
+    .flatMap(/** @returns {SharedDeletion[]} */ ({ entry }) => {
       if (trashExpired(entry, now)) return [];
       // An item that stays in the list, or is already in an earlier deletion, is not kept twice,
       // but any deleted subtasks it carried are preserved as standalone trash entries.
@@ -350,7 +404,8 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
       return [children?.length ? { ...rest, children } : rest];
     }).slice(-TRASH_LIMIT);
 
-  const { at: _, kind: _kind, ...rest } = cloud;
+  const { at: _, kind: _kind, ...rest } = /** @type {SharedListContent & { kind?: string }} */ (cloud);
+  /** @type {SharedListContent} */
   let content = { ...rest, name, tasks, trash, ...(at && { at }) };
   content.version = sharedListVersion(content);
   // The oldest deletions give way first.
@@ -377,6 +432,6 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
   if (!validateList(list, content.trash)) return { content: null };
   // Only a clash whose losing text is still kept is worth asking about.
   const held = new Set(content.trash.map(entry => entry.entity.id));
-  const asked = clashes.filter(clash => held.has(clash.entry)).map(({ at: _, ...clash }) => clash);
+  const asked = found.filter(clash => held.has(clash.entry));
   return asked.length ? { content, clashes: asked } : { content };
 }

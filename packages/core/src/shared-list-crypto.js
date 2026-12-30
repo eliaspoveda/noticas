@@ -12,10 +12,16 @@ import {
   isAccountPublicKey, MAX_WORKSPACE_GENERATION, maybeGunzip, maybeGzip,
 } from './workspace-crypto.js';
 
+/**
+ * @typedef {{ listId: string, epoch: number, ownerId: string, recipientId: string, recipientPublicKey: string, role: string }} GrantSubject
+ * @typedef {{ listId: string, epoch: number, fromOwner: string, toOwner: string, toPublicKey: string }} HandoverSubject
+ */
+
 // The owner holds a grant too, signed by itself, so each of its devices gets the list key the way a member's does.
 const LIST_ROLES = Object.freeze(['owner', 'editor', 'viewer']);
 // Everyone the owner invites to a shared category can edit it.
 const CATEGORY_ROLES = Object.freeze(['owner', 'editor']);
+/** @param {string} kind */
 const rolesOf = kind => kind === 'category' ? CATEGORY_ROLES : LIST_ROLES;
 // The database keeps the epoch as an integer.
 export const MAX_LIST_EPOCH = 2_147_483_647;
@@ -57,8 +63,11 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 // Every part of a context string below has a fixed alphabet without `:` or a line break, so no two sets of values
 // give the same string.
+/** @param {unknown} value */
 const isId = value => typeof value === 'string' && idPattern.test(value);
+/** @param {any} value */
 const isEpoch = value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_LIST_EPOCH;
+/** @param {any} value */
 const isGeneration = value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_WORKSPACE_GENERATION;
 
 /** @type {KeyUsage[]} */
@@ -73,6 +82,7 @@ export async function newListKey(epoch = 1) {
   return { key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, listKeyUsages), epoch };
 }
 
+/** @param {BufferSource} iv @param {{ listId: string, revision: string, generation: number, epoch: number }} version */
 function listParameters(iv, { listId, revision, generation, epoch }, kind = 'list') {
   if (!isId(listId) || !isId(revision) || !isGeneration(generation) || !isEpoch(epoch)) throw new Error('Invalid shared list.');
   return {
@@ -145,6 +155,7 @@ const signaturePattern = /^v1\.([\w-]{86})$/;
 const signing = { name: 'ECDSA', hash: 'SHA-256' };
 
 // What a grant says. A role of owner belongs to the owner's own grant and to no other.
+/** @param {GrantSubject} grant */
 function isGrantSubject({ listId, epoch, ownerId, recipientId, recipientPublicKey, role }, kind = 'list') {
   return isId(listId) && isEpoch(epoch) && isId(ownerId) && isId(recipientId) && isAccountPublicKey(recipientPublicKey)
     && rolesOf(kind).includes(role) && (role === 'owner') === (recipientId === ownerId);
@@ -152,9 +163,11 @@ function isGrantSubject({ listId, epoch, ownerId, recipientId, recipientPublicKe
 
 // The key that wraps the list key for one person: the secret the one-time key and theirs agree on, bound to the
 // list, the epoch and the person, so a wrapped key opens only as the grant it was made for.
+/** @param {Omit<GrantSubject, 'ownerId' | 'role'>} grant @param {string} ephemeralKey */
 const wrappingContext = ({ listId, epoch, recipientId, recipientPublicKey }, ephemeralKey, kind = 'list') =>
   `noticas.${kind}-grant.v1:${listId}:${epoch}:${recipientId}:${recipientPublicKey}:v1.${ephemeralKey}`;
 
+/** @param {CryptoKey} privateKey @param {CryptoKey} publicKey @param {string} context @param {KeyUsage} usage */
 async function wrappingKey(privateKey, publicKey, context, usage) {
   const secret = await crypto.subtle.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
   try {
@@ -169,6 +182,7 @@ async function wrappingKey(privateKey, publicKey, context, usage) {
 
 // What the owner signs: everything the grant says and the wrapped key itself, which holds the one-time public key.
 // The first line names the format and its version, so the signature can't be taken for one over anything else.
+/** @param {GrantSubject} grant @param {string} wrappedKey */
 const signedGrant = ({ listId, epoch, ownerId, recipientId, recipientPublicKey, role }, wrappedKey, kind = 'list') => encoder.encode([
   `noticas.${kind}-grant.signature.v1`, listId, epoch, ownerId, recipientId, recipientPublicKey, role, wrappedKey,
 ].join('\n'));
@@ -252,13 +266,18 @@ const MAX_HANDOVER_MEMBERS = 20;
 const HANDOVER_LIFETIME_MS = 7 * 86_400_000;
 const challengePattern = /^[\w-]{43}$/;
 // The first line names the format and its version, as a grant's does.
+/** @param {string} payload */
 const signedHandover = payload => encoder.encode(`noticas.list-handover.signature.v1\n${payload}`);
+/** @param {string} payload @param {string} challenge */
 const signedHandoverAcceptance = (payload, challenge) => encoder.encode(`noticas.list-handover.accept.v1\n${payload}\n${challenge}`);
+/** @param {HandoverSubject} handover @param {string} ephemeralKey */
 const handoverChallengeContext = ({ listId, epoch, fromOwner, toOwner, toPublicKey }, ephemeralKey) =>
   `noticas.handover-challenge.v1:${listId}:${epoch}:${fromOwner}:${toOwner}:${toPublicKey}:v1.${ephemeralKey}`;
+/** @param {import('./model.js').Untrusted} member */
 const isHandoverMember = member => !!member && typeof member === 'object' && typeof member.id === 'string' && member.id.length <= 400
   && typeof member.email === 'string' && member.email.length <= 320 && ['editor', 'viewer'].includes(member.role)
   && (member.pending === undefined ? isId(member.id) && isAccountPublicKey(member.publicKey) : Number.isFinite(member.pending));
+/** @param {import('./model.js').Untrusted} handover */
 function isHandover(handover) {
   const version = handover?.v;
   const v2Ok = version === 1 || (version === 2 && Number.isSafeInteger(handover.expiresAt) && handover.expiresAt > 0
@@ -267,9 +286,10 @@ function isHandover(handover) {
     && isId(handover.from) && isId(handover.to) && handover.from !== handover.to && isAccountPublicKey(handover.signingKey)
     && Array.isArray(handover.members) && handover.members.length <= MAX_HANDOVER_MEMBERS && handover.members.every(isHandoverMember)
     // The new owner is one of the people the list was shared with, and can edit it.
-    && handover.members.some(member => member.id === handover.to && member.pending === undefined && member.role === 'editor');
+    && handover.members.some((/** @type {import('./model.js').PinnedMember} */ member) => member.id === handover.to && member.pending === undefined && member.role === 'editor');
 }
 
+/** @param {BufferSource} challengeBytes @param {HandoverSubject} subject */
 async function wrapHandoverChallenge(challengeBytes, subject) {
   const recipientKey = await importAccountPublicKey(subject.toPublicKey);
   const ephemeral = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
@@ -281,6 +301,7 @@ async function wrapHandoverChallenge(challengeBytes, subject) {
   return `v1.${ephemeralKey}.${base64url(iv)}.${base64url(new Uint8Array(encrypted))}`;
 }
 
+/** @param {unknown} wrappedChallenge @param {CryptoKey} privateKey @param {HandoverSubject} subject */
 async function unwrapHandoverChallenge(wrappedChallenge, privateKey, subject) {
   const parts = typeof wrappedChallenge === 'string' && wrappedKeyPattern.exec(wrappedChallenge);
   if (!parts) throw new ListGrantError();
@@ -371,7 +392,7 @@ export async function acceptListHandover({
  *   payload: string, signature: string, toSignature?: string | null, challenge?: string | null,
  *   listId: string, fromOwner: string, fromSigningKey: string, requireAcceptance?: boolean,
  * }} handover
- * @returns {Promise<{ v: number, epoch: number, to: string, signingKey: string, members: any[], expiresAt?: number, challengeHash?: string }>}
+ * @returns {Promise<{ v: number, epoch: number, to: string, signingKey: string, members: import('./model.js').PinnedMember[], expiresAt?: number, challengeHash?: string }>}
  */
 export async function openListHandover({
   payload, signature, toSignature = null, challenge = null, listId, fromOwner, fromSigningKey, requireAcceptance = true,
@@ -450,7 +471,11 @@ export async function encryptSharedCategory(key, { categoryId, revision, generat
   return `v2.${generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
 
-/** Opens a shared category's row, as decryptSharedList opens a list's. */
+/**
+ * Opens a shared category's row, as decryptSharedList opens a list's.
+ * @param {CryptoKey} key
+ * @param {{ categoryId: string, revision: string, epoch: number, ciphertext: string }} row
+ */
 export async function decryptSharedCategory(key, { categoryId, revision, epoch, ciphertext }, epochFloor = 1) {
   if (!isEpoch(epoch) || !isEpoch(epochFloor)) throw new Error('Invalid shared category epoch.');
   if (epoch < epochFloor) throw new StaleListEpochError();
@@ -482,12 +507,12 @@ export async function decryptSharedCategory(key, { categoryId, revision, epoch, 
   return { content, generation };
 }
 
-/** A list key as a shared category's content keeps it. */
+/** A list key as a shared category's content keeps it. @param {CryptoKey} key */
 export async function exportListKey(key) {
   return base64url(new Uint8Array(await crypto.subtle.exportKey('raw', key)));
 }
 
-/** A list key from a shared category's content. Null for anything that isn't one. */
+/** A list key from a shared category's content. Null for anything that isn't one. @param {unknown} text */
 export async function importListKey(text) {
   if (typeof text !== 'string' || !/^[\w-]{43}$/.test(text)) return null;
   try {

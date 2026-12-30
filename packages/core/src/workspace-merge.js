@@ -3,6 +3,26 @@ import { nextReminder } from './reminders.js';
 import { trustedStamp } from './trusted-time.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
+/**
+ * @import { Category, DeletedItem, Item, List, PinnedMember, SharedListPin, TrashEntry, Workspace } from './model.js'
+ * @import { ImageRef } from './images.js'
+ * @import { Reminder, ReminderRepeat } from './reminders.js'
+ *
+ * @typedef {SharedListPin & { joined?: boolean }} Pins What is pinned for a shared list or category.
+ *
+ * @typedef {object} IndexRecord Something in a workspace apart from where it is, its fields gone through by name.
+ * @property {string} id
+ * @property {any} item The category, list or item itself.
+ * @property {Record<string, any>} fields
+ * @property {string | null} parent
+ * @property {'category' | 'list' | 'task'} kind
+ * @typedef {{ records: Map<string, IndexRecord>, orders: Map<string | null, string[]> }} WorkspaceIndex
+ *
+ * @typedef {{ id: string, title: string, field: string, device: string, cloud: string }} Issue What the person is asked to choose between.
+ * @typedef {'device' | 'cloud' | { text: string }} Choice
+ */
+
+/** @param {any} a @param {any} b @returns {boolean} */
 function same(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -19,11 +39,18 @@ function same(a, b) {
   return true;
 }
 // A note may have no title; then the first line of its text names it.
-const name = item => item.name ?? itemName(item);
+/** @param {{ name?: string } | Category | List | Item} item */
+const name = item => 'name' in item ? item.name ?? '' : itemName(/** @type {Item} */ (item));
 // The times a note keeps, and when a category was archived. When both devices changed one, the later time stands and
 // nobody is asked about a clock: a category one device archived and the other renamed stays archived, with its new
 // name, and one device's unarchiving stands against the other's leaving it be.
 const stamps = new Set(['created', 'edited', 'archivedAt']);
+/**
+ * @param {number | undefined} previous
+ * @param {number | undefined} current
+ * @param {number | undefined} latest
+ * @returns {number | undefined}
+ */
 function mergeStamp(previous, current, latest) {
   if (current === latest || latest === previous) return current;
   if (current === previous) return latest;
@@ -32,11 +59,13 @@ function mergeStamp(previous, current, latest) {
 // A completed task's place among the completed is numbered by the device that completed it. When two devices each
 // numbered it, the later place stands and nobody is asked.
 const mergeCompletedOrder = mergeStamp;
+/** @param {Reminder | null | undefined} reminder */
 const withoutNext = reminder => {
   if (!reminder) return reminder;
   const { next: _, ...rest } = reminder;
   return rest;
 };
+/** @type {Record<string, string>} */
 const fieldNames = { name: 'Name', kind: 'Kind', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon', images: 'Images' };
 const canonicalFields = [
   'name', 'icon', 'sortOrder', 'archivedAt', 'kind', 'title', 'details', 'done', 'completedOrder',
@@ -44,6 +73,7 @@ const canonicalFields = [
   'sharedCategoryId', 'sharedCategory', 'sharing', 'unavailable',
 ];
 const fieldRank = new Map(canonicalFields.map((f, i) => [f, i]));
+/** @param {Iterable<string>} keys */
 function sortFieldKeys(keys) {
   return [...keys].sort((a, b) => {
     const ra = fieldRank.get(a);
@@ -54,20 +84,31 @@ function sortFieldKeys(keys) {
     return a < b ? -1 : a > b ? 1 : 0;
   });
 }
+/** @param {string | undefined} kind */
 const describeKind = kind => kind === 'note' ? 'Note' : 'Task';
+/** @param {readonly ImageRef[] | undefined} images */
 const describeImages = images => !images?.length ? 'No images' : images.length === 1 ? '1 image' : `${images.length} images`;
+/** @param {Reminder | null | undefined} reminder */
 const describeReminder = reminder => !reminder ? 'No reminder'
   : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
 
 // A pointer to a shared list (model.js) is never asked about: nothing on it is the person's own wording. When both
 // devices changed one of its fields, this device's stands, except for the parts below.
+/**
+ * @template T
+ * @param {T} previous
+ * @param {T} current
+ * @param {T} latest
+ */
 function settle(previous, current, latest) {
   return same(current, latest) || same(latest, previous) || !same(current, previous) ? current : latest;
 }
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
+/** @param {any} obj @param {string} key */
 const own = (obj, key) => obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
 // Entries with an ID, or the values of a map, combined one by one.
 function settleEach(previous = {}, current = {}, latest = {}) {
+  /** @type {Record<string, any>} */
   const merged = {};
   for (const key of new Set([...Object.keys(current), ...Object.keys(latest)])) {
     if (unsafeKeys.has(key)) continue;
@@ -76,13 +117,21 @@ function settleEach(previous = {}, current = {}, latest = {}) {
   }
   return merged;
 }
+/** @param {PinnedMember[] | undefined} entries */
 const byId = entries => Object.fromEntries((entries ?? []).map(entry => [entry.id, entry]));
 // What is pinned for a shared list: the higher epoch floor always stands, so no device brings back a lower one,
 // and the owner's record of the people on the list is combined entry by entry.
 // A list that changed hands has a new owner pinned by the device that followed the handover. That side stands
 // whole against one that has not followed it yet, whose owner, and whose record of the people if it has one,
 // are from before.
+/** @param {Pins} pins */
 const handedAt = pins => pins.handedOver?.epoch ?? 0;
+/**
+ * @param {Pins | undefined} previous
+ * @param {Pins | undefined} current
+ * @param {Pins | undefined} latest
+ * @returns {Pins | undefined}
+ */
 function mergePins(previous, current, latest) {
   if (!current || !latest) return current ?? latest;
   if (handedAt(current) !== handedAt(latest)) {
@@ -95,6 +144,7 @@ function mergePins(previous, current, latest) {
   return pins;
 }
 // The person's own reminders for a shared list's tasks, by task.
+/** @param {any} previous @param {any} current @param {any} latest */
 function mergeOwnReminders(previous, current, latest) {
   const merged = settleEach(previous, current, latest);
   return Object.keys(merged).length ? merged : undefined;
@@ -102,13 +152,18 @@ function mergeOwnReminders(previous, current, latest) {
 const pointerFields = { shared: mergePins, reminders: mergeOwnReminders };
 // A shared category's name, icon and members come from the category's content and pins, which every device
 // writes the same way, so nothing of one is asked about either (shared-lists.js).
+/** @param {IndexRecord | undefined} record */
 const isPointer = record => (record?.kind === 'list' && record.fields.sharedId !== undefined)
   || (record?.kind === 'category' && record.fields.sharedCategoryId !== undefined);
 const categoryPointerFields = { sharedCategory: mergePins };
 
+/** @param {Workspace} workspace @returns {WorkspaceIndex} */
 function indexWorkspace(workspace) {
+  /** @type {WorkspaceIndex['records']} */
   const records = new Map();
+  /** @type {WorkspaceIndex['orders']} */
   const orders = new Map();
+  /** @param {any[]} items @param {string | null} parent @param {IndexRecord['kind']} kind @param {string} [childKey] */
   function visit(items, parent, kind, childKey) {
     orders.set(parent, items.map(item => item.id));
     for (const item of items) {
@@ -125,6 +180,7 @@ function indexWorkspace(workspace) {
   return { records, orders };
 }
 
+/** @param {WorkspaceIndex} index @param {string} id @param {string} root */
 function inside(index, id, root) {
   for (let parent = index.records.get(id)?.parent; parent; parent = index.records.get(parent)?.parent) {
     if (parent === root) return true;
@@ -132,22 +188,31 @@ function inside(index, id, root) {
   return false;
 }
 
+// Those known to be there, as when the ID came from the same index.
+/** @param {WorkspaceIndex} index @param {string} id */
+const recordIn = (index, id) => /** @type {IndexRecord} */ (index.records.get(id));
+/** @param {WorkspaceIndex} index @param {string | null} parent */
+const orderIn = (index, parent) => /** @type {string[]} */ (index.orders.get(parent));
+
+/** @param {WorkspaceIndex} before @param {WorkspaceIndex} after @param {string} id */
 function unchanged(before, after, id) {
-  const original = before.records.get(id);
-  const edited = after.records.get(id);
+  const original = recordIn(before, id);
+  const edited = recordIn(after, id);
   if (original.parent !== edited.parent || !same(original.item, edited.item)) return false;
-  const previous = before.orders.get(original.parent);
-  const current = after.orders.get(edited.parent);
+  const previous = orderIn(before, original.parent);
+  const current = orderIn(after, edited.parent);
   const positions = new Map(current.map((item, i) => [item, i]));
-  const position = positions.get(id);
+  const position = positions.get(id) ?? -1;
   const previousPosition = previous.indexOf(id);
-  return previous.every((item, i) => !positions.has(item) || (i < previousPosition) === (positions.get(item) < position));
+  return previous.every((item, i) => !positions.has(item) || (i < previousPosition) === ((positions.get(item) ?? -1) < position));
 }
 
 // `order` with the items only `other` has put in after the one each follows there.
+/** @param {string[]} order @param {string[]} other */
 export function placeMissing(order, other) {
   const present = new Set(order);
   const result = [...order];
+  /** @type {string | undefined} */
   let anchor;
   for (const id of other) {
     if (!present.has(id)) {
@@ -161,13 +226,19 @@ export function placeMissing(order, other) {
 }
 
 // Merge relative order, so inserting a task doesn't look like moving all the others.
+/** @param {string[]} base @param {string[]} device @param {string[]} cloud @param {string[]} ids @param {() => Choice} choose */
 function mergeOrder(base, device, cloud, ids, choose) {
   if (device.length === ids.length && (same(device, cloud) || same(base, cloud))) return device;
   if (cloud.length === ids.length && same(base, device)) return cloud;
 
   const [basePositions, devicePositions, cloudPositions] =
     [base, device, cloud].map(order => new Map(order.map((id, i) => [id, i])));
-  const before = (map, a, b) => map.has(a) && map.has(b) ? map.get(a) < map.get(b) : undefined;
+  /** @param {Map<string, number>} map @param {string} a @param {string} b */
+  const before = (map, a, b) => {
+    const first = map.get(a), second = map.get(b);
+    return first !== undefined && second !== undefined ? first < second : undefined;
+  };
+  /** @param {string} a @param {string} b */
   function preference(a, b) {
     const previous = before(basePositions, a, b);
     const local = before(devicePositions, a, b);
@@ -202,7 +273,15 @@ function mergeOrder(base, device, cloud, ids, choose) {
   return result;
 }
 
+/**
+ * @param {TrashEntry[]} entries
+ * @param {Map<string | null, string[]>} orders
+ * @param {WorkspaceIndex} original
+ * @param {Map<string, TrashEntry>} deviceTrash
+ * @param {Map<string, TrashEntry>} cloudTrash
+ */
 function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash) {
+  /** @type {Map<string | null, number>} */
   const editedParents = new Map();
   for (const { entity } of entries) {
     const record = original.records.get(entity.id);
@@ -214,9 +293,9 @@ function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash)
   return [...entries].reverse().map(entry => {
     const parent = entry.kind === 'task' ? entry.listId : entry.kind === 'list' ? entry.categoryId : null;
     if (editedParents.get(parent) !== 3) return entry;
-    const current = orders.get(parent);
+    const current = /** @type {string[]} */ (orders.get(parent));
     const currentSet = new Set(current);
-    const previous = original.orders.get(parent);
+    const previous = orderIn(original, parent);
     const position = previous.indexOf(entry.entity.id);
     const next = position === -1 ? undefined : previous.slice(position + 1).find(id => currentSet.has(id));
     const before = position === -1 ? undefined : previous.slice(0, position).findLast(id => currentSet.has(id));
@@ -226,7 +305,9 @@ function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash)
   }).reverse();
 }
 
+/** @param {TrashEntry} entry @param {Map<string, IndexRecord>} records */
 function pruneRestoredChildren(entry, records) {
+  /** @param {List} list */
   const pruneList = list => ({ ...list, tasks: list.tasks.filter(task => !records.has(task.id)) });
   if (entry.kind === 'task') return withChildren(entry, entry.children?.filter(task => !records.has(task.id)));
   if (entry.kind === 'list') return { ...entry, entity: pruneList(entry.entity) };
@@ -238,12 +319,14 @@ function pruneRestoredChildren(entry, records) {
 }
 
 // A deleted task's entry lists its child tasks only while it has some.
+/** @param {DeletedItem} entry @param {Item[] | undefined} children */
 function withChildren(entry, children) {
   const { children: _, ...rest } = entry;
   return children?.length ? { ...rest, children } : rest;
 }
 
 // Tasks and lists held inside a deleted list, category or parent task entry.
+/** @param {TrashEntry} entry */
 function nestedIds(entry) {
   if (entry.kind === 'task') return entry.children?.map(task => task.id) ?? [];
   if (entry.kind === 'list') return entry.entity.tasks.map(task => task.id);
@@ -252,12 +335,15 @@ function nestedIds(entry) {
 }
 
 // The deleted list (or category, for a list) that holds an item inside a deleted entry.
+/** @param {TrashEntry} entry @param {string} id */
 function holderOf(entry, id) {
   if (entry.kind === 'category') return entry.entity.lists.find(list => list.tasks.some(task => task.id === id))?.id ?? entry.entity.id;
   return entry.entity.id;
 }
 
+/** @param {TrashEntry} entry @param {string} id */
 function withoutNested(entry, id) {
+  /** @param {List} list */
   const pruneList = list => ({ ...list, tasks: list.tasks.filter(task => task.id !== id) });
   if (entry.kind === 'task') return withChildren(entry, entry.children?.filter(task => task.id !== id));
   if (entry.kind === 'list') return { ...entry, entity: pruneList(entry.entity) };
@@ -267,18 +353,23 @@ function withoutNested(entry, id) {
 
 // An item can sit inside two deleted entries when one side moved it and the other deleted the
 // list it came from. Keep it where it was moved to, so undo restores it where it was last.
+/** @param {Map<string, TrashEntry>} trash @param {WorkspaceIndex} original */
 function keepNestedOnce(trash, original) {
+  /** @type {Map<string, string[]>} */
   const holders = new Map();
+  /** @param {string} key */
+  const entryAt = key => /** @type {TrashEntry} */ (trash.get(key));
   for (const [key, entry] of trash) for (const id of nestedIds(entry)) holders.set(id, [...holders.get(id) ?? [], key]);
   for (const [id, keys] of holders) {
     if (keys.length < 2) continue;
     const before = original.records.get(id)?.parent;
-    const keep = keys.find(key => holderOf(trash.get(key), id) !== before) ?? keys[0];
-    for (const key of keys) if (key !== keep) trash.set(key, withoutNested(trash.get(key), id));
+    const keep = keys.find(key => holderOf(entryAt(key), id) !== before) ?? keys[0];
+    for (const key of keys) if (key !== keep) trash.set(key, withoutNested(entryAt(key), id));
   }
 }
 
 // What a deleted list or category still holds, so two versions of it can be told apart.
+/** @param {TrashEntry} entry */
 function nestedSummary(entry) {
   if (entry.kind === 'list') {
     return entry.entity.tasks.length ? `Tasks: ${entry.entity.tasks.map(name).join(', ')}` : 'No tasks';
@@ -289,6 +380,12 @@ function nestedSummary(entry) {
   return null;
 }
 
+/**
+ * @param {Workspace} base
+ * @param {Workspace} device
+ * @param {Workspace} cloud
+ * @returns {{ workspace?: Workspace, issues?: Issue[], limit?: string }}
+ */
 export function mergeWorkspace(base, device, cloud, choices = new Map(), now = trustedStamp(Date.now())) {
   const indexes = [base, device, cloud].map(indexWorkspace);
   const [original, local, remote] = indexes;
@@ -296,14 +393,24 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   // A deletion the trash no longer keeps is left out on every side, so one device dropping it is no change to combine.
   const trashMaps = [base, device, cloud].map(workspace => new Map(workspace.trash
     .filter(entry => !trashExpired(entry, now)).map(entry => [entry.entity.id, entry])));
+  /** @type {Issue[]} */
   const issues = [];
+  /** @param {Issue} issue */
   function choose(issue) {
     const choice = choices.get(issue.id);
     if (choice) return choice;
     issues.push(issue);
     return 'device';
   }
-  /** @param {(value: any) => string} [display] */
+  /**
+   * @param {(value: any) => string} [display]
+   * @param {string} id
+   * @param {string} title
+   * @param {string} field
+   * @param {any} previous
+   * @param {any} current
+   * @param {any} latest
+   */
   function value(id, title, field, previous, current, latest, display = String) {
     if (same(current, latest) || same(latest, previous)) return current;
     if (same(current, previous)) return latest;
@@ -313,18 +420,20 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   }
 
   // Resolve a deleted container as a unit before merging its surviving children.
+  /** @type {Map<string, WorkspaceIndex>} */
   const overrides = new Map();
+  /** @type {Map<string, IndexRecord>} */
   const movedOut = new Map();
   for (const id of ids) {
     const before = original.records.get(id);
     const fromDevice = local.records.get(id);
     const fromCloud = remote.records.get(id);
-    if (!before || Boolean(fromDevice) === Boolean(fromCloud) || overrides.has(id) || movedOut.has(id)) continue;
+    const survivor = fromDevice || fromCloud;
+    if (!before || !survivor || Boolean(fromDevice) === Boolean(fromCloud) || overrides.has(id) || movedOut.has(id)) continue;
     const surviving = fromDevice ? local : remote;
     const deleted = fromDevice ? remote : local;
     const deletedTrash = fromDevice ? trashMaps[2] : trashMaps[1];
     if (unchanged(original, surviving, id)) continue;
-    const survivor = fromDevice || fromCloud;
     if (isPointer(before) && !isPointer(survivor)) {
       // A shared list its owner took back is their own list again on one device, while the other let go of the
       // pointer when the shared list went: the list stays, and nobody is asked.
@@ -340,9 +449,9 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const changed = ids.filter(affected => {
       if (!inside(surviving, affected, id)) return false;
       const before = original.records.get(affected);
-      const after = surviving.records.get(affected);
+      const after = recordIn(surviving, affected);
       return before?.parent !== after.parent || !same(before?.fields, after.fields);
-    }).map(affected => name(surviving.records.get(affected).item));
+    }).map(affected => name(recordIn(surviving, affected).item));
     const details = survivor.kind === 'task' ? survivor.item.details : changed.join('\n');
     const kept = `Keep ${survivor.kind} and its changes${details ? '\n\n' + details : ''}`;
     const removed = `Delete ${survivor.kind}`;
@@ -371,14 +480,18 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   // Completing a repeating task makes its next occurrence and notes that copy on the completed task (`reminder.next`).
   // Two devices that each completed the same task each made a copy. One stays: this device's, unless only the
   // cloud's was worked on since. A copy that was edited or completed is never dropped, so two such copies both stay.
+  /** @type {Map<string, string>} */
   const nextCopies = new Map();
+  /** @type {Set<string>} */
   const duplicates = new Set();
-  const sameRepeat = (a, b) => Boolean(a && b)
+  /** @param {ReminderRepeat | undefined} a @param {ReminderRepeat | undefined} b */
+  const sameRepeat = (a, b) => !!a && !!b
     && a.every === b.every && a.unit === b.unit
     && (a.start ?? undefined) === (b.start ?? undefined)
     && (a.until ?? undefined) === (b.until ?? undefined)
     && (a.count ?? undefined) === (b.count ?? undefined)
     && JSON.stringify(a.weekdays ?? null) === JSON.stringify(b.weekdays ?? null);
+  /** @param {Reminder | null | undefined} a @param {Reminder | null | undefined} b */
   const sameReminder = (a, b) => {
     if (!a && !b) return true;
     if (!a || !b) return false;
@@ -388,6 +501,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
       && JSON.stringify(a.occurrence ?? null) === JSON.stringify(b.occurrence ?? null)
       && (a.repeat || b.repeat ? sameRepeat(a.repeat, b.repeat) : true);
   };
+  /** @param {Reminder | undefined} taskRem @param {Reminder | undefined} copyRem @param {Reminder | undefined} otherCopyRem */
   const matchesSpawnedReminder = (taskRem, copyRem, otherCopyRem) => {
     if (!taskRem?.repeat || !copyRem || copyRem.next !== undefined || copyRem.occurrence !== undefined) return false;
     if ((copyRem.time ?? undefined) !== (taskRem.time ?? undefined)) return false;
@@ -400,7 +514,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     if (!sameRepeat(copyRem.repeat, expectedRepeat)) return false;
     if (copyRem.date <= taskRem.date) return false;
     if (taskRem.repeat.until && copyRem.date > taskRem.repeat.until) return false;
-    return sameReminder(copyRem, otherCopyRem) || sameReminder(copyRem, nextReminder(withoutNext(taskRem), new Date(0)));
+    return sameReminder(copyRem, otherCopyRem) || sameReminder(copyRem, nextReminder(/** @type {Reminder} */ (withoutNext(taskRem)), new Date(0)));
   };
   for (const id of ids) {
     const fromDevice = local.records.get(id);
@@ -408,6 +522,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const mine = fromDevice?.fields.reminder?.next;
     const theirs = fromCloud?.fields.reminder?.next;
     if (!mine || !theirs || mine === theirs || overrides.has(id) || movedOut.has(id)) continue;
+    /**
+     * @param {WorkspaceIndex} index
+     * @param {IndexRecord} task
+     * @param {string} copyId
+     * @param {Reminder | undefined} otherCopyRem
+     */
     const copyOf = (index, task, copyId, otherCopyRem) => {
       const copy = !original.records.has(copyId) && !overrides.has(copyId) && index.records.get(copyId);
       if (!copy || copy.kind !== 'task') return null;
@@ -418,7 +538,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
           if (original.records.has(childId)) return false;
           const child = index.records.get(childId);
           const orig = index.records.get(origChildren[i]);
-          return Boolean(child && orig)
+          return !!child && !!orig
             && !child.fields.done
             && child.fields.title === orig.fields.title
             && child.fields.details === orig.fields.details
@@ -440,6 +560,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const deviceCopy = copyOf(local, fromDevice, mine, cloudCopyRem);
     const cloudCopy = copyOf(remote, fromCloud, theirs, devCopyRem);
     if (!deviceCopy || !cloudCopy || local.records.has(theirs) || remote.records.has(mine)) continue;
+    /** @param {WorkspaceIndex} index @param {IndexRecord} task */
     const taskEditedFromBase = (index, task) => {
       const beforeTask = original.records.get(id);
       if (!beforeTask) return false;
@@ -466,12 +587,20 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     nextCopies.set(id, dropped === deviceCopy ? theirs : mine);
   }
   // The rest of a reminder is the person's own; which copy carries the series on is not.
+  /**
+   * @param {string} id
+   * @param {string} title
+   * @param {Reminder | undefined} previous
+   * @param {Reminder | undefined} current
+   * @param {Reminder | undefined} latest
+   */
   function mergeReminder(id, title, previous, current, latest) {
     const reminder = value(`field:${id}:reminder`, title, fieldNames.reminder, withoutNext(previous), withoutNext(current), withoutNext(latest), describeReminder);
     const next = reminder && (nextCopies.get(id) ?? settle(previous?.next, current?.next, latest?.next));
     return next ? { ...reminder, next } : reminder;
   }
 
+  /** @type {WorkspaceIndex['records']} */
   const records = new Map();
   for (const id of ids) {
     if (duplicates.has(id)) continue;
@@ -479,7 +608,8 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const fromDevice = local.records.get(id);
     const fromCloud = remote.records.get(id);
     let item;
-    if (overrides.has(id)) item = overrides.get(id).records.get(id);
+    const override = overrides.get(id);
+    if (override) item = override.records.get(id);
     else if (movedOut.has(id)) item = movedOut.get(id);
     else if (fromDevice && fromCloud) {
       if (fromDevice.kind !== fromCloud.kind || (before && before.kind !== fromDevice.kind)) return {};
@@ -491,7 +621,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
       const pointerMap = fromDevice.kind === 'category' ? categoryPointerFields : pointerFields;
       const fields = Object.fromEntries(keys.map(field => [field, stamps.has(field)
         ? mergeStamp(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
-        : pointer ? (Object.hasOwn(pointerMap, field) ? pointerMap[field] : settle)(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
+        : pointer ? (own(pointerMap, field) ?? settle)(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
         // The note that a list's shared list is being made, or still has to be deleted, is not the person's
         // wording either: two devices that each wrote one are not asked which to keep.
         : field === 'sharing' ? settle(own(before?.fields, field), own(fromDevice.fields, field), own(fromCloud.fields, field))
@@ -528,24 +658,30 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   /** @type {Map<string | null, string[]>} */
   const groups = new Map([[null, []]]);
   for (const { id, parent, kind } of records.values()) {
-    if (kind === 'category' ? parent !== null : records.get(parent)?.kind !== (kind === 'list' ? 'category' : 'list')) return {};
+    if (kind === 'category' ? parent !== null : parent === null || records.get(parent)?.kind !== (kind === 'list' ? 'category' : 'list')) return {};
     const group = groups.get(parent) ?? [];
     groups.set(parent, group);
     group.push(id);
   }
+  /** @type {Map<string | null, string[]>} */
   const mergedOrders = new Map();
+  /** @param {string} id */
+  const merged = id => /** @type {IndexRecord} */ (records.get(id));
+  /** @param {string | null} parent */
   function children(parent) {
     const group = groups.get(parent) ?? [];
     const included = new Set(group);
-    const orders = indexes.map(index => (index.orders.get(parent) ?? []).filter(id => included.has(id)));
-    const label = parent === null ? 'Categories' : name(records.get(parent).fields);
-    const describe = order => order.map(id => name(records.get(id).fields)).join('\n');
-    const order = mergeOrder(...orders, group, () => choose({
-      id: `order:${parent}`, title: label, field: 'Order', device: describe(orders[1]), cloud: describe(orders[2]),
+    const [baseOrder, deviceOrder, cloudOrder] = indexes.map(index => (index.orders.get(parent) ?? []).filter(id => included.has(id)));
+    const label = parent === null ? 'Categories' : name(merged(parent).fields);
+    /** @param {string[]} order */
+    const describe = order => order.map(id => name(merged(id).fields)).join('\n');
+    const order = mergeOrder(baseOrder, deviceOrder, cloudOrder, group, () => choose({
+      id: `order:${parent}`, title: label, field: 'Order', device: describe(deviceOrder), cloud: describe(cloudOrder),
     }));
     mergedOrders.set(parent, [...order]);
     return order.map(id => {
-      const { fields, kind } = records.get(id);
+      const { fields, kind } = merged(id);
+      /** @type {any} A category, a list or an item, by its kind. */
       const item = { id, ...fields };
       if (kind === 'category') item.lists = children(id);
       if (kind === 'list') {
@@ -558,11 +694,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   }
   const categories = children(null);
 
+  /** @type {Map<string, TrashEntry>} */
   const trash = new Map();
   for (const id of new Set(trashMaps.flatMap(map => [...map.keys()]))) {
     if (records.has(id)) continue;
     const [previous, current, latest] = trashMaps.map(map => map.get(id));
-    const title = name((current ?? latest ?? previous).entity);
+    const title = name(/** @type {TrashEntry} */ (current ?? latest ?? previous).entity);
     const source = overrides.get(id);
     const sameDeletion = current && latest && current.kind === latest.kind
       && current.listId === latest.listId && (current.kind !== 'list' || current.categoryId === latest.categoryId)
@@ -579,22 +716,25 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   // list that moved out survive in standalone undo history.
   keepNestedOnce(trash, original);
   for (const id of new Set([...trash.values()].flatMap(nestedIds))) trash.delete(id);
-  const trashOrders = trashMaps.map(map => [...map.keys()].filter(id => trash.has(id)));
-  const trashOrder = mergeOrder(...trashOrders, [...trash.keys()], () => choose({
+  /** @param {string} id */
+  const deletion = id => /** @type {TrashEntry} */ (trash.get(id));
+  const [baseTrash, localTrash, remoteTrash] = trashMaps.map(map => [...map.keys()].filter(id => trash.has(id)));
+  const trashOrder = mergeOrder(baseTrash, localTrash, remoteTrash, [...trash.keys()], () => choose({
     id: 'trash:order', title: 'Undo history', field: 'Order',
-    device: trashOrders[1].map(id => name(trash.get(id).entity)).join('\n'),
-    cloud: trashOrders[2].map(id => name(trash.get(id).entity)).join('\n'),
+    device: localTrash.map(id => name(deletion(id).entity)).join('\n'),
+    cloud: remoteTrash.map(id => name(deletion(id).entity)).join('\n'),
   }));
   const haptics = value('haptics', 'Settings', 'Haptic feedback', base.haptics, device.haptics, cloud.haptics);
   if (issues.length) return { issues };
 
   const undoEntries = trashOrder.slice(-TRASH_LIMIT).map(id => {
-    const entry = trash.get(id);
+    const entry = deletion(id);
     if (entry.kind !== 'task') return entry;
     const categoryId = records.get(entry.listId)?.parent ?? trash.get(entry.listId)?.categoryId;
     return categoryId ? { ...entry, categoryId } : entry;
   });
   const knownTopKeys = new Set(['version', 'categories', 'selectedId', 'trash', 'haptics', 'updatedAt']);
+  /** @type {Record<string, any>} */
   const extraTop = {};
   for (const key of new Set([...Object.keys(device), ...Object.keys(cloud)])) {
     if (knownTopKeys.has(key) || unsafeKeys.has(key)) continue;
@@ -606,7 +746,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     ...extraTop,
     version: device.version,
     categories,
-    selectedId: records.has(device.selectedId) ? device.selectedId : categories[0]?.id ?? null,
+    selectedId: device.selectedId !== null && records.has(device.selectedId) ? device.selectedId : categories[0]?.id ?? null,
     trash: positionUndoEntries(undoEntries, mergedOrders, original, trashMaps[1], trashMaps[2]),
     haptics,
     ...(mergedUpdatedAt !== undefined ? { updatedAt: mergedUpdatedAt } : {}),
@@ -620,9 +760,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   return validateState(workspace) ? { workspace } : {};
 }
 
+/** @param {number} n @param {string} one @param {string} many */
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** @param {readonly ImageRef[] | undefined} images */
 const imageIds = images => (images ?? []).map(image => image.id);
 
+/** @param {Category} category */
 function describeCategoryForDiff(category) {
   const lists = category.lists.length;
   if (!lists) return 'Empty category';
@@ -630,6 +773,7 @@ function describeCategoryForDiff(category) {
   return `${plural(lists, 'list', 'lists')}, ${plural(tasks, 'item', 'items')}`;
 }
 
+/** @param {List} list */
 function describeListForDiff(list) {
   if (list.sharedId !== undefined) return 'Shared list';
   const notes = list.tasks.filter(item => item.kind === 'note').length;
@@ -638,7 +782,9 @@ function describeListForDiff(list) {
   return [tasks && plural(tasks, 'task', 'tasks'), notes && plural(notes, 'note', 'notes')].filter(Boolean).join(', ');
 }
 
+/** @param {Item} task */
 function describeItemForDiff(task) {
+  /** @type {string[]} */
   const parts = [];
   if (task.title) parts.push(task.title);
   if (task.details) parts.push(task.details);
@@ -648,9 +794,13 @@ function describeItemForDiff(task) {
   return parts.join('\n') || 'Empty';
 }
 
+/** @param {Workspace | null | undefined} workspace */
 function indexForDiff(workspace) {
+  /** @type {Map<string, Category>} */
   const categories = new Map();
+  /** @type {Map<string, { list: List, category: Category }>} */
   const lists = new Map();
+  /** @type {Map<string, { task: Item, list: List, category: Category }>} */
   const tasks = new Map();
   for (const category of workspace?.categories ?? []) {
     categories.set(category.id, category);
@@ -666,11 +816,14 @@ function indexForDiff(workspace) {
 /**
  * Human-readable differences between the device and cloud workspaces when no common ancestor is available.
  * Each entry carries a stable `id` (`cat:<id>`, `list:<id>`, `task:<id>`) that `combineByChoice` accepts.
+ * @param {Workspace} deviceWorkspace
+ * @param {Workspace} cloudWorkspace
  * @returns {{ id: string, title: string, context: string, device: string, cloud: string }[]}
  */
 export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
   const device = indexForDiff(deviceWorkspace);
   const cloud = indexForDiff(cloudWorkspace);
+  /** @type {{ id: string, title: string, context: string, device: string, cloud: string }[]} */
   const diffs = [];
 
   for (const id of new Set([...device.categories.keys(), ...cloud.categories.keys()])) {
@@ -678,7 +831,7 @@ export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
     const cld = cloud.categories.get(id);
     if (dev && !cld) diffs.push({ id: `cat:${id}`, title: dev.name, context: 'Category', device: describeCategoryForDiff(dev), cloud: 'Not in cloud' });
     else if (!dev && cld) diffs.push({ id: `cat:${id}`, title: cld.name, context: 'Category', device: 'Not on this device', cloud: describeCategoryForDiff(cld) });
-    else if (dev.name !== cld.name) diffs.push({ id: `cat:${id}`, title: dev.name, context: 'Category · Name', device: dev.name, cloud: cld.name });
+    else if (dev && cld && dev.name !== cld.name) diffs.push({ id: `cat:${id}`, title: dev.name, context: 'Category · Name', device: dev.name, cloud: cld.name });
   }
 
   for (const id of new Set([...device.lists.keys(), ...cloud.lists.keys()])) {
@@ -690,7 +843,7 @@ export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
     } else if (!dev && cld) {
       if (!device.categories.has(cld.category.id)) continue;
       diffs.push({ id: `list:${id}`, title: cld.list.name, context: `${cld.category.name} · List`, device: 'Not on this device', cloud: describeListForDiff(cld.list) });
-    } else {
+    } else if (dev && cld) {
       const devParts = [];
       const cldParts = [];
       if (dev.list.name !== cld.list.name) { devParts.push(`Name: ${dev.list.name}`); cldParts.push(`Name: ${cld.list.name}`); }
@@ -708,7 +861,7 @@ export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
     } else if (!dev && cld) {
       if (!device.lists.has(cld.list.id)) continue;
       diffs.push({ id: `task:${id}`, title: itemName(cld.task), context: `${cld.category.name} › ${cld.list.name}`, device: 'Not on this device', cloud: describeItemForDiff(cld.task) });
-    } else {
+    } else if (dev && cld) {
       const devParts = [];
       const cldParts = [];
       if (dev.list.id !== cld.list.id) {
@@ -761,8 +914,13 @@ export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
 /**
  * Combines `device` and `cloud` workspaces using per-difference choices (`'device'` or `'cloud'`) keyed by
  * the diff IDs returned by `workspaceDifferences`.
+ * @param {Workspace} device
+ * @param {Workspace} cloud
+ * @param {Map<string, Choice>} choices
+ * @returns {{ workspace?: Workspace, limit?: string }}
  */
 export function combineByChoice(device, cloud, choices, now = Date.now()) {
+  /** @param {string} id */
   const pick = id => choices.get(id) === 'cloud' ? 'cloud' : 'device';
   const result = structuredClone(device);
   const devIdx = indexForDiff(device);
@@ -789,7 +947,9 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
   }
 
   // 2. Lists: remove device-only chosen as cloud, add cloud-only chosen as cloud, update/move modified chosen as cloud.
+  /** @type {Map<string, { cat: Category, index: number }>} */
   const listLoc = new Map();
+  /** @type {Set<Category>} Those a list was moved out of, which leaves a gap where it was. */
   const dirtyCats = new Set();
   for (const cat of result.categories) {
     cat.lists = cat.lists.filter(list => {
@@ -819,7 +979,7 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
         if (cldList.archivedAt !== undefined) target.archivedAt = cldList.archivedAt; else delete target.archivedAt;
         const destCat = catById.get(cldCat.id);
         if (destCat && destCat.id !== loc.cat.id) {
-          loc.cat.lists[loc.index] = null;
+          /** @type {(List | null)[]} */ (loc.cat.lists)[loc.index] = null;
           dirtyCats.add(loc.cat);
           listLoc.set(listId, { cat: destCat, index: destCat.lists.length });
           destCat.lists.push(target);
@@ -829,11 +989,14 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
   }
   for (const cat of dirtyCats) cat.lists = cat.lists.filter(Boolean);
 
+  /** @type {Map<string, List>} */
   const listById = new Map();
   for (const cat of result.categories) for (const list of cat.lists) listById.set(list.id, list);
 
   // 3. Tasks/Notes: remove device-only chosen as cloud, add cloud-only chosen as cloud, update/move modified chosen as cloud.
+  /** @type {Map<string, { list: List, index: number }>} */
   const taskLoc = new Map();
+  /** @type {Set<List>} As dirtyCats, for items. */
   const dirtyLists = new Set();
   for (const list of listById.values()) {
     if (list.sharedId !== undefined) continue;
@@ -860,7 +1023,7 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
         const replacement = structuredClone(cldTask);
         const destList = listById.get(cldList.id);
         if (destList && destList.sharedId === undefined && destList.id !== loc.list.id) {
-          loc.list.tasks[loc.index] = null;
+          /** @type {(Item | null)[]} */ (loc.list.tasks)[loc.index] = null;
           dirtyLists.add(loc.list);
           taskLoc.set(taskId, { list: destList, index: destList.tasks.length });
           destList.tasks.push(replacement);
@@ -888,7 +1051,7 @@ export function combineByChoice(device, cloud, choices, now = Date.now()) {
     ...[...listById.values()].flatMap(l => l.tasks.map(t => t.id)),
   ]);
   result.trash = (result.trash ?? []).filter(entry => !liveIds.has(entry.entity?.id));
-  if (!catById.has(result.selectedId)) result.selectedId = result.categories[0]?.id ?? null;
+  if (result.selectedId === null || !catById.has(result.selectedId)) result.selectedId = result.categories[0]?.id ?? null;
   result.updatedAt = Math.max(device.updatedAt ?? 0, cloud.updatedAt ?? 0, now);
 
   try { fitWorkspaceLimits(result, now); }

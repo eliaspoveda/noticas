@@ -12,6 +12,7 @@ import {
 } from './helpers.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { Item, SharedCategoryPin, SharedListContent } from '../model.js'
  * @import { Person, Row } from '../shared-lists/state.js'
  * @import { CategoryEntry, CategoryOffer, SharedCategory } from './state.js'
@@ -86,7 +87,7 @@ export function createCategoryInvites(ctx) {
           p_ciphertext: await encryptSharedCategory(key, { categoryId: sharedCategoryId, revision, generation: 1, epoch: 1 }, content),
           p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
         }));
-      } catch (/** @type {any} */ error) {
+      } catch (/** @type {Caught} */ error) {
         // An answer that was lost may have made it. The note stays then, for it to be looked for later.
         if (error?.code !== 'offline') forget();
         throw error;
@@ -95,7 +96,7 @@ export function createCategoryInvites(ctx) {
       if (!edit(workspace => ({
         ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, sharedCategoryId, sharedCategory: pin } : each),
       }))) {
-        const gone = await client.rpc('noticas_delete_shared_category', { p_id: sharedCategoryId }).then((/** @type {any} */ answer) => !answer.error, () => false);
+        const gone = await client.rpc('noticas_delete_shared_category', { p_id: sharedCategoryId }).then(answer => !answer.error, () => false);
         if (gone) forget();
         throw makeError('not-saved');
       }
@@ -134,7 +135,7 @@ export function createCategoryInvites(ctx) {
         const ownLists = (categoryOf(sync.workspace, categoryId)?.lists ?? []).filter(list => !isSharedList(list));
         if (!ownLists.length) return;
         if (ownLists.length === 1) {
-          try { await ctx.addList(categoryId, ownLists[0].id); } catch (/** @type {any} */ error) { if (error?.code !== 'too-large') throw error; }
+          try { await ctx.addList(categoryId, ownLists[0].id); } catch (/** @type {Caught} */ error) { if (error?.code !== 'too-large') throw error; }
           return;
         }
         const entry = ctx.entryOf(categoryId);
@@ -193,7 +194,7 @@ export function createCategoryInvites(ctx) {
                   p_category_id: categoryId, p_list_id: item.sharedId, p_revision: revision, p_epoch: entry.epoch,
                   p_ciphertext: await encryptSharedList(key.key, { listId: item.sharedId, revision, generation: 1, epoch: entry.epoch }, item.content),
                 }));
-              } catch (/** @type {any} */ createError) {
+              } catch (/** @type {Caught} */ createError) {
                 if (createError?.code === 'already') {
                   deferred.add(item.listId);
                   continue;
@@ -242,7 +243,7 @@ export function createCategoryInvites(ctx) {
         // Handle any lists that collided or need individual fallback (e.g. already on server, soft-deleted, full).
         for (const list of ownLists) {
           if (!deferred.has(list.id) || isSharedList(list)) continue;
-          try { await ctx.addList(categoryId, list.id); } catch (/** @type {any} */ error) { if (error?.code !== 'too-large') throw error; }
+          try { await ctx.addList(categoryId, list.id); } catch (/** @type {Caught} */ error) { if (error?.code !== 'too-large') throw error; }
         }
       };
       if (!first.invite) {
@@ -257,7 +258,7 @@ export function createCategoryInvites(ctx) {
       }
       try {
         await invite(categoryId, first.invite, bringIn);
-      } catch (/** @type {any} */ error) {
+      } catch (/** @type {Caught} */ error) {
         if (error?.code !== 'already') {
           // Nobody else is in it, so it isn't left shared with no one.
           if (!noted()?.taken) await ctx.takeBack(categoryId).catch(() => {});
@@ -315,7 +316,7 @@ export function createCategoryInvites(ctx) {
     try {
       [found] = await ctx.ask(client.rpc('noticas_invite_to_category', { p_category_id: categoryId, p_email: address })) ?? [];
     } catch (error) {
-      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return 'already';
+      if (/** @type {Caught} */ (error).code === 'already' && record.some(member => member.email === address)) return 'already';
       throw error;
     }
     const waited = record.some(each => each.pending && each.email === address);
@@ -369,7 +370,7 @@ export function createCategoryInvites(ctx) {
         p_category_id: categoryId, p_user_id: member.id, p_epoch: entry.epoch, p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
       }));
     } catch (failure) {
-      const error = /** @type {any} */ (failure);
+      const error = /** @type {Caught} */ (failure);
       if (error?.code === 'offline') {
         // The request may have reached the server. The record is undone only on a clear answer that the grant
         // is not there: a person who holds a grant is never left out of the owner's record.
@@ -549,7 +550,7 @@ export function createCategoryInvites(ctx) {
     if (!categoryOf(sync.workspace, offer.categoryId) && sync.workspace.categories.length >= MAX_CATEGORIES) throw makeError('categories-full');
     await ctx.ask(client.rpc('noticas_respond_to_category_invite', { p_category_id: offer.categoryId, p_accept: true }));
     const { data } = await client.from('noticas_category_members').select('category_id').eq('category_id', offer.categoryId).eq('user_id', owner).maybeSingle()
-      .then((/** @type {any} */ answer) => answer, () => ({ data: null }));
+      .then(answer => answer, () => ({ data: null }));
     if (!data) {
       await store?.put(acceptedCategoryKey(offer.categoryId), { at: now() }, null).catch(() => {});
       return 'waiting';

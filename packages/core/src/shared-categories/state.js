@@ -1,13 +1,14 @@
 /**
  * Explicit mutable state and context types for a `createSharedCategories` instance.
  *
+ * @import { Caught, Answer } from '../loose-types.js'
  * @import { Category, List, PinnedMember, SharedCategoryPin, SharedListContent, Workspace } from '../model.js'
  * @import { SharedCategoryContent } from '../shared-category.js'
  * @import { AccountKeysReader, Person, RoundContext, Row, SharedImages, Sync } from '../shared-lists/state.js'
  * @import { SyncRound } from '../sync.js'
  *
  * @typedef {{
- *   sync: Sync, client: any, owner: string, store: import('../record-store.js').RecordStore, accountKeys: AccountKeysReader,
+ *   sync: Sync, client: import('../supabase.js').SupabaseClient, owner: string, store: import('../record-store.js').RecordStore, accountKeys: AccountKeysReader,
  *   now: () => number, online?: () => boolean, leaves?: boolean, images: SharedImages | null, rotates: boolean, finishes: boolean,
  *   coordinator?: import('./coordinator.js').SharedListsCoordinator,
  * } & Partial<import('./coordinator.js').SharedListsCoordinator>} SharedCategoriesEnv
@@ -64,14 +65,14 @@
  * @property {Map<string, number>} unshareTried When each category unshare was last tried.
  * @property {number} offersAsked
  * @property {SyncRound | undefined | null} offerRound
- * @property {{ at: number, promise: Promise<any> } | null} membersCache
+ * @property {{ at: number, promise: Promise<Row[]> } | null} membersCache
  * @property {boolean} stopped
  *
  * @typedef {{
  *   pinsOf: (categoryId: string) => SharedCategoryPin | null,
  *   owned: (categoryId: string) => SharedCategoryPin,
  *   keepMembers: (categoryId: string, change: (members: PinnedMember[]) => PinnedMember[]) => boolean,
- *   ask: (request: PromiseLike<any>) => Promise<any>,
+ *   ask: (request: PromiseLike<Answer>) => Promise<Answer['data']>,
  *   entryOf: (categoryId: string) => CategoryEntry,
  *   persist: (categoryId: string) => void,
  *   fetchRow: (categoryId: string) => Promise<Row | null>,
@@ -107,7 +108,7 @@
  * @typedef {{
  *   holdList: (listId: string) => void,
  *   nameList: (listId: string) => void,
- *   failed: (categoryId: string, error: any) => void,
+ *   failed: (categoryId: string, error: Caught) => void,
  *   addList: (categoryId: string, listId: string) => Promise<string | null>,
  *   deleteList: (categoryId: string, sharedId: string) => Promise<void>,
  *   moveOut: (categoryId: string, sharedId: string, toCategoryId: string, index?: number) => Promise<string>,

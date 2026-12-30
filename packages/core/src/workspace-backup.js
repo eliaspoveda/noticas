@@ -22,7 +22,7 @@ export const WORKSPACE_SIZE_ERROR = 'Noticas is full. Delete completed tasks or 
  * Google Tasks import's, are told only by their message.
  */
 export class WorkspaceLimitError extends Error {
-  /** @param {string} message @param {Record<string, any>} [details] */
+  /** @param {string} message @param {Record<string, unknown>} [details] */
   constructor(message, details = {}) {
     super(message);
     /** @type {string | undefined} */ this.code = undefined;
@@ -43,8 +43,8 @@ export class NewerWorkspaceError extends Error {
   constructor() { super(NEWER_WORKSPACE_ERROR); }
 }
 // Whether a saved version number is one a later Noticas would write.
-/** @param {any} saved @param {number} current */
-export const isNewerVersion = (saved, current) => Number.isInteger(saved) && saved > current;
+/** @param {unknown} saved @param {number} current */
+export const isNewerVersion = (saved, current) => typeof saved === 'number' && Number.isInteger(saved) && saved > current;
 
 /** @param {string} text */
 export function encodeWorkspaceData(text) {

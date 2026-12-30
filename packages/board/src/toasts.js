@@ -41,10 +41,12 @@ import { ease, easeExit } from './motion.js';
  * @property {ItemsRestore} [restore]
  * @property {ItemsRestore[]} [restores]
  * @property {{ categoryId: string, listId: string, taskId: string, image: import('./core.js').ImageRef, index: number }} [imageRestore]
- * @property {{ categoryId: string, image: import('./core.js').ImageRef, from: Record<string, any>, to: Record<string, any> }} [pictureMove]
+ * @property {{ categoryId: string, image: import('./core.js').ImageRef, from: PictureMoveEnd & { index: number, emptied: boolean }, to: PictureMoveEnd & { created?: boolean } }} [pictureMove]
  * @property {boolean} [pending] Set while it waits for the motion of its change.
  * @property {number} [timeRemaining]
  * @property {() => void} [stopTimer]
+ *
+ * @typedef {{ listId: string, taskId: string }} PictureMoveEnd Where a moved picture was, or went.
  *
  * @typedef {ReturnType<typeof createToasts>} Toasts
  */

@@ -4,6 +4,7 @@ import { isAccountPublicKey } from '../workspace-crypto.js';
 import { changeList, ms, pinnedOf, pointerOf, RENEW_AGAIN, SharedListError, sharedListError } from './helpers.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { PinnedMember, SharedListPin } from '../model.js'
  * @import { SharedPin } from '../shared-list-sync.js'
  * @import { HandoverState, Heir, Row } from './state.js'
@@ -180,7 +181,7 @@ export function createSharedListsHandovers(ctx) {
 
   // Signs a handover of a list this account owns to `to`, at the epoch of the grant this device holds and with
   // the people in the owner's record, and gives it to the server as the list's request.
-  /** @param {string} sharedId @param {{ epoch: number }} granted @param {Heir} to @returns {Promise<any>} */
+  /** @param {string} sharedId @param {{ epoch: number }} granted @param {Heir} to @returns {Promise<Caught>} What the server refused it with, or null. */
   async function sendRequest(sharedId, granted, to, renewing = false) {
     let handover;
     try {
@@ -195,7 +196,7 @@ export function createSharedListsHandovers(ctx) {
       p_list_id: sharedId, p_to: to.id, p_epoch: granted.epoch, p_payload: handover.payload, p_signature: handover.signature,
       p_wrapped_challenge: handover.wrappedChallenge,
       ...(renewing ? { p_renew: true } : {}),
-    }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
+    }).then(answer => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
     return error ?? null;
   }
 

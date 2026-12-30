@@ -5,6 +5,7 @@ import { decryptSharedList, encryptSharedList, exportListKey, newListKey } from 
 import { beingShared, categoryListId, categoryOf, changeCategory, codeOf, isLive, MAX_LISTS_PER_CATEGORY, NAMING, pointersIn, same, sharedCategories } from './helpers.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { List, SharedCategoryPin, SharedListContent, Workspace } from '../model.js'
  * @import { SharedCategoryContent, SharedCategoryEntry } from '../shared-category.js'
  * @import { Pointer, Row } from '../shared-lists/state.js'
@@ -43,7 +44,7 @@ export function createCategoryLists(ctx) {
     void addList(categoryId, listId).catch(error => failed(categoryId, error));
   }
 
-  /** @param {string} categoryId @param {any} error */
+  /** @param {string} categoryId @param {Caught} error */
   function failed(categoryId, error) {
     const code = error?.code ?? 'failed';
     say({ kind: 'category-change-failed', categoryId, name: categoryOf(sync.workspace, categoryId)?.name ?? '', code });
@@ -144,7 +145,7 @@ export function createCategoryLists(ctx) {
                 p_category_id: categoryId, p_list_id: sharedId, p_revision: revision, p_epoch: entry.epoch,
                 p_ciphertext: await encryptSharedList(key.key, { listId: sharedId, revision, generation: 1, epoch: entry.epoch }, content),
               }));
-            } catch (/** @type {any} */ createError) {
+            } catch (/** @type {Caught} */ createError) {
               if (createError?.code === 'already' && attempt < 1) {
                 if (!await ctx.refresh(categoryId, { round: {} })) throw makeError('closed');
                 if (isSoftDeleted(sharedId)) {
@@ -164,7 +165,7 @@ export function createCategoryLists(ctx) {
           }
           break;
         }
-      } catch (/** @type {any} */ error) {
+      } catch (/** @type {Caught} */ error) {
         if (error?.code !== 'category-lists-full') throw error;
         // The category is full: the entry made for the list is taken out again, and the list stays the person's
         // own, outside the category, which they are told.
@@ -303,7 +304,7 @@ export function createCategoryLists(ctx) {
    * @param {string} sharedId
    */
   async function purgeList(categoryId, sharedId) {
-    const { error } = await client.rpc('noticas_purge_category_list', { p_list_id: sharedId }).then((/** @type {any} */ answer) => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
+    const { error } = await client.rpc('noticas_purge_category_list', { p_list_id: sharedId }).then(answer => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
     if (error) throw makeError(codeOf(error), error);
     if (images) await images.empty(sharedId).catch(() => {});
     await ctx.commit(categoryId, content => ({ ...content, deleted: content.deleted.filter(each => each.id !== sharedId) }));

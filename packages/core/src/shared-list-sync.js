@@ -18,30 +18,32 @@ import {
 import { NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 
 /**
+ * @import { Caught } from './loose-types.js'
+ * @import { Row, RoundContext } from './shared-lists/state.js'
  * @import { PinnedMember, SharedListContent } from './model.js'
  *
  * @typedef {{ owner: string, signingKey: string, epoch: number, handedOver?: import('./model.js').HandedOver }} SharedPin
  */
 
-/** Whether an error from a shared list is one that checking again won't cure by itself. @param {any} error */
+/** Whether an error from a shared list is one that checking again won't cure by itself. @param {Caught} error */
 const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status) || error?.name === 'OperationError'
   || [ListGrantError, StaleListEpochError, InvalidSharedListError, NewerWorkspaceError, WorkspaceLimitError].some(kind => error instanceof kind);
 
 /**
  * @param {{
- *   id: string, owner: string, client: any, store: import('./record-store.js').RecordStore,
+ *   id: string, owner: string, client: import('./supabase.js').SupabaseClient, store: import('./record-store.js').RecordStore,
  *   pins: () => SharedPin | null,
  *   repin: (pin: SharedPin, members: PinnedMember[]) => void,
- *   accountKeys: (context: any) => Promise<{ publicKey: string, privateKey: CryptoKey }>,
- *   heads: (context: any) => Promise<Map<string, any>>,
- *   grantFor?: ((context: any) => Promise<any>) | null,
+ *   accountKeys: (context: RoundContext | undefined) => Promise<{ publicKey: string, privateKey: CryptoKey }>,
+ *   heads: (context: RoundContext | undefined) => Promise<Map<string, Row>>,
+ *   grantFor?: ((context: RoundContext | undefined) => Promise<Row | null>) | null,
  *   raiseFloor: (epoch: number) => void,
  *   noteRole?: (role: string) => void,
  *   now?: () => number,
- *   category?: { epoch: () => number | null, floor?: () => number, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null>,
+ *   category?: { epoch: () => number | null, floor?: () => number, key: (epoch: number, context: RoundContext | undefined) => Promise<{ key: CryptoKey, role: string } | null>,
  *     other?: (epoch: number) => Promise<{ key: CryptoKey, role: string } | null>, opened?: (epoch: number, key: CryptoKey, revision: string) => void } | null,
  *   online?: () => boolean, wake?: (delay?: number) => void, changed?: () => void, canUpload?: () => boolean,
- *   applied?: (change: { content: SharedListContent | null, previous: SharedListContent | null, notes?: ReturnType<typeof import('./shared-list.js').mergeSharedList>, lost?: SharedListContent }) => void,
+ *   applied?: (change: { content: SharedListContent | null, previous: SharedListContent | null, notes?: Omit<ReturnType<typeof mergeSharedList>, 'content'>, lost?: SharedListContent }) => void,
  * }} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
  * `handedOver` on a pin is the owner before the pinned one and the epoch at which the list changed hands.
@@ -59,7 +61,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
 
   // Opens this account's grant for the row's epoch. Returns false when the account holds no grant: it is no
   // longer on the list.
-  /** @param {number} epoch @param {any} context */
+  /** @param {number} epoch @param {RoundContext | undefined} context */
   async function openGrant(epoch, context) {
     const pin = pins();
     if (!pin) throw new ListGrantError();
@@ -130,15 +132,15 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
 
   // The key of a list in a shared category, from the category's content. Until the category has been read on this
   // device the list waits: it is not gone.
-  /** @param {number} epoch @param {any} context */
+  /** @param {number} epoch @param {RoundContext | undefined} context */
   async function categoryKey(epoch, context) {
-    const found = await /** @type {any} */ (category).key(epoch, context);
+    const found = await /** @type {NonNullable<typeof category>} */ (category).key(epoch, context);
     if (!found) throw new Error('This list’s key is not known yet.');
     return found;
   }
 
   const remote = {
-    /** @param {any} context */
+    /** @param {RoundContext | undefined} context */
     async head(context) {
       const row = (await heads(context)).get(id);
       if (!row) return null;
@@ -181,13 +183,13 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
         try { opened = await decryptSharedList(other.key, sealed, epochFloor); } catch { throw error; }
         granted = { ...grant, key: other.key };
       }
-      category?.opened?.(row.epoch, /** @type {any} */ (granted).key, row.revision);
+      category?.opened?.(row.epoch, /** @type {NonNullable<typeof granted>} */ (granted).key, row.revision);
       return { content: readSharedList(opened.list, now()), generation: opened.generation };
     },
     /**
      * @param {{ expected: string | null, revision: string, generation: number, content: SharedListContent }} change
      * @param {{ revision: string, epoch: number }} head
-     * @param {any} context
+     * @param {RoundContext | undefined} context
      */
     async save({ expected, revision, generation, content }, head, context) {
       const grant = granted;
@@ -235,7 +237,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
     /**
      * The list key this account holds, opened from its grant if it isn't yet: for the owner to give to someone
      * else. Null when the account holds no grant.
-     * @param {any} context
+     * @param {RoundContext | undefined} context
      * @returns {Promise<{ epoch: number, key: CryptoKey, role: string } | null>}
      */
     async grant(context) {

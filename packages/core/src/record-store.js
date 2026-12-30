@@ -6,10 +6,12 @@
 // Every saved record has a stamp, and a save names the stamp it started from. When another tab has saved in
 // between, the stamps differ and nothing is written: the caller takes up the other tab's record first.
 
+/** @import { Untrusted } from './model.js' */
+
 /**
  * @typedef {{
- *   get: (id: string) => Promise<{ record: any, stamp: string } | null>,
- *   put: (id: string, record: any, expected: string | null) => Promise<string | false>,
+ *   get: (id: string) => Promise<{ record: Untrusted, stamp: string } | null>,
+ *   put: (id: string, record: unknown, expected: string | null) => Promise<string | false>,
  *   remove: (id: string) => Promise<void>,
  *   ids: () => Promise<string[]>,
  *   subscribe?: (listener: (id: string) => void) => () => void,

@@ -12,8 +12,13 @@ export function workspaceStorageKey(owner) {
 const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const B64URL_TABLE = new Int8Array(128).fill(-1);
 for (let i = 0; i < B64URL_ALPHABET.length; i++) B64URL_TABLE[B64URL_ALPHABET.charCodeAt(i)] = i;
-const hasNativeToBase64 = typeof /** @type {any} */ (Uint8Array.prototype).toBase64 === 'function';
-const hasNativeFromBase64 = typeof /** @type {any} */ (Uint8Array).fromBase64 === 'function';
+/**
+ * The platform's own base64, which TypeScript's ES2024 library doesn't have yet.
+ * @typedef {{ toBase64: (options: { alphabet: 'base64url', omitPadding: boolean }) => string }} NativeBase64
+ * @typedef {{ fromBase64: (value: string, options: { alphabet: 'base64url' }) => Uint8Array<ArrayBuffer> }} NativeFromBase64
+ */
+const hasNativeToBase64 = typeof /** @type {Partial<NativeBase64>} */ (Uint8Array.prototype).toBase64 === 'function';
+const hasNativeFromBase64 = typeof /** @type {Partial<NativeFromBase64>} */ (Uint8Array).fromBase64 === 'function';
 
 /** @param {Uint8Array} bytes */
 function encodeBase64urlFallback(bytes) {
@@ -95,12 +100,12 @@ function decodeBase64urlFallback(value) {
 /** Unpadded base64url, as used in stored ciphertexts, recovery codes and push keys. @param {Uint8Array} bytes */
 export function base64url(bytes) {
   return hasNativeToBase64
-    ? /** @type {any} */ (bytes).toBase64({ alphabet: 'base64url', omitPadding: true })
+    ? /** @type {Uint8Array & NativeBase64} */ (bytes).toBase64({ alphabet: 'base64url', omitPadding: true })
     : encodeBase64urlFallback(bytes);
 }
 /** @param {string} value */
 export const fromBase64url = value => hasNativeFromBase64
-  ? /** @type {any} */ (Uint8Array).fromBase64(value, { alphabet: 'base64url' })
+  ? /** @type {NativeFromBase64} */ (/** @type {unknown} */ (Uint8Array)).fromBase64(value, { alphabet: 'base64url' })
   : decodeBase64urlFallback(value);
 
 const encoder = new TextEncoder();

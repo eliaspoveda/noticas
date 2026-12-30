@@ -5,6 +5,8 @@ import { mergeWorkspace, combineByChoice } from './workspace-merge.js';
 import { deviceKey, encryptWorkspace, decryptWorkspaceSnapshot, MAX_WORKSPACE_GENERATION } from './workspace-crypto.js';
 
 /**
+ * @import { Caught, Json } from './loose-types.js'
+ * @import { Row } from './shared-lists/state.js'
  * @import { Untrusted, Workspace } from './model.js'
  * @import { Choice, Issue } from './workspace-merge.js'
  *
@@ -32,7 +34,7 @@ import { deviceKey, encryptWorkspace, decryptWorkspaceSnapshot, MAX_WORKSPACE_GE
  * @property {string} [limit]
  * @property {boolean} complex
  *
- * @typedef {{ syncHeads?: { sharedCategories: Map<string, any>, sharedLists: Map<string, any> } } & Record<string, any>} SyncRound
+ * @typedef {{ syncHeads?: { sharedCategories: Map<string, Row>, sharedLists: Map<string, Row> } } & Record<string, Json>} SyncRound
  *   What one round of checks has fetched, shared between its containers. Each adds what it reads.
  * @typedef {{ id: string, check: (context: { key: CryptoKey, round: SyncRound }) => Promise<void>, hasPendingChanges?: boolean, stop?: () => void }} SyncContainer
  * @typedef {{ label: string, mode: string, detail?: string, error?: string }} SyncStatus
@@ -59,7 +61,7 @@ const describeError = error => error instanceof Error ? `${error.name}: ${error.
 /** @param {unknown} value */
 const isJsonOmitted = value => value === undefined || typeof value === 'function' || typeof value === 'symbol';
 
-/** @param {any} a @param {any} b @returns {boolean} */
+/** @param {Json} a @param {Json} b @returns {boolean} */
 function sameJsonValue(a, b) {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') {
@@ -95,7 +97,7 @@ function sameJsonValue(a, b) {
   return aCount === bCount;
 }
 
-/** @param {any} a @param {any} b */
+/** @param {Json} a @param {Json} b */
 export function sameContents(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -152,7 +154,7 @@ function parseRecord(raw) {
 // `beforeMerge` and `canUpload` let what lives in other containers have its say: see `combine` and `run`.
 /**
  * @param {{
- *   storage: Storage, owner: string, client: any,
+ *   storage: Storage, owner: string, client: import('./supabase.js').SupabaseClient,
  *   verifySession?: (() => Promise<unknown>) | null,
  *   applyWorkspace: (workspace: Workspace) => void,
  *   canApply: () => boolean,
@@ -443,13 +445,13 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       const { data, error } = await client.rpc('noticas_sync_heads');
       if (!error && data && typeof data === 'object' && 'workspace_revision' in data) {
         round.syncHeads = {
-          sharedCategories: new Map((data.shared_categories ?? []).map((/** @type {any} */ row) => [row.id, row])),
-          sharedLists: new Map((data.shared_lists ?? []).map((/** @type {any} */ row) => [row.id, row])),
+          sharedCategories: new Map((data.shared_categories ?? []).map((/** @type {Row} */ row) => [row.id, row])),
+          sharedLists: new Map((data.shared_lists ?? []).map((/** @type {Row} */ row) => [row.id, row])),
         };
         return data.workspace_revision ?? null;
       }
       if (error) {
-        if (error.code === '42883' || error.code === 'PGRST202' || error.status === 404) {
+        if (error.code === '42883' || error.code === 'PGRST202') {
           syncHeadsUnsupported = true;
         } else {
           throw error;
@@ -581,7 +583,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return true;
   }
 
-  /** @param {any} error */
+  /** @param {Caught} error */
   function report(error) {
     if (error instanceof WorkspaceLimitError || (error.code === '23514' && error.message?.includes('noticas_workspaces_ciphertext_size'))) {
       setStatus(attention, 'error', error instanceof WorkspaceLimitError ? error.message : WORKSPACE_SIZE_ERROR);

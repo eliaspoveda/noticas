@@ -502,7 +502,7 @@ export function createRemindersAndSharesBridge(deps) {
     showNotifiedTask(id);
   }
 
-  /** @param {any[]} actions What was pressed, as the service worker stored it: every field is checked before it is used. */
+  /** @param {import('./core.js').Untrusted[]} actions What was pressed, as the service worker stored it: every field is checked before it is used. */
   function applyReminderActions(actions) {
     const handled = [];
     for (const action of actions) {

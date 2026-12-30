@@ -631,7 +631,7 @@ export function createSettingsController(deps) {
   function openRecoveryCode(action) {
     void showRecoveryCodeSettings({
       dialog,
-      client: account.client,
+      client: /** @type {import('./account.js').SupabaseClient} */ (account.client),
       owner: account.id,
       open: content => openAccountDetails(action, content),
       setDirty: fn => { dialogDirty = fn; },
@@ -831,11 +831,10 @@ export function createSettingsController(deps) {
     const stake = shared ? accountSharedLists(state, account.id) : { owned: [], joined: [] };
     const categories = shared ? accountSharedCategories(state, account.id) : { owned: [], joined: [] };
     const sharing = stake.owned.length > 0 || stake.joined.length > 0 || categories.owned.length > 0 || categories.joined.length > 0;
-    // Whom each list would go to and its open request, by shared list ID, as core's untyped `heir` and `handoverRequest`
-    // give them.
-    /** @type {Map<string, any>} */
+    // Whom each list would go to and its open request, by shared list ID: undefined while the server is asked.
+    /** @type {Map<string, Awaited<ReturnType<import('./board-store.js').SharedLists['heir']>> | { failed: true, name?: undefined, email?: undefined } | undefined>} */
     const heirs = new Map();
-    /** @type {Map<string, any>} */
+    /** @type {Map<string, Awaited<ReturnType<import('./board-store.js').SharedLists['handoverRequest']>>>} */
     const requests = new Map();
     /** @type {{ listId: string, message: string } | null} */
     let failure = null;

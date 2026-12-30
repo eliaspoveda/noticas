@@ -32,18 +32,19 @@ import { isNewerVersion, NewerWorkspaceError } from './workspace-backup.js';
 import { placeMissing } from './workspace-merge.js';
 
 /**
- * @import { Item, SharedDeletion, SharedListContent } from './model.js'
+ * @import { Json } from './loose-types.js'
+ * @import { Item, SharedDeletion, SharedListContent, Untrusted } from './model.js'
  * @import { ImageRef } from './images.js'
  *
  * @typedef {{ id: string, field: 'title' | 'details', kept: 'mine' | 'theirs', mine: string, theirs: string, entry: string }} Clash Text both sides changed.
- * @typedef {Item & Record<string, any>} Fields An item whose fields are gone through by name.
+ * @typedef {Item & Record<string, Json>} Fields An item whose fields are gone through by name.
  */
 
 const MAX_ITEMS = 500;
 const encoder = new TextEncoder();
 /** @param {unknown} a @param {unknown} b */
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
-/** @param {unknown} value @returns {value is Record<string, any>} */
+/** @param {unknown} value @returns {value is Record<string, Untrusted>} */
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 // `kind` was a list's, when a list was for tasks or for notes (convertNotesLists).
 const knownFields = new Set(['version', 'name', 'kind', 'tasks', 'trash', 'at']);
@@ -147,7 +148,7 @@ export function readSharedList(value, now = trustedStamp(Date.now())) {
 /**
  * TEMPORARY, with convertNotesLists: a shared list's contents saved on this device before lists held both, which
  * still carry the list's `kind`, with its items marked as notes. Changes `content` in place and returns it.
- * @param {any} content
+ * @param {Untrusted} content
  */
 export function convertSharedListContent(content) {
   if (!isObject(content) || content.kind !== 'notes') return content;
@@ -244,7 +245,7 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
 
   /** @param {string} id @param {Fields | undefined} before @param {Fields} mine @param {Fields} theirs @returns {Fields} */
   function mergeItem(id, before, mine, theirs) {
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, Json>} */
     const item = { id };
     const born = theirs.at?._ ?? mine.at?._;
     /** @type {Record<string, number>} */

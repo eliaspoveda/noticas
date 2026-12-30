@@ -1,5 +1,7 @@
 // Shared helpers used by both `shared-lists/` and `shared-categories/`.
 
+/** @import { PinnedMember } from './model.js' */
+
 /**
  * Finds the pinned signing key for `ownerId` across any shared category or shared list in `workspace`.
  * @param {{ categories: Array<{ sharedCategory?: { owner?: string, signingKey?: string }, lists: Array<{ shared?: { owner?: string, signingKey?: string } }> }> }} workspace
@@ -22,7 +24,7 @@ export function knownOwnerSigningKey(workspace, ownerId) {
 
 /**
  * Collects all non-pending pinned members across every shared category and shared list in `workspace`.
- * @param {{ categories: Array<{ sharedCategory?: { members?: any[] }, lists: Array<{ shared?: { members?: any[] } }> }> }} workspace
+ * @param {{ categories: Array<{ sharedCategory?: { members?: PinnedMember[] }, lists: Array<{ shared?: { members?: PinnedMember[] } }> }> }} workspace
  */
 export function pinnedMembers(workspace) {
   return workspace.categories

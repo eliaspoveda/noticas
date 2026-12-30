@@ -5,6 +5,7 @@ import { isAccountPublicKey } from '../workspace-crypto.js';
 import { changePins } from './helpers.js';
 
 /**
+ * @import { Caught } from '../loose-types.js'
  * @import { SharedCategoryEntry } from '../shared-category.js'
  * @import { Row } from '../shared-lists/state.js'
  * @import { ProvenMember } from './state.js'
@@ -154,7 +155,7 @@ export function createCategoryRotation(ctx) {
           p_grants: grants, p_removed: removed,
         }));
       } catch (error) {
-        if (/** @type {any} */ (error).cause?.code === 'NS001') continue;
+        if (/** @type {Caught} */ (error).cause?.code === 'NS001') continue;
         throw error;
       }
       if (Array.isArray(data) ? data.length : data) continue;

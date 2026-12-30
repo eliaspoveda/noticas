@@ -21,7 +21,7 @@ const DETAILS_LIMIT = 10000;
 
 /**
  * A task as Google writes it. Nothing about it has been checked.
- * @typedef {Record<string, any>} SourceTask
+ * @typedef {Record<string, import('./model.js').Untrusted>} SourceTask
  * @typedef {import('./model.js').Item & { completedAt: number }} ImportedTask With when it was completed, or 0.
  */
 

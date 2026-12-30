@@ -49,7 +49,7 @@ export function accountForm({ open, setPending, title, body, submit, submitClass
     button.textContent = pendingLabel;
     alert.textContent = '';
     let error;
-    try { error = await action(/** @type {any} Its named controls, by name. */ (form.elements), isCurrent); }
+    try { error = await action(/** @type {HTMLFormControlsCollection & Record<string, HTMLInputElement>} */ (form.elements), isCurrent); }
     finally {
       setPending(false);
       for (const control of controls) control.disabled = 'locked' in control.dataset;

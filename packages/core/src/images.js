@@ -169,7 +169,7 @@ const pathPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 /**
  * The image files of one folder on the server: an account's own, or, with `folder`, a shared list's, which is
  * named for the list. `client` is the signed-in Supabase client.
- * @param {{ client: any, owner: string, folder?: string }} options
+ * @param {{ client: import('./supabase.js').SupabaseClient, owner: string, folder?: string }} options
  */
 export function createImageFiles({ client, owner, folder = owner }) {
   const bucket = () => client.storage.from(IMAGE_BUCKET);
@@ -222,7 +222,7 @@ export function createImageFiles({ client, owner, folder = owner }) {
     async download(id) {
       const { data, error } = await bucket().download(path(id));
       if (error) {
-        const status = Number(error.originalError?.status ?? error.statusCode ?? error.status);
+        const status = Number(/** @type {{ originalError?: { status?: number } }} */ (error).originalError?.status ?? error.statusCode ?? error.status);
         if (status === 404 || status === 400 || /not found/i.test(error.message ?? '')) return null;
         throw error;
       }
@@ -235,7 +235,7 @@ export function createImageFiles({ client, owner, folder = owner }) {
         const { data, error } = await bucket().list(folder, { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
         if (error) throw error;
         for (const file of data) {
-          if (pathPattern.test(file.name)) files.push({ id: file.name, uploaded: Date.parse(file.created_at) || Date.now() });
+          if (pathPattern.test(file.name)) files.push({ id: file.name, uploaded: Date.parse(file.created_at ?? '') || Date.now() });
         }
         if (data.length < 1000) return files;
       }

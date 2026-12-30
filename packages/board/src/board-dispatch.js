@@ -124,7 +124,7 @@ export function createBoardDispatcher(deps) {
     announce(message);
   }
 
-  /** @param {any} action */
+  /** @param {{ type: string, listId?: string, toListId?: string }} action */
   function deleteCompletedOffer(action) {
     const lists = store.current()?.lists ?? [];
     const list = [action.toListId, action.listId].map(id => lists.find((/** @type {any} */ each) => each.id === id)).find(hasCompleted)
@@ -155,7 +155,7 @@ export function createBoardDispatcher(deps) {
     showActionError(limitMessage(error, action, store.state), error.code === 'size' ? deleteCompletedOffer(action) : undefined);
   }
 
-  /** @param {any} action */
+  /** @param {{ type: string, categoryId?: string, toCategoryId?: string, listId?: string, toListId?: string }} action */
   function changedLists(action) {
     const { selectedId } = store.state;
     if (action.type === 'task.move' && action.toCategoryId) {
@@ -516,7 +516,7 @@ export function createBoardDispatcher(deps) {
   /** @param {HTMLElement | null | undefined} listElement */
   function drawCompleted(listElement, count = COMPLETED_BATCH, redraw = false) {
     const section = /** @type {HTMLDetailsElement | null} */ (listElement?.querySelector('.completed-section') ?? null);
-    const list = section && listElement ? store.current()?.lists.find((/** @type {any} */ item) => item.id === listElement.dataset.list) : null;
+    const list = section && listElement ? store.current()?.lists.find((/** @type {import('./core.js').List} */ item) => item.id === listElement.dataset.list) : null;
     if (!section || !list || !listElement) return;
     const group = /** @type {HTMLElement} */ (section.querySelector('.completed-task-list'));
     const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));

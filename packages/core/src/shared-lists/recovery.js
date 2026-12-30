@@ -197,7 +197,7 @@ export function createSharedListsRecovery(ctx) {
         if (lists.get(sharedId) !== entry || state.stopped || entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;
       }
       const unsent = own && Boolean(content) && Boolean(entry.container.unsent);
-      const kept = unsent && (entry.kept || await keepCopy(name, content));
+      const kept = unsent && (entry.kept || await keepCopy(name, /** @type {SharedListContent} */ (content)));
       if (lists.get(sharedId) !== entry || state.stopped) return;
       if (unsent && !kept) {
         if (!entry.told) ctx.say({ kind: 'gone', sharedId, name, kept: false, unsent: true, stays: true });

@@ -186,7 +186,7 @@ export function createSharedListsRotation(ctx) {
         p_id: sharedId, p_expected_revision: expected, p_new_revision: revision, p_new_epoch: next.epoch,
         p_ciphertext: await encryptSharedList(next.key, { listId: sharedId, revision, generation, epoch: next.epoch }, content),
         p_grants: grants, p_removed: going.map(member => member.id),
-      }).then((/** @type {any} */ result) => result, (/** @type {unknown} */ failure) => ({ data: null, error: failure }));
+      }).then(result => result, (/** @type {import('../loose-types.js').Caught} */ failure) => ({ data: null, error: failure }));
       if (answer.error) {
         // The people on the list changed while this was being put together. The next round reads them again.
         if (answer.error.code === 'NS001') return false;

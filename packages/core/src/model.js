@@ -803,7 +803,7 @@ function withdrawNextOccurrence(list, item, actionNow) {
   }
 }
 
-/** @param {string} name @param {any[]} tasks @param {string} [id] */
+/** @param {string} name @param {Item[]} tasks @param {string} [id] */
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 
 // A list holds tasks and notes, in one order. A note is marked `kind: 'note'`; an item with no kind is a task, as
@@ -1431,7 +1431,7 @@ export function boardFromContent(content, owner) {
     return [
       {
         id, title: item.title, details: item.details ?? '', done: false,
-        ...(item.note ? { kind: 'note' } : {}), ...(item.picture ? { images: [starterImage(owner)] } : {}),
+        ...(item.note ? { kind: /** @type {const} */ ('note') } : {}), ...(item.picture ? { images: [starterImage(owner)] } : {}),
       },
       ...(item.subtasks ?? []).map(child => ({ id: idOf(child.id), title: child.title, details: child.details ?? '', done: false, parentId: id })),
     ];

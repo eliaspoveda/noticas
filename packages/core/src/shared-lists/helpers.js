@@ -3,6 +3,7 @@ import { unsharingIn } from '../shared-categories.js';
 import { parseBackup } from '../storage.js';
 
 /**
+ * @import { Caught, Json } from '../loose-types.js'
  * @import {
  *   Category, DeletedItem, Item, List, ListSharing, PointerReminder, SharedListContent, SharedListPin, TrashEntry, Workspace,
  * } from '../model.js'
@@ -17,7 +18,7 @@ import { parseBackup } from '../storage.js';
  * 'unsent-stuck' and 'failed'.
  */
 export class SharedListError extends Error {
-  /** @param {string} code @param {any} [cause] */
+  /** @param {string} code @param {unknown} [cause] */
   constructor(code, cause) {
     super(`Sharing failed: ${code}`);
     this.name = 'SharedListError';
@@ -34,7 +35,7 @@ export const refusals = {
 };
 
 // A refusal from the server has a code; anything else is a request that didn't get through.
-/** @param {any} error @returns {SharedListError} */
+/** @param {Caught} error @returns {SharedListError} */
 export const sharedListError = error => error instanceof SharedListError ? error
   : new SharedListError(error?.code ? refusals[error.code] ?? 'failed' : 'offline', error);
 
@@ -64,7 +65,7 @@ export const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
 export const ms = value => value ? new Date(value).getTime() : null;
 
 // Compares two workspaces whatever order their fields were written in.
-/** @param {any} a @param {any} b @returns {boolean} */
+/** @param {Json} a @param {Json} b @returns {boolean} */
 export function sameWorkspace(a, b) {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
@@ -363,6 +364,10 @@ export function ownDeletions(workspace, pointer, content, at) {
   });
 }
 
+// Deletions in the order they were made. One saved without its date comes before those with one.
+/** @param {{ deleted?: number }} a @param {{ deleted?: number }} b */
+export const oldestDeletedFirst = (a, b) => (a.deleted ?? 0) - (b.deleted ?? 0);
+
 /**
  * A workspace in which a shared list is its owner's own again, where its pointer was, with the items it held. The
  * list carries a note that its shared list is still to be deleted, as a list does that was shared for an invite
@@ -381,7 +386,7 @@ export function takenBack(workspace, sharedId, content, at, deletions = true) {
   const { owner, signingKey, epoch, handedOver } = pointer.shared;
   const next = changeList(workspace, sharedId, () => ({ ...list, sharing: { id: sharedId, shared: { owner, signingKey, epoch, ...(handedOver ? { handedOver } : {}) }, hold: true, at } }));
   const carried = renamed || !deletions ? [] : ownDeletions(workspace, pointer, content, { categoryId: category.id, listId: list.id });
-  const trash = [...(next.trash ?? []).filter(entry => entry.shared !== sharedId), ...carried].sort((a, b) => (a.deleted ?? 0) - (b.deleted ?? 0));
+  const trash = [...(next.trash ?? []).filter(entry => entry.shared !== sharedId), ...carried].sort(oldestDeletedFirst);
   return { ...next, trash };
 }
 

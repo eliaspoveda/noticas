@@ -62,7 +62,7 @@ function toastHTML(toast, messageId) {
  * @param {{
  *   notification: HTMLElement, app: HTMLElement, categoryManager: HTMLDialogElement, reducedMotion: () => boolean,
  *   hideTooltip: (scope?: Element) => void,
- *   placeOutgoingSurface: (outgoing: HTMLElement, bounds: DOMRect, className: string, anchor?: Element | null) => void,
+ *   placeOutgoingSurface: (outgoing: HTMLElement, bounds: DOMRect, className: string, anchor?: Element) => void,
  *   fallbackFocus: () => HTMLElement | null | undefined, managerFocus: () => HTMLElement | null | undefined,
  * }} deps
  */
@@ -163,7 +163,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       ? new Map(Array.from(toastElements.values(), element => [
         element, { bounds: element.getBoundingClientRect(), opacity: getComputedStyle(element).opacity },
       ])) : null;
-    const exitAnchor = wasInManager ? notification.parentElement : app;
+    const exitAnchor = wasInManager && notification.parentElement ? notification.parentElement : app;
     if (host) {
       if (notification.parentElement !== host) host.append(notification);
     } else if (categoryActions) {
@@ -212,7 +212,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     }
   }
 
-  /** @param {HTMLElement} element @param {{ bounds: DOMRect, opacity: string }} previous @param {Element | null} anchor */
+  /** @param {HTMLElement} element @param {{ bounds: DOMRect, opacity: string }} previous @param {Element} anchor */
   function fadeToast(element, { bounds, opacity }, anchor) {
     // Continue from the on-screen opacity and free the grid slot immediately.
     element.getAnimations().forEach(animation => animation.cancel());

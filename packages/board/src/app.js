@@ -23,6 +23,7 @@ import { focusQuietly, keyboardFocus } from './focus.js';
 import { playSound, primeSounds } from './sounds.js';
 import { reduce } from './board-motion.js';
 import { createCategoryFade } from './category-fade.js';
+import { closestTo, find, findAll, part } from './dom.js';
 import { boardDiff, workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
 import { account } from './account.js';
@@ -53,34 +54,56 @@ import { createTaskAndNoteOps } from './task-and-note-ops.js';
 import { createCategoryManagerController } from './category-manager-controller.js';
 import { createSettingsController } from './settings-controller.js';
 
-const android = isAndroid ? await import('./android-platform.js') : null;
+/**
+ * @typedef {import('./board-store.js').Category} Category
+ * @typedef {import('./board-store.js').List} List
+ * @typedef {import('./board-store.js').RenderOptions} RenderOptions
+ * @typedef {import('./board-store.js').SharedLists} SharedLists
+ * @typedef {import('./board-store.js').Workspace} Workspace
+ * @typedef {import('./sounds.js').SoundName} SoundName
+ */
+
+// The Android app draws its own board, so no page here runs inside it.
+const android = /** @type {import('./platform.js').AndroidPlatform | null} */ (null);
 const RESUME_SYNC_COOLDOWN_MS = 2_000;
 
+/** @type {Storage} */
 let storage;
-try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); }, setItem() {}, removeItem() {} }; }
+try { storage = window.localStorage; } catch {
+  // Only what the board uses: it says it can't save, and works until the page closes.
+  storage = /** @type {Storage} */ (/** @type {unknown} */ ({ getItem() { throw new Error(); }, setItem() {}, removeItem() {} }));
+}
 const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
 const narrow = matchMedia(phoneLayout);
 watchPointerTypes();
 primeSounds();
 
-const app = document.querySelector('#app');
+const app = part(document, '#app');
 const hideTooltip = attachTooltips();
-const notification = document.querySelector('#toast');
-const dialog = document.querySelector('#editor');
-const categoryManager = document.querySelector('#category-manager');
-const taskScreen = document.querySelector('#task-screen');
-const searchScreen = document.querySelector('#task-search-screen');
-document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
-document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
-document.querySelector('#list-move-help').textContent = t.listMoveHelp;
+const notification = part(document, '#toast');
+/** @type {HTMLDialogElement} */
+const dialog = part(document, '#editor');
+/** @type {HTMLDialogElement} */
+const categoryManager = part(document, '#category-manager');
+/** @type {HTMLDialogElement} */
+const taskScreen = part(document, '#task-screen');
+/** @type {HTMLDialogElement} */
+const searchScreen = part(document, '#task-search-screen');
+part(document, '#inline-edit-help').textContent = t.inlineHelp;
+part(document, '#task-move-help').textContent = t.taskMoveHelp;
+part(document, '#list-move-help').textContent = t.listMoveHelp;
 
+/** @param {string} listId */
 const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${CSS.escape(listId)}"] .task-add-button`;
+/** @param {string} listId */
 const listMenuSelector = listId => narrow.matches ? `.list-tab[data-id="${CSS.escape(listId)}"]` : `[data-list="${CSS.escape(listId)}"] [data-action="list.menu"]`;
-const visibleListId = () => app.querySelector('.list-tab[aria-current]')?.dataset.id;
+const visibleListId = () => find(app, '.list-tab[aria-current]')?.dataset.id;
 const compactCategories = () => isAndroid || narrow.matches;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 
+/** @type {ReturnType<typeof ensureAccountKeyPairs> | null} */
 let accountKeysRequest = null;
+/** @param {{ key?: CryptoKey }} [context] */
 function accountKeys(context) {
   if (!accountKeysRequest) {
     const request = (async () => {
@@ -95,19 +118,54 @@ function accountKeys(context) {
   return accountKeysRequest;
 }
 
-let persistence, dispatcher, boardMenus, banners, shareInvites;
-let categoryManagerController, settingsController, categoryListOps, taskNoteOps, remindersBridge, toasts, taskSearch;
-let sharingReady = false, boardNavigation = null, listNavigation = null, listPadding = null, categoryBar = null;
+// The parts of the board call each other, so each is made below and reached through its variable once they all are.
+/** @type {ReturnType<typeof createWorkspacePersistence>} */
+let persistence;
+/** @type {ReturnType<typeof createBoardDispatcher>} */
+let dispatcher;
+/** @type {ReturnType<typeof createBoardMenus>} */
+let boardMenus;
+/** @type {ReturnType<typeof createBoardBanners>} */
+let banners;
+/** @type {ReturnType<typeof createShareInvitesController>} */
+let shareInvites;
+/** @type {ReturnType<typeof createCategoryManagerController>} */
+let categoryManagerController;
+/** @type {ReturnType<typeof createSettingsController>} */
+let settingsController;
+/** @type {ReturnType<typeof createCategoryAndListOps>} */
+let categoryListOps;
+/** @type {ReturnType<typeof createTaskAndNoteOps>} */
+let taskNoteOps;
+/** @type {ReturnType<typeof createRemindersAndSharesBridge>} */
+let remindersBridge;
+/** @type {ReturnType<typeof createToasts>} */
+let toasts;
+/** @type {ReturnType<typeof createTaskSearch>} */
+let taskSearch;
+let sharingReady = false;
+/** @type {ReturnType<typeof attachBoardNavigation> | null} */
+let boardNavigation = null;
+/** @type {ReturnType<typeof attachListNavigation> | null} */
+let listNavigation = null;
+/** @type {ReturnType<typeof observeListPadding> | null} */
+let listPadding = null;
+/** @type {ReturnType<typeof attachCategoryBar> | null} */
+let categoryBar = null;
 
+// An account's board has shared lists whenever it has sync.
+const sharedLists = () => /** @type {SharedLists} */ (shared);
+
+/** @type {import('./board-store.js').Sync | null} */
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   canApply: () => store.canApplySync() && store.interactionSettled(() => sync?.wake()),
-  applyWorkspace: workspace => persistence.applyWorkspace(shared.board(workspace)),
-  beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
-  canUpload: () => shared.canUploadWorkspace(),
-  checking: active => banners?.showSyncCheck(active),
-  changed: () => { banners?.refreshStatus(); reminderPush?.synced(sync.syncedRevision, shared.peek(sync.workspace)); },
-  uploaded: change => reminderPush?.uploaded({ ...change, workspace: shared.peek(change.workspace) }),
+  applyWorkspace: (/** @type {Workspace} */ workspace) => persistence.applyWorkspace(sharedLists().board(workspace)),
+  beforeMerge: (/** @type {Workspace} */ base, /** @type {Workspace} */ mine, /** @type {Workspace} */ theirs) => sharedLists().beforeMerge(base, mine, theirs),
+  canUpload: () => sharedLists().canUploadWorkspace(),
+  checking: (/** @type {boolean} */ active) => banners?.showSyncCheck(active),
+  changed: () => { banners?.refreshStatus(); if (sync) reminderPush?.synced(sync.syncedRevision, sharedLists().peek(sync.workspace)); },
+  uploaded: change => reminderPush?.uploaded({ ...change, workspace: sharedLists().peek(change.workspace) }),
   settled: workspace => {
     void images.upload().then(() => images.collect(workspace)).then(() => shareInvites.collectSharedImages()).catch(() => {});
     imageViews.refresh();
@@ -115,8 +173,9 @@ const sync = account.client ? createSync({
   },
 }) : null;
 
-const recordStore = sync ? createRecordStore(account.id) : null;
-const shared = sync ? createSharedLists({
+const recordStore = sync && account.id ? createRecordStore(account.id) : null;
+/** @type {SharedLists | null} */
+const shared = sync && account.id && recordStore ? createSharedLists({
   sync, client: account.client, owner: account.id, store: recordStore, accountKeys,
   changed: () => shareInvites?.sharedListsChanged(),
   notice: notice => shareInvites?.sharedListNotice(notice),
@@ -127,10 +186,10 @@ const shared = sync ? createSharedLists({
   },
 }) : null;
 
-const reminderPush = sync ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
+const reminderPush = sync && account.id ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
 const loaded = sync ? null : load(storage);
 const store = createBoardStore({
-  initialState: shared ? shared.board() : loaded.state,
+  initialState: shared ? shared.board() : /** @type {ReturnType<typeof load>} */ (loaded).state,
   initialError: sync?.error || loaded?.error || '',
   storage, listPreferencePrefix,
 });
@@ -141,7 +200,8 @@ const haptics = createHapticsAndFab({
   isHapticsEnabled: () => Boolean(store.state?.haptics), setReminderPickerHaptics,
 });
 const { topDialog, announce, confirmChange, pulse, pulseFab } = haptics;
-const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse: (kind, sound) => { pulse(kind); if (sound) playSound(sound); } };
+/** @type {import('./drag.js').DragFeedback} */
+const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse: (kind, sound) => { pulse(kind); if (sound) playSound(/** @type {SoundName} */ (sound)); } };
 
 toasts = createToasts({
   notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip,
@@ -154,8 +214,8 @@ document.addEventListener('close', event => {
 
 const images = createImageLibrary({
   owner: account.id || 'local',
-  files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
-  listFiles: account.client ? sharedId => createImageFiles({ client: account.client, owner: account.id, folder: sharedId }) : null,
+  files: account.client && account.id ? createImageFiles({ client: account.client, owner: account.id }) : null,
+  listFiles: account.client ? sharedId => createImageFiles({ client: account.client, owner: /** @type {string} */ (account.id), folder: sharedId }) : null,
   workspace: () => store.state, storage,
   kept: () => recoveryImages(shareInvites.recoveryCopies.recoveries()),
   full: ofSharedList => dispatcher.showActionError(ofSharedList ? t.imagesFullShared : t.imagesFull),
@@ -211,7 +271,7 @@ const { dispatch, showActionError, showLimitError } = dispatcher;
 
 const overlayHistory = createOverlayHistory({
   win: window, isAndroid: Boolean(android),
-  hasBoardOverlay: () => dialog.open || categoryManager.open || Boolean(store.menu) || taskSearch.active(),
+  hasBoardOverlay: () => dialog.open || categoryManager.open || Boolean(store.menu || taskSearch.active()),
   getActiveTaskScreen: () => store.activeTaskScreen,
   canRestoreTaskScreen: () => !dialog.open && !categoryManager.open,
   findTaskCategory: taskId => store.state.categories.find(cat => cat.lists.some(list => list.tasks.some(task => task.id === taskId))),
@@ -375,23 +435,26 @@ remindersBridge = createRemindersAndSharesBridge({
 // ---- Board rendering & category/list navigation ----
 
 function categoryPickerTrigger() {
-  if (categoryBar?.shown()) return categoryBar.more.hidden ? categoryBar.tab(store.state.selectedId) : categoryBar.more;
-  const trigger = document.querySelector('#desktop-category-add');
+  if (categoryBar?.shown()) return categoryBar.more.hidden ? categoryBar.tab(store.state.selectedId ?? '') ?? null : categoryBar.more;
+  const trigger = find(document, '#desktop-category-add');
   return trigger?.offsetParent === null ? settingsController.settingsTrigger() : trigger;
 }
 
+/** @param {string | null} [id] @param {{ quietly?: boolean }} [options] */
 function focusCategory(id = store.state.selectedId, { quietly = false } = {}) {
-  const tab = categoryBar?.shown() ? categoryBar.tab(id)
-    : !compactCategories() && id && document.querySelector(`#category-tab-${CSS.escape(id)}`);
+  const tab = categoryBar?.shown() ? id && categoryBar.tab(id)
+    : !compactCategories() && id && find(document, `#category-tab-${CSS.escape(id)}`);
   const target = tab || categoryPickerTrigger();
   if (quietly) focusQuietly(target);
   else target?.focus({ preventScroll: true });
 }
 
+/** @param {string} id */
 function pulseSidebarTab(id) {
   pulseElement(app.querySelector(`.topbar .category-tab[data-category="${CSS.escape(id)}"] .category-icon`));
 }
 
+/** @param {string} id @param {() => void} [onSelected] @param {{ keepArchivedList?: boolean }} [options] */
 function selectCategory(id, onSelected = () => focusCategory(id), { keepArchivedList = false } = {}) {
   boardMenus.closeMenu(false);
   const { state, openArchivedListId } = store;
@@ -405,12 +468,12 @@ function selectCategory(id, onSelected = () => focusCategory(id), { keepArchived
   if (id === state.selectedId) {
     pulseSidebarTab(id);
     if (narrow.matches) {
-      const listTabs = document.querySelector('.list-tabs'), activeTab = listTabs?.querySelector('.list-tab[aria-current]');
+      const listTabs = document.querySelector('.list-tabs'), activeTab = listTabs && find(listTabs, '.list-tab[aria-current]');
       const activeListId = activeTab?.dataset.id;
       const body = activeListId ? document.querySelector(`#board-list-${CSS.escape(activeListId)} > .list-body`) : null;
       if (body && body.scrollTop > 0) body.scrollTo({ top: 0, behavior: reduce.matches ? 'auto' : 'smooth' });
       else {
-        const firstTab = listTabs?.querySelector('.list-tab');
+        const firstTab = listTabs && find(listTabs, '.list-tab');
         if (firstTab && firstTab !== activeTab) listNavigation?.show(firstTab, { animate: true });
       }
     }
@@ -426,26 +489,30 @@ function selectCategory(id, onSelected = () => focusCategory(id), { keepArchived
   pulseSidebarTab(id);
 }
 
+/** @param {string | null | undefined} id @param {HTMLElement} [scope] @returns {HTMLElement | null} */
 function listTab(id, scope = app) {
   return id ? scope.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
 }
+/** @type {import('./board-store.js').ShowList} */
 function showList(listId, options) {
   const tab = listTab(listId);
   if (tab) listNavigation?.show(tab, options);
 }
 
+/** @param {string} categoryId @param {string | null | undefined} previousList @param {{ preserveScroll?: boolean }} [options] */
 function restoreActiveList(categoryId, previousList, { preserveScroll = false } = {}) {
   const remembered = store.getRememberedList(categoryId);
-  const tab = listTab(previousList) || listTab(remembered) || app.querySelector('.list-tab');
+  const tab = listTab(previousList) || listTab(remembered) || find(app, '.list-tab');
   if (tab) listNavigation?.show(tab, { reveal: tab.dataset.id !== previousList, remember: false, scroll: !preserveScroll });
 }
 
 function updateListArrivalHighlights() {
   const destinations = new Set(store.listArrivals.values());
-  for (const tab of app.querySelectorAll('.category-tab')) tab.classList.toggle('list-drop-arrival', destinations.has(tab.dataset.category));
+  for (const tab of findAll(app, '.category-tab')) tab.classList.toggle('list-drop-arrival', destinations.has(tab.dataset.category ?? ''));
   app.querySelector('#desktop-category-archived')?.classList.toggle('list-drop-arrival', destinations.has(ARCHIVED_ARRIVAL_KEY));
 }
 
+/** @param {Promise<unknown> | null | undefined} arrival @param {string} destination */
 function trackListArrival(arrival, destination) {
   if (!arrival) return;
   store.listArrivals.set(arrival, destination);
@@ -461,31 +528,37 @@ function labelCategoryPanel() {
   panel.setAttribute('aria-labelledby', compact ? 'category-heading' : `category-tab-${selectedId}`);
 }
 
+/** @param {HTMLElement} previous The tab that was open. @param {Category} cat */
 function updateSelectedCategory(previous, cat) {
-  const next = document.getElementById(`category-tab-${cat.id}`);
-  const indicator = previous.querySelector('.category-tab-indicator');
+  const next = part(document, `#category-tab-${CSS.escape(cat.id)}`);
+  const indicator = part(previous, '.category-tab-indicator');
   previous.setAttribute('aria-selected', 'false');
   previous.tabIndex = -1;
   next.setAttribute('aria-selected', 'true');
   next.tabIndex = 0;
-  next.querySelector('.category-tab-content').append(indicator);
+  part(next, '.category-tab-content').append(indicator);
   const heading = document.querySelector('#category-heading');
   if (heading) heading.textContent = cat.name;
-  const share = document.querySelector('#category-share');
+  const share = find(document, '#category-share');
   if (share) { share.hidden = !(account.id && isSharedCategory(cat)); share.dataset.id = cat.id; }
-  const categoryMenu = document.querySelector('#category-menu');
+  const categoryMenu = find(document, '#category-menu');
   if (categoryMenu) { categoryMenu.hidden = false; categoryMenu.dataset.id = cat.id; }
   categoryBar?.select(cat.id, { animate: !reduce.matches });
-  categoryManagerController.revealCategoryTab(next.parentElement, null);
+  categoryManagerController.revealCategoryTab(/** @type {HTMLElement} */ (next.parentElement), null);
 }
 
+/** The lists and their elements when all of them can be drawn on their own, or null. @param {string[]} listIds */
 function renderableLists(listIds) {
   const board = document.querySelector('#board'), cat = store.current();
   if (!board || !cat) return null;
-  const found = [...new Set(listIds)].map(id => [
-    board.querySelector(`:scope > [data-list="${CSS.escape(id)}"]`), cat.lists.find(list => list.id === id),
-  ]);
-  return found.every(([element, list]) => element && list) ? found : null;
+  /** @type {{ element: HTMLElement, list: List }[]} */
+  const found = [];
+  for (const id of new Set(listIds)) {
+    const element = find(board, `:scope > [data-list="${CSS.escape(id)}"]`), list = cat.lists.find(each => each.id === id);
+    if (!element || !list) return null;
+    found.push({ element, list });
+  }
+  return found;
 }
 
 const categoryFade = createCategoryFade({
@@ -494,10 +567,18 @@ const categoryFade = createCategoryFade({
   placeOutgoingSurface: (...args) => dispatcher.placeOutgoingSurface(...args),
 });
 
+/** The ID of the list an element on the board is in. @param {Element} element */
+const listIdAround = element => /** @type {string} */ (/** @type {HTMLElement} */ (element.closest('[data-list]')).dataset.list);
+
 const canUseBoardArrowKeys = () => !narrow.matches && !store.menu && !dialog.open && !categoryManager.open
   && !taskScreen.open && !searchScreen.open && !dispatcher.getDragController()?.isDragging()
   && !document.activeElement?.matches(`.category-tab:is(${keyboardFocus})`);
 
+/**
+ * Draws the board, or only the lists in `listIds`.
+ * @param {string | null} [focus] A selector for what to focus afterwards.
+ * @param {RenderOptions} [options]
+ */
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
   if (taskSearch.closing() || searchScreen.open || switchingCategory) taskSearch.close(false, { animate: false });
   hideTooltip();
@@ -509,39 +590,40 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const keepListPadding = Boolean(partialLists && listPadding && listPadding.board === document.querySelector('#board'));
   if (!keepListPadding) listPadding?.dispose();
   dispatcher.getDragController()?.cancel();
-  for (const section of app.querySelectorAll('.completed-section')) {
-    const id = section.closest('[data-list]').dataset.list;
+  for (const section of /** @type {NodeListOf<HTMLDetailsElement>} */ (findAll(app, '.completed-section'))) {
+    const id = listIdAround(section);
     const drawn = section.querySelectorAll('.completed-task-list > [data-task]').length;
     if (section.open && drawn) store.expandedCompleted.set(id, Math.max(drawn, COMPLETED_BATCH));
     else store.expandedCompleted.delete(id);
   }
-  const outgoing = document.querySelector('#board');
+  const outgoing = find(document, '#board');
   const boardScroll = addingFrom ?? outgoing?.scrollLeft ?? 0;
   const listScroll = captureListScroll(outgoing);
-  const previousCategoryTab = document.querySelector('.category-tab[aria-selected="true"]');
+  const previousCategoryTab = find(document, '.category-tab[aria-selected="true"]');
   const previousCategory = previousCategoryTab?.dataset.id;
   const categoryScroll = document.querySelector('.category-tabs')?.scrollTop;
-  const previousListTabs = document.querySelector('.list-tabs');
+  const previousListTabs = find(document, '.list-tabs');
   const listTabsScroll = previousListTabs?.scrollLeft || 0;
-  const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
+  const previousList = previousListTabs && find(previousListTabs, '[aria-current]')?.dataset.id;
   boardMenus.closeMenu(false);
   const { state, openArchivedListId } = store, cat = store.current();
   const canFadeCategory = switchingCategory && !reduce.matches && Boolean(previousCategory)
-    && Boolean(cat) && previousCategory !== cat.id && !banners.loadingStatus();
-  const categoryFadeOut = canFadeCategory ? categoryFade.capture({
+    && previousCategory !== cat?.id && !banners.loadingStatus();
+  const categoryFadeOut = canFadeCategory && cat ? categoryFade.capture({
     outgoing, boardScroll, listScroll, previousListTabs, listTabsScroll,
     nextHasLists: shownLists(cat, openArchivedListId).length > 0,
   }) : null;
-  if (!canFadeCategory) categoryFade.settle();
+  if (!canFadeCategory || !cat) categoryFade.settle();
   if (cat) applyCategoryListWidth(cat.id);
   taskNoteOps.settleTaskStatus();
-  const keepNavigation = switchingCategory && Boolean(previousCategoryTab) && !isArchivedCategory(cat)
-    && !previousCategoryTab.classList.contains('category-tab-archived');
+  const keptTab = switchingCategory && cat && !isArchivedCategory(cat)
+    && previousCategoryTab && !previousCategoryTab.classList.contains('category-tab-archived') ? previousCategoryTab : null;
+  const keepNavigation = Boolean(keptTab);
   if (partialLists) {
-    for (const [element, list] of partialLists) element.outerHTML = listHTML(list, store.expandedCompleted.get(list.id) ?? 0, firstTaskHint(state));
-  } else if (keepNavigation) {
-    document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, store.expandedCompleted, '', firstTaskHint(state), openArchivedListId);
-    updateSelectedCategory(previousCategoryTab, cat);
+    for (const { element, list } of partialLists) element.outerHTML = listHTML(list, store.expandedCompleted.get(list.id) ?? 0, firstTaskHint(state));
+  } else if (keptTab && cat) {
+    part(document, '#category-panel').outerHTML = categoryPanelHTML(cat, store.expandedCompleted, '', firstTaskHint(state), openArchivedListId);
+    updateSelectedCategory(keptTab, cat);
   } else {
     categoryBar?.disconnect();
     const loading = banners.loadingStatus(), wasLoading = store.showingLoading;
@@ -550,9 +632,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     app.innerHTML = workspaceHTML(state, cat, store.expandedCompleted, loading, openArchivedListId);
     store.showingLoading = Boolean(loading);
     if (!loading) store.boardRevealed = true;
-    if (keepFocus) app.querySelector('#main')?.focus({ preventScroll: true });
+    if (keepFocus) find(app, '#main')?.focus({ preventScroll: true });
     if (listsArrived) categoryManagerController.fadeInFirstLists();
-    else if (firstBoard) revealScreen(app.querySelector('#main'));
+    else if (firstBoard) revealScreen(find(app, '#main'));
   }
   if (store.listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
@@ -561,9 +643,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     categoryManagerController.renderCategoryManager();
   }
   toasts.render();
-  const board = document.querySelector('#board'), tabs = document.querySelector('.category-tabs');
+  const board = find(document, '#board'), tabs = find(document, '.category-tabs');
   if (tabs && !keepNavigation && !partialLists) categoryManagerController.revealCategoryTab(tabs, categoryScroll);
-  const bar = document.querySelector('.category-bar');
+  const bar = find(document, '.category-bar');
   if (!keepNavigation && !partialLists) categoryBar = bar && attachCategoryBar(bar, {
     onChange: () => {
       remindersBridge.markOverdueReminders();
@@ -586,19 +668,19 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     board.scrollLeft = boardScroll;
     restoreListScroll(board, listScroll, partialLists ? listIds : undefined);
   }
-  if (keepListPadding) listPadding.refresh(listIds);
-  else listPadding = observeListPadding(board, { narrow });
-  const listTabs = document.querySelector('.list-tabs');
+  if (keepListPadding) listPadding?.refresh(listIds ?? []);
+  else listPadding = board ? observeListPadding(board, { narrow }) : null;
+  const listTabs = find(document, '.list-tabs');
   if (!partialLists) {
-    listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, categoryManagerController.openListReorder,
+    listNavigation = board && listTabs && cat ? attachListNavigation(board, listTabs, () => reduce.matches, () => categoryManagerController.openListReorder(),
       id => store.rememberList(cat.id, id), () => pulse('step'), () => pulse('pickup')) : null;
     dispatcher.attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
-  if (listTabs) {
+  if (listTabs && cat) {
     const sameCategory = cat.id === previousCategory;
     if (sameCategory) listTabs.scrollLeft = listTabsScroll;
     const nextTab = listTab(nextListId);
-    if (nextTab) listNavigation.show(nextTab);
+    if (nextTab) listNavigation?.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
   updateBoardScroll(board);
@@ -608,23 +690,25 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   selection.paintSelection();
   taskNoteOps.restoreAddedTaskPulses();
   remindersBridge.restoreAddedReminderPulses();
-  if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus({ preventScroll: true }));
+  if (focus) requestAnimationFrame(() => find(document, focus)?.focus({ preventScroll: true }));
 }
 
 // ---- Global DOM event router ----
 
 document.addEventListener('toggle', event => {
-  if (!event.target.matches?.('.completed-section')) return;
-  if (event.target.open) dispatcher.drawCompleted(event.target.closest('[data-list]'));
-  syncCompletedToggle(event.target);
+  const section = /** @type {HTMLDetailsElement} */ (event.target);
+  if (!section.matches?.('.completed-section')) return;
+  if (section.open) dispatcher.drawCompleted(section.closest('[data-list]'));
+  syncCompletedToggle(section);
 }, true);
 observeHoverScrollbars(document);
 
 document.addEventListener('contextmenu', event => {
-  if (event.defaultPrevented || event.pointerType === 'touch' || dispatcher.getDragController()?.isDragging()) return;
+  const target = /** @type {Element} */ (event.target);
+  if (event.defaultPrevented || /** @type {PointerEvent} */ (event).pointerType === 'touch' || dispatcher.getDragController()?.isDragging()) return;
   const textSelection = window.getSelection();
-  if (textSelection && !textSelection.isCollapsed && textSelection.containsNode(event.target, true)) return;
-  const found = boardMenus.contextMenuTarget(event.target);
+  if (textSelection && !textSelection.isCollapsed && textSelection.containsNode(target, true)) return;
+  const found = boardMenus.contextMenuTarget(target);
   if (!found) return;
   event.preventDefault();
   store.activeInlineEdit?.();
@@ -634,33 +718,35 @@ document.addEventListener('contextmenu', event => {
 });
 
 document.addEventListener('dblclick', event => {
-  if (!narrow.matches && event.target.closest('#category-heading') && store.state.selectedId && !dispatcher.getDragController()?.isDragging()) {
+  if (!narrow.matches && closestTo(event.target, '#category-heading') && store.state.selectedId && !dispatcher.getDragController()?.isDragging()) {
     window.getSelection()?.removeAllRanges();
     categoryListOps.editCategoryTitle();
     return;
   }
-  const listTitle = event.target.closest('.board .list-title-drag');
-  const listId = listTitle?.closest('[data-list]')?.dataset.list;
+  const listTitle = closestTo(event.target, '.board .list-title-drag');
+  const listId = listTitle && closestTo(listTitle, '[data-list]')?.dataset.list;
   if (listId && !dispatcher.getDragController()?.isDragging() && !listTitle.closest('[data-unavailable]')) {
     window.getSelection()?.removeAllRanges();
     categoryListOps.editListTitle(listId);
     return;
   }
-  const sidebar = event.target.closest('.sidebar');
+  const sidebar = closestTo(event.target, '.sidebar');
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
-  if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search,.sidebar-resize')) return;
+  if (closestTo(event.target, 'button,a,input,textarea,[role="tab"],[role="menu"],.task-search,.sidebar-resize')) return;
   window.getSelection()?.removeAllRanges();
   categoryManagerController.toggleSidebar();
 });
 
 document.addEventListener('change', event => {
-  if (event.target.matches?.('.settings-page input[type="radio"]') && !event.target.closest('#theme-picker, .theme-cards')) playSound('choose');
+  const target = /** @type {Element} */ (event.target);
+  if (target.matches?.('.settings-page input[type="radio"]') && !target.closest('#theme-picker, .theme-cards')) playSound('choose');
 });
 
 document.addEventListener('click', event => {
   if (narrow.matches || event.defaultPrevented) return;
-  const list = event.target.closest?.('.board > .list'), board = list?.parentElement;
-  if (!board || event.target.closest('[role="menu"]')) return;
+  const target = /** @type {Element} */ (event.target);
+  const list = target.closest?.('.board > .list'), board = list?.parentElement;
+  if (!list || !board || target.closest('[role="menu"]')) return;
   const style = getComputedStyle(board), view = board.getBoundingClientRect(), rect = list.getBoundingClientRect();
   const left = view.left + (parseFloat(style.scrollPaddingLeft) || 0), right = view.right - (parseFloat(style.scrollPaddingRight) || 0);
   const shift = rect.left < left || rect.width > right - left ? rect.left - left : rect.right > right ? rect.right - right : 0;
@@ -668,35 +754,38 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('click', event => {
-  const target = event.target.closest('[data-action]');
-  const completedToggle = event.target.closest('.completed-toggle');
-  if (completedToggle && !completedToggle.parentElement.open) dispatcher.drawCompleted(completedToggle.closest('[data-list]'));
-  if (completedToggle && !event.defaultPrevented) prepareCompletedToggle(completedToggle.closest('.completed-section'));
-  if (completedToggle && !(event.ctrlKey || event.metaKey)) {
+  const clicked = /** @type {Element} */ (event.target);
+  const target = closestTo(clicked, '[data-action]');
+  const completedToggle = clicked.closest('.completed-toggle');
+  const completedSection = /** @type {HTMLDetailsElement | null} */ (completedToggle?.closest('.completed-section') ?? null);
+  if (completedSection && !completedSection.open) dispatcher.drawCompleted(completedSection.closest('[data-list]'));
+  if (completedSection && !event.defaultPrevented) prepareCompletedToggle(completedSection);
+  if (completedSection && !(event.ctrlKey || event.metaKey)) {
     pulse();
-    playSound(completedToggle.closest('.completed-section')?.open ? 'completedClose' : 'completedOpen');
+    playSound(completedSection.open ? 'completedClose' : 'completedOpen');
   }
   if (dialog.open) overlayHistory.trackOverlayHistory();
-  if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
+  if (!clicked.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   const { menu } = store;
-  if (menu && target !== menu.trigger && !menu.element.contains(event.target)) boardMenus.closeMenu(false);
+  if (menu && target !== menu.trigger && !menu.element.contains(clicked)) boardMenus.closeMenu(false);
   if (!target) {
-    if (narrow.matches && event.target.closest('#category-heading')) {
-      const categoryMenu = document.querySelector('#category-menu');
+    if (narrow.matches && clicked.closest('#category-heading')) {
+      const categoryMenu = find(document, '#category-menu');
       if (categoryMenu && !categoryMenu.hidden) categoryMenu.click();
       return;
     }
-    if (event.target.closest('.list-title-drag')) return;
-    if (!event.target.closest('a, button, input, label, textarea')) {
-      const card = event.target.closest('[data-task]');
-      if (card?.classList.contains('note-editing')) card.querySelector('[name="details"]')?.focus({ preventScroll: true });
+    if (clicked.closest('.list-title-drag')) return;
+    if (!clicked.closest('a, button, input, label, textarea')) {
+      const card = closestTo(clicked, '[data-task]');
+      if (card?.classList.contains('note-editing')) find(card, '[name="details"]')?.focus({ preventScroll: true });
       else taskNoteOps.openCard(card);
     }
     return;
   }
   dispatcher.getDragController()?.cancel();
   if (categoryManager.open) categoryManagerController.cancelCategoryManagerDrag();
-  const action = target.dataset.action, id = target.dataset.id;
+  // The markup of a button gives it the ID its action needs.
+  const action = /** @type {string} */ (target.dataset.action), id = /** @type {string} */ (target.dataset.id);
   if (boardMenus.handleAction(action, id, target)
     || categoryListOps.handleAction(action, id, target)
     || taskNoteOps.handleAction(action, id, target, event, { pulseFab })
@@ -711,7 +800,7 @@ document.addEventListener('click', event => {
     case 'search.close': taskSearch.close(); break;
     case 'search.clear': taskSearch.clear(target); break;
     case 'search.scope': taskSearch.setScope(target); break;
-    case 'search.open': dispatcher.openSearchResult(target.dataset); break;
+    case 'search.open': dispatcher.openSearchResult(/** @type {{ categoryId: string, id: string }} */ (/** @type {unknown} */ (target.dataset))); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':
     case 'search.clear-recent': taskSearch.deleteRecent(target); break;
@@ -733,6 +822,7 @@ document.addEventListener('click', event => {
 });
 
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+/** @param {EventTarget | null} target */
 const isEditableTarget = target => {
   if (!(target instanceof Element)) return false;
   if (/** @type {HTMLElement} */ (target).isContentEditable) return true;
@@ -743,10 +833,11 @@ const isEditableTarget = target => {
 
 document.addEventListener('keydown', event => {
   if (dialog.open) overlayHistory.trackOverlayHistory();
+  const target = /** @type {HTMLElement} */ (event.target);
   const { menu } = store, isDragging = Boolean(dispatcher.getDragController()?.isDragging());
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey)
       && !dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open
-      && !menu && !isDragging && !isEditableTarget(event.target) && !isEditableTarget(document.activeElement)) {
+      && !menu && !isDragging && !isEditableTarget(target) && !isEditableTarget(document.activeElement)) {
     const key = event.key.toLowerCase();
     if (key === 'z') { event.preventDefault(); dispatcher.runKeyboardUndo(event.shiftKey); return; }
     if (key === 'y' && !event.shiftKey) { event.preventDefault(); dispatcher.runKeyboardUndo(true); return; }
@@ -763,31 +854,31 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape' && !event.isComposing && taskSearch.close()) { event.preventDefault(); return; }
-  if (dialog.open && dialog.contains(event.target) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+  if (dialog.open && dialog.contains(target) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault();
     dialog.querySelector('form')?.requestSubmit();
   }
   if (event.key === 'F2' && !event.isComposing && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey
-      && !dialog.open && !menu && !dispatcher.getDragController()?.isTracking() && event.target.matches('.list-title-drag')) {
+      && !dialog.open && !menu && !dispatcher.getDragController()?.isTracking() && target.matches('.list-title-drag')) {
     event.preventDefault();
-    categoryListOps.editListTitle(event.target.closest('[data-list]').dataset.list);
+    categoryListOps.editListTitle(listIdAround(target));
     return;
   }
-  if (!dialog.open && !isDragging && event.target.matches('.category-tab, .category-bar-tab')
+  if (!dialog.open && !isDragging && target.matches('.category-tab, .category-bar-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
     event.preventDefault();
-    boardMenus.showMenu('category', event.target.dataset.id, event.target);
+    boardMenus.showMenu('category', target.dataset.id ?? null, target);
   } else if (menu) {
     handlePopoverMenuKey(event, menu.element, () => boardMenus.closeMenu());
-  } else if (!dialog.open && event.target.matches('.category-tab')
+  } else if (!dialog.open && target.matches('.category-tab')
       && (['Home', 'End'].includes(event.key)
-        || (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target.matches(keyboardFocus)))) {
+        || (['ArrowUp', 'ArrowDown'].includes(event.key) && target.matches(keyboardFocus)))) {
     event.preventDefault();
-    const tabs = [...document.querySelectorAll('.category-tabs>.category-tab')];
-    const index = tabs.indexOf(event.target);
+    const tabs = [...findAll(document, '.category-tabs>.category-tab')];
+    const index = tabs.indexOf(target);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
       : (index + (event.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length;
-    selectCategory(tabs[next].dataset.id);
+    selectCategory(/** @type {string} */ (tabs[next].dataset.id));
   } else if (canUseBoardArrowKeys()) {
     boardNavigation?.handleKey(event);
   }
@@ -827,7 +918,7 @@ window.addEventListener('resize', () => {
   boardMenus.closeMenu(false, { animate: false });
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });
-  if (listNavigation) restoreActiveList(store.state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
+  if (listNavigation && store.state.selectedId) restoreActiveList(store.state.selectedId, visibleListId());
   settingsController.repositionAccountPanel();
 });
 window.addEventListener('resize', settingsController.positionFullScreenDialogs);
@@ -839,10 +930,12 @@ window.visualViewport?.addEventListener('resize', resetViewportScroll);
 reduce.addEventListener?.('change', settingsController.cancelDialogMotion);
 
 document.addEventListener('scroll', event => {
-  if (event.target.matches?.('.list > .list-body')) updateListScroll(event.target);
-  else if (event.target.matches?.('#board:not(.board-outgoing)')) updateBoardScroll(event.target);
+  // The page itself scrolls too, and a document matches nothing.
+  const target = /** @type {HTMLElement} */ (event.target);
+  if (target.matches?.('.list > .list-body')) updateListScroll(target);
+  else if (target.matches?.('#board:not(.board-outgoing)')) updateBoardScroll(target);
   const { menu } = store;
-  if (menu && !menu.element.contains(event.target)) boardMenus.closeMenu(false, { animate: false });
+  if (menu && !menu.element.contains(target)) boardMenus.closeMenu(false, { animate: false });
 }, true);
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
 
@@ -858,7 +951,7 @@ async function refreshWorkspace({ haptic = false } = {}) {
   announce(sync.status.mode === 'synced' ? t.listsRefreshed : sync.status.detail || sync.status.label);
 }
 
-if (sync) {
+if (sync && shared && account.id) {
   account.prepareToLeave = () => {
     if (!saveOpenEdits()) return false;
     if (!shared.saved(store.state)) persistence.persist();
@@ -866,7 +959,9 @@ if (sync) {
   };
   account.hasUnsyncedWork = () => Boolean(sync.hasPendingChanges || store.waitingImages > 0);
   const POLL_CONNECTED_MS = 180_000, POLL_DISCONNECTED_BACKOFF_MS = [20_000, 40_000, 60_000, 120_000];
-  let pollTimer = null, disconnectedPollStep = 0, workspaceClosed = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let pollTimer;
+  let disconnectedPollStep = 0, workspaceClosed = false;
   const syncAuthRefresh = () => {
     const auth = account.client?.auth;
     if (!auth) return;
@@ -878,13 +973,13 @@ if (sync) {
   };
   const schedulePoll = () => {
     clearTimeout(pollTimer);
-    pollTimer = null;
+    pollTimer = undefined;
     if (workspaceClosed || document.hidden || !navigator.onLine) return;
     const interval = realtime?.connected
       ? POLL_CONNECTED_MS
       : POLL_DISCONNECTED_BACKOFF_MS[Math.min(disconnectedPollStep, POLL_DISCONNECTED_BACKOFF_MS.length - 1)];
     pollTimer = setTimeout(() => {
-      pollTimer = null;
+      pollTimer = undefined;
       if (workspaceClosed || document.hidden || !navigator.onLine) return;
       if (!realtime?.connected && disconnectedPollStep < POLL_DISCONNECTED_BACKOFF_MS.length - 1) disconnectedPollStep++;
       sync.wake();
@@ -899,12 +994,13 @@ if (sync) {
     isHidden: () => document.hidden,
     onConnectedChange: connected => { if (connected) disconnectedPollStep = 0; schedulePoll(); },
   });
+  /** @type {(() => void) | null} */
   let disposePullToRefresh = null;
   account.closeWorkspace = () => {
     workspaceClosed = true;
     saveOpenEdits();
     clearTimeout(pollTimer);
-    pollTimer = null;
+    pollTimer = undefined;
     store.clearTimers();
     disposePullToRefresh?.();
     disposePullToRefresh = null;
@@ -930,6 +1026,7 @@ if (sync) {
   store.appStarted = true;
   if (shared.behind || store.state !== shared.board()) shareInvites.sharedListsChanged();
   shareInvites.startSharing();
+  /** @param {EventTarget | null} target */
   const canRefreshTarget = target => {
     if (!store.canApplySync() || searchScreen.open || (window.visualViewport?.scale ?? 1) !== 1) return false;
     if (!(target instanceof Element) || !target.closest('#app')

@@ -4,11 +4,13 @@
 // frames of the fade are lost to DOM replacement or paint.
 import { categoryFadeInTiming, categoryFadeOutTiming } from './board-motion.js';
 
+/** @param {Element} element */
 export function stripElementIds(element) {
   element.removeAttribute('id');
   element.querySelectorAll?.('[id]').forEach(child => child.removeAttribute('id'));
 }
 
+/** @param {HTMLElement | null | undefined} element @param {number} [minSize] */
 function visibleBox(element, minSize = 0) {
   if (!element || element.hidden) return null;
   const bounds = element.getBoundingClientRect();
@@ -17,6 +19,7 @@ function visibleBox(element, minSize = 0) {
   return opacity > 0 ? { bounds, opacity } : null;
 }
 
+/** @param {Element} part @param {Document} [doc] */
 function isCategoryMenuShown(part, doc = document) {
   const rootClasses = doc.documentElement.classList;
   if (!rootClasses.contains('menus-on-hover') || part.getAttribute('aria-expanded') === 'true') return true;
@@ -25,6 +28,22 @@ function isCategoryMenuShown(part, doc = document) {
     || (!rootClasses.contains('pointer-focus') && Boolean(nav?.matches(':focus-within')));
 }
 
+/**
+ * @typedef {{ left: number, top: number, width: number, height: number }} Bounds
+ * @typedef {{ element: HTMLElement, bounds: Bounds, opacity: number }} FadingCopy
+ * @typedef {ReturnType<typeof import('./list-scroll.js').captureListScroll>} ListScroll
+ * @typedef {{ element: HTMLElement, animation: Animation }} RunningFade
+ *
+ * @param {{
+ *   app: HTMLElement,
+ *   reducedMotion: () => boolean,
+ *   placeOutgoingBoard: (outgoing: HTMLElement, bounds: Bounds, scrollLeft: number, listScroll: ListScroll) => void,
+ *   placeOutgoingSurface: (outgoing: HTMLElement, bounds: Bounds, className: string) => void,
+ *   doc?: Document,
+ *   scheduleFrame?: (run: () => void) => number,
+ *   cancelFrame?: (id: number) => void,
+ * }} options
+ */
 export function createCategoryFade({
   app,
   reducedMotion,
@@ -34,9 +53,13 @@ export function createCategoryFade({
   scheduleFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : cb => { cb(); return 0; },
   cancelFrame = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : () => {},
 }) {
+  /** @type {Set<RunningFade>} */
   const leaving = new Set();
+  /** @type {Set<RunningFade>} */
   const arriving = new Set();
+  /** @type {Set<{ element: HTMLElement, opacity: number }>} */
   const pendingOutgoing = new Set();
+  /** @type {Set<HTMLElement>} */
   const pendingIncoming = new Set();
   let pendingRaf = 0;
 
@@ -72,10 +95,17 @@ export function createCategoryFade({
     leaving.clear();
   }
 
+  /**
+   * Measures what the open category shows, before its elements are replaced.
+   * @param {{
+   *   outgoing: HTMLElement | null, boardScroll: number, listScroll: ListScroll,
+   *   previousListTabs: HTMLElement | null, listTabsScroll: number, nextHasLists: boolean,
+   * }} shown
+   */
   function capture({ outgoing, boardScroll, listScroll, previousListTabs, listTabsScroll, nextHasLists }) {
     const panel = doc.querySelector('#category-panel');
     const boardBox = visibleBox(outgoing);
-    const board = boardBox ? {
+    const board = outgoing && boardBox ? {
       element: outgoing,
       bounds: boardBox.bounds,
       opacity: boardBox.opacity,
@@ -86,19 +116,19 @@ export function createCategoryFade({
       safeAreaBottom: panel ? getComputedStyle(panel).getPropertyValue('--safe-area-bottom') : '',
     } : null;
 
-    const prevNav = previousListTabs?.closest('.list-navigation') ?? null;
+    const prevNav = /** @type {HTMLElement | null} */ (previousListTabs?.closest('.list-navigation') ?? null);
     const prevNavBounds = prevNav?.getBoundingClientRect();
     const prevHasLists = Boolean(prevNav && prevNavBounds && prevNavBounds.width > 0 && prevNavBounds.height > 0);
-    /** @type {any} */
+    /** @type {FadingCopy & { scrollLeft: number, isFullNav: boolean } | null} */
     let tabs = null;
     if (prevHasLists) {
       const isFullNav = !nextHasLists;
       const source = isFullNav ? prevNav : previousListTabs;
       const box = visibleBox(source);
-      if (box) tabs = { element: source, bounds: box.bounds, opacity: box.opacity, scrollLeft: listTabsScroll, isFullNav };
+      if (source && box) tabs = { element: source, bounds: box.bounds, opacity: box.opacity, scrollLeft: listTabsScroll, isFullNav };
     }
 
-    /** @type {any} */
+    /** @type {FadingCopy | null} */
     let title = null;
     const nav = doc.querySelector('.category-navigation');
     const navBounds = nav?.getBoundingClientRect();
@@ -111,7 +141,7 @@ export function createCategoryFade({
       stripElementIds(triggerClone);
       triggerClone.style.width = `${trigger.getBoundingClientRect().width}px`;
       const menuBtn = /** @type {HTMLElement | null} */ (doc.querySelector('#category-menu'));
-      const menuVisible = Boolean(visibleBox(menuBtn, 1) && isCategoryMenuShown(menuBtn, doc));
+      const menuVisible = Boolean(menuBtn && visibleBox(menuBtn, 1) && isCategoryMenuShown(menuBtn, doc));
       if (!menuVisible) triggerClone.querySelector('.category-menu-button')?.remove();
       wrapper.append(triggerClone);
       const shareBtn = /** @type {HTMLElement | null} */ (doc.querySelector('#category-share'));
@@ -123,7 +153,7 @@ export function createCategoryFade({
       title = { element: wrapper, bounds: navBounds, opacity: headingBox.opacity };
     }
 
-    /** @type {any} */
+    /** @type {FadingCopy | null} */
     let fab = null;
     if (prevHasLists && !nextHasLists) {
       const prevFab = /** @type {HTMLElement | null} */ (panel?.querySelector(':scope > .add-task-fab') ?? null);
@@ -140,8 +170,13 @@ export function createCategoryFade({
     return { board, tabs, title, fab, prevHasLists, nextHasLists };
   }
 
+  /**
+   * @param {ReturnType<typeof capture> | null} captured
+   * @param {{ board: HTMLElement | null, listTabs: HTMLElement | null }} shown The new category's.
+   */
   function play(captured, { board, listTabs }) {
     if (!captured || reducedMotion()) return;
+    /** @param {HTMLElement} element @param {number} opacity */
     const queueOutgoing = (element, opacity) => {
       element.style.opacity = String(opacity);
       element.style.willChange = 'opacity';
@@ -175,16 +210,17 @@ export function createCategoryFade({
       queueOutgoing(captured.fab.element, captured.fab.opacity);
     }
 
+    /** @type {HTMLElement[]} */
     const incoming = [];
     if (board) incoming.push(board);
     if (captured.nextHasLists && listTabs) {
-      const listNav = listTabs.closest('.list-navigation');
+      const listNav = /** @type {HTMLElement | null} */ (listTabs.closest('.list-navigation'));
       if (listNav && listNav.getBoundingClientRect().height > 0) {
         incoming.push(captured.prevHasLists ? listTabs : listNav);
       }
     }
     if (!captured.prevHasLists && captured.nextHasLists) {
-      const fab = app.querySelector('.add-task-fab');
+      const fab = /** @type {HTMLElement | null} */ (app.querySelector('.add-task-fab'));
       if (fab && fab.getBoundingClientRect().width > 0) incoming.push(fab);
     }
     for (const part of /** @type {NodeListOf<HTMLElement>} */ (doc.querySelectorAll('#category-share,#category-heading,#category-menu'))) {

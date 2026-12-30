@@ -45,7 +45,7 @@ export const ARCHIVED_ARRIVAL_KEY = '__archived__';
  * @property {() => { resumeList: (carried: CarriedList) => boolean } | null} getDragController
  * @property {() => {
  *   renderCategoryManager: (focusId?: string, action?: string) => void,
- *   managerCloseButton: () => HTMLElement | undefined,
+ *   managerCloseButton: () => HTMLElement | null,
  *   animateArrival: (element: HTMLElement | null) => void,
  *   newListPage: (categoryId: string, trigger: HTMLElement) => void,
  *   renameListPage: (listId: string, trigger: HTMLElement) => void,

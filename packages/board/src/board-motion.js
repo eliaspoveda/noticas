@@ -10,7 +10,9 @@ export const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 export const categoryFadeOutDuration = 120;
 export const categoryFadeInDuration = 120;
 export const categoryFadeEasing = 'ease-in-out';
+/** @type {KeyframeAnimationOptions} */
 export const categoryFadeOutTiming = { duration: categoryFadeOutDuration, easing: categoryFadeEasing, fill: 'forwards' };
+/** @type {KeyframeAnimationOptions} */
 export const categoryFadeInTiming = { delay: categoryFadeOutDuration, duration: categoryFadeInDuration, easing: categoryFadeEasing, fill: 'backwards' };
 export const listFadeDuration = 180;
 export const listSlideTiming = { duration: 300, easing: easeMove };

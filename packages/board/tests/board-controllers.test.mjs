@@ -727,3 +727,43 @@ test('Manage lists says there are no lists once the last one is gone', async () 
   assert.match(content.innerHTML, /No lists to edit\./);
   assert.doesNotMatch(content.innerHTML, /undefined/);
 });
+
+test('Blocked people slides in once, and is drawn again in place as it loads', async () => {
+  const { createSettingsController } = await import('../src/settings-controller.js');
+  const { createShareInvitesController } = await import('../src/share-invites-controller.js');
+  globalThis.getComputedStyle ??= () => ({ opacity: '1', getPropertyValue: () => '' });
+  const classes = new Set();
+  let slides = 0;
+  const content = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 480 }), querySelector: () => null,
+    animate: () => { slides += 1; return { finished: Promise.resolve(), cancel() {} }; },
+  };
+  const node = extra => ({
+    open: false, dataset: {}, style: { setProperty() {}, removeProperty() {} }, addEventListener() {}, removeAttribute() {},
+    querySelector: () => null, querySelectorAll: () => [], contains: () => false,
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, ...extra,
+  });
+  const dialog = node({
+    open: true, innerHTML: '', firstElementChild: content, showModal() {}, getBoundingClientRect: content.getBoundingClientRect,
+    classList: {
+      add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)),
+      toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)), contains: name => name !== 'account-panel-dialog' && classes.has(name),
+    },
+  });
+  const app = node(), categoryManager = node(), store = { menu: null, state: { categories: [], trash: [] } };
+  const settings = createSettingsController({
+    doc: { documentElement: { dataset: {} }, activeElement: null }, app, dialog, categoryManager, taskScreen: node(), searchScreen: node(), isAndroid: false, android: null,
+    narrow: { matches: false }, account: { id: 'me' }, store, getTaskSearch: () => ({ close() {} }), getCloseMenu: () => () => {},
+    getTrackOverlayHistory: () => () => {}, getCategoryManager: () => ({}), getToasts: () => ({}), getSync: () => null, getShared: () => null,
+  });
+  const invites = createShareInvitesController({
+    doc: globalThis.document, app, dialog, store, openAccountDetails: settings.openAccountDetails,
+    shared: { blockedSenders: async () => [{ id: 'p1', name: 'Pat', email: 'pat@example.com' }] },
+    getAccount: () => ({ id: 'me' }), storage: { getItem: () => null, setItem() {}, removeItem() {} },
+  });
+  assert.equal(invites.handleAction('account.blocked', undefined, node(), () => {}), true);
+  await new Promise(resolve => setTimeout(resolve));
+  assert.match(dialog.innerHTML, /Pat/);
+  assert.equal(slides, 1);
+  assert.ok(classes.has('dialog-navigating'), 'the redraw does not play the opening motion either');
+});

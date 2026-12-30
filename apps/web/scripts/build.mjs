@@ -160,7 +160,6 @@ const bundleResult = await esbuild.build({
   legalComments: 'none',
   entryNames: '[name]',
   chunkNames: 'chunk-[hash]',
-  external: ['./android-platform.js'],
   metafile: true,
 });
 

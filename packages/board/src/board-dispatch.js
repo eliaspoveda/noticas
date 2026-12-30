@@ -63,7 +63,7 @@ export function createBoardDispatcher(deps) {
    * @param {HTMLElement} outgoing
    * @param {{ left: number, top: number, width: number, height: number }} bounds
    * @param {string} className
-   * @param {Element} [anchor]
+   * @param {Element} [anchor] What it goes after.
    */
   function placeOutgoingSurface(outgoing, { left, top, width, height }, className, anchor = app) {
     outgoing.setAttribute('aria-hidden', 'true');
@@ -77,7 +77,7 @@ export function createBoardDispatcher(deps) {
    * @param {HTMLElement} outgoing
    * @param {{ left: number, top: number, width: number, height: number }} bounds
    * @param {number} scrollLeft
-   * @param {any} listScroll
+   * @param {ReturnType<typeof captureListScroll>} listScroll
    */
   function placeOutgoingBoard(outgoing, bounds, scrollLeft, listScroll) {
     stripElementIds(outgoing);
@@ -366,7 +366,7 @@ export function createBoardDispatcher(deps) {
         return animations.map(animation => animation.finished);
       };
 
-      if (showExit && outgoing && boardBounds) {
+      if (outgoing && boardBounds && listScroll) {
         outgoing.style.paddingBlockEnd = boardPadding;
         placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
         const list = /** @type {HTMLElement} */ (outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`));

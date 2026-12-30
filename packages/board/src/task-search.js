@@ -5,6 +5,9 @@ import { recentSearchesHTML, searchResultsHTML, searchScopeCurrentHTML } from '.
 import { reduce } from './board-motion.js';
 import { playSound } from './sounds.js';
 
+/** The search form a button in it belongs to. @param {HTMLElement} target @returns {HTMLFormElement | null} */
+const formOf = target => /** @type {HTMLButtonElement} */ (target).form ?? target.closest('form');
+
 const searchHistoryLimit = 10;
 export const INITIAL_RESULT_LIMIT = 80;
 
@@ -151,35 +154,35 @@ export function createTaskSearch({
       });
     }
   }
-  /** @param {HTMLButtonElement} target */
+  /** @param {HTMLElement} target */
   function setScope(target) {
-    const form = /** @type {HTMLFormElement | null} */ (target.form ?? target.closest('form'));
+    const form = formOf(target);
     if (!form) return;
     const next = target.dataset.scope === 'current' && Boolean(currentCategory());
     if (next === scopedToCategory) return;
     scopedToCategory = next;
     renderTaskSearch(form);
   }
-  /** @param {HTMLButtonElement} target */
+  /** @param {HTMLElement} target */
   function clearSearch(target) {
-    const form = /** @type {HTMLFormElement} */ (target.form ?? target.closest('form'));
+    const form = /** @type {HTMLFormElement} */ (formOf(target));
     if (!form) return;
     const input = inputOf(form);
     input.value = '';
     renderTaskSearch(form);
     input.focus({ preventScroll: true });
   }
-  /** @param {HTMLButtonElement} target */
+  /** @param {HTMLElement} target */
   function useRecentSearch(target) {
-    const form = /** @type {HTMLFormElement} */ (target.form);
+    const form = /** @type {HTMLFormElement} */ (formOf(target));
     const input = inputOf(form);
     input.value = target.dataset.query ?? '';
     rememberSearch(renderTaskSearch(form));
     input.focus({ preventScroll: true });
   }
-  /** @param {HTMLButtonElement} target */
+  /** @param {HTMLElement} target */
   function deleteRecentSearch(target) {
-    const form = /** @type {HTMLFormElement} */ (target.form);
+    const form = /** @type {HTMLFormElement} */ (formOf(target));
     const removeButtons = [...form.querySelectorAll('[data-action="search.remove-recent"]')];
     const index = removeButtons.indexOf(target);
     const query = target.dataset.query;

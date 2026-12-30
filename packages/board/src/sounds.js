@@ -271,6 +271,7 @@ function tap(ac) {
   tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
 }
 
+/** @typedef {keyof typeof sounds} SoundName */
 const sounds = {
   // A soft tap as the box presses in, then a bright ring as it springs back and the tick draws,
   // with a faint shimmer for the sparks. The ring fades with the ripple.
@@ -466,7 +467,7 @@ const sounds = {
 
 /**
  * Returns a function that stops the sound, for one that lasts as long as an animation that can be cut short.
- * @param {keyof typeof sounds} name
+ * @param {SoundName} name
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
  * @param {any} [detail] What the sound needs to know, such as how many notes to play.
  * @returns {() => void}
@@ -478,7 +479,7 @@ export function playSound(name, delay = 0, detail = undefined) {
 /**
  * For the homepage's sample board, which has its own sound switch, off until the visitor turns it on, so the
  * board's Sound effects setting doesn't apply.
- * @param {keyof typeof sounds} name
+ * @param {SoundName} name
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
  * @param {any} [detail] What the sound needs to know, such as how many notes to play.
  */

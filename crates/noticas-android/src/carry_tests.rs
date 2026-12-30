@@ -1287,3 +1287,148 @@ fn update_account_and_valid_token_reject_signed_out_or_switched_account() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sync_and_share_abort_cleanly_when_account_signs_out_or_switches_before_long_round() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Barrier};
+
+    let _serial = hold(&TEST_SERIAL);
+    let dir = std::env::temp_dir().join(format!("noticas-sync-signout-race-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let dir_str = dir.to_string_lossy().to_string();
+
+    let key_a = *new_workspace_key();
+    let acc_pair_a = new_account_key_pair(&key_a).unwrap();
+    let sign_pair_a = new_signing_key_pair(&key_a).unwrap();
+    let acc_a = AccountState {
+        id: "11111111-1111-4111-8111-111111111111".to_string(),
+        email: "alice@noticas.test".to_string(),
+        workspace_key_b64: base64url(&key_a),
+        workspace_key_wrapped: None,
+        session: json!({
+            "access_token": "tok-a-valid",
+            "refresh_token": "ref-a",
+            "expires_at": 9_999_999_999i64,
+            "user": {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "email": "alice@noticas.test",
+                "user_metadata": {
+                    "noticas_public_key": acc_pair_a.public_key,
+                    "noticas_private_key": acc_pair_a.private_key,
+                    "noticas_signing_public_key": sign_pair_a.public_key,
+                    "noticas_signing_private_key": sign_pair_a.private_key,
+                }
+            }
+        }),
+    };
+
+    // Mock server that pauses on token refresh or workspace GET if ever called.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let url = format!("http://{addr}");
+    let hit_workspace = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hit_ws_srv = Arc::clone(&hit_workspace);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first = req.lines().next().unwrap_or("");
+            if first.contains("noticas_workspaces") || first.contains("noticas_sync_heads") {
+                hit_ws_srv.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            let body = "[]";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    // Hold long_gate while sync_board_impl starts with Account A, then remove Account A before releasing long_gate.
+    write_account(&dir, &acc_a).unwrap();
+    let mut ws_a = initial_state(Some(&acc_a.id));
+    ws_a.categories[0].name = "Alice Cat".to_string();
+    write_local_store(
+        &dir,
+        &LocalStore {
+            workspace: ws_a,
+            revision: Some("rev-a".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        },
+    )
+    .unwrap();
+
+    let started = Arc::new(Barrier::new(2));
+    let started_bg = Arc::clone(&started);
+    let dir_bg = dir_str.clone();
+    let url_bg = url.clone();
+
+    let gate = begin_long();
+    let sync_handle = std::thread::spawn(move || {
+        started_bg.wait();
+        sync_board_impl(&dir_bg, &url_bg, "pk")
+    });
+    started.wait();
+    // Give sync_board_impl a moment to read Account A and block on begin_long().
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    // Simulate sign-out completing while holding long_gate (removing account.json and workspace.json).
+    let _ = fs::remove_file(dir.join("account.json"));
+    let _ = fs::remove_file(dir.join("workspace.json"));
+    invalidate_store_cache(&dir);
+    runtime().reset_for_account_exit(&dir);
+    drop(gate);
+
+    let sync_res: Value = serde_json::from_str(&sync_handle.join().unwrap()).unwrap();
+    assert_eq!(sync_res["ok"], json!(true));
+    assert_eq!(
+        sync_res["signedIn"],
+        json!(false),
+        "sync that raced with sign-out must return signed-out state"
+    );
+    assert!(
+        !dir.join("workspace.json").exists(),
+        "sync that raced with sign-out must not write workspace.json back to disk"
+    );
+    assert!(
+        !hit_workspace.load(std::sync::atomic::Ordering::SeqCst),
+        "aborted sync must not contact cloud workspace endpoints"
+    );
+
+    // Same check for share_action_impl racing with sign-out before begin_long().
+    write_account(&dir, &acc_a).unwrap();
+    let started2 = Arc::new(Barrier::new(2));
+    let started2_bg = Arc::clone(&started2);
+    let dir_bg2 = dir_str.clone();
+    let url_bg2 = url.clone();
+    let gate2 = begin_long();
+    let share_handle = std::thread::spawn(move || {
+        started2_bg.wait();
+        share_action_impl(&dir_bg2, &url_bg2, "pk", r#"{"type":"offers"}"#)
+    });
+    started2.wait();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let _ = fs::remove_file(dir.join("account.json"));
+    let _ = fs::remove_file(dir.join("workspace.json"));
+    invalidate_store_cache(&dir);
+    runtime().reset_for_account_exit(&dir);
+    drop(gate2);
+
+    let share_res: Value = serde_json::from_str(&share_handle.join().unwrap()).unwrap();
+    assert_eq!(share_res["ok"], json!(false));
+    assert!(
+        !dir.join("workspace.json").exists(),
+        "share action that raced with sign-out must not write workspace.json"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

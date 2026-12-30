@@ -5,6 +5,18 @@ import { isAndroid } from './platform.js';
 
 export { workspaceDifferences };
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').RecoveryCopy} RecoveryCopy
+ * @typedef {import('./board-store.js').Sync} Sync
+ * @typedef {import('../../core/src/workspace-merge.js').Issue} MergeIssue
+ * @typedef {import('../../core/src/workspace-merge.js').Choice} MergeChoice
+ * @typedef {ReturnType<typeof workspaceDifferences>[number]} WorkspaceDiff
+ * @typedef {(backup: string, suffix: string) => Promise<number | void>} DownloadBackup
+ * @typedef {(html: string) => void} OpenDialog
+ */
+
+/** @param {Workspace} workspace */
 export function workspaceCount(workspace) {
   const categories = workspace.categories.length;
   const tasks = workspace.categories.reduce(
@@ -14,8 +26,9 @@ export function workspaceCount(workspace) {
   return `${categories} ${categories === 1 ? 'category' : 'categories'}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}`;
 }
 
+/** @param {number | null | undefined} ms */
 function formatDate(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return '';
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '';
   const date = new Date(ms);
   const sameYear = date.getFullYear() === new Date().getFullYear();
   return date.toLocaleString(undefined, sameYear
@@ -25,6 +38,12 @@ function formatDate(ms) {
 
 const MAX_DIFF_ITEMS = 30;
 
+/**
+ * @param {Workspace} workspace
+ * @param {Workspace} cloudWorkspace
+ * @param {number | null | undefined} deviceUpdatedAt
+ * @param {number | null | undefined} cloudUpdatedAt
+ */
 function summaryStrip(workspace, cloudWorkspace, deviceUpdatedAt, cloudUpdatedAt) {
   const devDate = formatDate(deviceUpdatedAt ?? workspaceUpdatedAt(workspace));
   const cldDate = formatDate(cloudUpdatedAt ?? workspaceUpdatedAt(cloudWorkspace));
@@ -50,6 +69,7 @@ function pickAllBar() {
   </div>`;
 }
 
+/** @param {WorkspaceDiff[]} diffs */
 function diffChoices(diffs) {
   return `<section class="sync-diff" aria-label="Differences">
     <h3 class="sync-diff-heading">Differences (${diffs.length})</h3>
@@ -66,6 +86,7 @@ function diffChoices(diffs) {
   </section>`;
 }
 
+/** @param {WorkspaceDiff[]} diffs */
 function diffPreview(diffs) {
   if (!diffs.length) {
     return '<p class="dialog-description">Both copies have the same categories, lists and items (only order or recently deleted items differ).</p>';
@@ -86,6 +107,7 @@ function diffPreview(diffs) {
   </section>`;
 }
 
+/** @param {MergeIssue[]} issues */
 function reviewChanges(issues) {
   return `<div class="sync-changes">${issues.map(({ title, field, device, cloud }, i) => {
     const group = `sync-change-${i}`;
@@ -102,24 +124,35 @@ function reviewChanges(issues) {
   }).join('')}</div>`;
 }
 
+/**
+ * @param {HTMLDialogElement} dialog
+ * @param {HTMLElement} control
+ * @param {(panel: Element) => void} restore
+ */
 function returnToPanel(dialog, control, restore) {
   const panel = dialog.firstElementChild;
-  const body = panel.querySelector('.compact-dialog-body');
-  const scrollTop = body.scrollTop;
+  const body = panel?.querySelector('.compact-dialog-body');
+  const scrollTop = body?.scrollTop ?? 0;
   return () => {
+    if (!panel) return;
     restore(panel);
-    body.scrollTop = scrollTop;
-    const focus = control.isConnected ? control
-      : panel.querySelector('[data-remove-recovery]') || panel.querySelector('#dialog-title');
-    focus.focus({ preventScroll: true });
-    focus.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    if (body) body.scrollTop = scrollTop;
+    const focus = /** @type {HTMLElement | null} */ (control.isConnected ? control
+      : panel.querySelector('[data-remove-recovery]') || panel.querySelector('#dialog-title'));
+    focus?.focus({ preventScroll: true });
+    focus?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   };
 }
 
 // What a recovery copy is a copy of: one side of a choice between two workspaces, or a shared list.
+/** @param {Pick<RecoveryCopy, 'side' | 'name'>} recovery */
 const recoveryName = ({ side, name }) => side === 'list' ? `Shared list “${name || 'List'}”` : side === 'cloud' ? 'Cloud copy' : 'Device copy';
-const recoveryReason = ({ reason }) => (reason && t.recoveryReasons[reason]) || '';
+/** @param {Pick<RecoveryCopy, 'reason'>} recovery */
+const recoveryReason = ({ reason }) => (reason && /** @type {Record<string, string>} */ (t.recoveryReasons)[reason]) || '';
 
+/**
+ * @param {{ sync: { removeRecovery: (id: string) => Promise<void> | void }, recovery: RecoveryCopy, trigger: HTMLElement, dialog: HTMLDialogElement, open: OpenDialog, back: () => void, notify?: (message: string) => void }} options
+ */
 function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back, notify }) {
   const copy = recoveryName(recovery);
   const savedAt = new Date(recovery.savedAt).toLocaleString();
@@ -128,25 +161,31 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back, n
     <p class="dialog-description">This removes the recovery copy from this device.</p>
     <p class="danger-text" role="alert" hidden></p>`, `
     <button type="button" class="danger-button" id="confirm-remove-recovery">Remove</button>`, { headerBack: true }));
-  const backButton = dialog.querySelector('[data-action="dialog.back"]');
-  backButton.onclick = back;
-  dialog.querySelector('#dialog-title').focus();
+  const backButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-action="dialog.back"]'));
+  if (backButton) backButton.onclick = back;
+  /** @type {HTMLElement | null} */ (dialog.querySelector('#dialog-title'))?.focus();
 
-  dialog.querySelector('#confirm-remove-recovery').onclick = async () => {
+  const confirmButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#confirm-remove-recovery'));
+  if (confirmButton) confirmButton.onclick = async () => {
     try {
       await sync.removeRecovery(recovery.id);
     } catch {
-      const error = dialog.querySelector('[role="alert"]');
-      error.hidden = false;
-      error.textContent = 'Couldn’t remove the recovery copy. Try again.';
+      const error = /** @type {HTMLElement | null} */ (dialog.querySelector('[role="alert"]'));
+      if (error) {
+        error.hidden = false;
+        error.textContent = 'Couldn’t remove the recovery copy. Try again.';
+      }
       return;
     }
-    trigger.closest('.sync-copy').remove();
+    trigger.closest('.sync-copy')?.remove();
     back();
     notify?.(t.recoveryRemoved);
   };
 }
 
+/**
+ * @param {{ recovery: RecoveryCopy, email?: string, dialog: HTMLDialogElement, open: OpenDialog, back: () => void, restoreWorkspace: (recovery: RecoveryCopy) => string | void }} options
+ */
 function confirmRecoveryRestore({ recovery, email, dialog, open, back, restoreWorkspace }) {
   const copy = recoveryName(recovery);
   const savedAt = new Date(recovery.savedAt).toLocaleString();
@@ -158,18 +197,25 @@ function confirmRecoveryRestore({ recovery, email, dialog, open, back, restoreWo
     </div>
     <p class="danger-text" role="alert" hidden></p>`, `
     <button type="button" class="danger-button" id="confirm-restore-recovery">${t.recoveryRestoreButton}</button>`, { headerBack: true }));
-  dialog.querySelector('[data-action="dialog.back"]').onclick = back;
-  dialog.querySelector('#dialog-title').focus();
+  const backButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-action="dialog.back"]'));
+  if (backButton) backButton.onclick = back;
+  /** @type {HTMLElement | null} */ (dialog.querySelector('#dialog-title'))?.focus();
 
-  dialog.querySelector('#confirm-restore-recovery').onclick = () => {
+  const confirmButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#confirm-restore-recovery'));
+  if (confirmButton) confirmButton.onclick = () => {
     const problem = restoreWorkspace(recovery);
     if (!problem) return;
-    const error = dialog.querySelector('[role="alert"]');
-    error.hidden = false;
-    error.textContent = problem;
+    const error = /** @type {HTMLElement | null} */ (dialog.querySelector('[role="alert"]'));
+    if (error) {
+      error.hidden = false;
+      error.textContent = problem;
+    }
   };
 }
 
+/**
+ * @param {{ sync: Sync, workspace: Workspace, dialog: HTMLDialogElement, open: OpenDialog, close: () => void, download: DownloadBackup, resolved?: () => void }} options
+ */
 export function showSyncDialog(options) {
   const { sync, workspace, dialog, open, close, download, resolved } = options;
   const { label, mode, error } = sync.status;
@@ -220,35 +266,39 @@ export function showSyncDialog(options) {
   open(compactDialogHTML(title, content, actions, conflict
     ? { fullscreen: true, headerClose: true, form: perItem }
     : { wide: true, form: perItem }));
-  dialog.querySelector('#dialog-title').focus();
+  /** @type {HTMLElement | null} */ (dialog.querySelector('#dialog-title'))?.focus();
 
+  /** @param {string} message */
   function showError(message) {
-    const alert = dialog.querySelector('#sync-error');
+    const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('#sync-error'));
+    if (!alert) return;
     alert.hidden = false;
     alert.textContent = message;
   }
   const form = dialog.querySelector('form');
   if (form) dialog.addEventListener('close', () => form.remove(), { once: true });
-  const retry = dialog.querySelector('#sync-retry');
+  const retry = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#sync-retry'));
   if (retry) retry.onclick = () => { close(); sync.wake(); };
 
   if (conflict) {
-    dialog.querySelector('#sync-export-device').onclick = () => downloadCopy(download, serializeBackup(workspace), 'device', showError);
-    dialog.querySelector('#sync-export-cloud').onclick = () => downloadCopy(download, serializeBackup(conflict.workspace), 'cloud', showError);
-    if (perItem) {
-      for (const pickBtn of dialog.querySelectorAll('[data-pick-all]')) {
+    const exportDevice = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#sync-export-device'));
+    if (exportDevice) exportDevice.onclick = () => downloadCopy(download, serializeBackup(workspace), 'device', showError);
+    const exportCloud = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#sync-export-cloud'));
+    if (exportCloud) exportCloud.onclick = () => downloadCopy(download, serializeBackup(conflict.workspace), 'cloud', showError);
+    if (perItem && form) {
+      for (const pickBtn of /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-pick-all]'))) {
         pickBtn.onclick = () => {
           const side = pickBtn.dataset.pickAll;
-          for (const radio of form.querySelectorAll(`input[type="radio"][value="${side}"]`)) {
+          for (const radio of /** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll(`input[type="radio"][value="${side}"]`))) {
             radio.checked = true;
             radio.dispatchEvent(new Event('change', { bubbles: true }));
           }
         };
       }
       form.onchange = ({ target }) => {
-        if (target.type !== 'radio') return;
+        if (!(target instanceof HTMLInputElement) || target.type !== 'radio') return;
         const textarea = form.elements.namedItem(`${target.name}-text`);
-        if (!textarea) return;
+        if (!(textarea instanceof HTMLTextAreaElement)) return;
         textarea.hidden = textarea.disabled = target.value !== 'combine';
         if (!textarea.disabled) textarea.focus();
       };
@@ -256,20 +306,28 @@ export function showSyncDialog(options) {
         event.preventDefault();
         const fields = new FormData(form);
         const list = review ?? diffs;
+        /** @type {Map<string, MergeChoice>} */
         const choices = new Map(list.map(({ id }, i) => {
           const group = `sync-change-${i}`;
           const choice = fields.get(group);
-          return [id, choice === 'combine' ? { text: String(fields.get(`${group}-text`) ?? '').trim() } : choice];
+          /** @type {MergeChoice} */
+          const value = choice === 'combine'
+            ? { text: String(fields.get(`${group}-text`) ?? '').trim() }
+            : choice === 'cloud' ? 'cloud' : 'device';
+          return /** @type {[string, MergeChoice]} */ ([id, value]);
         }));
         try {
-          const result = review ? sync.resolveMerge(choices, conflict) : sync.resolveDiffs(choices, conflict);
+          const result = review
+            ? sync.resolveMerge(choices, conflict)
+            : sync.resolveDiffs(/** @type {Map<string, 'device' | 'cloud'>} */ (choices), conflict);
           if (result === 'review') showSyncDialog(options);
           else if (result) { close(); resolved?.(); }
           else showError(resolveError(sync));
         } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
       };
-    } else for (const choice of ['device', 'cloud']) {
-      dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
+    } else for (const choice of /** @type {const} */ (['device', 'cloud'])) {
+      const choiceBtn = /** @type {HTMLButtonElement | null} */ (dialog.querySelector(`#sync-use-${choice}`));
+      if (choiceBtn) choiceBtn.onclick = () => {
         try {
           if (sync.resolve(choice, conflict)) { close(); resolved?.(); }
           else showError(resolveError(sync));
@@ -280,6 +338,12 @@ export function showSyncDialog(options) {
 }
 
 // `download` saves a copy with its pictures and resolves to how many of them it couldn't get, which is said.
+/**
+ * @param {DownloadBackup} download
+ * @param {string} backup
+ * @param {string} suffix
+ * @param {(message: string) => void} say
+ */
 async function downloadCopy(download, backup, suffix, say) {
   try {
     const missing = await download(backup, suffix);
@@ -288,12 +352,27 @@ async function downloadCopy(download, backup, suffix, say) {
 }
 
 // Another tab's save is taken up once this dialog closes, so only its own changes need reviewing again.
+/** @param {Sync} sync */
 function resolveError(sync) {
   return sync.error && sync.error !== STORAGE_CONFLICT ? sync.error : 'The workspace changed. Close this dialog and review the changes again.';
 }
 
 // A copy of a shared list goes back onto the board as a list of the person's own; the other copies are whole
 // workspaces, which can be restored directly (replacing everything) or downloaded as a backup file.
+/**
+ * @param {{
+ *   sync: { recoveries: () => RecoveryCopy[], removeRecovery: (id: string) => Promise<void> | void },
+ *   dialog: HTMLDialogElement,
+ *   open: OpenDialog,
+ *   confirm: OpenDialog,
+ *   restore: (panel: Element) => void,
+ *   download: DownloadBackup,
+ *   addList?: (recovery: RecoveryCopy) => Promise<string | void>,
+ *   restoreWorkspace?: (recovery: RecoveryCopy) => string | void,
+ *   email?: string,
+ *   notify?: (message: string) => void,
+ * }} options
+ */
 export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download, addList, restoreWorkspace, email, notify }) {
   const recoveries = sync.recoveries();
   const lists = recoveries.some(recovery => recovery.side === 'list');
@@ -319,34 +398,39 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
     </section>`
     : '<p class="dialog-description">There are no recovery copies on this device.</p>';
   open(compactDialogHTML(t.recoveryCopies, content, null, { wide: true, headerBack: true }));
-  dialog.querySelector('#dialog-title').focus();
-  for (const button of dialog.querySelectorAll('[data-recovery]')) {
-    button.onclick = () => downloadCopy(download, recoveries[button.dataset.recovery].backup, 'recovery', message => {
-      const error = dialog.querySelector('.sync-recoveries [role="alert"]');
+  /** @type {HTMLElement | null} */ (dialog.querySelector('#dialog-title'))?.focus();
+  for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-recovery]'))) {
+    button.onclick = () => downloadCopy(download, recoveries[Number(button.dataset.recovery)].backup, 'recovery', message => {
+      const error = /** @type {HTMLElement | null} */ (dialog.querySelector('.sync-recoveries [role="alert"]'));
       if (!error) return;
       error.textContent = message;
       error.hidden = false;
     });
   }
-  for (const trigger of dialog.querySelectorAll('[data-restore-recovery]')) {
-    const recovery = recoveries[trigger.dataset.restoreRecovery];
-    trigger.onclick = () => confirmRecoveryRestore({ recovery, email, dialog, open: confirm, back: returnToPanel(dialog, trigger, restore), restoreWorkspace });
+  for (const trigger of /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-restore-recovery]'))) {
+    const recovery = recoveries[Number(trigger.dataset.restoreRecovery)];
+    if (restoreWorkspace) {
+      trigger.onclick = () => confirmRecoveryRestore({ recovery, email, dialog, open: confirm, back: returnToPanel(dialog, trigger, restore), restoreWorkspace });
+    }
   }
-  for (const button of dialog.querySelectorAll('[data-add-recovery]')) {
+  for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-add-recovery]'))) {
+    if (!addList) continue;
     button.onclick = async () => {
-      const error = dialog.querySelector('.sync-recoveries [role="alert"]');
-      error.hidden = true;
+      const error = /** @type {HTMLElement | null} */ (dialog.querySelector('.sync-recoveries [role="alert"]'));
+      if (error) error.hidden = true;
       button.disabled = true;
       // The list is on the board before its copy is let go of, so a failure between the two leaves both.
-      const problem = await addList(recoveries[button.dataset.addRecovery]);
+      const problem = await addList(recoveries[Number(button.dataset.addRecovery)]);
       if (!problem) return;
       button.disabled = false;
-      error.textContent = problem;
-      error.hidden = false;
+      if (error) {
+        error.textContent = problem;
+        error.hidden = false;
+      }
     };
   }
-  for (const trigger of dialog.querySelectorAll('[data-remove-recovery]')) {
-    const recovery = recoveries[trigger.dataset.removeRecovery];
+  for (const trigger of /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-remove-recovery]'))) {
+    const recovery = recoveries[Number(trigger.dataset.removeRecovery)];
     trigger.onclick = () => confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open: confirm, back: returnToPanel(dialog, trigger, restore), notify });
   }
 }

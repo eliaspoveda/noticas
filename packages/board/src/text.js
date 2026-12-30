@@ -254,13 +254,13 @@ export const copy = {
   dataAndBackups: 'Storage & backups',
   backups: 'Backups', backup: 'Backup', otherApps: 'Other apps',
   // The Export backup row's value: when this device or browser last exported one.
-  lastExport: when => when ? `Last: ${when}` : 'Not yet',
+  lastExport: (/** @type {string | null | undefined} */ when) => when ? `Last: ${when}` : 'Not yet',
   exportBackup: 'Export backup', restoreFromBackup: 'Restore from backup', restoreBackup: 'Restore backup',
   restoreWarning: 'Replaces your current workspace', moveAndShare: 'Move and share', moveOut: 'Move out',
   restoreConfirmTitle: 'Replace your workspace?',
-  restoreConfirmBody: (summary, target) => `This backup holds ${summary.replaceAll(' · ', ', ')}. ${target}, including its undo history, will be replaced, and this can’t be undone.`,
-  restoreDetail: target => `${target}, including its undo history, will be replaced. Export a backup first if you want to keep a copy.`,
-  restoreTarget: email => email ? `The workspace for ${email}` : `The workspace ${isAndroid ? 'on this device' : 'in this browser'}`,
+  restoreConfirmBody: (/** @type {string} */ summary, /** @type {string} */ target) => `This backup holds ${summary.replaceAll(' · ', ', ')}. ${target}, including its undo history, will be replaced, and this can’t be undone.`,
+  restoreDetail: (/** @type {string} */ target) => `${target}, including its undo history, will be replaced. Export a backup first if you want to keep a copy.`,
+  restoreTarget: (/** @type {string | null | undefined} */ email) => email ? `The workspace for ${email}` : `The workspace ${isAndroid ? 'on this device' : 'in this browser'}`,
   chooseBackupFile: 'Choose backup file', backupFileHint: 'A .json or .zip file exported from Noticas',
   backupTooLarge: 'Choose a backup file of 128 MB or smaller.',
   backupExportFailed: 'The backup couldn’t be made. Try again.',
@@ -283,9 +283,9 @@ export const copy = {
   chooseGoogleTasksFile: 'Choose Google Takeout file', googleTasksFileHint: 'The .zip from Google Takeout, or Tasks.json',
   googleTasksUnreadable: 'The file could not be read. Choose it again or download a new export.',
   importGoogleTasks: 'Import',
-  googleTasksLeftOut: n => `To fit Noticas’s limits, ${n === 1 ? 'the oldest completed task' : `the ${n.toLocaleString('en')} oldest completed tasks`} won’t be imported.`,
+  googleTasksLeftOut: (/** @type {number} */ n) => `To fit Noticas’s limits, ${n === 1 ? 'the oldest completed task' : `the ${n.toLocaleString('en')} oldest completed tasks`} won’t be imported.`,
   googleTasksFailed: 'Google Tasks could not be imported. Your workspace hasn’t changed.',
-  googleTasksImported: (lists, tasks) => `Imported ${lists} (${tasks}).`,
+  googleTasksImported: (/** @type {string} */ lists, /** @type {string} */ tasks) => `Imported ${lists} (${tasks}).`,
   googleKeep: 'Import from Google Keep',
   googleKeepDetail: 'Adds your Google Keep notes, checklists and images to a new category. Nothing in your workspace is replaced.',
   googleKeepTakeout: 'Google Takeout', googleKeepStep1: 'Open', googleKeepStep1End: ', select only Keep and create an export.',
@@ -293,11 +293,11 @@ export const copy = {
   chooseGoogleKeepFile: 'Choose Google Takeout file', googleKeepFileHint: 'The .zip from Google Takeout, or a Keep .json file',
   googleKeepUnreadable: 'The file could not be read. Choose it again or download a new export.',
   importGoogleKeep: 'Import',
-  googleKeepPreparingImages: (done, total) => `Preparing images (${done.toLocaleString('en')} of ${total.toLocaleString('en')})…`,
-  googleKeepLeftOut: n => `To fit Noticas’s limits, ${n === 1 ? 'the oldest completed task' : `the ${n.toLocaleString('en')} oldest completed tasks`} won’t be imported.`,
-  googleKeepSkippedAttachments: n => `${n === 1 ? '1 attachment' : `${n.toLocaleString('en')} attachments`} (such as audio or images past 10 per note) won’t be imported.`,
+  googleKeepPreparingImages: (/** @type {number} */ done, /** @type {number} */ total) => `Preparing images (${done.toLocaleString('en')} of ${total.toLocaleString('en')})…`,
+  googleKeepLeftOut: (/** @type {number} */ n) => `To fit Noticas’s limits, ${n === 1 ? 'the oldest completed task' : `the ${n.toLocaleString('en')} oldest completed tasks`} won’t be imported.`,
+  googleKeepSkippedAttachments: (/** @type {number} */ n) => `${n === 1 ? '1 attachment' : `${n.toLocaleString('en')} attachments`} (such as audio or images past 10 per note) won’t be imported.`,
   googleKeepFailed: 'Google Keep could not be imported. Your workspace hasn’t changed.',
-  googleKeepImported: (lists, items) => `Imported ${lists} (${items}).`,
+  googleKeepImported: (/** @type {string} */ lists, /** @type {string} */ items) => `Imported ${lists} (${items}).`,
   signedInAs: 'Signed in as',
   accountEmail: 'Email', accountNameNotSet: 'Not set',
   recoveryCodeNotSetUp: 'Not set up',
@@ -400,7 +400,7 @@ export const copy = {
     openNoticas: 'Open Noticas',
     comingSoon: 'Coming soon',
     downloadApk: 'Download APK',
-    version: version => `Version ${version}`,
+    version: (/** @type {string} */ version) => `Version ${version}`,
     groups: { mobile: 'Mobile', desktop: 'Desktop' },
     platforms: { android: 'Android', ios: 'iPhone and iPad', macos: 'macOS', windows: 'Windows', linux: 'Linux' },
   },
@@ -583,6 +583,7 @@ export const copy = {
   storageImagesDetail: 'Removed images free space once they leave Recently deleted.',
 };
 // Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.
+/** @param {number} bytes */
 const megabytes = bytes => {
   const value = bytes / (1024 * 1024);
   if (value === 0) return '0 MB';
@@ -591,135 +592,135 @@ const megabytes = bytes => {
 };
 
 export const phrases = {
-  androidUpdate: version => `Download Noticas ${version}`,
-  backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
-  backupImagesMissing: (count, { offline = false } = {}) => offline
+  androidUpdate: (/** @type {string} */ version) => `Download Noticas ${version}`,
+  backupGathering: (/** @type {number} */ done, /** @type {number} */ total) => `Gathering images: ${done} of ${total}`,
+  backupImagesMissing: (/** @type {number} */ count, { offline = false } = {}) => offline
     ? `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup because you’re offline. Connect and export again.`
     : `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: ${count === 1 ? 'it couldn’t be downloaded, or hasn’t' : 'they couldn’t be downloaded, or haven’t'} uploaded from the device ${count === 1 ? 'it was' : 'they were'} added on yet. Open Noticas there to finish uploading, then export again.`,
-  markdownSharedMissing: count => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,
-  markdownImagesMissing: (count, { offline = false } = {}) => offline
+  markdownSharedMissing: (/** @type {number} */ count) => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,
+  markdownImagesMissing: (/** @type {number} */ count, { offline = false } = {}) => offline
     ? `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export because you’re offline. Connect and export again.`
     : `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: ${count === 1 ? 'it couldn’t be downloaded, or hasn’t' : 'they couldn’t be downloaded, or haven’t'} uploaded from the device ${count === 1 ? 'it was' : 'they were'} added on yet. Open Noticas there to finish uploading, then export again.`,
-  backupRestoredShared: (added, skipped) => [
+  backupRestoredShared: (/** @type {number} */ added, /** @type {number} */ skipped) => [
     'Workspace restored.',
     added ? `${added === 1 ? '1 shared list is' : `${added} shared lists are`} back as ${added === 1 ? 'a list' : 'lists'} of your own, marked “from backup”.` : '',
     skipped ? `${skipped === 1 ? '1 shared list didn’t' : `${skipped} shared lists didn’t`} fit. Make room and restore again to bring ${skipped === 1 ? 'it' : 'them'} back.` : '',
   ].filter(Boolean).join(' '),
-  backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
-  openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
-  removeImage: (index, total) => total > 1 ? `Remove image ${index} of ${total}` : 'Remove image',
-  imageCount: (index, total) => `${index} / ${total}`, imagesAdded: count => count === 1 ? 'Image added.' : `${count} images added.`,
-  passwordLength: (count, minimum) => !count ? `Use at least ${minimum} characters.`
+  backupLacksImages: (/** @type {number} */ count) => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
+  openImage: (/** @type {number} */ index, /** @type {number} */ total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
+  removeImage: (/** @type {number} */ index, /** @type {number} */ total) => total > 1 ? `Remove image ${index} of ${total}` : 'Remove image',
+  imageCount: (/** @type {number} */ index, /** @type {number} */ total) => `${index} / ${total}`, imagesAdded: (/** @type {number} */ count) => count === 1 ? 'Image added.' : `${count} images added.`,
+  passwordLength: (/** @type {number} */ count, /** @type {number} */ minimum) => !count ? `Use at least ${minimum} characters.`
     : count < minimum ? `${count} of ${minimum} characters` : 'Long enough',
-  passwordTooShort: (count, minimum) => `Use at least ${minimum} characters. This one has ${count}.`,
-  signUpStep: (step, total) => `Step ${step} of ${total}`,
-  resetPasswordSignOut: email => `We’ll email a reset code to ${email} and sign you out on this device. Enter the code to choose a new password.`,
-  removeRecentSearch: query => `Remove “${query}” from recent searches`,
-  verificationCodeSent: email => `Enter the 8-digit code sent to ${email}.`,
-  verificationCodeFromSignIn: email => `Your email isn’t verified yet. Enter the code sent to ${email}, or resend a new one.`,
-  resendCodeWait: seconds => `Resend code (${seconds}s)`,
-  resetCodeSent: email => `If an account exists for ${email}, you’ll receive a password reset code.`,
-  emailChangeCodesSent: (current, next) => `Enter the codes sent to ${current} and ${next}. If ${next} is already used by another account, no code is sent to it.`,
-  emailChangeCode: email => `Code sent to ${email}`,
-  taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,
-  subtaskOf: title => `Subtask of ${title}`,
-  completedTaskCount: n => `${n} completed ${n === 1 ? 'task' : 'tasks'}`,
-  listCount: n => `${n} ${n === 1 ? 'list' : 'lists'}`,
-  noteCount: n => `${n} ${n === 1 ? 'note' : 'notes'}`,
+  passwordTooShort: (/** @type {number} */ count, /** @type {number} */ minimum) => `Use at least ${minimum} characters. This one has ${count}.`,
+  signUpStep: (/** @type {number} */ step, /** @type {number} */ total) => `Step ${step} of ${total}`,
+  resetPasswordSignOut: (/** @type {string} */ email) => `We’ll email a reset code to ${email} and sign you out on this device. Enter the code to choose a new password.`,
+  removeRecentSearch: (/** @type {string} */ query) => `Remove “${query}” from recent searches`,
+  verificationCodeSent: (/** @type {string} */ email) => `Enter the 8-digit code sent to ${email}.`,
+  verificationCodeFromSignIn: (/** @type {string} */ email) => `Your email isn’t verified yet. Enter the code sent to ${email}, or resend a new one.`,
+  resendCodeWait: (/** @type {number} */ seconds) => `Resend code (${seconds}s)`,
+  resetCodeSent: (/** @type {string} */ email) => `If an account exists for ${email}, you’ll receive a password reset code.`,
+  emailChangeCodesSent: (/** @type {string} */ current, /** @type {string} */ next) => `Enter the codes sent to ${current} and ${next}. If ${next} is already used by another account, no code is sent to it.`,
+  emailChangeCode: (/** @type {string} */ email) => `Code sent to ${email}`,
+  taskCount: (/** @type {number} */ n) => `${n} ${n === 1 ? 'task' : 'tasks'}`,
+  subtaskOf: (/** @type {string} */ title) => `Subtask of ${title}`,
+  completedTaskCount: (/** @type {number} */ n) => `${n} completed ${n === 1 ? 'task' : 'tasks'}`,
+  listCount: (/** @type {number} */ n) => `${n} ${n === 1 ? 'list' : 'lists'}`,
+  noteCount: (/** @type {number} */ n) => `${n} ${n === 1 ? 'note' : 'notes'}`,
   // A list's or category's items: both kinds when both are there, otherwise the one that is.
-  itemCount: ({ tasks, notes }) => tasks && notes ? `${phrases.taskCount(tasks)} and ${phrases.noteCount(notes)}`
+  itemCount: (/** @type {{ tasks: number, notes: number }} */ { tasks, notes }) => tasks && notes ? `${phrases.taskCount(tasks)} and ${phrases.noteCount(notes)}`
     : notes ? phrases.noteCount(notes) : phrases.taskCount(tasks),
-  subtaskCount: n => `${n} ${n === 1 ? 'subtask' : 'subtasks'}`,
-  restoreFirst: name => `Restore “${name}” first`,
-  restoreItem: name => `Restore “${name}”`,
-  restored: name => `“${name}” restored.`,
-  deleteForeverItem: name => `Delete “${name}” forever`,
-  deleteForeverTitle: name => `Delete “${name}” forever?`,
-  deleteAllForeverTitle: count => count === 1 ? 'Delete 1 item forever?' : `Delete ${count} items forever?`,
-  deleteForeverBody: images => `It can’t be restored afterwards, on any of your devices.${images ? ' Its images stop counting toward your image storage.' : ''}`,
-  deleteAllForeverBody: images => `They can’t be restored afterwards, on any of your devices.${images ? ' Their images stop counting toward your image storage.' : ''}`,
-  deletedForever: name => `“${name}” deleted forever.`,
-  trashDetail: (days, limit) => `Deleted items are kept for ${days} days, up to your last ${limit}. Older ones are gone for good.`,
-  trashCount: n => n ? String(n) : '',
-  pasteCut: limit => `Only the first ${limit.toLocaleString('en')} characters fit here. The rest of what you pasted was left out.`,
-  spaceUsage: share => share < 0.01 ? 'Less than 1%' : `${Math.min(100, Math.round(share * 100))}%`,
-  nearlyFull: share => `Noticas is almost full: ${phrases.spaceUsage(share)} of its space is used. When it’s full, the oldest items in Recently deleted are deleted for good to make room. Delete completed tasks or notes you no longer need.`,
-  imageUsage: (used, quota) => `${megabytes(used)} of ${megabytes(quota)}`,
-  imagesNearlyFull: (used, quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
-  completed: n => `Completed tasks (${n})`,
-  deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
-  deleteScope: (kind, lists, items) => kind === 'category' && !lists ? 'This will remove the category. You can undo this deletion.' : kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.itemCount(items)}. You can undo this deletion.` : `This will remove the list and ${phrases.itemCount(items)} inside it. You can undo this deletion.`,
-  deleted: name => `“${name}” deleted.`,
-  archived: (name, reminders) => `“${name}” archived. ${reminders ? `${reminders === 1 ? '1 reminder' : `${reminders} reminders`} won’t go off while it’s archived. ` : ''}Find it in Archived.`,
-  unarchived: name => `“${name}” unarchived.`,
-  archiveName: name => `Archive ${name}`, unarchiveName: name => `Unarchive ${name}`, openName: name => `Open ${name}`,
-  shareTitle: list => `Share “${list}”`,
-  shareTitleShared: list => `Sharing “${list}”`,
+  subtaskCount: (/** @type {number} */ n) => `${n} ${n === 1 ? 'subtask' : 'subtasks'}`,
+  restoreFirst: (/** @type {string} */ name) => `Restore “${name}” first`,
+  restoreItem: (/** @type {string} */ name) => `Restore “${name}”`,
+  restored: (/** @type {string} */ name) => `“${name}” restored.`,
+  deleteForeverItem: (/** @type {string} */ name) => `Delete “${name}” forever`,
+  deleteForeverTitle: (/** @type {string} */ name) => `Delete “${name}” forever?`,
+  deleteAllForeverTitle: (/** @type {number} */ count) => count === 1 ? 'Delete 1 item forever?' : `Delete ${count} items forever?`,
+  deleteForeverBody: (/** @type {boolean} */ images) => `It can’t be restored afterwards, on any of your devices.${images ? ' Its images stop counting toward your image storage.' : ''}`,
+  deleteAllForeverBody: (/** @type {boolean} */ images) => `They can’t be restored afterwards, on any of your devices.${images ? ' Their images stop counting toward your image storage.' : ''}`,
+  deletedForever: (/** @type {string} */ name) => `“${name}” deleted forever.`,
+  trashDetail: (/** @type {number} */ days, /** @type {number} */ limit) => `Deleted items are kept for ${days} days, up to your last ${limit}. Older ones are gone for good.`,
+  trashCount: (/** @type {number} */ n) => n ? String(n) : '',
+  pasteCut: (/** @type {number} */ limit) => `Only the first ${limit.toLocaleString('en')} characters fit here. The rest of what you pasted was left out.`,
+  spaceUsage: (/** @type {number} */ share) => share < 0.01 ? 'Less than 1%' : `${Math.min(100, Math.round(share * 100))}%`,
+  nearlyFull: (/** @type {number} */ share) => `Noticas is almost full: ${phrases.spaceUsage(share)} of its space is used. When it’s full, the oldest items in Recently deleted are deleted for good to make room. Delete completed tasks or notes you no longer need.`,
+  imageUsage: (/** @type {number} */ used, /** @type {number} */ quota) => `${megabytes(used)} of ${megabytes(quota)}`,
+  imagesNearlyFull: (/** @type {number} */ used, /** @type {number} */ quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
+  completed: (/** @type {number} */ n) => `Completed tasks (${n})`,
+  deleteTitle: (/** @type {string} */ kind, /** @type {string} */ name) => `Delete ${kind} “${name}”?`,
+  deleteScope: (/** @type {string} */ kind, /** @type {number} */ lists, /** @type {{ tasks: number, notes: number }} */ items) => kind === 'category' && !lists ? 'This will remove the category. You can undo this deletion.' : kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.itemCount(items)}. You can undo this deletion.` : `This will remove the list and ${phrases.itemCount(items)} inside it. You can undo this deletion.`,
+  deleted: (/** @type {string} */ name) => `“${name}” deleted.`,
+  archived: (/** @type {string} */ name, /** @type {number} */ reminders) => `“${name}” archived. ${reminders ? `${reminders === 1 ? '1 reminder' : `${reminders} reminders`} won’t go off while it’s archived. ` : ''}Find it in Archived.`,
+  unarchived: (/** @type {string} */ name) => `“${name}” unarchived.`,
+  archiveName: (/** @type {string} */ name) => `Archive ${name}`, unarchiveName: (/** @type {string} */ name) => `Unarchive ${name}`, openName: (/** @type {string} */ name) => `Open ${name}`,
+  shareTitle: (/** @type {string} */ list) => `Share “${list}”`,
+  shareTitleShared: (/** @type {string} */ list) => `Sharing “${list}”`,
   // Someone else, where it matters who they are: the name they chose, with the address that was checked.
-  person: (name, email) => name && email ? `${name} (${email})` : name || email,
-  personUnblocked: who => `${who} unblocked.`,
-  sharedBy: who => `${who} shared this list with you.`,
+  person: (/** @type {string | null | undefined} */ name, /** @type {string | null | undefined} */ email) => name && email ? `${name} (${email})` : name || email || '',
+  personUnblocked: (/** @type {string} */ who) => `${who} unblocked.`,
+  sharedBy: (/** @type {string} */ who) => `${who} shared this list with you.`,
   // A list that changed hands since is owned by someone who may not be the one who shared it.
-  sharedOwnedBy: who => `This list is shared with you. ${who} owns it.`,
+  sharedOwnedBy: (/** @type {string} */ who) => `This list is shared with you. ${who} owns it.`,
   /**
    * The line on the Share page of a list someone else owns: `who` is the owner, with their address when it is
    * known, and `handedOver` says the list changed hands since this person got it.
    */
-  sharedFrom: (who, handedOver) => !who ? copy.sharedWithYou : handedOver ? phrases.sharedOwnedBy(who) : phrases.sharedBy(who),
-  shareDeleteScope: list => `“${list}” will be gone for everyone it is shared with, and they keep no copy. For 30 days you can restore it from Recently deleted, as a list of your own.`,
-  shareDeleteScopeUnread: list => `“${list}” and everything in it will be gone for everyone it is shared with, and nobody keeps a copy. This can’t be undone.`,
-  invited: (from, list) => from ? `${from} shared “${list}” with you.` : `Someone shared “${list}” with you.`,
-  invitesWaiting: count => `${count} more ${count === 1 ? 'invite' : 'invites'} after this one.`,
-  inviteAccepted: list => `“${list}” is now on your board.`,
-  inviteAcceptedIn: (list, category) => `“${list}” is now in “${category}”.`,
-  invitedUnnamed: from => `${from || 'Someone'} invited you to a shared list.`,
-  invitedCategory: (from, category, lists) => category ? `${from || 'Someone'} shared the category “${category}” with you${Number.isInteger(lists) ? `, with ${phrases.listCount(lists)}` : ''}.`
+  sharedFrom: (/** @type {string | null | undefined} */ who, /** @type {boolean} */ handedOver = false) => !who ? copy.sharedWithYou : handedOver ? phrases.sharedOwnedBy(who) : phrases.sharedBy(who),
+  shareDeleteScope: (/** @type {string} */ list) => `“${list}” will be gone for everyone it is shared with, and they keep no copy. For 30 days you can restore it from Recently deleted, as a list of your own.`,
+  shareDeleteScopeUnread: (/** @type {string} */ list) => `“${list}” and everything in it will be gone for everyone it is shared with, and nobody keeps a copy. This can’t be undone.`,
+  invited: (/** @type {string | null | undefined} */ from, /** @type {string} */ list) => from ? `${from} shared “${list}” with you.` : `Someone shared “${list}” with you.`,
+  invitesWaiting: (/** @type {number} */ count) => `${count} more ${count === 1 ? 'invite' : 'invites'} after this one.`,
+  inviteAccepted: (/** @type {string} */ list) => `“${list}” is now on your board.`,
+  inviteAcceptedIn: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}” is now in “${category}”.`,
+  invitedUnnamed: (/** @type {string | null | undefined} */ from) => `${from || 'Someone'} invited you to a shared list.`,
+  invitedCategory: (/** @type {string | null | undefined} */ from, /** @type {string | null | undefined} */ category, /** @type {number | null | undefined} */ lists) => category ? `${from || 'Someone'} shared the category “${category}” with you${typeof lists === 'number' && Number.isInteger(lists) ? `, with ${phrases.listCount(lists)}` : ''}.`
     : `${from || 'Someone'} shared a category with you.`,
-  categoryAccepted: category => `“${category}” is now on your board.`,
-  categoryAdded: category => `“${category}” is now on your board.`,
-  categoryGone: (category, reason) => reason === 'removed' ? `“${category}” is no longer shared with you.`
+  categoryAccepted: (/** @type {string} */ category) => `“${category}” is now on your board.`,
+  categoryAdded: (/** @type {string} */ category) => `“${category}” is now on your board.`,
+  categoryGone: (/** @type {string} */ category, /** @type {string | undefined} */ reason) => reason === 'removed' ? `“${category}” is no longer shared with you.`
     : reason === 'owner_deleted' ? `“${category}” is gone, because the person who shared it deleted their account.`
     : `“${category}” was deleted by the person who shared it.`,
-  sharedCategoryRestored: (category, cancelled = []) => `“${category}”, a category you share, had gone missing from your board. It is back.${cancelled.length
+  sharedCategoryRestored: (/** @type {string} */ category, /** @type {string[]} */ cancelled = []) => `“${category}”, a category you share, had gone missing from your board. It is back.${cancelled.length
     ? ` Your ${cancelled.length === 1 ? 'invite' : 'invites'} to ${cancelled.join(', ')} ${cancelled.length === 1 ? 'was' : 'were'} cancelled. Invite them again if you still want them in it.` : ''}`,
-  sharedCategoryRestoreBlocked: category => `“${category}”, a category you share, has gone missing from your board. It can’t come back while you have 25 categories, which is as many as Noticas holds. Delete one and it comes back by itself.`,
-  categoryTakenBack: category => `Nobody else is in “${category}” any more, so it is your own again.`,
+  sharedCategoryRestoreBlocked: (/** @type {string} */ category) => `“${category}”, a category you share, has gone missing from your board. It can’t come back while you have 25 categories, which is as many as Noticas holds. Delete one and it comes back by itself.`,
+  categoryTakenBack: (/** @type {string} */ category) => `Nobody else is in “${category}” any more, so it is your own again.`,
   // A category nobody else is in that is too large to become its owner's own again: why, and by how much.
-  shareCategoryTooLarge: lists => lists.length === 1 ? `“${lists[0]}” is too large to share. Move some of its items to another list first.`
+  shareCategoryTooLarge: (/** @type {string[]} */ lists) => lists.length === 1 ? `“${lists[0]}” is too large to share. Move some of its items to another list first.`
     : `These lists are too large to share: ${lists.map(name => `“${name}”`).join(', ')}. Move some of their items to other lists first.`,
-  categoryNoRoom: (category, reason, over = 0) => `Nobody else is in “${category}” any more, but it can’t become your own again yet: ${
+  categoryNoRoom: (/** @type {string} */ category, /** @type {string | undefined} */ reason, /** @type {number} */ over = 0) => `Nobody else is in “${category}” any more, but it can’t become your own again yet: ${
     reason === 'tasks' ? `you would have ${over.toLocaleString('en')} more open tasks and notes than the 2,000 Noticas holds. Complete or delete some, delete lists from it, or delete the category.`
     : reason === 'size' ? `Noticas would be ${Math.max(1, Math.ceil(over / 1024)).toLocaleString('en')} KB too full. Delete tasks, notes or lists, or delete the category.`
     : reason === 'pictures' ? 'your storage has no room for its pictures. Delete some pictures or lists, or delete the category.'
     : 'it doesn’t fit beside your own lists. Delete lists from it, or delete the category.'}`,
   // A list of the person's own that was on its way into a shared category which filled up first.
-  categoryListAside: (category, list, to, left = false) => `${left ? `“${list}” had not been shared in “${category}” when you left it, so it is still yours.` : `“${category}” already holds 30 lists, so “${list}” wasn’t shared.`} ${
+  categoryListAside: (/** @type {string} */ category, /** @type {string} */ list, /** @type {string | null | undefined} */ to, /** @type {boolean} */ left = false) => `${left ? `“${list}” had not been shared in “${category}” when you left it, so it is still yours.` : `“${category}” already holds 30 lists, so “${list}” wasn’t shared.`} ${
     to ? `It is in “${to}” now.` : left ? 'It is in Recently deleted.' : 'It is in Recently deleted, where you can restore it once the category has room.'}`,
   // Delete for everyone when Recently deleted has no room for every list: which ones would be gone for good.
-  categoryDeleteEveryoneLost: (kept, lost) => `${kept.length ? `Your Recently deleted has room for ${kept.length === 1 ? 'one of its lists' : `${kept.length} of its lists`}, not for all of them.` : 'Your Recently deleted has no room for its lists.'} ${
+  categoryDeleteEveryoneLost: (/** @type {string[]} */ kept, /** @type {string[]} */ lost) => `${kept.length ? `Your Recently deleted has room for ${kept.length === 1 ? 'one of its lists' : `${kept.length} of its lists`}, not for all of them.` : 'Your Recently deleted has no room for its lists.'} ${
     lost.length === 1 ? `“${lost[0]}” will be gone for good.` : `These will be gone for good: ${lost.map(name => `“${name}”`).join(', ')}.`}`,
-  categoryDeletedForEveryone: (category, kept) => kept ? `“${category}” was deleted for everyone. You can restore it from Recently deleted.` : `“${category}” was deleted for everyone.`,
-  categoryChangeFailed: category => `Your change to “${category}” couldn’t be saved. It is back as everyone else sees it.`,
-  shareCategoryTitle: category => `Share “${category}”`,
-  shareCategoryTitleShared: category => `Sharing “${category}”`,
-  sharedWithCategory: category => `Shared with “${category}”`,
-  shareCategoryOwnedBy: who => `${who} shared this category with you.`,
-  categoryLeaveTitle: category => `Leave “${category}”?`,
-  categoryLeaveScope: category => `“${category}” and its lists will go from your board. Everyone else still has them, and you can come back only if you are invited again.`,
-  categoryDeleteEveryoneTitle: category => `Delete “${category}” for everyone?`,
-  categoryDeleteEveryoneScope: category => `“${category}” will be gone for everyone you shared it with, and they keep no copy. Its lists go to your Recently deleted as a category of your own, where you can restore them for 30 days.`,
-  categoryListDeleteScope: (list, category) => `“${list}” will be deleted for everyone in “${category}”. Anyone in it can restore it from Recently deleted lists for 30 days.`,
-  categoryListDeleted: (list, category) => `“${list}” was deleted for everyone in “${category}”. Anyone in it can restore it from Recently deleted lists.`,
-  categoryDeletedTitle: category => `Recently deleted in “${category}”`,
-  categoryRestored: list => `“${list}” is back.`,
-  moveIntoSharedCategoryTitle: (names, category) => names.length === 1 ? `Share “${names[0]}” with “${category}”?` : `Share ${names.length} lists with “${category}”?`,
-  moveBetweenSharedCategoriesTitle: (names, from, to) => names.length === 1 ? `Move “${names[0]}” from “${from}” to “${to}”?` : `Move ${names.length} lists from “${from}” to “${to}”?`,
-  moveBetweenSharedCategoriesBody: (count, from, to) => `Everyone in “${to}” will be able to see and change ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} deleted in “${from}” for everyone in it, who can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
-  movedBetweenSharedCategories: (list, from, to) => `“${list}” is now in “${to}”, where everyone it is shared with can see and change it. It was deleted in “${from}”, where the others can restore their copy from Recently deleted lists for 30 days.`,
-  sharedListNotYours: (list, to) => `“${list}” is shared with you by someone else, so only they can move it into “${to}”.`,
+  categoryDeletedForEveryone: (/** @type {string} */ category, /** @type {boolean} */ kept) => kept ? `“${category}” was deleted for everyone. You can restore it from Recently deleted.` : `“${category}” was deleted for everyone.`,
+  categoryChangeFailed: (/** @type {string} */ category) => `Your change to “${category}” couldn’t be saved. It is back as everyone else sees it.`,
+  shareCategoryTitle: (/** @type {string} */ category) => `Share “${category}”`,
+  shareCategoryTitleShared: (/** @type {string} */ category) => `Sharing “${category}”`,
+  sharedWithCategory: (/** @type {string} */ category) => `Shared with “${category}”`,
+  shareCategoryOwnedBy: (/** @type {string} */ who) => `${who} shared this category with you.`,
+  categoryLeaveTitle: (/** @type {string} */ category) => `Leave “${category}”?`,
+  categoryLeaveScope: (/** @type {string} */ category) => `“${category}” and its lists will go from your board. Everyone else still has them, and you can come back only if you are invited again.`,
+  categoryDeleteEveryoneTitle: (/** @type {string} */ category) => `Delete “${category}” for everyone?`,
+  categoryDeleteEveryoneScope: (/** @type {string} */ category) => `“${category}” will be gone for everyone you shared it with, and they keep no copy. Its lists go to your Recently deleted as a category of your own, where you can restore them for 30 days.`,
+  categoryListDeleteScope: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}” will be deleted for everyone in “${category}”. Anyone in it can restore it from Recently deleted lists for 30 days.`,
+  categoryListDeleted: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}” was deleted for everyone in “${category}”. Anyone in it can restore it from Recently deleted lists.`,
+  categoryDeletedTitle: (/** @type {string} */ category) => `Recently deleted in “${category}”`,
+  categoryRestored: (/** @type {string} */ list) => `“${list}” is back.`,
+  moveIntoSharedCategoryTitle: (/** @type {string[]} */ names, /** @type {string} */ category) => names.length === 1 ? `Share “${names[0]}” with “${category}”?` : `Share ${names.length} lists with “${category}”?`,
+  moveBetweenSharedCategoriesTitle: (/** @type {string[]} */ names, /** @type {string} */ from, /** @type {string} */ to) => names.length === 1 ? `Move “${names[0]}” from “${from}” to “${to}”?` : `Move ${names.length} lists from “${from}” to “${to}”?`,
+  moveBetweenSharedCategoriesBody: (/** @type {number} */ count, /** @type {string} */ from, /** @type {string} */ to) => `Everyone in “${to}” will be able to see and change ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} deleted in “${from}” for everyone in it, who can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
+  movedBetweenSharedCategories: (/** @type {string} */ list, /** @type {string} */ from, /** @type {string} */ to) => `“${list}” is now in “${to}”, where everyone it is shared with can see and change it. It was deleted in “${from}”, where the others can restore their copy from Recently deleted lists for 30 days.`,
+  sharedListNotYours: (/** @type {string} */ list, /** @type {string} */ to) => `“${list}” is shared with you by someone else, so only they can move it into “${to}”.`,
   // A list, or several, that this person shares on its own, going into a shared category: `people` are those on it
   // who aren't in the category, and `sure` whether this person can see that they aren't.
-  moveOwnSharedBody: (count, category, people, sure) => {
+  moveOwnSharedBody: (/** @type {number} */ count, /** @type {string} */ category, /** @type {string[]} */ people, /** @type {boolean} */ sure) => {
     const [it, is] = count === 1 ? ['it', 'It is'] : ['them', 'They are'];
     const lost = count === 1 ? it : 'the ones shared with them now';
     const who = people.length > 1 ? `${people.slice(0, -1).join(', ')} and ${people.at(-1)}` : people[0];
@@ -728,59 +729,59 @@ export const phrases = {
         : `${who} will lose ${lost}, with no way to restore ${it}, unless they are in “${category}”. Only its owner can see everyone in it.`;
     return `Everyone in “${category}” will be able to see and change ${it}. ${is} then shared only through “${category}”. ${gone} Undo can’t take this back.`;
   },
-  moveIntoSharedCategoryBody: (count, category) => `Everyone in “${category}” will be able to see and change ${count === 1 ? 'it' : 'them'}. Undo can’t take this back.`,
-  moveOutOfSharedCategoryTitle: (names, category) => names.length === 1 ? `Move “${names[0]}” out of “${category}”?` : `Move ${names.length} lists out of “${category}”?`,
-  moveOutOfSharedCategoryBody: (count, category, to) => `${count === 1 ? 'It becomes a list' : 'They become lists'} of your own in “${to}”, and ${count === 1 ? 'is' : 'are'} deleted in “${category}” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
-  movedIntoSharedCategory: (list, category, count = 1) => `${count === 1 ? `“${list}” is` : `${count} lists are`} now in “${category}”, where everyone it is shared with can see and change ${count === 1 ? 'it' : 'them'}.`,
-  movedOutOfSharedCategory: (list, category) => `“${list}” is now a list of your own. It was deleted in “${category}”, where the others can restore their copy from Recently deleted lists for 30 days.`,
-  categoryPurgeBody: category => `It will be gone for everyone in “${category}”, and can’t be restored.`,
-  categoryPurged: list => `“${list}” was deleted forever.`,
-  inviteAcceptedEarly: from => `Accepted. The list will appear on your board once ${from || 'the person who invited you'} next opens Noticas.`,
-  inviteArrived: (from, list) => from ? `“${list}” from ${from} is now on your board.` : `“${list}” is now on your board.`,
-  sharedRestored: (list, cancelled = []) => `“${list}”, a list you share, had gone missing from your board. It is back.${cancelled.length
+  moveIntoSharedCategoryBody: (/** @type {number} */ count, /** @type {string} */ category) => `Everyone in “${category}” will be able to see and change ${count === 1 ? 'it' : 'them'}. Undo can’t take this back.`,
+  moveOutOfSharedCategoryTitle: (/** @type {string[]} */ names, /** @type {string} */ category) => names.length === 1 ? `Move “${names[0]}” out of “${category}”?` : `Move ${names.length} lists out of “${category}”?`,
+  moveOutOfSharedCategoryBody: (/** @type {number} */ count, /** @type {string} */ category, /** @type {string} */ to) => `${count === 1 ? 'It becomes a list' : 'They become lists'} of your own in “${to}”, and ${count === 1 ? 'is' : 'are'} deleted in “${category}” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
+  movedIntoSharedCategory: (/** @type {string} */ list, /** @type {string} */ category, /** @type {number} */ count = 1) => `${count === 1 ? `“${list}” is` : `${count} lists are`} now in “${category}”, where everyone it is shared with can see and change ${count === 1 ? 'it' : 'them'}.`,
+  movedOutOfSharedCategory: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}” is now a list of your own. It was deleted in “${category}”, where the others can restore their copy from Recently deleted lists for 30 days.`,
+  categoryPurgeBody: (/** @type {string} */ category) => `It will be gone for everyone in “${category}”, and can’t be restored.`,
+  categoryPurged: (/** @type {string} */ list) => `“${list}” was deleted forever.`,
+  inviteAcceptedEarly: (/** @type {string | null | undefined} */ from) => `Accepted. The list will appear on your board once ${from || 'the person who invited you'} next opens Noticas.`,
+  inviteArrived: (/** @type {string | null | undefined} */ from, /** @type {string} */ list) => from ? `“${list}” from ${from} is now on your board.` : `“${list}” is now on your board.`,
+  sharedRestored: (/** @type {string} */ list, /** @type {string[]} */ cancelled = []) => `“${list}”, a list you share, had gone missing from your board. It is back.${cancelled.length
     ? ` Your ${cancelled.length === 1 ? 'invite' : 'invites'} to ${cancelled.join(', ')} ${cancelled.length === 1 ? 'was' : 'were'} cancelled. Invite them again if you still want them on it.` : ''}`,
-  sharedGone: (list, kept, unsent) => `You no longer have access to “${list}”.${!kept ? '' : unsent
+  sharedGone: (/** @type {string} */ list, /** @type {boolean} */ kept = false, /** @type {boolean} */ unsent = false) => `You no longer have access to “${list}”.${!kept ? '' : unsent
     ? ' A copy with the changes this device had not sent is in Recovery copies.' : ' A copy is in Recovery copies.'}`,
-  recoveryListAdded: list => `“${list}” is on your board again, as a list of your own.`,
-  sharedDeletedByOwner: list => `“${list}” was deleted by the person who shared it.`,
-  sharedMovedInto: (list, category) => `“${list}” moved into “${category}”, which is shared with you too.`,
-  sharedRemovedFrom: list => `“${list}” is no longer shared with you.`,
-  sharedOwnerGone: list => `“${list}” is gone, because the person who shared it deleted their account.`,
-  shareRemoveLabel: who => `Remove ${who}`,
-  shareAlready: (who, state) => state === 'accepted' ? `${who} is already on this list.`
+  recoveryListAdded: (/** @type {string} */ list) => `“${list}” is on your board again, as a list of your own.`,
+  sharedDeletedByOwner: (/** @type {string} */ list) => `“${list}” was deleted by the person who shared it.`,
+  sharedMovedInto: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}” moved into “${category}”, which is shared with you too.`,
+  sharedRemovedFrom: (/** @type {string} */ list) => `“${list}” is no longer shared with you.`,
+  sharedOwnerGone: (/** @type {string} */ list) => `“${list}” is gone, because the person who shared it deleted their account.`,
+  shareRemoveLabel: (/** @type {string} */ who) => `Remove ${who}`,
+  shareAlready: (/** @type {string} */ who, /** @type {string} */ state) => state === 'accepted' ? `${who} is already on this list.`
     : state === 'pending' ? `${who} is already invited. They are not on Noticas yet: once they sign up with this address, the list reaches them.`
     : `${who} is already invited. The list reaches them once they accept.`,
-  shareAlreadyCategory: (who, state) => state === 'accepted' ? `${who} is already in this category.`
+  shareAlreadyCategory: (/** @type {string} */ who, /** @type {string} */ state) => state === 'accepted' ? `${who} is already in this category.`
     : state === 'pending' ? `${who} is already invited. They are not on Noticas yet: once they sign up with this address, the category reaches them.`
     : `${who} is already invited. The category reaches them once they accept.`,
-  shareStopSharingListScope: list => `Everyone else will lose access to “${list}”, and it will become your own list again.`,
-  shareStopSharingCategoryScope: category => `Everyone else will lose access to “${category}” and every list in it, and it will become your own category again.`,
-  shareCancelScope: (email, list) => `The invite to “${list}” for ${email} will be cancelled. They are not told.`,
-  shareRemoveDeclinedScope: (who, list) => `Remove ${who} from the sharing list for “${list}”? They are not told.`,
-  shareRemoveCategoryScope: (who, category) => `${who} will lose access to “${category}” and every list in it, and they will go from their board.`,
-  shareRemoveScope: (who, list) => `${who} will lose access to “${list}”, and it will go from their board. They are told that it is no longer shared with them.`,
-  listLeaveTitle: list => `Leave “${list}”?`,
-  listDeleteOwnedTitle: list => `Delete “${list}”?`,
-  listHandOverLongest: who => `${who} · on it longest`,
-  listHandOverWaiting: (who, until) => `Waiting for ${who} to answer. If they say yes by ${until}, the list goes from your board and is theirs. Until then it stays yours.`,
-  listHandOverAccepted: who => `${who} said yes. The list passes to them as soon as this device has finished with it.`,
-  listHandOverAsked: who => `Asked ${who}. The list stays yours until they say yes.`,
-  sharedTaken: (list, who, kept) => `${who || 'Someone'} took over “${list}”, so it is no longer on your board.${kept ? ' A copy with the changes this device had not sent is in Recovery copies.' : ''}`,
-  handoverDeclined: (list, who) => `${who || 'The person you asked'} said no to taking over “${list}”. It is still yours.`,
-  handoverExpired: (list, who) => `${who || 'The person you asked'} didn’t answer in time about taking over “${list}”. It is still yours.`,
-  sharedOwnedNoRoom: list => `“${list}” is yours now, but Noticas is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
-  sharedOwned: (list, from) => `${from ? `${from} handed “${list}” over to you, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
-  invitedTakeOver: (from, list) => `${from || 'Someone'} asks you to take over “${list}”. If you say yes, it is yours, and you decide who it is shared with.`,
-  takenOver: list => `“${list}” is yours now.`,
-  takeOverBlocked: (list, reason) => `You said yes to taking over “${list}”, but ${reason === 'no-room' ? 'you don’t have room for the pictures in it' : 'you have reached the limit of 20 shared lists'}. Make room, and it becomes yours while the request lasts.`,
-  accountDeleteOwned: n => n === 1 ? 'The list you share with others will be deleted for everyone on it, unless someone takes it over first. Ask below, and come back once they have said yes.'
+  shareStopSharingListScope: (/** @type {string} */ list) => `Everyone else will lose access to “${list}”, and it will become your own list again.`,
+  shareStopSharingCategoryScope: (/** @type {string} */ category) => `Everyone else will lose access to “${category}” and every list in it, and it will become your own category again.`,
+  shareCancelScope: (/** @type {string} */ email, /** @type {string} */ list) => `The invite to “${list}” for ${email} will be cancelled. They are not told.`,
+  shareRemoveDeclinedScope: (/** @type {string} */ who, /** @type {string} */ list) => `Remove ${who} from the sharing list for “${list}”? They are not told.`,
+  shareRemoveCategoryScope: (/** @type {string} */ who, /** @type {string} */ category) => `${who} will lose access to “${category}” and every list in it, and they will go from their board.`,
+  shareRemoveScope: (/** @type {string} */ who, /** @type {string} */ list) => `${who} will lose access to “${list}”, and it will go from their board. They are told that it is no longer shared with them.`,
+  listLeaveTitle: (/** @type {string} */ list) => `Leave “${list}”?`,
+  listDeleteOwnedTitle: (/** @type {string} */ list) => `Delete “${list}”?`,
+  listHandOverLongest: (/** @type {string} */ who) => `${who} · on it longest`,
+  listHandOverWaiting: (/** @type {string} */ who, /** @type {string} */ until) => `Waiting for ${who} to answer. If they say yes by ${until}, the list goes from your board and is theirs. Until then it stays yours.`,
+  listHandOverAccepted: (/** @type {string} */ who) => `${who} said yes. The list passes to them as soon as this device has finished with it.`,
+  listHandOverAsked: (/** @type {string} */ who) => `Asked ${who}. The list stays yours until they say yes.`,
+  sharedTaken: (/** @type {string} */ list, /** @type {string | null | undefined} */ who, /** @type {boolean} */ kept = false) => `${who || 'Someone'} took over “${list}”, so it is no longer on your board.${kept ? ' A copy with the changes this device had not sent is in Recovery copies.' : ''}`,
+  handoverDeclined: (/** @type {string} */ list, /** @type {string | null | undefined} */ who) => `${who || 'The person you asked'} said no to taking over “${list}”. It is still yours.`,
+  handoverExpired: (/** @type {string} */ list, /** @type {string | null | undefined} */ who) => `${who || 'The person you asked'} didn’t answer in time about taking over “${list}”. It is still yours.`,
+  sharedOwnedNoRoom: (/** @type {string} */ list) => `“${list}” is yours now, but Noticas is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
+  sharedOwned: (/** @type {string} */ list, /** @type {string | null | undefined} */ from) => `${from ? `${from} handed “${list}” over to you, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
+  invitedTakeOver: (/** @type {string | null | undefined} */ from, /** @type {string} */ list) => `${from || 'Someone'} asks you to take over “${list}”. If you say yes, it is yours, and you decide who it is shared with.`,
+  takenOver: (/** @type {string} */ list) => `“${list}” is yours now.`,
+  takeOverBlocked: (/** @type {string} */ list, /** @type {string | undefined} */ reason) => `You said yes to taking over “${list}”, but ${reason === 'no-room' ? 'you don’t have room for the pictures in it' : 'you have reached the limit of 20 shared lists'}. Make room, and it becomes yours while the request lasts.`,
+  accountDeleteOwned: (/** @type {number} */ n) => n === 1 ? 'The list you share with others will be deleted for everyone on it, unless someone takes it over first. Ask below, and come back once they have said yes.'
     : `The ${n} lists you share with others will be deleted for everyone on them, except those someone takes over first. Ask below, and come back once they have said yes.`,
-  accountDeleteJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you. Everyone else on it keeps it.'
+  accountDeleteJoined: (/** @type {number} */ n) => n === 1 ? 'You will be taken off the list someone else shares with you. Everyone else on it keeps it.'
     : `You will be taken off the ${n} lists other people share with you. Everyone else on them keeps them.`,
-  accountDeleteAsk: who => `Ask ${who} to take it over`,
-  accountDeleteWaiting: (who, until) => `Waiting for ${who} to say yes, until ${until}. Until they do, it is deleted with your account.`,
-  accountDeleteAccepted: who => `${who} said yes. It passes to them in a moment.`,
-  accountDeleteMoreOwned: (handed, offBoard = 0) => {
+  accountDeleteAsk: (/** @type {string} */ who) => `Ask ${who} to take it over`,
+  accountDeleteWaiting: (/** @type {string} */ who, /** @type {string} */ until) => `Waiting for ${who} to say yes, until ${until}. Until they do, it is deleted with your account.`,
+  accountDeleteAccepted: (/** @type {string} */ who) => `${who} said yes. It passes to them in a moment.`,
+  accountDeleteMoreOwned: (/** @type {number} */ handed, /** @type {number} */ offBoard = 0) => {
     const n = handed + offBoard;
     const them = n === 1 ? 'it' : 'them';
     const said = [
@@ -789,85 +790,90 @@ export const phrases = {
     ].filter(Boolean).join(' ');
     return `${said} Deleting your account deletes ${them} for everyone on ${them}. Choose Delete account again to go ahead${handed ? `, or ask someone to take ${them} over first` : ''}.`;
   },
-  accountDeleteHeld: (list, who) => `${who} said yes to taking over “${list}”, and it passes to them in a moment. Try again then, so that it isn’t deleted with your account.`,
-  startOverOwned: (lists, people) => `${lists === 1 ? 'The list you share' : `The ${lists} lists you share`} will be deleted${!people ? '.'
+  accountDeleteHeld: (/** @type {string} */ list, /** @type {string} */ who) => `${who} said yes to taking over “${list}”, and it passes to them in a moment. Try again then, so that it isn’t deleted with your account.`,
+  startOverOwned: (/** @type {number} */ lists, /** @type {number} */ people) => `${lists === 1 ? 'The list you share' : `The ${lists} lists you share`} will be deleted${!people ? '.'
     : ` for everyone on ${lists === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person' : `${people} people`}, who keep no copy.`}`,
-  startOverOwnedCategories: (categories, people) => `${categories === 1 ? 'The category you share' : `The ${categories} categories you share`} will be deleted with ${categories === 1 ? 'its' : 'their'} lists${!people ? '.'
+  startOverOwnedCategories: (/** @type {number} */ categories, /** @type {number} */ people) => `${categories === 1 ? 'The category you share' : `The ${categories} categories you share`} will be deleted with ${categories === 1 ? 'its' : 'their'} lists${!people ? '.'
     : ` for everyone in ${categories === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person, who keeps no copy' : `${people} people, who keep no copy`}.`}`,
-  startOverJoinedCategories: n => n === 1 ? 'You will be taken out of the category someone else shares with you.' : `You will be taken out of the ${n} categories other people share with you.`,
-  accountDeleteOwnedCategories: names => names.length === 1 ? `The category “${names[0]}” that you share with others will be deleted for everyone in it, with its lists. A category can’t be handed over.`
+  startOverJoinedCategories: (/** @type {number} */ n) => n === 1 ? 'You will be taken out of the category someone else shares with you.' : `You will be taken out of the ${n} categories other people share with you.`,
+  accountDeleteOwnedCategories: (/** @type {string[]} */ names) => names.length === 1 ? `The category “${names[0]}” that you share with others will be deleted for everyone in it, with its lists. A category can’t be handed over.`
     : `The ${names.length} categories you share with others (${names.map(name => `“${name}”`).join(', ')}) will be deleted for everyone in them, with their lists. A category can’t be handed over.`,
-  accountDeleteJoinedCategories: n => n === 1 ? 'You will be taken out of the category someone else shares with you. Everyone else in it keeps it.'
+  accountDeleteJoinedCategories: (/** @type {number} */ n) => n === 1 ? 'You will be taken out of the category someone else shares with you. Everyone else in it keeps it.'
     : `You will be taken out of the ${n} categories other people share with you. Everyone else in them keeps them.`,
-  startOverJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you.' : `You will be taken off the ${n} lists other people share with you.`,
-  categoryDeleteOwnScope: (lists, items) => `Its ${phrases.listCount(lists)} and ${phrases.itemCount(items)} are deleted with it, and Undo brings them back.`,
-  categoryDeleteHandOverScope: (who, category) => `It moves to “${category}”, and ${who}, who has been on it longest, is asked to take it over. It stays yours until they say yes.`,
-  categoryDeleteAskNamed: who => `Ask ${who} to take it over`,
-  categoryDeleteMoveTo: list => `Move “${list}” to`,
-  categoryDeleteMoveNamed: category => `Move to “${category}”`,
-  categoryDeleteOnly: (list, category) => `“${list}”, the only list in “${category}”, is shared, so it can’t come back with Undo.`,
-  categoryDeleteOnlyMove: category => `Moving it to “${category}” changes nothing for the people it is shared with.`,
-  categoryDeleteNoRoom: category => `“${category}” has no room for more lists. Choose another category.`,
-  categoryDeleteFailed: (list, choice) => choice === 'move' ? `Couldn’t move “${list}”.` : choice === 'everyone' ? `Couldn’t delete “${list}” for everyone.`
+  startOverJoined: (/** @type {number} */ n) => n === 1 ? 'You will be taken off the list someone else shares with you.' : `You will be taken off the ${n} lists other people share with you.`,
+  categoryDeleteOwnScope: (/** @type {number} */ lists, /** @type {{ tasks: number, notes: number }} */ items) => `Its ${phrases.listCount(lists)} and ${phrases.itemCount(items)} are deleted with it, and Undo brings them back.`,
+  categoryDeleteHandOverScope: (/** @type {string} */ who, /** @type {string} */ category) => `It moves to “${category}”, and ${who}, who has been on it longest, is asked to take it over. It stays yours until they say yes.`,
+  categoryDeleteAskNamed: (/** @type {string} */ who) => `Ask ${who} to take it over`,
+  categoryDeleteMoveTo: (/** @type {string} */ list) => `Move “${list}” to`,
+  categoryDeleteMoveNamed: (/** @type {string} */ category) => `Move to “${category}”`,
+  categoryDeleteOnly: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}”, the only list in “${category}”, is shared, so it can’t come back with Undo.`,
+  categoryDeleteOnlyMove: (/** @type {string} */ category) => `Moving it to “${category}” changes nothing for the people it is shared with.`,
+  categoryDeleteNoRoom: (/** @type {string} */ category) => `“${category}” has no room for more lists. Choose another category.`,
+  categoryDeleteFailed: (/** @type {string} */ list, /** @type {string} */ choice) => choice === 'move' ? `Couldn’t move “${list}”.` : choice === 'everyone' ? `Couldn’t delete “${list}” for everyone.`
     : choice === 'hand-over' ? `Couldn’t ask anyone to take over “${list}”. It was moved, and it is still yours.` : `Couldn’t delete “${list}” for you.`,
-  deletedCategoryShared: name => `“${name}” deleted. Undo brings it back without its shared lists.`,
+  deletedCategoryShared: (/** @type {string} */ name) => `“${name}” deleted. Undo brings it back without its shared lists.`,
   listLeaveScope: 'The list goes from your board on all your devices, and nothing of it is kept. Everyone else keeps it. You would need a new invite to get it back.',
-  sharedGoneNoRoom: list => `You no longer have access to “${list}”. This device has no room to keep a copy of it, so the list stays on this device until it has: free some storage, then open Noticas again.`,
-  sharedReplaced: list => `Your edit in “${list}” was replaced by a newer one. You can get it back.`,
-  sharedClashed: list => `You and someone else edited the same text at the same time, in “${list}”.`,
-  clashBothLabel: item => `Both versions of the details of “${item}”`,
-  sharedOverflow: (list, count, placed) => placed
+  sharedGoneNoRoom: (/** @type {string} */ list) => `You no longer have access to “${list}”. This device has no room to keep a copy of it, so the list stays on this device until it has: free some storage, then open Noticas again.`,
+  sharedReplaced: (/** @type {string} */ list) => `Your edit in “${list}” was replaced by a newer one. You can get it back.`,
+  sharedClashed: (/** @type {string} */ list) => `You and someone else edited the same text at the same time, in “${list}”.`,
+  clashBothLabel: (/** @type {string} */ item) => `Both versions of the details of “${item}”`,
+  sharedOverflow: (/** @type {string} */ list, /** @type {number} */ count, /** @type {boolean} */ placed) => placed
     ? `“${list}” is full. ${count === 1 ? 'The item you added is' : `The ${count} items you added are`} in a list of your own next to it.`
     : `“${list}” is full. What you added is in Recovery copies.`,
-  sharedViewOnly: list => `“${list}” was shared with you to view only, so it can’t be changed. Your own reminders on its items can.`,
-  sharedLost: list => `Your changes to “${list}” couldn’t be combined with the others’. Your version is in Recovery copies.`,
-  movedIntoShared: (list, repeat) => `Everyone on “${list}” can see it now.${repeat ? ' Its reminder no longer repeats.' : ''}`,
-  movedOutOfShared: list => `It was removed from “${list}” for everyone on it.`,
-  addedToShared: list => `Everyone on “${list}” can see it.`,
-  sharedEmptied: list => `Many items were removed from “${list}”. A copy from before is in Recovery copies.`,
-  deleteCompletedScope: (count, list) => `This permanently deletes ${phrases.completedTaskCount(count)} from “${list}”.`,
-  deletedCompleted: count => `Deleted ${phrases.completedTaskCount(count)}.`,
-  deleteAllCompletedScope: count => `This permanently deletes ${phrases.completedTaskCount(count)}.`,
-  position: (name, index, total) => `${name} moved to position ${index + 1} of ${total}.`,
-  listMoved: (list, category) => `“${list}” moved to “${category}”.`,
-  editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,
-  openTask: title => `Open task: ${title}`,
-  openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`,
-  checkboxAdded: name => `Checkbox added to “${name}”.`, checkboxRemoved: name => `Checkbox removed from “${name}”.`,
-  checkboxesAdded: count => count === 1 ? 'Checkbox added to 1 note.' : `Checkboxes added to ${count} notes.`,
-  checkboxesRemoved: count => count === 1 ? 'Checkbox removed from 1 task.' : `Checkboxes removed from ${count} tasks.`,
+  sharedViewOnly: (/** @type {string} */ list) => `“${list}” was shared with you to view only, so it can’t be changed. Your own reminders on its items can.`,
+  sharedLost: (/** @type {string} */ list) => `Your changes to “${list}” couldn’t be combined with the others’. Your version is in Recovery copies.`,
+  movedIntoShared: (/** @type {string} */ list, /** @type {boolean} */ repeat = false) => `Everyone on “${list}” can see it now.${repeat ? ' Its reminder no longer repeats.' : ''}`,
+  movedOutOfShared: (/** @type {string} */ list) => `It was removed from “${list}” for everyone on it.`,
+  addedToShared: (/** @type {string} */ list) => `Everyone on “${list}” can see it.`,
+  sharedEmptied: (/** @type {string} */ list) => `Many items were removed from “${list}”. A copy from before is in Recovery copies.`,
+  deleteCompletedScope: (/** @type {number} */ count, /** @type {string} */ list) => `This permanently deletes ${phrases.completedTaskCount(count)} from “${list}”.`,
+  deletedCompleted: (/** @type {number} */ count) => `Deleted ${phrases.completedTaskCount(count)}.`,
+  deleteAllCompletedScope: (/** @type {number} */ count) => `This permanently deletes ${phrases.completedTaskCount(count)}.`,
+  position: (/** @type {string} */ name, /** @type {number} */ index, /** @type {number} */ total) => `${name} moved to position ${index + 1} of ${total}.`,
+  listMoved: (/** @type {string} */ list, /** @type {string} */ category) => `“${list}” moved to “${category}”.`,
+  editField: (/** @type {string | undefined} */ field, /** @type {string} */ title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,
+  openTask: (/** @type {string} */ title) => `Open task: ${title}`,
+  openNote: (/** @type {string} */ name) => `Open note: ${name}`, dragNote: (/** @type {string} */ name) => `Move note: ${name}`,
+  checkboxAdded: (/** @type {string} */ name) => `Checkbox added to “${name}”.`, checkboxRemoved: (/** @type {string} */ name) => `Checkbox removed from “${name}”.`,
+  checkboxesAdded: (/** @type {number} */ count) => count === 1 ? 'Checkbox added to 1 note.' : `Checkboxes added to ${count} notes.`,
+  checkboxesRemoved: (/** @type {number} */ count) => count === 1 ? 'Checkbox removed from 1 task.' : `Checkboxes removed from ${count} tasks.`,
   // Taking the checkbox off a task that has subtasks, which a note can't keep.
-  removeCheckboxBody: subtasks => `Notes can’t have subtasks, so its ${phrases.subtaskCount(subtasks)} will become ${subtasks === 1 ? 'a separate task' : 'separate tasks'} in this list. You can undo this.`,
-  removeCheckboxesBody: subtasks => `Notes can’t have subtasks, so ${subtasks === 1 ? '1 subtask will become a separate task' : `${subtasks} subtasks will become separate tasks`} in this list. You can undo this.`,
-  nextReminder: when => `Next reminder: ${when}.`,
-  complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
-  completeTasks: count => count === 1 ? 'Complete 1 task' : `Complete ${count} tasks`,
-  reopenTasks: count => count === 1 ? 'Reopen 1 task' : `Reopen ${count} tasks`,
-  tasksCompleted: count => count === 1 ? copy.taskCompleted : `${count} tasks completed.`,
-  tasksReopened: count => count === 1 ? copy.taskReopened : `${count} tasks reopened.`,
-  menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
-  dragTask: title => `Move task: ${title}`,
-  taskGroupPickedUp: count => `Task picked up with ${count} child ${count === 1 ? 'task' : 'tasks'}. Use arrows to move. Enter to place. Escape cancels.`,
-  taskMoved: list => `Task moved to ${list}.`,
-  tasksMoved: (count, list, notes = 0, tasks = count) => `${count} ${itemsNoun(notes, tasks)} moved to “${list}”.`,
-  tasksMovedToCategory: (count, list, category, notes = 0, tasks = count) => `${count} ${itemsNoun(notes, tasks)} moved to “${list}” in “${category}”.`,
-  moveTasksTo: (count, notes = 0, tasks = count) => `Move ${count} ${itemsNoun(notes, tasks)} to…`,
-  selectedItems: (count, notes, tasks) => `Options for ${count} selected ${itemsNoun(notes, tasks)}`,
-  deleteItems: (count, notes, tasks) => `Delete ${count} ${itemsNoun(notes, tasks)}`,
-  itemsDeleted: (count, notes, tasks) => `${count} ${itemsNoun(notes, tasks)} deleted.`,
-  itemsRestored: count => count === 1 ? 'Restored.' : `${count} restored.`,
-  noteMoved: list => `Note moved to “${list}”.`,
-  noteMovedToCategory: (list, category) => `Note moved to “${list}” in “${category}”.`,
-  taskMovedToCategory: (list, category) => `Task moved to “${list}” in “${category}”.`,
-  taskAddedToCategory: (count, list, category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
-  noteAddedToCategory: (count, list, category) => `${count > 1 ? 'Notes' : 'Note'} added to “${list}” in “${category}”.`,
-  taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
-  selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`, emptyList: name => `No tasks or notes in “${name}” yet.`,
+  removeCheckboxBody: (/** @type {number} */ subtasks) => `Notes can’t have subtasks, so its ${phrases.subtaskCount(subtasks)} will become ${subtasks === 1 ? 'a separate task' : 'separate tasks'} in this list. You can undo this.`,
+  removeCheckboxesBody: (/** @type {number} */ subtasks) => `Notes can’t have subtasks, so ${subtasks === 1 ? '1 subtask will become a separate task' : `${subtasks} subtasks will become separate tasks`} in this list. You can undo this.`,
+  nextReminder: (/** @type {string} */ when) => `Next reminder: ${when}.`,
+  complete: (/** @type {string} */ title) => `Complete task: ${title}`, reopen: (/** @type {string} */ title) => `Reopen task: ${title}`,
+  completeTasks: (/** @type {number} */ count) => count === 1 ? 'Complete 1 task' : `Complete ${count} tasks`,
+  reopenTasks: (/** @type {number} */ count) => count === 1 ? 'Reopen 1 task' : `Reopen ${count} tasks`,
+  tasksCompleted: (/** @type {number} */ count) => count === 1 ? copy.taskCompleted : `${count} tasks completed.`,
+  tasksReopened: (/** @type {number} */ count) => count === 1 ? copy.taskReopened : `${count} tasks reopened.`,
+  menu: (/** @type {string} */ name) => `Options for ${name}`, drag: (/** @type {string} */ name) => `Drag ${name} to reorder`,
+  dragTask: (/** @type {string} */ title) => `Move task: ${title}`,
+  taskGroupPickedUp: (/** @type {number} */ count) => `Task picked up with ${count} child ${count === 1 ? 'task' : 'tasks'}. Use arrows to move. Enter to place. Escape cancels.`,
+  taskMoved: (/** @type {string} */ list) => `Task moved to ${list}.`,
+  tasksMoved: (/** @type {number} */ count, /** @type {string} */ list, /** @type {number} */ notes = 0, /** @type {number} */ tasks = count) => `${count} ${itemsNoun(notes, tasks)} moved to “${list}”.`,
+  tasksMovedToCategory: (/** @type {number} */ count, /** @type {string} */ list, /** @type {string} */ category, /** @type {number} */ notes = 0, /** @type {number} */ tasks = count) => `${count} ${itemsNoun(notes, tasks)} moved to “${list}” in “${category}”.`,
+  moveTasksTo: (/** @type {number} */ count, /** @type {number} */ notes = 0, /** @type {number} */ tasks = count) => `Move ${count} ${itemsNoun(notes, tasks)} to…`,
+  selectedItems: (/** @type {number} */ count, /** @type {number} */ notes, /** @type {number} */ tasks) => `Options for ${count} selected ${itemsNoun(notes, tasks)}`,
+  deleteItems: (/** @type {number} */ count, /** @type {number} */ notes, /** @type {number} */ tasks) => `Delete ${count} ${itemsNoun(notes, tasks)}`,
+  itemsDeleted: (/** @type {number} */ count, /** @type {number} */ notes, /** @type {number} */ tasks) => `${count} ${itemsNoun(notes, tasks)} deleted.`,
+  itemsRestored: (/** @type {number} */ count) => count === 1 ? 'Restored.' : `${count} restored.`,
+  noteMoved: (/** @type {string} */ list) => `Note moved to “${list}”.`,
+  noteMovedToCategory: (/** @type {string} */ list, /** @type {string} */ category) => `Note moved to “${list}” in “${category}”.`,
+  taskMovedToCategory: (/** @type {string} */ list, /** @type {string} */ category) => `Task moved to “${list}” in “${category}”.`,
+  taskAddedToCategory: (/** @type {number} */ count, /** @type {string} */ list, /** @type {string} */ category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
+  noteAddedToCategory: (/** @type {number} */ count, /** @type {string} */ list, /** @type {string} */ category) => `${count > 1 ? 'Notes' : 'Note'} added to “${list}” in “${category}”.`,
+  taskPosition: (/** @type {string} */ list, /** @type {number} */ index, /** @type {number} */ total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
+  selected: (/** @type {string} */ name) => `${name} selected.`, created: (/** @type {string} */ name) => `“${name}” created.`, renamed: (/** @type {string} */ name) => `Renamed to “${name}”.`, iconChanged: (/** @type {string} */ name) => `Changed the icon for “${name}”.`, emptyList: (/** @type {string} */ name) => `No tasks or notes in “${name}” yet.`,
 };
 // Several tasks, several notes, or a mix of the two.
+/** @param {number} notes @param {number} tasks */
 function itemsNoun(notes, tasks) { return !notes ? 'tasks' : !tasks ? 'notes' : 'items'; }
-export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+/** @type {Record<string, string>} */
+const htmlEscapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+/** @param {unknown} v */
+export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => htmlEscapes[ch]);
 // A link's site and path without scheme, leading www., query, or fragment; appends an ellipsis when query/fragment were dropped.
+/** @param {URL} parsed */
 function linkDisplay(parsed) {
   const host = parsed.hostname.replace(/^www\./i, '');
   let path = parsed.pathname.replace(/\/+$/, '');
@@ -877,6 +883,7 @@ function linkDisplay(parsed) {
 }
 const LINK_LABEL_LIMIT = 40;
 // A link shows its site and path, not the whole address: the query and fragment are dropped, and a long path is cut.
+/** @param {URL} parsed */
 export function linkLabel(parsed) {
   const host = parsed.hostname.replace(/^www\./i, '');
   let path = parsed.pathname.replace(/\/+$/, '');
@@ -886,7 +893,7 @@ export function linkLabel(parsed) {
   const label = cut ? full.slice(0, LINK_LABEL_LIMIT - 1).replace(/[/\-_.]+$/, '') : full;
   return cut || parsed.search || parsed.hash ? `${label}…` : label;
 }
-/** @returns {URL | null} */
+/** @param {string} url @returns {URL | null} */
 function websiteAddress(url) {
   try {
     const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
@@ -896,6 +903,7 @@ function websiteAddress(url) {
 
 // The website addresses in a text: only explicit HTTP(S) and www ones, never HTML or executable protocols. Each is
 // where it starts, how long it is as written, and the address it opens, or null when it isn't one after all.
+/** @param {string} value */
 function* findLinks(value) {
   const pattern = /(?:https?:\/\/|www\.)[^\s<>"]+/gi;
   const trailing = /[.,!?:;'"”’»…*_~`]+$/;
@@ -912,12 +920,14 @@ function* findLinks(value) {
 }
 
 // In running text the icon is tied to the address's first character, so a line never breaks between them.
+/** @param {URL} parsed @param {string} url @param {string} [className] */
 const linkHTML = (parsed, url, className = '') => {
   const label = linkLabel(parsed);
   const [first = ''] = label;
   return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${className ? icon('link') + escapeHTML(label) : `<span class="link-start">${icon('link')}${escapeHTML(first)}</span>${escapeHTML(label.slice(first.length))}`}</a>`;
 };
 
+/** @param {string} value */
 export function linkify(value) {
   let output = '', cursor = 0;
   for (const { index, url, parsed } of findLinks(value)) {
@@ -929,6 +939,7 @@ export function linkify(value) {
 
 // Replaces explicit website addresses with a single-line truncating label as plain text (non-clickable), for list-view
 // cards where tapping the card opens the item and dedicated link pills open each address.
+/** @param {string} value */
 export function plainLinkify(value) {
   let output = '', cursor = 0;
   for (const { index, url, parsed } of findLinks(value)) {
@@ -940,12 +951,14 @@ export function plainLinkify(value) {
 }
 
 // Just the website's main host without a leading www., for compact link pills.
+/** @param {URL} parsed */
 export function linkDomain(parsed) {
   return parsed.hostname.replace(/^www\./i, '');
 }
 
 const CARD_LINK_PILL_LIMIT = 3;
 
+/** @param {URL} parsed @param {string} url @param {string} [extraClass] */
 const linkPillHTML = (parsed, url, extraClass = '') => {
   const domain = linkDomain(parsed);
   const cls = extraClass ? `task-link-pill ${extraClass}` : 'task-link-pill';
@@ -953,6 +966,7 @@ const linkPillHTML = (parsed, url, extraClass = '') => {
 };
 
 // Compact clickable link pills for a task or note card in list view (up to 3 distinct addresses, plus +N when more).
+/** @param {...(string | null | undefined)} values */
 export function cardLinkPillsHTML(...values) {
   const seen = new Set();
   const links = [];
@@ -975,8 +989,12 @@ export function cardLinkPillsHTML(...values) {
 
 // The links in an item's texts as compact domain pills, once each, for its full-screen page, where its text is being
 // edited and can't open them.
+/** @param {...string} values */
 export function linkButtonsHTML(...values) {
   const seen = new Set();
-  return values.flatMap(value => [...findLinks(value)]).filter(({ parsed }) => parsed && !seen.has(parsed.href) && seen.add(parsed.href))
-    .map(({ parsed, url }) => linkPillHTML(parsed, url, 'item-link')).join('');
+  return values.flatMap(value => [...findLinks(value)]).filter(entry => {
+    if (!entry.parsed || seen.has(entry.parsed.href)) return false;
+    seen.add(entry.parsed.href);
+    return true;
+  }).map(({ parsed, url }) => linkPillHTML(/** @type {URL} */ (parsed), url, 'item-link')).join('');
 }

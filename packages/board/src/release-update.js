@@ -16,15 +16,29 @@ const ANSWER_WAIT = 3000;
 export const runningRelease = (url = import.meta.url) => /\/releases\/([a-f0-9]{24})\//.exec(url)?.[1] ?? null;
 
 /**
+ * @typedef {{
+ *   postMessage(message: string, transfer: Transferable[]): void,
+ *   state?: string,
+ *   addEventListener?: (type: string, listener: () => void) => void,
+ * }} ReleaseWorker
+ * @typedef {{
+ *   active: ReleaseWorker | null,
+ *   update(): Promise<unknown>,
+ *   addEventListener(type: string, listener: () => void): void,
+ *   installing?: ReleaseWorker | null,
+ * }} ReleaseRegistration
+ */
+
+/**
  * @param {{
- *   registration: { active: any, update(): Promise<any>, addEventListener(type: string, listener: () => void): void, installing?: any },
+ *   registration: ReleaseRegistration,
  *   release: string | null,
  *   changed?: () => void,
  *   now?: () => number,
  *   target?: { addEventListener(type: string, listener: () => void): void },
  *   visible?: () => boolean,
  *   online?: () => boolean,
- *   serviceWorker?: { addEventListener(type: string, listener: () => void): void, controller?: any } | null,
+ *   serviceWorker?: { addEventListener(type: string, listener: () => void): void, controller?: unknown } | null,
  *   controlled?: () => boolean,
  * }} options
  */
@@ -38,6 +52,10 @@ export function watchReleases({
   /** @type {Promise<void> | null} */
   let comparing = null;
 
+  /**
+   * @param {ReleaseWorker} worker
+   * @returns {Promise<string | null>}
+   */
   function ask(worker) {
     return new Promise(resolve => {
       const channel = new MessageChannel();
@@ -83,7 +101,7 @@ export function watchReleases({
     serviceWorker?.addEventListener('controllerchange', compareOnce);
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
-      worker?.addEventListener('statechange', () => { if (worker.state === 'activated') void compareOnce(); });
+      worker?.addEventListener?.('statechange', () => { if (worker.state === 'activated') void compareOnce(); });
     });
     target?.addEventListener('visibilitychange', () => { if (visible()) look(); });
     globalThis.addEventListener?.('online', look);
@@ -108,6 +126,7 @@ export function watchReleases({
 let watch = null;
 /** @type {Set<() => void>} */
 const listeners = new Set();
+/** @param {ReleaseRegistration} registration */
 export function startReleaseWatch(registration) {
   const release = runningRelease();
   if (watch || !release) return;
@@ -117,6 +136,7 @@ export const releaseReady = () => watch?.ready() ?? false;
 export const lookForRelease = () => watch?.urgent();
 /** Whether this window can be offered a newer release at all, as the hosted web app can. */
 export const releasesWatched = () => watch !== null;
+/** @param {() => void} listener */
 export function onRelease(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);

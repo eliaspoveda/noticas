@@ -58,12 +58,19 @@ export function moveCardPage(update, from, to, { closing, under }) {
   const touched = new Set();
   let ended = false;
   // A motion overtaken before its update ran still makes its change, but leaves nothing styled behind.
+  /**
+   * @param {Element | null | undefined} element
+   * @param {'viewTransitionName' | 'viewTransitionClass' | 'visibility'} property
+   * @param {string} value
+   */
   const style = (element, property, value) => {
     if (!element || ended) return;
-    element.style[property] = value;
-    touched.add(element);
+    const htmlElement = /** @type {HTMLElement} */ (element);
+    htmlElement.style[property] = value;
+    touched.add(htmlElement);
   };
   // The colour a thing shows on: its own background, or else the nearest one behind it, as a task's row shows its list's.
+  /** @param {Element | null | undefined} element */
   const fill = element => {
     for (let at = element; at; at = at.parentElement) {
       const colour = getComputedStyle(at).backgroundColor;
@@ -73,6 +80,7 @@ export function moveCardPage(update, from, to, { closing, under }) {
   };
   const fromFill = fill(from);
   style(from, 'viewTransitionName', MOVING);
+  /** @param {HTMLElement} part @param {string} value */
   const name = (part, value) => {
     style(part, 'viewTransitionName', value);
     style(part, 'viewTransitionClass', value && 'card-page-part');

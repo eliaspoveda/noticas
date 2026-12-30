@@ -21,45 +21,52 @@ const staleEditActions = new Set([
 const typingAllowed = '.task-search, #task-search-screen, #editor';
 
 /**
+ * @typedef {{ closest(selector: string): (Element & { dataset?: DOMStringMap }) | null }} StaleTarget
+ * @typedef {{ type: string, key?: string, ctrlKey?: boolean, metaKey?: boolean, pointerType?: string, target: EventTarget | StaleTarget | null }} StaleGuardEvent
+ */
+
+/**
  * Whether an event would start or continue an edit.
- * @param {{ type: string, key?: string, ctrlKey?: boolean, metaKey?: boolean, pointerType?: string, target: { closest(selector: string): any } | null }} event
- * @param {{ hasContextMenu?: (target: any) => boolean }} [options]
+ * @param {StaleGuardEvent} event
+ * @param {{ hasContextMenu?: (target: Element) => boolean }} [options]
  */
 export function blocksStaleEdit({ type, key, ctrlKey, metaKey, pointerType, target }, { hasContextMenu } = {}) {
-  if (!target?.closest) return false;
+  const element = target && 'closest' in target && typeof target.closest === 'function' ? target : null;
+  if (!element) return false;
   if (type === 'click') {
-    const action = target.closest('[data-action]')?.dataset?.action;
+    const action = /** @type {HTMLElement | null} */ (element.closest('[data-action]'))?.dataset?.action;
     if (action) return staleEditActions.has(action) || action.startsWith('task.menu-');
     // A plain click on a card opens it for editing; links in task text still open.
-    return Boolean(target.closest('[data-task]')) && !target.closest('a');
+    return Boolean(element.closest('[data-task]')) && !element.closest('a');
   }
-  if (type === 'contextmenu') return pointerType !== 'touch' && Boolean(hasContextMenu?.(target));
-  if (type === 'pointerdown') return Boolean(target.closest('[data-drag], .list-title-drag'));
-  if (type === 'paste' || type === 'drop' || type === 'dblclick') return !target.closest(typingAllowed);
+  if (type === 'contextmenu') return pointerType !== 'touch' && Boolean(hasContextMenu?.(/** @type {Element} */ (element)));
+  if (type === 'pointerdown') return Boolean(element.closest('[data-drag], .list-title-drag'));
+  if (type === 'paste' || type === 'drop' || type === 'dblclick') return !element.closest(typingAllowed);
   if (type === 'keydown') {
     if ((ctrlKey || metaKey) && (key === 'z' || key === 'Z' || key === 'y' || key === 'Y')) {
-      return !target.closest(typingAllowed);
+      return !element.closest(typingAllowed);
     }
     // F2 on a list's title renames the list.
-    if (key === 'F2') return Boolean(target.closest('.list-title-drag'));
+    if (key === 'F2') return Boolean(element.closest('.list-title-drag'));
     // Space or Enter on a card or a drag handle picks it up to move.
     if (key !== ' ' && key !== 'Enter') return false;
-    const item = target.closest('[data-task], [data-drag]');
-    return Boolean(item) && item === target;
+    const item = element.closest('[data-task], [data-drag]');
+    return Boolean(item) && item === element;
   }
-  if (type === 'beforeinput') return !target.closest(typingAllowed);
+  if (type === 'beforeinput') return !element.closest(typingAllowed);
   return false;
 }
 
 /**
- * @param {{ isStale: () => boolean, onBlocked: () => void, hasContextMenu?: (target: any) => boolean, root?: Document }} options
+ * @param {{ isStale: () => boolean, onBlocked: () => void, hasContextMenu?: (target: Element) => boolean, root?: Document }} options
  */
 export function attachStaleTabGuard({ isStale, onBlocked, hasContextMenu, root = document }) {
+  /** @param {Event} event */
   const guard = event => {
     if (!isStale()) return;
     if (event.type === 'contextmenu') {
       const textSelection = root.defaultView?.getSelection?.();
-      if (textSelection && !textSelection.isCollapsed && textSelection.containsNode(event.target, true)) return;
+      if (textSelection && !textSelection.isCollapsed && event.target && textSelection.containsNode(/** @type {Node} */ (event.target), true)) return;
     }
     if (!blocksStaleEdit(event, { hasContextMenu })) return;
     event.preventDefault();

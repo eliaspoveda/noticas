@@ -82,7 +82,10 @@ export function soundsEnabled() {
   return value === 'on';
 }
 
-/** Saves the choice and reports whether it was stored beyond this session. */
+/**
+ * Saves the choice and reports whether it was stored beyond this session.
+ * @param {boolean} enabled
+ */
 export function setSoundsEnabled(enabled) {
   session = enabled ? 'on' : 'off';
   try {
@@ -146,6 +149,10 @@ export function primeSounds() {
 
 // Where audio reaches the speakers later than a frame reaches the screen (often on Android),
 // later notes start that much earlier so they still land with the animation.
+/**
+ * @param {AudioContext} ac
+ * @param {number} at
+ */
 function startTime(ac, at) {
   at += soundDelay;
   if (!at) return ac.currentTime + LEAD;
@@ -153,15 +160,27 @@ function startTime(ac, at) {
   return ac.currentTime + LEAD + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
 }
 
+/**
+ * @param {AudioContext} ac
+ * @param {number} start
+ * @param {number} peak
+ * @param {number} attack
+ * @param {number} length
+ * @param {AudioNode | null} [destination]
+ */
 function envelope(ac, start, peak, attack, length, destination = output) {
   const gain = ac.createGain();
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(peak, start + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  gain.connect(destination);
+  gain.connect(/** @type {AudioNode} */ (destination));
   return gain;
 }
 
+/**
+ * @param {AudioContext} ac
+ * @param {{ at?: number, type?: OscillatorType, from: number, to?: number, length: number, glide?: number, gain: number, attack?: number, destination?: AudioNode | null }} options
+ */
 function tone(ac, { at = 0, type = 'sine', from, to = from, length, glide = length, gain, attack = 0.004, destination = output }) {
   const start = startTime(ac, at);
   const oscillator = ac.createOscillator();
@@ -173,6 +192,7 @@ function tone(ac, { at = 0, type = 'sine', from, to = from, length, glide = leng
   oscillator.stop(start + length + 0.02);
 }
 
+/** @param {AudioContext} ac */
 function noise(ac) {
   if (!noiseBuffer) {
     const buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.5), ac.sampleRate);
@@ -183,6 +203,10 @@ function noise(ac) {
   return noiseBuffer;
 }
 
+/**
+ * @param {AudioContext} ac
+ * @param {{ at?: number, from: number, to: number, length: number, gain: number, q?: number, attack?: number }} options
+ */
 function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length * 0.3 }) {
   const start = startTime(ac, at);
   const source = ac.createBufferSource();
@@ -199,9 +223,15 @@ function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length *
 
 // Where a cubic-bezier(x1,y1,x2,y2) timing curve stands at each of `count` even steps in time: how far along it is and
 // how fast it is moving there, as a browser eases a CSS animation.
+/**
+ * @param {string} curve
+ * @param {number} count
+ */
 function bezierSteps(curve, count) {
-  const [x1, y1, x2, y2] = curve.match(/[\d.]+/g).map(Number);
+  const [x1, y1, x2, y2] = (curve.match(/[\d.]+/g) ?? []).map(Number);
+  /** @param {number} a @param {number} b @param {number} s */
   const at = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  /** @param {number} a @param {number} b @param {number} s */
   const slope = (a, b, s) => 3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
   return Array.from({ length: count }, (_, index) => {
     const time = index / (count - 1);
@@ -222,6 +252,10 @@ function bezierSteps(curve, count) {
 // A brush of air that lasts as long as a CSS animation on `curve` and moves with it: its pitch glides from `from` to
 // `to` as far along as the animation is, and it is loudest where the animation moves fastest. Returns a function that
 // fades it out at once, for an animation cut short.
+/**
+ * @param {AudioContext} ac
+ * @param {{ curve: string, length: number, from: number, to: number, gain: number, q: number }} options
+ */
 function sweep(ac, { curve, length, from, to, gain, q }) {
   const steps = bezierSteps(curve, 64);
   const fastest = Math.max(...steps.map(step => step.speed));
@@ -249,6 +283,11 @@ function sweep(ac, { curve, length, from, to, gain, q }) {
 
 // Two quiet ticks, `gap` seconds apart, as something opens or closes: rising from a lower to a brighter one as it
 // opens, falling and a little softer as it closes.
+/**
+ * @param {AudioContext} ac
+ * @param {boolean} opening
+ * @param {number} gap
+ */
 function ticks(ac, opening, gap) {
   const [first, second] = opening ? [1900, 2500] : [2500, 1900];
   const softer = opening ? 0 : 0.02;
@@ -258,6 +297,11 @@ function ticks(ac, opening, gap) {
 
 // Two distinct clicks, each a short knock with a crisp edge of noise, like a latch, rather than two soft pitched blips
 // that run together. The second is the brighter one when opening and the duller one when closing.
+/**
+ * @param {AudioContext} ac
+ * @param {boolean} opening
+ * @param {number} gap
+ */
 function clicks(ac, opening, gap) {
   const [first, second] = opening ? [1500, 2300] : [2300, 1500];
   const softer = opening ? 0 : 0.03;
@@ -267,11 +311,13 @@ function clicks(ac, opening, gap) {
   }
 }
 
+/** @param {AudioContext} ac */
 function tap(ac) {
   tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
 }
 
 /** @typedef {keyof typeof sounds} SoundName */
+/** @satisfies {Record<string, (ac: AudioContext, detail?: string) => void | (() => void)>} */
 const sounds = {
   // A soft tap as the box presses in, then a bright ring as it springs back and the tick draws,
   // with a faint shimmer for the sparks. The ring fades with the ripple.
@@ -435,7 +481,9 @@ const sounds = {
   // loudest 200ms they average about a quarter of it, while this one stays near its peak for most of its length.
   // At 0.055 its loudest 200ms averages about 0.05, against about 0.06 for the blade's.
   themeReveal(ac, direction) {
-    const [from, to] = { lighter: [500, 2400], darker: [2400, 500], level: [900, 1400] }[direction] ?? [900, 1400];
+    /** @type {Record<string, [number, number]>} */
+    const sweeps = { lighter: [500, 2400], darker: [2400, 500], level: [900, 1400] };
+    const [from, to] = sweeps[direction ?? ''] ?? [900, 1400];
     const options = { curve: ease, length: THEME_REVEAL_MS / 1000 };
     const stops = [
       sweep(ac, { ...options, from, to, gain: 0.055, q: 0.8 }),
@@ -469,7 +517,7 @@ const sounds = {
  * Returns a function that stops the sound, for one that lasts as long as an animation that can be cut short.
  * @param {SoundName} name
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
- * @param {any} [detail] What the sound needs to know, such as how many notes to play.
+ * @param {string} [detail] What the sound needs to know, such as the direction of a theme reveal.
  * @returns {() => void}
  */
 export function playSound(name, delay = 0, detail = undefined) {
@@ -481,7 +529,7 @@ export function playSound(name, delay = 0, detail = undefined) {
  * board's Sound effects setting doesn't apply.
  * @param {SoundName} name
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
- * @param {any} [detail] What the sound needs to know, such as how many notes to play.
+ * @param {string} [detail] What the sound needs to know, such as the direction of a theme reveal.
  */
 export function playDemoSound(name, delay = 0, detail = undefined) {
   play(name, delay, detail);
@@ -503,6 +551,7 @@ let nextTask = null;
 // later isn't enough: Firefox moves the clock on in tasks it queues as the work goes, and a task queued amid that
 // work runs ahead of the ones for the work still to come, so it would read the old time when more work follows
 // the sound. That first task queues a second, which runs behind them all, and the sound starts there.
+/** @param {() => void} start */
 function afterTask(start) {
   if (!nextTask) {
     const channel = new MessageChannel();
@@ -516,7 +565,12 @@ function afterTask(start) {
   nextTask.postMessage('queued');
 }
 
-/** @returns {() => void} */
+/**
+ * @param {SoundName} name
+ * @param {number} delay
+ * @param {string} [detail]
+ * @returns {() => void}
+ */
 function play(name, delay, detail = undefined) {
   // Stopped before it starts, it never does.
   let stopped = false;

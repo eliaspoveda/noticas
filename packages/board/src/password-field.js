@@ -8,6 +8,7 @@ export const emailCodeAttributes = 'type="text" inputmode="numeric" autocomplete
 
 // `action` is an optional control, such as a Forgot password link, shown on the label's row.
 // A new password's field shows the length rule and counts toward it as the person types.
+/** @param {{ id: string, label?: string, isNew?: boolean, name?: string, hint?: boolean, action?: string }} options */
 export function passwordField({ id, label = t.password, isNew = false, name = 'password', hint = isNew, action = '' }) {
   const labelHTML = `<label class="field-label" for="${id}">${label}</label>`;
   return `
@@ -23,6 +24,7 @@ export function passwordField({ id, label = t.password, isNew = false, name = 'p
 
 // A new password is typed hidden and opens the account's notes, so it is entered twice to catch a typo.
 // Under the second entry, a quiet line says once it matches, or that it doesn't once it is as long as the first.
+/** @param {{ id: string, label?: string, name?: string }} options */
 export function newPasswordFields({ id, label = t.password, name = 'password' }) {
   return passwordField({ id, label, name, isNew: true })
     + passwordField({ id: `${id}-confirm`, label: t.confirmPassword, name: `${name}Confirm`, isNew: true, hint: false })
@@ -31,6 +33,7 @@ export function newPasswordFields({ id, label = t.password, name = 'password' })
 }
 
 // Returns the error to show when the two entries differ, and marks the confirmation for the form to focus.
+/** @param {Record<string, HTMLInputElement>} fields @param {string} [name] */
 export function passwordMismatch(fields, name = 'password') {
   const confirmation = fields[`${name}Confirm`];
   const mismatch = fields[name].value !== confirmation.value;
@@ -43,23 +46,26 @@ export function passwordMismatch(fields, name = 'password') {
   return mismatch ? t.passwordMismatch : '';
 }
 
+/** @param {string} value */
 const characters = value => [...value].length;
 
 // Account forms check their own fields: a browser's built-in checks cancel the submit and explain it in
 // a bubble that Android's WebView never shows, so the button would seem to do nothing.
+/** @param {HTMLFormElement} form */
 export function prepareAccountForm(form) {
   form.method = 'post';
   form.noValidate = true;
-  for (const toggle of form.querySelectorAll('.password-toggle')) bindToggle(form, toggle);
-  for (const input of form.querySelectorAll('.password-field>input[minlength]')) bindLengthHint(form, input);
-  for (const hint of form.querySelectorAll('.password-match')) bindMatchHint(form, hint);
-  for (const input of form.querySelectorAll('input[autocomplete="one-time-code"]')) bindCodePaste(input);
+  for (const toggle of /** @type {NodeListOf<HTMLButtonElement>} */ (form.querySelectorAll('.password-toggle'))) bindToggle(form, toggle);
+  for (const input of /** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll('.password-field>input[minlength]'))) bindLengthHint(form, input);
+  for (const hint of /** @type {NodeListOf<HTMLElement>} */ (form.querySelectorAll('.password-match'))) bindMatchHint(form, hint);
+  for (const input of /** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll('input[autocomplete="one-time-code"]'))) bindCodePaste(input);
   form.addEventListener('input', event => {
     if (event.target instanceof HTMLInputElement) event.target.removeAttribute('aria-invalid');
   });
 }
 
 // Ignore spaces while typing and strip whitespace when pasting an emailed code so spaces don't get truncated by maxlength.
+/** @param {HTMLInputElement} input */
 function bindCodePaste(input) {
   input.addEventListener('keydown', event => {
     if (event.key === ' ') event.preventDefault();
@@ -88,6 +94,7 @@ function bindCodePaste(input) {
   });
 }
 
+/** @param {HTMLFormElement} form @param {HTMLInputElement} input */
 function bindLengthHint(form, input) {
   const hint = form.querySelector(`#${input.id}-hint`);
   if (!hint) return;
@@ -100,6 +107,7 @@ function bindLengthHint(form, input) {
   update();
 }
 
+/** @param {HTMLFormElement} form @param {HTMLElement} hint */
 function bindMatchHint(form, hint) {
   const password = form.querySelector(`#${hint.dataset.password}`);
   const confirmation = form.querySelector(`#${hint.dataset.password}-confirm`);
@@ -120,17 +128,19 @@ function bindMatchHint(form, hint) {
 const checkedFields = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([hidden]):not([disabled]):not([readonly])';
 
 // Returns the message for the first field that can't be submitted, after marking and focusing it.
+/** @param {HTMLFormElement} form */
 export function fieldProblem(form) {
-  for (const field of form.querySelectorAll(checkedFields)) {
+  const fields = /** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll(checkedFields));
+  for (const field of fields) {
     const message = problemWith(field);
     if (!message) continue;
     field.setAttribute('aria-invalid', 'true');
     field.focus();
     return message;
   }
-  for (const field of form.querySelectorAll(checkedFields)) {
+  for (const field of fields) {
     if (!field.name.endsWith('Confirm')) continue;
-    const primary = form.elements[field.name.slice(0, -'Confirm'.length)];
+    const primary = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (form.elements))[field.name.slice(0, -'Confirm'.length)];
     if (primary instanceof HTMLInputElement && primary.value !== field.value) {
       field.setAttribute('aria-invalid', 'true');
       field.focus();
@@ -140,6 +150,7 @@ export function fieldProblem(form) {
   return '';
 }
 
+/** @param {HTMLInputElement} field */
 function problemWith(field) {
   const isPassword = Boolean(field.closest('.password-field'));
   const isCode = field.autocomplete === 'one-time-code';
@@ -157,9 +168,11 @@ function problemWith(field) {
   return '';
 }
 
+/** @param {HTMLFormElement} form @param {HTMLButtonElement} toggle */
 function bindToggle(form, toggle) {
-  const password = form.querySelector(`#${toggle.getAttribute('aria-controls')}`);
+  const password = /** @type {HTMLInputElement} */ (form.querySelector(`#${toggle.getAttribute('aria-controls')}`));
 
+  /** @param {boolean} visible */
   function setVisible(visible) {
     password.type = visible ? 'text' : 'password';
     const label = visible ? t.hidePassword : t.showPassword;

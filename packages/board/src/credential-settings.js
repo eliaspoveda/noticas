@@ -5,6 +5,7 @@ import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordField, pa
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { compactDialogHTML } from './view.js';
 
+/** @param {string} id @param {string} name */
 const codeInput = (id, name) => `<input id="${id}" name="${name}" ${emailCodeAttributes}>`;
 
 const editable = 'input:not([disabled]):not([hidden])';
@@ -136,6 +137,7 @@ export function showChangePassword({ open, setPending, done }) {
 
 // Resetting from Settings signs out here and continues on the sign-in page, where this device's key
 // keeps the notes unlocked, so a forgotten password doesn't need the recovery code.
+/** @param {Pick<CredentialSetting, 'open' | 'setPending'>} options */
 async function showResetPassword({ open, setPending }) {
   const notesKept = await account.canRecoverNotes?.();
   accountForm({ open, setPending, title: t.resetPassword, submit: t.sendResetCode,
@@ -157,11 +159,12 @@ export function showChangeEmail({ open, setPending, done }) {
     async action(fields, isCurrent) {
       const { error, pending } = (await account.requestEmailChange?.({ email: fields.newEmail.value, password: fields.password.value })) ?? {};
       if (error) return error;
-      if (isCurrent()) confirmEmailCodes({ open, setPending, done, pending });
+      if (isCurrent() && pending) confirmEmailCodes({ open, setPending, done, pending });
     },
   });
 }
 
+/** @param {CredentialSetting & { pending: import('./account.js').EmailChange }} options */
 function confirmEmailCodes({ open, setPending, done, pending }) {
   const addresses = [pending.current, pending.email];
   accountForm({ open, setPending, title: t.changeEmail, submit: t.confirmEmail,
@@ -188,6 +191,7 @@ function confirmEmailCodes({ open, setPending, done, pending }) {
   });
 }
 
+/** @param {CredentialSetting & { error?: string }} options */
 function showFinishEmailChange({ open, setPending, done, error = '' }) {
   const form = accountForm({ open, setPending, title: t.finishEmailChange, submit: t.finishEmailChange,
     body: `<p class="signin-hint">${t.finishEmailChangeDetail}</p>

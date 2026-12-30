@@ -316,7 +316,7 @@ export function createBoardDispatcher(deps) {
     const motion = [];
     if (banner && store.menuExit) motion.push(store.menuExit.finished);
     if (!reduce.matches && banner?.inCategoryManager && categoryManager.open) {
-      motion.push(...categoryManager.getAnimations().map(animation => animation.finished));
+      motion.push(...categoryManager.getAnimations().map((/** @type {Animation} */ animation) => animation.finished));
     }
     if (arrival) motion.push(arrival);
     if (animateLayout && layoutSelector && before) {
@@ -644,16 +644,17 @@ export function createBoardDispatcher(deps) {
       },
     };
     if (!keepNavigation) {
-      categoryDrag = attachTabDrag({ ...options, tabs, onDrop: (id, index) => catListOps.moveCategory(id, index, { render: false }) });
+      categoryDrag = attachTabDrag({ ...options, tabs, onDrop: (/** @type {string} */ id, /** @type {number} */ index) => catListOps.moveCategory(id, index, { render: false }) });
     }
     const onFinish = () => getListNavigation()?.finishDrag();
     const taskDrag = attachTaskDrag({
       ...options, board, onDrop: taskOps.moveTask, previewChildren: taskOps.previewTaskChildren,
-      getBatch: id => selection.selectionBatch('task', id), onBatchDrop: taskOps.dropTaskBatch,
+      getBatch: (/** @type {string} */ id) => selection.selectionBatch('task', id), onBatchDrop: taskOps.dropTaskBatch,
       categoryStrip: tabs, onCategoryOpen: taskOps.carryTaskToCategory, onCategoryDrop: taskOps.dropTaskFromCategory,
-      categoryBar: doc.querySelector('.category-bar'), listStrip: listTabs, onListOpen: id => showList(id, { animate: true }),
-      onSettle: taskOps.finishConversion, onListPreview: (id, dist) => getListNavigation()?.previewTask(id, dist), onFinish,
+      categoryBar: doc.querySelector('.category-bar'), listStrip: listTabs, onListOpen: (/** @type {string} */ id) => showList(id, { animate: true }),
+      onSettle: taskOps.finishConversion, onListPreview: (/** @type {string} */ id, /** @type {number} */ dist) => getListNavigation()?.previewTask(id, dist), onFinish,
       isListCleared: taskOps.isListCleared, onListCleared: taskOps.celebrateClearedList, drawCompleted,
+      /** @param {string} listId @param {string} taskId */
       getChildIds(listId, taskId) {
         const list = store.current()?.lists.find((/** @type {any} */ entry) => entry.id === listId);
         return list ? taskChildren(list.tasks, taskId).map((/** @type {any} */ child) => child.id) : [];
@@ -666,8 +667,8 @@ export function createBoardDispatcher(deps) {
         archiveTarget: isArchivedCategory(store.current()) ? null : app.querySelector('#desktop-category-archived'),
         onArchiveDrop: catListOps.archiveLists,
         onCategoryOpen: catListOps.carryListToCategory, onCarriedDrop: catListOps.dropListFromCategory,
-        getBatch: id => selection.selectionBatch('list', id), onBatchDrop: catListOps.dropListBatch,
-        onPreview: (id, index) => getListNavigation()?.previewOrder(id, index), onFinish,
+        getBatch: (/** @type {string} */ id) => selection.selectionBatch('list', id), onBatchDrop: catListOps.dropListBatch,
+        onPreview: (/** @type {string} */ id, /** @type {number} */ index) => getListNavigation()?.previewOrder(id, index), onFinish,
       }),
       taskDrag,
       categoryDrag,

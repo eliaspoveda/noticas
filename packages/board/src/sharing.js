@@ -3,14 +3,39 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 import { ACCOUNT_NAME_LIMIT } from './core.js';
 
-/** What to tell the person when sharing fails. `error` is core's SharedListError, or anything else thrown. */
+/**
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {import('../../core/src/loose-types.js').Caught} Caught
+ * @typedef {{ id: string, email: string, name?: string, state: string }} SharePerson
+ * @typedef {{ id: string, email: string, name?: string, failed?: false }} ShareHeir
+ * @typedef {ShareHeir | { failed: true } | null | undefined} HeirLookup
+ * @typedef {{ name?: string, email: string, expires: string | number, accepted?: boolean, declined?: boolean, expired?: boolean }} HandoverRequest
+ * @typedef {{ name: string, field: 'title' | 'details', mine: string, theirs: string, kept: 'mine' | 'theirs', both?: string }} ClashReviewItem
+ * @typedef {{ list: List, owns: boolean, readable: boolean, choices: string[], targets: Category[] }} SharedListChoiceEntry
+ * @typedef {{ choice?: string, to?: string, heir?: string }} SharedListPick
+ * @typedef {{ listId: string, message: string }} SharedListFailure
+ * @typedef {{ reason: string, over: number }} CategoryDeleteRoom
+ * @typedef {{ tooLarge: string[] }} CategoryShareCheck
+ * @typedef {{ kept: { name: string }[], lost: { name: string }[] }} CategoryLeavePlan
+ * @typedef {{ id: string, name: string }} DeletedCategoryList
+ */
+
+/**
+ * What to tell the person when sharing fails. `error` is core's SharedListError, or anything else thrown.
+ * @param {Caught} error
+ */
 export function sharingError(error) {
-  return t.sharingErrors[error?.code] ?? t.sharingErrors.failed;
+  return /** @type {Record<string, string>} */ (t.sharingErrors)[error?.code] ?? t.sharingErrors.failed;
 }
 
+/** @type {Record<string, string>} */
 const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvited, missing: t.shareStateMissing, removing: t.shareStateRemoving, pending: t.shareStatePending, unknown: '' };
 
-/** Renders the people list for a shared list or category, with You (Owner) at the top. */
+/**
+ * Renders the people list for a shared list or category, with You (Owner) at the top.
+ * @param {{ people: SharePerson[] | null, labels: Record<string, string>, ariaLabel: string, highlight?: string, removing?: boolean }} options
+ */
 function sharePeopleHTML({ people, labels, ariaLabel, highlight = '', removing = false }) {
   const ownerRow = `<li class="share-person share-person-owner"><span>${t.shareYou}</span><small class="share-status">${t.shareOwnerRole}</small></li>`;
   if (people === null) {
@@ -24,7 +49,10 @@ function sharePeopleHTML({ people, labels, ariaLabel, highlight = '', removing =
   return `<ul class="share-people" aria-label="${ariaLabel}">${ownerRow}${rows}</ul>`;
 }
 
-/** Renders the email invite form: inline with Invite when already shared, standalone before sharing. */
+/**
+ * Renders the email invite form: inline with Invite when already shared, standalone before sharing.
+ * @param {{ shared: boolean, askName?: boolean, disabled?: boolean }} options
+ */
 function shareInviteFieldsHTML({ shared, askName = false, disabled = false }) {
   const emailInput = `<input id="share-email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" required placeholder="${t.shareEmailPlaceholder}">`;
   const emailBlock = shared
@@ -36,6 +64,14 @@ function shareInviteFieldsHTML({ shared, askName = false, disabled = false }) {
   return `${emailBlock}${nameBlock}`;
 }
 
+/**
+ * @param {{
+ *   title: string, shared: boolean, owner: boolean, people: SharePerson[] | null, labels: Record<string, string>,
+ *   peopleAriaLabel: string, nonOwnerIntro: string, ownerIntro: string,
+ *   extraBeforePeople?: string, extraBeforeInvite?: string, leaveLabel: string, askName?: boolean,
+ *   inviteDisabled?: boolean, submitDisabled?: boolean, notice?: string, highlight?: string, removing?: boolean,
+ * }} options
+ */
 function shareEntityDialogHTML({
   title, shared, owner, people, labels, peopleAriaLabel, nonOwnerIntro, ownerIntro,
   extraBeforePeople = '', extraBeforeInvite = '', leaveLabel, askName = false,
@@ -65,8 +101,9 @@ function shareEntityDialogHTML({
  * it, and `askName` adds a field for this account's own name,
  * for an account that has none. `notice` says what the last invite did, and `highlight` is the address it was for,
  * whose row stands out so the person sees where it went.
+ * @param {{ list: List, shared: boolean, owner: boolean, people: SharePerson[] | null, from?: string, handedOver?: boolean, askName?: boolean, notice?: string, highlight?: string, removing?: boolean }} options
  */
-export function shareDialogHTML({ list, shared, owner, people, from, handedOver = false, askName = false, notice = '', highlight = '', removing = false }) {
+export function shareDialogHTML({ list, shared, owner, people, from = '', handedOver = false, askName = false, notice = '', highlight = '', removing = false }) {
   const repeatCaveat = !shared && listHasRepeatingReminder(list) ? `<p class="share-caveat" role="note">${t.shareCategoryRepeatCaveat}</p>` : '';
   return shareEntityDialogHTML({
     title: shared ? p.shareTitleShared(list.name) : p.shareTitle(list.name),
@@ -78,28 +115,41 @@ export function shareDialogHTML({ list, shared, owner, people, from, handedOver 
   });
 }
 
-/** Asks before a shared list is deleted for everyone on it. */
+/**
+ * Asks before a shared list is deleted for everyone on it.
+ * @param {List} list
+ */
 export function shareDeleteHTML(list) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-share-delete">${t.shareDeleteConfirm}</button>`;
   return compactDialogHTML(t.shareDeleteTitle, `<p class="dialog-description">${e((list.unavailable ? p.shareDeleteScopeUnread : p.shareDeleteScope)(list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
-/** Asks the owner before someone is taken off a shared list. */
+/**
+ * Asks the owner before someone is taken off a shared list.
+ * @param {List} list
+ * @param {SharePerson} person
+ */
 export function shareRemoveHTML(list, person) {
   const actions = `${button('dialog.back', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-share-remove">${t.shareRemove}</button>`;
   return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e(person.state === 'pending' ? p.shareCancelScope(person.email, list.name) : p.shareRemoveScope(p.person(person.name, person.email), list.name))}</p><div class="banner share-removing-banner" role="status" hidden><span class="toast-spinner" aria-hidden="true"></span><span>${t.shareRemoving}</span></div><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
-/** Asks someone a list was shared with before it is deleted for them alone, which takes them off the list. */
+/**
+ * Asks someone a list was shared with before it is deleted for them alone, which takes them off the list.
+ * @param {List} list
+ */
 export function listLeaveHTML(list) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-list-leave">${t.listLeaveConfirm}</button>`;
   return compactDialogHTML(p.listLeaveTitle(list.name), `<p class="dialog-description">${p.listLeaveScope}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
-/** The day a request to take over a list runs out, as the screens say it. */
+/**
+ * The day a request to take over a list runs out, as the screens say it.
+ * @param {string | number} expires
+ */
 const handoverUntil = expires => new Date(expires).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
 /**
@@ -108,10 +158,8 @@ const handoverUntil = expires => new Date(expires).toLocaleDateString(undefined,
  * and `email`: empty when nobody can be, and undefined while that is being asked or when it couldn't be, which
  * `error` then says. `request` is the owner's open request, as core's `handoverRequest` gives it, which the
  * screen shows in place of asking: whom it waits for and until when, with a way to cancel it.
- */
-/**
- * @param {any} list
- * @param {{ heirs?: any[] | null, request?: any, error?: string }} [options]
+ * @param {List} list
+ * @param {{ heirs?: ShareHeir[] | null, request?: HandoverRequest | null, error?: string }} [options]
  */
 export function listDeleteOwnedHTML(list, { heirs, request = null, error = '' } = {}) {
   const alert = `<p role="alert" class="danger-text share-error"${error ? '' : ' hidden'}>${e(error)}</p>`;
@@ -150,11 +198,13 @@ export function listDeleteOwnedHTML(list, { heirs, request = null, error = '' } 
  * The review of text this person and someone else on a shared list changed without having seen the other's
  * change. Each of `items` is one clash: the item's name, the field, both texts, which of them is in the list now
  * (`kept`), and under `both` the two put together, left out when they wouldn't fit.
+ * @param {ClashReviewItem[]} items
  */
 export function clashReviewHTML(items) {
   const fields = items.map(({ name, field, mine, theirs, kept, both }, i) => {
     const group = `clash-${i}`;
     // The text that is in the list now is the one chosen to start with, and says so.
+    /** @param {'mine' | 'theirs'} side @param {string} label @param {string} value */
     const option = (side, label, value) => `<label><span class="sync-change-side"><input type="radio" name="${group}" value="${side}"${side === kept ? ' checked' : ''}><span>${label}${side === kept ? ` <small>· ${t.clashShown}</small>` : ''}</span></span>
         <span class="sync-change-value">${e(value || t.clashEmpty)}</span></label>`;
     const combine = both === undefined ? '' : field === 'details'
@@ -177,6 +227,9 @@ export function clashReviewHTML(items) {
  * What a shared list's owner is told about handing it over, in the screen for deleting a category: `heir` is the
  * person who would be asked, the one longest on the list, null when nobody can be, and undefined while that is
  * being asked, or with `failed` when it couldn't be; `target` the category it waits in meanwhile.
+ * @param {ShareHeir | null | undefined} heir
+ * @param {boolean | undefined} failed
+ * @param {Pick<Category, 'name'> | null | undefined} target
  */
 export const categoryHandOverScope = (heir, failed, target) => heir ? p.categoryDeleteHandOverScope(p.person(heir.name, heir.email), target?.name ?? '')
   : heir === null ? t.categoryDeleteHandOverNobody : failed ? t.categoryDeleteHandOverUnknown : t.categoryDeleteHandOverLoading;
@@ -184,14 +237,17 @@ export const categoryHandOverScope = (heir, failed, target) => heir ? p.category
 /**
  * Each shared list with what can happen to it, one fieldset a list, for the screen that deletes a category.
  * `entries` are category-delete.js's; `picks`, `heirs` and `failure` as categoryDeleteSharedHTML takes them.
+ * @param {SharedListChoiceEntry[]} entries
+ * @param {{ picks: Record<string, SharedListPick>, heirs: Map<string, HeirLookup>, failure?: SharedListFailure | null }} options
  */
-/** @param {any[]} entries @param {{ picks: any, heirs: any, failure?: any }} options */
 function sharedListFieldsHTML(entries, { picks, heirs, failure = null }) {
+  /** @param {boolean} readable */
   const everyoneScope = readable => readable ? t.categoryDeleteEveryoneScope : t.categoryDeleteEveryoneScopeUnread;
   return entries.map(({ list, owns, readable, choices, targets }, index) => {
     const pick = picks[list.id] ?? {};
     const name = `category-shared-${index}`;
-    const heir = heirs.get(list.sharedId);
+    const heir = list.sharedId ? heirs.get(list.sharedId) : undefined;
+    /** @param {string} choice @param {string} label @param {string} scope @param {string} [extra] @param {boolean} [disabled] */
     const option = (choice, label, scope, extra = '', disabled = false) => `<label class="category-shared-option">
         <input type="radio" name="${name}" value="${choice}"${pick.choice === choice ? ' checked' : ''}${disabled ? ' disabled' : ''}>
         <span class="category-shared-label">${label}${extra}</span>
@@ -221,8 +277,14 @@ function sharedListFieldsHTML(entries, { picks, heirs, failure = null }) {
  * account's open request for each, as core's `handoverRequest` gives it; `failure` which list couldn't be asked
  * about, by its ID, and why (`message`). `categories` is `accountSharedCategories`: a shared category is said once,
  * with its lists, and none of its lists is asked about, since a category doesn't change hands.
+ * @param {{
+ *   stake: { owned: { list: List, readable: boolean }[], joined: unknown[] },
+ *   categories?: { owned: Category[], joined: Category[] },
+ *   heirs: Map<string, HeirLookup>,
+ *   requests: Map<string, HandoverRequest | null | undefined>,
+ *   failure?: SharedListFailure | null,
+ * }} options
  */
-/** @param {{ stake: any, categories?: { owned: any[], joined: any[] }, heirs: any, requests: any, failure?: any }} options */
 export function accountDeleteSharedHTML({ stake, categories = { owned: [], joined: [] }, heirs, requests, failure = null }) {
   const { owned, joined } = stake;
   const summary = [
@@ -232,14 +294,15 @@ export function accountDeleteSharedHTML({ stake, categories = { owned: [], joine
     categories.joined.length ? p.accountDeleteJoinedCategories(categories.joined.length) : '',
   ].filter(Boolean).map(line => `<p class="dialog-description">${e(line)}</p>`).join('');
   const fields = owned.map(({ list, readable }) => {
-    const heir = heirs.get(list.sharedId);
-    const request = requests.get(list.sharedId);
+    const sharedId = list.sharedId ?? '';
+    const heir = heirs.get(sharedId);
+    const request = requests.get(sharedId);
     const open = request && !request.declined && !request.expired;
     const failed = failure?.listId === list.id;
     const state = !readable ? `<p class="dialog-description">${t.accountDeleteUnread}</p>`
       : open ? `<p class="dialog-description">${e(request.accepted ? p.accountDeleteAccepted(p.person(request.name, request.email))
         : p.accountDeleteWaiting(p.person(request.name, request.email), handoverUntil(request.expires)))}</p>`
-      : heir && !heir.failed ? `<button type="button" class="secondary-button" data-ask-list="${e(list.sharedId)}" data-heir="${e(heir.id)}">${e(p.accountDeleteAsk(p.person(heir.name, heir.email)))}</button>`
+      : heir && !heir.failed ? `<button type="button" class="secondary-button" data-ask-list="${e(sharedId)}" data-heir="${e(heir.id)}">${e(p.accountDeleteAsk(p.person(heir.name, heir.email)))}</button>`
       : `<p class="dialog-description">${heir === null ? t.accountDeleteNobody : heir?.failed ? t.categoryDeleteHandOverUnknown : t.accountDeleteHandOverLoading}</p>`;
     return `<fieldset class="category-shared" data-list="${e(list.id)}"${failed ? ' aria-invalid="true"' : ''}>
       <legend>${e(list.name)}</legend>
@@ -256,8 +319,16 @@ export function accountDeleteSharedHTML({ stake, categories = { owned: [], joine
  * account owns would be asked to take it over, by shared list ID, as categoryHandOverScope takes it, with
  * `failed` for one that couldn't be found out; `own` the category's own lists and tasks, which Undo brings back; `failure` which list didn't
  * go through, by its ID, and why (`message`).
+ * @param {{
+ *   category: Category,
+ *   entries: SharedListChoiceEntry[],
+ *   picks: Record<string, SharedListPick>,
+ *   heirs: Map<string, HeirLookup>,
+ *   own: { lists: number, items: { tasks: number, notes: number } },
+ *   failure?: SharedListFailure | null,
+ *   error?: string,
+ * }} options
  */
-/** @param {{ category: any, entries: any[], picks: any, heirs: any, own: any, failure?: any, error?: string }} options */
 export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own, failure = null, error = '' }) {
   const fields = sharedListFieldsHTML(entries, { picks, heirs, failure });
   const intro = `${own.lists ? `<p class="dialog-description">${e(p.categoryDeleteOwnScope(own.lists, own.items))}</p>` : ''}
@@ -272,6 +343,7 @@ export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own,
  * deleting that list alone, with one more answer, moving it to `target`, the category shown once this one is gone,
  * when there is one, or for its owner, moving it there and asking `heir` to take it over. `entry` is one of
  * `sharedListChoices`; `heir` as categoryHandOverScope takes it; `failed` when who would be asked couldn't be found out.
+ * @param {{ category: Category, entry: SharedListChoiceEntry, heir?: ShareHeir | null, failed?: boolean, error?: string }} options
  */
 export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, error = '' }) {
   const { list, owns, readable, choices, targets } = entry;
@@ -285,7 +357,7 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
     : `<button type="button" class="${forMe || move ? 'text-button danger-text share-delete' : 'danger-button'}" data-category-choice="everyone">${t.shareDeleteForEveryone}</button>`;
   const scope = !owns ? p.listLeaveScope : !readable ? t.categoryDeleteOnlyUnread
     : !choices.includes('hand-over') ? t.categoryDeleteOnlyNoOther
-    : heir ? `${p.categoryDeleteHandOverScope(p.person(heir.name, heir.email), target.name)} ${t.listHandOverEveryone}`
+    : heir ? `${p.categoryDeleteHandOverScope(p.person(heir.name, heir.email), target?.name ?? '')} ${t.listHandOverEveryone}`
     : heir === null ? t.listHandOverNobody : failed ? t.listHandOverUnknown : t.listHandOverLoading;
   const body = `<p class="dialog-description">${e(p.categoryDeleteOnly(list.name, category.name))}${target ? ` ${e(p.categoryDeleteOnlyMove(target.name))}` : ''}</p>
     <p class="dialog-description" id="list-hand-over-scope">${e(scope)}</p>
@@ -294,9 +366,15 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
   return compactDialogHTML(p.deleteTitle('category', category.name), body, actions);
 }
 
-/** Whether any open item in a list has a repeating reminder that sharing will stop. */
+/**
+ * Whether any open item in a list has a repeating reminder that sharing will stop.
+ * @param {List | null | undefined} list
+ */
 const listHasRepeatingReminder = list => (list?.tasks ?? []).some(task => !task.done && task.reminder?.repeat);
-/** Whether any open item in a category has a repeating reminder that sharing will stop. */
+/**
+ * Whether any open item in a category has a repeating reminder that sharing will stop.
+ * @param {Category | null | undefined} category
+ */
 const hasRepeatingReminder = category => (category?.lists ?? []).some(listHasRepeatingReminder);
 
 /**
@@ -304,9 +382,11 @@ const hasRepeatingReminder = category => (category?.lists ?? []).some(listHasRep
  * is in it, and for a category shared with them, who shared it. `people` as shareDialogHTML takes them. `room` says
  * why a category nobody else is in could not become its owner's own again, `{ reason, over }`. `check` is what
  * stands in the way of sharing one that is not shared yet, `{ tooLarge }`: the names of its lists too large to share.
- */
-/**
- * @param {{ category: any, shared: boolean, owner: boolean, people: any, from?: string, askName?: boolean, notice?: string, highlight?: string, room?: any, check?: any, removing?: boolean }} options
+ * @param {{
+ *   category: Category, shared: boolean, owner: boolean, people: SharePerson[] | null, from?: string,
+ *   askName?: boolean, notice?: string, highlight?: string, room?: CategoryDeleteRoom | null,
+ *   check?: CategoryShareCheck | null, removing?: boolean,
+ * }} options
  */
 export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', askName = false, notice = '', highlight = '', room = null, check = null, removing = false }) {
   const tooLarge = !shared && check?.tooLarge.length ? check.tooLarge : null;
@@ -332,8 +412,10 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
  * Asks before a shared category leaves the board: Delete for me, or for its owner Delete for everyone. For the
  * owner, `plan` says which lists their Recently deleted has room for (`kept`) and which would be gone for good
  * (`lost`), each `{ name }`; null while that is read, when the delete can't be confirmed yet.
+ * @param {Category} category
+ * @param {boolean} owner
+ * @param {CategoryLeavePlan | null} [plan]
  */
-/** @param {any} category @param {boolean} owner @param {{ kept: any[], lost: any[] } | null} [plan] */
 export function categoryLeaveHTML(category, owner, plan = undefined) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-category-leave"${owner && plan === null ? ' disabled' : ''}>${owner ? t.categoryDeleteEveryoneConfirm : t.categoryLeaveConfirm}</button>`;
@@ -343,7 +425,12 @@ export function categoryLeaveHTML(category, owner, plan = undefined) {
     `<p class="dialog-description">${e(owner ? p.categoryDeleteEveryoneScope(category.name) : p.categoryLeaveScope(category.name))}</p>${room}<p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
-/** The lists deleted in a shared category, each with Restore, and for its owner Delete forever. `lists` null while read. */
+/**
+ * The lists deleted in a shared category, each with Restore, and for its owner Delete forever. `lists` null while read.
+ * @param {Category} category
+ * @param {DeletedCategoryList[] | null} lists
+ * @param {boolean} owner
+ */
 export function categoryDeletedHTML(category, lists, owner) {
   const rows = lists === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
     : lists.map(list => `<li class="share-person"><span>${e(list.name)}</span>
@@ -355,14 +442,23 @@ export function categoryDeletedHTML(category, lists, owner) {
     button('dialog.close', t.done, null, 'primary-button', 'autofocus'));
 }
 
-/** Asks before a list in a shared category is deleted for everyone in it. */
+/**
+ * Asks before a list in a shared category is deleted for everyone in it.
+ * @param {List} list
+ * @param {Category} category
+ */
 export function categoryListDeleteHTML(list, category) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
       <button type="button" class="danger-button" id="confirm-delete">${t.shareDeleteConfirm}</button>`;
   return compactDialogHTML(p.deleteTitle('list', list.name), `<p class="dialog-description">${e(p.categoryListDeleteScope(list.name, category.name))}</p>`, actions);
 }
 
-/** What the invite banner says once a category's invite is answered: `answer` is what accepting came to. */
+/**
+ * What the invite banner says once a category's invite is answered: `answer` is what accepting came to.
+ * @param {boolean} accept
+ * @param {string | undefined} answer
+ * @param {string} name
+ */
 export function categoryInviteAnswer(accept, answer, name) {
   return !accept ? t.inviteDeclined : answer === 'added' ? p.categoryAccepted(name) : t.categoryInviteAcceptedEarly;
 }

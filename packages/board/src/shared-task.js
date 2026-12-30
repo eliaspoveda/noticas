@@ -5,6 +5,7 @@ const LINK = /https?:\/\/[^\s<>"]+/gi;
 const DETAILS_LIMIT = 10000;
 
 // A link ends before punctuation that follows it in a sentence, like "see https://example.org."
+/** @param {string} link */
 function trimLink(link) {
   let end = link;
   for (;;) {
@@ -20,6 +21,7 @@ const X_HOSTS = new Set(['x.com', 'twitter.com', 'mobile.x.com', 'mobile.twitter
 
 // A post on X is shared as its link alone, which says nothing of what the post is about, so its task is left for the
 // person to name. Posts are at /user/status/id, or /i/status/id and /i/web/status/id.
+/** @param {string} link */
 function linkTitle(link) {
   const url = new URL(link);
   const isPost = X_HOSTS.has(url.hostname.replace(/^www\./i, '').toLowerCase())
@@ -28,6 +30,7 @@ function linkTitle(link) {
 }
 
 // Shared text becomes a new task: its words are the title and any links go on the details line.
+/** @param {string} text */
 export function sharedTask(text) {
   const trimmed = text.trim();
   const links = [...new Set((trimmed.match(LINK) ?? []).map(trimLink))];

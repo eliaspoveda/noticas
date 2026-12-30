@@ -1146,8 +1146,9 @@ export function createTaskAndNoteOps(deps) {
       },
     });
     store.activeTaskScreen = { ...screen, taskId, trackHistoryAfterBack: overlayHistory.isHistoryBackPending() && !fromHistory };
-    if (keyboardRide) {
-      rideKeyboard(taskScreen, taskScreen.querySelector('.task-screen-surface'), {
+    const surface = /** @type {HTMLElement | null} */ (taskScreen.querySelector('.task-screen-surface'));
+    if (keyboardRide && surface) {
+      rideKeyboard(taskScreen, surface, {
         signal: keyboardRide.signal,
         onLift: () => positionFullScreenDialog(taskScreen),
         onDismiss: () => { if (!choosingImages()) store.activeTaskScreen?.back(); },

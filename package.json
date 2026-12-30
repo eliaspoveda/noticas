@@ -9,7 +9,7 @@
   "scripts": {
     "test": "node --test packages/board/tests/*.test.mjs apps/android/tests/*.test.mjs apps/cli/tests/*.test.mjs",
     "lint": "eslint .",
-    "typecheck": "tsc -p jsconfig.json && tsc -p packages/core/jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json",
     "check": "npm run lint && npm run typecheck && npm test",
     "sync:themes": "node scripts/sync-themes.mjs --write",
     "sync:icons": "node scripts/sync-icons.mjs --write",

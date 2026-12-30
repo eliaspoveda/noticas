@@ -32,6 +32,7 @@ const { transactionOn } = createIdbStore({
   },
 });
 
+/** @param {ArrayBuffer | ArrayBufferView<ArrayBuffer> | { bytes: ArrayBuffer }} value */
 function unwrapBytes(value) {
   if (value instanceof ArrayBuffer) return value;
   if (ArrayBuffer.isView(value)) return value.buffer;
@@ -42,12 +43,17 @@ function unwrapBytes(value) {
  * The store for one account's images; `owner` is the account's ID, or 'local' for a workspace kept only here.
  * Metadata `{ pending, added }` lives in `image-meta` so `list()`, `hasMany()` and `setPending()` never read
  * or rewrite the JPEG bytes in `images`.
+ * @param {string} owner
  */
 export function createImageStore(owner) {
+  /** @param {string} id */
   const key = id => `${owner}/${id}`;
   const range = () => IDBKeyRange.bound(`${owner}/`, `${owner}/\uffff`);
   return {
-    /** @returns {Promise<{ bytes: ArrayBuffer, pending: boolean, added: number } | undefined>} */
+    /**
+     * @param {string} id
+     * @returns {Promise<{ bytes: ArrayBuffer, pending: boolean, added: number } | undefined>}
+     */
     get: id => transactionOn(BOTH_STORES, 'readonly', tx => {
       const k = key(id);
       const readBytes = tx.objectStore(IMAGES_STORE).get(k);
@@ -63,6 +69,11 @@ export function createImageStore(owner) {
         },
       };
     }),
+    /**
+     * @param {string} id
+     * @param {ArrayBuffer | ArrayBufferView} bytes
+     * @param {boolean} pending
+     */
     put: (id, bytes, pending) => transactionOn(BOTH_STORES, 'readwrite', tx => {
       const k = key(id);
       tx.objectStore(IMAGES_STORE).put(bytes, k);
@@ -85,7 +96,11 @@ export function createImageStore(owner) {
         }
       });
     },
-    /** Marks an image as uploaded, or as waiting to be uploaded again. */
+    /**
+     * Marks an image as uploaded, or as waiting to be uploaded again.
+     * @param {string} id
+     * @param {boolean} pending
+     */
     setPending: (id, pending) => transactionOn(META_STORE, 'readwrite', meta => {
       const k = key(id);
       const read = meta.get(k);
@@ -128,6 +143,7 @@ export function createImageStore(owner) {
         return { get result() { return found; } };
       });
     },
+    /** @param {string[]} ids */
     remove: ids => {
       if (!ids.length) return Promise.resolve();
       return transactionOn(BOTH_STORES, 'readwrite', tx => {
@@ -142,6 +158,7 @@ export function createImageStore(owner) {
     },
     /** Every image kept here, without its bytes. @returns {Promise<{ id: string, pending: boolean, added: number }[]>} */
     list: () => transactionOn(META_STORE, 'readonly', meta => {
+      /** @type {{ id: string, pending: boolean, added: number }[]} */
       const entries = [];
       const cursor = meta.openCursor(range());
       cursor.onsuccess = () => {

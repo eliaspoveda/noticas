@@ -242,7 +242,7 @@ export function createInlineDraft({
           return;
         }
         const before = !reduce.matches && draft.getBoundingClientRect().height ? {
-          details: inlineDetailsLayout(detailsInput.parentElement, detailsInput),
+          details: detailsInput.parentElement ? inlineDetailsLayout(detailsInput.parentElement, detailsInput) : null,
           // A set reminder turns into the chip in about the same space, so only a row without one folds away.
           tools: reminder ? 0 : tools.getBoundingClientRect().height + parseFloat(getComputedStyle(tools).marginBlockStart),
         } : null;
@@ -250,7 +250,7 @@ export function createInlineDraft({
         if (before) {
           const card = part(activeTasks, `[data-task="${id}"]`);
           if (before.tools) foldSavedReminderRow(card, task, before.tools, true);
-          animateClosedInlineDetails(card, before.details);
+          if (before.details) animateClosedInlineDetails(card, before.details);
         }
         refreshSortedTaskCards(listId);
         markAddedTasks([id]);

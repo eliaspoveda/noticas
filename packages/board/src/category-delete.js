@@ -5,6 +5,22 @@
 // offers and carries out the answers, with nothing of the page, so the tests can drive it.
 import { isSharedCategory, isSharedList, SharedListError } from './core.js';
 
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {List & { sharedId: string }} SharedList
+ * @typedef {'move' | 'leave' | 'hand-over' | 'everyone'} SharedListChoice
+ * @typedef {{ choice: 'move', to: string }
+ *   | { choice: 'leave' }
+ *   | { choice: 'hand-over', to: string, heir: string }
+ *   | { choice: 'everyone' }} SharedListPick
+ * @typedef {{ list: SharedList, choice: 'move', to: string }
+ *   | { list: SharedList, choice: 'leave' }
+ *   | { list: SharedList, choice: 'hand-over', to: string, heir: string }
+ *   | { list: SharedList, choice: 'everyone', kept: boolean }} ClearedSharedList
+ */
+
 /** How many lists a category holds, as model.js allows. */
 export const LISTS_PER_CATEGORY = 30;
 
@@ -23,6 +39,9 @@ export const LISTS_PER_CATEGORY = 30;
  * category for it to wait in. A list this device can't read can't change hands, since its owner's device signs
  * the handover with the list as it stands, so the owner is not offered 'hand-over' for it. `targets` are the
  * categories a list can move to, the default one first.
+ * @param {Pick<Workspace, 'categories'>} board
+ * @param {string} categoryId
+ * @param {string | null} accountId
  */
 export function sharedListChoices(board, categoryId, accountId) {
   const index = board.categories.findIndex(category => category.id === categoryId);
@@ -30,14 +49,16 @@ export function sharedListChoices(board, categoryId, accountId) {
   if (!category) return [];
   // The default is the category that is shown once this one is gone: the one after it, else the one before.
   const others = [...board.categories.slice(index + 1), ...board.categories.slice(0, index).reverse()];
-  return category.lists.filter(isSharedList).map(list => {
+  return /** @type {SharedList[]} */ (category.lists.filter(isSharedList)).map(list => {
     const owns = list.shared?.owner === accountId;
     const readable = !list.unavailable;
+    /** @type {SharedListChoice[]} */
     const choices = [
-      ...(others.length ? ['move'] : []),
-      ...(owns ? (readable && others.length ? ['hand-over'] : []) : ['leave']),
-      ...(owns ? ['everyone'] : []),
+      ...(others.length ? /** @type {const} */ (['move']) : []),
+      ...(owns ? (readable && others.length ? /** @type {const} */ (['hand-over']) : []) : /** @type {const} */ (['leave'])),
+      ...(owns ? /** @type {const} */ (['everyone']) : []),
     ];
+    /** @type {SharedListChoice | null} */
     const initial = choices.includes('move') ? 'move' : owns ? null : 'leave';
     return { list, owns, readable, choices, initial, targets: others };
   });
@@ -47,8 +68,12 @@ export function sharedListChoices(board, categoryId, accountId) {
  * The first category the lists picked to move can't all go to, because it hasn't room for them or is gone: its ID
  * (`to`), the category if it is still there, and how many lists would arrive. Null when they all fit. Picks are by
  * list ID, as `clearSharedLists` takes them.
+ * @param {Pick<Workspace, 'categories'>} board
+ * @param {string} categoryId
+ * @param {Record<string, SharedListPick | undefined>} picks
  */
 export function moveWithoutRoom(board, categoryId, picks) {
+  /** @type {Map<string, number>} */
   const arriving = new Map();
   const category = board.categories.find(each => each.id === categoryId);
   for (const list of category?.lists.filter(isSharedList) ?? []) {
@@ -78,28 +103,53 @@ export function moveWithoutRoom(board, categoryId, picks) {
  * `kept` in their Recently deleted; and `ready` whether the category now holds no shared list and can be deleted.
  * A list that has gone from the category meanwhile is passed over; one that arrived meanwhile has no pick, and
  * keeps the category from being ready.
+ * @param {{
+ *   board: () => Pick<Workspace, 'categories'>,
+ *   act: (action: import('./core.js').WorkspaceAction) => boolean | void,
+ *   shared: Pick<import('./board-store.js').SharedLists, 'leave' | 'askToTakeOver' | 'deleteForEveryone'>,
+ *   categoryId: string,
+ *   picks: Record<string, SharedListPick>,
+ *   dropUnsent?: Set<string>,
+ * }} options
  */
 export async function clearSharedLists({ board, act, shared, categoryId, picks, dropUnsent = new Set() }) {
+  /** @type {ClearedSharedList[]} */
   const done = [];
-  const inCategory = () => board().categories.find(category => category.id === categoryId)?.lists.filter(isSharedList) ?? [];
+  const inCategory = () => /** @type {SharedList[]} */ (board().categories.find(category => category.id === categoryId)?.lists.filter(isSharedList) ?? []);
   const lists = inCategory().filter(list => picks[list.id]);
+  /**
+   * @param {SharedList} list
+   * @param {SharedListChoice} choice
+   * @param {import('../../core/src/loose-types.js').Caught} error
+   */
   const fail = (list, choice, error) => ({ failed: { list, choice, error }, done, ready: false });
   // The room is checked before anything is done, so a category without it changes nothing.
   const full = moveWithoutRoom(board(), categoryId, picks);
-  if (full) return fail(lists.find(each => ['move', 'hand-over'].includes(picks[each.id].choice) && picks[each.id].to === full.to), 'move', new SharedListError('category-full'));
+  if (full) {
+    const firstFull = lists.find(each => {
+      const pick = picks[each.id];
+      return (pick.choice === 'move' || pick.choice === 'hand-over') && pick.to === full.to;
+    }) ?? lists[0];
+    return fail(firstFull, 'move', new SharedListError('category-full'));
+  }
+  /** @param {SharedList} list */
   const still = list => inCategory().some(each => each.id === list.id);
-  const moving = choice => ['move', 'hand-over'].includes(choice);
+  /** @param {SharedListChoice} choice */
+  const moving = choice => choice === 'move' || choice === 'hand-over';
+  /** @type {SharedList[]} */
   const asking = [];
   for (const list of lists.filter(each => moving(picks[each.id].choice))) {
     if (!still(list)) continue;
-    const { to } = picks[list.id];
+    const pick = picks[list.id];
+    if (pick.choice !== 'move' && pick.choice !== 'hand-over') continue;
+    const { to } = pick;
     const target = board().categories.find(each => each.id === to);
     let saved;
     try {
-      saved = Boolean(target) && act({ type: 'list.move', categoryId, listId: list.id, toCategoryId: to, index: target.lists.length }) !== false;
+      saved = Boolean(target && act({ type: 'list.move', categoryId, listId: list.id, toCategoryId: to, index: target.lists.length }) !== false);
     } catch (error) { return fail(list, 'move', error); }
     if (!saved) return fail(list, 'move', new SharedListError('not-saved'));
-    if (picks[list.id].choice === 'hand-over') asking.push(list);
+    if (pick.choice === 'hand-over') asking.push(list);
     else done.push({ list, choice: 'move', to });
   }
   for (const list of [...asking, ...lists.filter(each => !moving(picks[each.id].choice))]) {
@@ -112,16 +162,14 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks, 
         done.push({ list, choice: 'hand-over', to: pick.to, heir: pick.heir });
         continue;
       } else if (pick.choice === 'everyone') {
-        done.push({ list, choice: 'everyone', kept: await shared.deleteForEveryone(list.sharedId) });
+        done.push({ list, choice: 'everyone', kept: Boolean(await shared.deleteForEveryone(list.sharedId)) });
         continue;
       } else throw new SharedListError('failed');
     } catch (error) { return fail(list, pick.choice, error); }
-    done.push({ list, choice: pick.choice });
+    done.push({ list, choice: 'leave' });
   }
   return { failed: null, done, ready: inCategory().length === 0 };
 }
-
-/** @typedef {import('./core.js').List & { sharedId: string }} SharedList */
 
 /**
  * The shared lists deleting an account takes with it, from the board: `owned`, the lists the account shares with

@@ -3,14 +3,21 @@
 import { zoneWeekStarts } from './week-start-zones.js';
 import { regionalZone } from './regional-zone.js';
 
+/** @typedef {'monday' | 'sunday'} WeekStartChoice */
+
 const key = 'noticas.week-start.v1';
+/** @type {readonly WeekStartChoice[]} */
 export const weekStartChoices = ['monday', 'sunday'];
 const days = { monday: 1, sunday: 0 };
 
 /** @type {Map<string, number> | null} */
 let zoneDays = null;
 
-/** The first day of the week in the time zone's country, or null when the zone does not name one. */
+/**
+ * The first day of the week in the time zone's country, or null when the zone does not name one.
+ * @param {string | undefined} timeZone
+ * @returns {number | null}
+ */
 export function zoneWeekStart(timeZone) {
   if (!timeZone) return null;
   if (!zoneDays) {
@@ -19,11 +26,16 @@ export function zoneWeekStart(timeZone) {
       for (const zone of groups.join(' ').split(' ')) zoneDays.set(zone, Number(day));
     }
   }
-  if (zoneDays.has(timeZone)) return zoneDays.get(timeZone);
+  const found = zoneDays.get(timeZone);
+  if (found !== undefined) return found;
   return regionalZone.test(timeZone) ? 1 : null;
 }
 
-/** The first day of the week in the language's region, or null when the browser cannot tell. */
+/**
+ * The first day of the week in the language's region, or null when the browser cannot tell.
+ * @param {string} language
+ * @returns {number | null}
+ */
 export function languageWeekStart(language) {
   try {
     const locale = /** @type {any} */ (new Intl.Locale(language));
@@ -49,17 +61,21 @@ function regionWeekStartChoice() {
 }
 
 // Nothing is stored until someone picks a day, so the region keeps deciding until then. An old stored 'auto' counts as no pick.
+/** @returns {WeekStartChoice} */
 export function weekStartChoice() {
   let value = session;
   try { value = window.localStorage.getItem(key) ?? session; } catch { /* Use this session's choice. */ }
-  return value && weekStartChoices.includes(value) ? value : regionWeekStartChoice();
+  return value === 'monday' || value === 'sunday' ? value : regionWeekStartChoice();
 }
 
 export function weekStart() {
   return days[weekStartChoice()];
 }
 
-/** Saves the choice and reports whether it was stored beyond this session. */
+/**
+ * Saves the choice and reports whether it was stored beyond this session.
+ * @param {string} choice
+ */
 export function selectWeekStart(choice) {
   session = choice;
   try {

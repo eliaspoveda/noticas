@@ -4,20 +4,36 @@ import { isSharedList, itemName, LIST_ITEM_LIMIT, OPEN_ITEM_LIMIT } from './core
 // they can do about it. The core's own sentence, which the command line prints, says the limit alone; here the
 // action that was refused is known, so the message can name the list and the item.
 
+/**
+ * @typedef {import('../../core/src/model.js').Item} Item
+ * @typedef {import('../../core/src/model.js').List} List
+ * @typedef {import('../../core/src/model.js').Category} Category
+ * @typedef {import('../../core/src/model.js').TrashEntry} TrashEntry
+ * @typedef {import('../../core/src/model.js').Workspace} Workspace
+ * @typedef {import('../../core/src/model.js').WorkspaceAction} WorkspaceAction
+ * @typedef {{ code?: string, message: string, listId?: string, listName?: string, sharedList?: boolean, shared?: string, categoryName?: string }} LimitError
+ */
+
 const LIMIT = LIST_ITEM_LIMIT.toLocaleString('en');
 const TOTAL = OPEN_ITEM_LIMIT.toLocaleString('en');
+/** @param {string | undefined} name */
 const quote = name => {
   const text = String(name ?? '').trim();
   return `“${text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text}”`;
 };
+/** @param {Item[]} tasks */
 const openCount = tasks => tasks.reduce((n, task) => n + (task.done === true ? 0 : 1), 0);
+/** @param {{ categories: Category[] }} state */
 const allLists = state => state.categories.flatMap(category => category.lists);
 
 // The item the action was about, by name, and what was to happen to it.
+/** @param {WorkspaceAction} action @param {Workspace} state */
 function attempt(action, state) {
   const category = state.categories.find(each => each.id === (action.categoryId || state.selectedId));
-  const list = category?.lists.find(each => each.id === action.listId);
-  const task = list?.tasks.find(each => each.id === action.taskId);
+  const listId = 'listId' in action ? action.listId : undefined;
+  const taskId = 'taskId' in action ? action.taskId : undefined;
+  const list = listId ? category?.lists.find(each => each.id === listId) : undefined;
+  const task = taskId ? list?.tasks.find(each => each.id === taskId) : undefined;
   switch (action.type) {
     case 'task.add': return { outcome: 'added', item: itemName({ title: action.title ?? '', details: action.details ?? '', images: action.images }) };
     case 'task.toggle': return task?.done ? { outcome: 'reopened', item: itemName(task) } : {};
@@ -34,6 +50,7 @@ function attempt(action, state) {
 }
 
 // What is full, said so it reads before ", so …".
+/** @param {LimitError} error @param {{ categories: Category[] }} state */
 function subject(error, state) {
   switch (error.code) {
     case 'list': {
@@ -66,6 +83,7 @@ function subject(error, state) {
   }
 }
 
+/** @param {LimitError} error */
 function remedy(error) {
   switch (error.code) {
     case 'list':
@@ -83,7 +101,7 @@ function remedy(error) {
 /**
  * The sentence for a WorkspaceLimitError that `action` raised on `state`, the state before it. Errors without a
  * code, as the Google Tasks import's, already say all there is.
- * @param {{ code?: string, message: string } & Record<string, any>} error @param {any} action @param {any} state
+ * @param {LimitError} error @param {WorkspaceAction} action @param {Workspace} state
  */
 export function limitMessage(error, action, state) {
   const what = subject(error, state);
@@ -95,23 +113,27 @@ export function limitMessage(error, action, state) {
   return `${what}${result ? `, so ${result}` : ''}. ${remedy(error)}`;
 }
 
-/** What a person reads when only some of the tasks they moved together fit in the list they chose. */
+/**
+ * What a person reads when only some of the tasks they moved together fit in the list they chose.
+ * @param {number} moved @param {number} total @param {LimitError | null | undefined} error @param {string} list
+ */
 export function partialMoveMessage(moved, total, error, list) {
   const why = error?.code === 'list' ? `${quote(list)} has no room for the rest.`
-    : error ? `${subject(error, { categories: [], trash: [] }) || 'Noticas has no room'}, so the rest stayed where they were.`
+    : error ? `${subject(error, { categories: [] }) || 'Noticas has no room'}, so the rest stayed where they were.`
     : 'The rest stayed where they were.';
   return `${moved} of ${total} tasks moved to ${quote(list)}. ${why} ${error ? remedy(error) : ''}`.trim();
 }
 
-/** Whether a list has completed tasks to offer deleting when Noticas is full. */
-export const hasCompleted = list => Boolean(list) && !isSharedList(list) && list.tasks.some(task => task.done);
+/** Whether a list has completed tasks to offer deleting when Noticas is full. @param {List | null | undefined} list */
+export const hasCompleted = list => Boolean(list && !isSharedList(list) && list.tasks.some(task => task.done));
 
+/** @param {TrashEntry} entry */
 const entryName = entry => entry.kind === 'task' ? itemName(entry.entity) : entry.entity.name;
 
 /**
  * What to say when deletions were dropped from Recently deleted so a change would fit: `deleted` when what this
  * change deleted couldn't be kept there (IDs in `deletedIds`), `older` when earlier deletions gave way.
- * @param {any[]} dropped @param {string[]} deletedIds
+ * @param {TrashEntry[]} [dropped] @param {string[]} [deletedIds]
  */
 export function trashGaveWay(dropped = [], deletedIds = []) {
   const own = dropped.filter(entry => deletedIds.includes(entry.entity.id));

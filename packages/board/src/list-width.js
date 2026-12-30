@@ -7,23 +7,33 @@
 // `last` caches the active category's width so startup can apply it before the workspace loads.
 const key = 'noticas.list-width.v3';
 const legacyKey = 'noticas.list-width.v2';
+/** @typedef {'small' | 'normal'} ListWidthChoice */
+/** @typedef {{ categories: Record<string, ListWidthChoice>, last: ListWidthChoice | null }} StoredListWidths */
+
+/** @type {readonly ListWidthChoice[]} */
 export const listWidthChoices = ['small', 'normal'];
 
-/** @type {{ categories: Record<string, string>, last: string | null }} */
+/** @type {StoredListWidths} */
 let session = { categories: Object.create(null), last: null };
 
-const validChoice = value => (listWidthChoices.includes(value) ? value : null);
+/**
+ * @param {unknown} value
+ * @returns {ListWidthChoice | null}
+ */
+const validChoice = value => (value === 'small' || value === 'normal' ? value : null);
 
 function legacyChoice() {
   try { return validChoice(window.localStorage.getItem(legacyKey)); } catch { return null; }
 }
 
+/** @returns {StoredListWidths} */
 function readStored() {
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return session;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return session;
+    /** @type {Record<string, ListWidthChoice>} */
     const categories = Object.create(null);
     if (parsed.categories && typeof parsed.categories === 'object') {
       for (const [id, choice] of Object.entries(parsed.categories)) {
@@ -37,6 +47,7 @@ function readStored() {
   }
 }
 
+/** @param {StoredListWidths} data */
 function writeStored(data) {
   session = {
     categories: Object.assign(Object.create(null), data.categories),
@@ -50,19 +61,28 @@ function writeStored(data) {
   }
 }
 
-/** Returns the saved width for a category, or the last-applied width when called without a category ID at startup. */
+/**
+ * Returns the saved width for a category, or the last-applied width when called without a category ID at startup.
+ * @param {string | null} [categoryId]
+ * @returns {ListWidthChoice}
+ */
 export function listWidthChoice(categoryId) {
   const stored = readStored();
   if (categoryId) return stored.categories[categoryId] ?? legacyChoice() ?? 'small';
   return stored.last ?? legacyChoice() ?? 'small';
 }
 
+/** @param {ListWidthChoice} [choice] */
 export function applyListWidth(choice = listWidthChoice()) {
   if (choice === 'small') delete document.documentElement.dataset.listWidth;
   else document.documentElement.dataset.listWidth = choice;
 }
 
-/** Applies the category's width to the board and remembers it for the next load. */
+/**
+ * Applies the category's width to the board and remembers it for the next load.
+ * @param {string | null | undefined} categoryId
+ * @returns {ListWidthChoice}
+ */
 export function applyCategoryListWidth(categoryId) {
   const choice = listWidthChoice(categoryId);
   applyListWidth(choice);
@@ -74,7 +94,12 @@ export function applyCategoryListWidth(categoryId) {
   return choice;
 }
 
-/** Saves the choice for a category, applies it when active, and reports whether it was stored beyond this session. */
+/**
+ * Saves the choice for a category, applies it when active, and reports whether it was stored beyond this session.
+ * @param {string | null | undefined} categoryId
+ * @param {string | undefined} choice
+ * @param {{ apply?: boolean }} [options]
+ */
 export function selectListWidth(categoryId, choice, { apply = true } = {}) {
   const valid = validChoice(choice) ?? 'small';
   const stored = readStored();

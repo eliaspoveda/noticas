@@ -6,16 +6,21 @@ import { createIdbStore } from './core.js';
 
 const { transaction } = createIdbStore({ database: 'noticas-records', storeName: 'records', busyMessage: 'Record storage is busy.' });
 
-/** Removes every record this device holds for an account, as when the account is deleted. */
+/**
+ * Removes every record this device holds for an account, as when the account is deleted.
+ * @param {string} owner
+ */
 export function clearRecords(owner) {
   return transaction('readwrite', store => store.delete(IDBKeyRange.bound(`${owner}/`, `${owner}/\uffff`)));
 }
 
 /**
  * One account's records. `owner` is the account's ID.
+ * @param {string} owner
  * @returns {import('../../core/src/record-store.js').RecordStore & { close(): void }}
  */
 export function createRecordStore(owner) {
+  /** @param {string} id */
   const key = id => `${owner}/${id}`;
   const range = () => IDBKeyRange.bound(`${owner}/`, `${owner}/\uffff`);
   /** @type {BroadcastChannel | null} */
@@ -44,10 +49,11 @@ export function createRecordStore(owner) {
       await transaction('readwrite', store => store.delete(key(id)));
       channel?.postMessage(id);
     },
-    ids: () => transaction('readonly', store => store.getAllKeys(range())).then(keys => keys.map(saved => String(saved).slice(owner.length + 1))),
+    ids: () => transaction('readonly', store => store.getAllKeys(range())).then(keys => keys.map((/** @type {IDBValidKey} */ saved) => String(saved).slice(owner.length + 1))),
     subscribe(listener) {
       const ch = channel;
       if (!ch) return () => {};
+      /** @param {MessageEvent} event */
       const heard = event => listener(String(event.data));
       ch.addEventListener('message', heard);
       return () => ch.removeEventListener('message', heard);

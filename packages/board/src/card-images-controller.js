@@ -8,7 +8,46 @@ import { copy as t, phrases as p } from './text.js';
 import { insertBeforeItem, syncListCards } from './view.js';
 
 /**
+ * @typedef {import('./core.js').ImageRef} ImageRef
+ * @typedef {import('./core.js').Item} Item
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').WorkspaceAction} WorkspaceAction
+ * @typedef {import('./board-store.js').FinishInlineEdit} FinishInlineEdit
+ * @typedef {import('./board-store.js').RenderApp} RenderApp
+ * @typedef {import('./board-store.js').Sync} Sync
+ * @typedef {import('./board-dispatch.js').Dispatch} Dispatch
+ * @typedef {import('./image-library.js').ImageLibrary} ImageLibrary
+ * @typedef {import('./toasts.js').Toast} Toast
+ * @typedef {import('./toasts.js').Toasts} Toasts
+ *
+ * @typedef {object} CardImagesControllerDeps
+ * @property {HTMLElement} app
+ * @property {Toasts} toasts
+ * @property {ImageLibrary} images
+ * @property {() => Workspace} getState
+ * @property {() => Sync | null} getSync
+ * @property {() => FinishInlineEdit | null} getActiveInlineEdit
+ * @property {() => { isTracking: () => boolean } | null} getDragController
+ * @property {() => MediaQueryList} getNarrow
+ * @property {() => ((files: File[]) => void) | null} getTaskDraftImages
+ * @property {(listId: string, taskId: string) => Item | undefined} findTask
+ * @property {Dispatch} dispatch
+ * @property {RenderApp} renderApp
+ * @property {(restoreFocus?: boolean, options?: { animate?: boolean }) => void} closeMenu
+ * @property {(card: HTMLElement | null) => void} deleteTask
+ * @property {(options: { card: HTMLElement | null, atTitle?: boolean }) => void} openNote
+ * @property {(card: HTMLElement | null) => void} openTaskScreen
+ * @property {(message: string) => void} showActionError
+ * @property {() => boolean} behindOtherTab
+ * @property {() => boolean} takeOtherTabWorkspace
+ * @property {() => boolean} takeSharedLists
+ * @property {(trigger: HTMLElement) => void} editTaskField
+ * @property {(card: HTMLElement) => HTMLElement | null} editedTaskField
+ */
+
+/**
  * Manages card image rendering, editing, drag-and-drop reordering/moving, and file drop targets.
+ * @param {CardImagesControllerDeps} deps
  */
 export function createCardImagesController(deps) {
   const {
@@ -40,27 +79,45 @@ export function createCardImagesController(deps) {
 // card carries on.
 // `waiting` pictures still being prepared show as placeholders after the images.
 // A card being edited on the board can have its images removed there.
+/**
+ * @param {string} taskId
+ * @param {{ images?: ImageRef[] } | null | undefined} item
+ * @param {number} [waiting]
+ */
 function refreshCardImages(taskId, item, waiting = 0) {
   const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
   const text = card?.querySelector('.task-text');
-  if (!text) return;
+  if (!card || !text) return;
   text.querySelector(':scope > .task-images')?.remove();
   const strip = imagesHTML(item?.images, waiting, card.classList.contains('task-editing'));
   const chip = text.querySelector(':scope > :is(.reminder-chip-row,.task-edit-tools)');
   if (chip) chip.insertAdjacentHTML('beforebegin', strip);
   else text.insertAdjacentHTML('beforeend', strip);
   if (card.classList.contains('task-editing')) {
-    const addButton = card.querySelector('.task-edit-tools > .image-field-add');
+    const addButton = /** @type {HTMLButtonElement | null} */ (card.querySelector('.task-edit-tools > .image-field-add'));
     if (addButton) addButton.hidden = (item?.images?.length ?? 0) + waiting >= MAX_IMAGES_PER_ITEM;
   }
 }
 
+/**
+ * @param {string | null | undefined} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ */
 function locateItem(categoryId, listId, taskId) {
   return getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
 }
 
 // Flushes unsaved words on an edited note card before dropping its last image so it is never treated as empty.
 // Returns `{ item, emptied }` or `null` if the flush failed or the item disappeared.
+/**
+ * @param {string} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {Element | null} card
+ * @param {Item} latest
+ * @param {ImageRef[]} nextImages
+ */
 function flushEditedNoteBeforeEmptyImageRemoval(categoryId, listId, taskId, card, latest, nextImages) {
   if (!nextImages.length && !latest.title && !latest.details && card?.classList.contains('note-editing')) {
     const title = /** @type {HTMLTextAreaElement | null} */ (card.querySelector('[name="title"]'))?.value.trim() ?? '';
@@ -73,6 +130,12 @@ function flushEditedNoteBeforeEmptyImageRemoval(categoryId, listId, taskId, card
 }
 
 // Takes an image off a saved note or task on the board, with Undo; the file is kept a day after nothing uses it.
+/**
+ * @param {string} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {string} imageId
+ */
 function removeCardImage(categoryId, listId, taskId, imageId) {
   const images = locateItem(categoryId, listId, taskId)?.images ?? [];
   const index = images.findIndex(image => image.id === imageId);
@@ -88,6 +151,13 @@ function removeCardImage(categoryId, listId, taskId, imageId) {
 
 // Puts an edited copy of a saved note's or task's image in its place on the board. The old file goes a day after
 // nothing uses it.
+/**
+ * @param {string} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {string} imageId
+ * @param {ImageRef} edited
+ */
 function replaceCardImage(categoryId, listId, taskId, imageId, edited) {
   const images = locateItem(categoryId, listId, taskId)?.images ?? [];
   if (!images.some(image => image.id === imageId)) return false;
@@ -98,6 +168,7 @@ function replaceCardImage(categoryId, listId, taskId, imageId, edited) {
   return true;
 }
 
+/** @param {Toast | null | undefined} banner */
 function restoreCardImage(banner) {
   const restore = banner?.imageRestore;
   if (!restore) return;
@@ -121,7 +192,13 @@ function restoreCardImage(banner) {
   getSync()?.wake();
 }
 
+/** @type {Map<string, Promise<void>>} */
 const itemImageQueues = new Map();
+/**
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {() => Promise<void>} run
+ */
 function queueItemImages(listId, taskId, run) {
   const key = `${listId}\0${taskId}`;
   const previous = itemImageQueues.get(key) ?? Promise.resolve();
@@ -133,11 +210,24 @@ function queueItemImages(listId, taskId, run) {
   return queued;
 }
 
+/**
+ * @param {string | null | undefined} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {Blob[]} files
+ */
 function addImagesTo(categoryId, listId, taskId, files) {
   if (!files.length) return Promise.resolve();
-  return queueItemImages(listId, taskId, () => appendImagesTo(categoryId, listId, taskId, files));
+  return queueItemImages(listId, taskId, () => appendImagesTo(categoryId ?? '', listId, taskId, files));
 }
 
+/**
+ * @param {string} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {Item} item
+ * @param {Awaited<ReturnType<typeof addImageFiles>>} result
+ */
 function saveAddedTaskImages(categoryId, listId, taskId, item, result) {
   const next = [...item.images ?? [], ...result.images.slice(-result.added)].slice(0, MAX_IMAGES_PER_ITEM);
   if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: p.imagesAdded(result.added) })) return;
@@ -146,6 +236,12 @@ function saveAddedTaskImages(categoryId, listId, taskId, item, result) {
   getSync()?.wake();
 }
 
+/**
+ * @param {string} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {Blob[]} files
+ */
 async function appendImagesTo(categoryId, listId, taskId, files) {
   const locate = () => getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   const before = locate()?.images ?? [];
@@ -159,6 +255,13 @@ async function appendImagesTo(categoryId, listId, taskId, files) {
   if (result.error) showActionError(result.error);
 }
 
+/**
+ * @param {string} categoryId
+ * @param {string} listId
+ * @param {string} taskId
+ * @param {string} imageId
+ * @param {{ fromViewer?: boolean }} [options]
+ */
 function removeEditedCardImage(categoryId, listId, taskId, imageId, { fromViewer = false } = {}) {
   const latest = locateItem(categoryId, listId, taskId);
   if (!latest) return false;
@@ -171,29 +274,36 @@ function removeEditedCardImage(categoryId, listId, taskId, imageId, { fromViewer
   if (checked.emptied) {
     if (fromViewer) closeImageViewer();
     if (liveCard?.classList.contains('task-editing')) getActiveInlineEdit()?.();
-    deleteTask(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
+    deleteTask(/** @type {HTMLElement | null} */ (app.querySelector(`[data-task="${CSS.escape(taskId)}"]`)));
     return false;
   }
   return removeCardImage(categoryId, listId, taskId, imageId);
 }
 
 // Opens a card's note or task: in place on wider screens, on its own page on phones.
+/** @param {HTMLElement | null} card */
 function openCard(card) {
   // A click that also ended the edit of another card may have redrawn the list under it.
-  if (card && !card.isConnected) card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
+  if (card && !card.isConnected) card = /** @type {HTMLElement | null} */ (app.querySelector(`[data-task="${CSS.escape(card.dataset.task ?? '')}"]`));
   if (card?.classList.contains('note')) openNote({ card });
   else if (getNarrow().matches) openTaskScreen(card);
   else {
-    const title = card?.querySelector('[data-field="title"]');
+    const title = /** @type {HTMLElement | null} */ (card?.querySelector('[data-field="title"]') ?? null);
     if (title) editTaskField(title);
   }
 }
 
+/**
+ * @param {HTMLElement | null} card
+ * @param {string | undefined} imageId
+ * @param {UIEvent} [event]
+ */
 function openCardImage(card, imageId, event) {
-  if (card && card.isConnected === false) card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
+  if (card && card.isConnected === false) card = /** @type {HTMLElement | null} */ (app.querySelector(`[data-task="${CSS.escape(card.dataset.task ?? '')}"]`));
   if (!card) return;
-  const categoryId = getState().selectedId;
-  const { listId, task: taskId } = card.dataset;
+  const categoryId = getState().selectedId ?? '';
+  const listId = card.dataset.listId ?? '';
+  const taskId = card.dataset.task ?? '';
   const locate = () => getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   const item = locate();
   if (!item?.images) return;
@@ -201,12 +311,12 @@ function openCardImage(card, imageId, event) {
   showImageViewer({
     library: images, images: item.images, index: Math.max(0, item.images.findIndex(image => image.id === imageId)),
     returnTo() {
-      const currentCard = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) ?? card;
+      const currentCard = /** @type {HTMLElement} */ (app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) ?? card);
       const field = editedTaskField(currentCard);
       if (!field) return currentCard;
       if (!fromKeyboard) return field;
-      return currentCard.querySelector(`.task-image[data-image-id="${CSS.escape(imageId)}"]`)
-        ?? currentCard.querySelector('.task-image[data-image-id]') ?? field;
+      return /** @type {HTMLElement | null} */ (currentCard.querySelector(`.task-image[data-image-id="${CSS.escape(imageId ?? '')}"]`)
+        ?? currentCard.querySelector('.task-image[data-image-id]')) ?? field;
     },
     remove(image) {
       return removeEditedCardImage(categoryId, listId, taskId, image.id, { fromViewer: true });
@@ -229,7 +339,7 @@ document.addEventListener('paste', event => {
   event.preventDefault();
   // A new item keeps its pictures until it's saved.
   if (draft) getTaskDraftImages()?.(files);
-  else void addImagesTo(getState().selectedId, card.dataset.listId, card.dataset.task, files);
+  else void addImagesTo(getState().selectedId, card.dataset.listId ?? '', card.dataset.task ?? '', files);
 });
 
 // Pictures dragged in from a file manager are added to the note or task they are dropped on. Dropped between
@@ -244,6 +354,7 @@ let imageDropGapPlace = null;
 
 // The gap opens and closes at the pace cards make room for one being moved, so the list is never seen to jump.
 const IMAGE_DROP_GAP_MOTION = { duration: 160, easing: ease };
+/** @param {HTMLElement} gap */
 function imageDropGapShape(gap) {
   const style = getComputedStyle(gap);
   const between = parseFloat(getComputedStyle(/** @type {Element} */ (gap.parentElement)).rowGap) || 0;
@@ -272,7 +383,10 @@ function clearImageDropGap() {
   setTimeout(removeGap, IMAGE_DROP_GAP_MOTION.duration);
 }
 
-/** @returns {ImageDropPlace | null} */
+/**
+ * @param {{ target: EventTarget | null, clientX: number, clientY: number }} event
+ * @returns {ImageDropPlace | null}
+ */
 function imageDropPlace(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target?.closest('#app')) return null;
@@ -291,6 +405,7 @@ function imageDropPlace(event) {
   const ordered = canAdd && (list.dataset.sortOrder || 'manual') === 'manual';
   const cards = /** @type {HTMLElement[]} */ ([...list?.querySelector('.task-list')?.querySelectorAll('[data-task]') ?? []]);
   // A subtask stays with its task: nothing goes between them.
+  /** @param {number} index */
   const slot = index => {
     while (cards[index]?.dataset.parentTask) index += 1;
     return cards[index] ?? null;
@@ -316,6 +431,7 @@ function imageDropPlace(event) {
 // `moving` is a picture dragged from another card, which moves rather than adds.
 // A picture dropped between cards makes a card like its neighbours: a note under a note, or above one at the top of
 // the list, and otherwise a task. Dropped on a list as a whole, it makes a note only where the list holds only notes.
+/** @param {{ list: HTMLElement, gap: boolean, before: HTMLElement | null }} place */
 function imageDropMakesNote(place) {
   const container = place.list.querySelector('.task-list');
   if (!container) return false;
@@ -326,6 +442,10 @@ function imageDropMakesNote(place) {
   const near = above ?? (place.before?.matches('[data-task]:not([hidden])') ? place.before : null);
   return Boolean(near?.classList.contains('note'));
 }
+/**
+ * @param {ImageDropPlace | null} place
+ * @param {boolean} [moving]
+ */
 function showImageDropPlace(place, moving = false) {
   if (!place || 'card' in place || !place.gap) clearImageDropGap();
   if (!place) return markImageDrop(null);
@@ -380,10 +500,10 @@ document.addEventListener('drop', event => {
     if (place) showActionError(t.imageUnreadable);
   } else if ('card' in place) {
     clearImageDropGap();
-    void addImagesTo(getState().selectedId, place.card.dataset.listId, place.card.dataset.task, files);
+    void addImagesTo(getState().selectedId, place.card.dataset.listId ?? '', place.card.dataset.task ?? '', files);
   } else {
     // The gap stays open while the pictures are read, and the new note or task takes its place.
-    void addImageItem(place.list.dataset.list, imageDropMakesNote(place), files,
+    void addImageItem(place.list.dataset.list ?? '', imageDropMakesNote(place), files,
       place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}).finally(clearImageDropGap);
   }
 });
@@ -414,6 +534,7 @@ app.addEventListener('pointerdown', event => {
   window.addEventListener('blur', cancelPictureDrag);
 });
 
+/** @param {PointerEvent} event */
 function movePicture(event) {
   const drag = pictureDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
@@ -437,7 +558,7 @@ function movePicture(event) {
   let place = imageDropPlace({ target, clientX: event.clientX, clientY: event.clientY });
   // The picture's own card is where it already is, and a full one has no room.
   if (place && 'card' in place) {
-    const item = findTask(place.card.dataset.listId, place.card.dataset.task);
+    const item = findTask(place.card.dataset.listId ?? '', place.card.dataset.task ?? '');
     if (place.card === drag.card || !item || (item.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM) place = null;
   }
   drag.place = place;
@@ -462,12 +583,14 @@ function endPictureDrag() {
   setTimeout(() => document.removeEventListener('click', swallowClick, true), 0);
   return drag;
 }
+/** @param {MouseEvent} event */
 function swallowClick(event) {
   event.preventDefault();
   event.stopImmediatePropagation();
   document.removeEventListener('click', swallowClick, true);
 }
 
+/** @param {HTMLElement | null} card */
 function focusEditedCard(card) {
   const field = card?.isConnected ? editedTaskField(card) : null;
   field?.focus({ preventScroll: true });
@@ -479,6 +602,7 @@ function cancelPictureDrag() {
   if (drag?.active && drag.editing) focusEditedCard(drag.card);
 }
 
+/** @param {KeyboardEvent} event */
 function pictureDragKey(event) {
   if (event.key !== 'Escape' || !pictureDrag?.active) return;
   event.preventDefault();
@@ -486,6 +610,7 @@ function pictureDragKey(event) {
   cancelPictureDrag();
 }
 
+/** @param {PointerEvent} event */
 function dropPicture(event) {
   if (!pictureDrag || event.pointerId !== pictureDrag.pointerId) return;
   const drag = endPictureDrag();
@@ -500,11 +625,16 @@ function dropPicture(event) {
 
 // Moves a picture's reference from one note or task to another, or to a new one; the file itself stays as it is.
 // A note that was only this picture goes to the trash with it. The toast's Undo puts everything back.
+/**
+ * @param {{ listId: string, taskId: string }} from
+ * @param {string} imageId
+ * @param {ImageDropPlace} place
+ */
 function moveCardImage(from, imageId, place) {
-  const categoryId = getState().selectedId;
+  const categoryId = getState().selectedId ?? '';
   const source = findTask(from.listId, from.taskId);
   const index = source?.images?.findIndex(image => image.id === imageId) ?? -1;
-  if (!source || index < 0) return;
+  if (!source?.images || index < 0) return;
   const image = source.images[index];
   const rest = source.images.filter(item => item.id !== imageId);
   const sourceCard = app.querySelector(`[data-task="${CSS.escape(from.taskId)}"]`);
@@ -513,28 +643,30 @@ function moveCardImage(from, imageId, place) {
   const checked = flushEditedNoteBeforeEmptyImageRemoval(categoryId, from.listId, from.taskId, sourceCard, source, rest);
   if (!checked) return;
   const { item: currentSource, emptied } = checked;
-  /** @type {any} */
+  /** @type {WorkspaceAction} */
   let second;
   /** @type {{ listId: string, taskId: string, created: boolean }} */
   let to;
   if ('card' in place) {
-    const { listId, task: taskId } = place.card.dataset;
+    const listId = place.card.dataset.listId ?? '';
+    const taskId = place.card.dataset.task ?? '';
     const target = findTask(listId, taskId);
     if (!target || target.id === currentSource.id) return;
     if ((target.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM) return showActionError(t.imageLimit);
     to = { listId, taskId, created: false };
     second = { type: 'task.images', categoryId, listId, taskId, images: [...target.images ?? [], image] };
   } else {
-    const listId = place.list.dataset.list;
+    const listId = place.list.dataset.list ?? '';
     const notes = imageDropMakesNote(place);
     to = { listId, taskId: uid(), created: true };
     second = {
-      type: 'task.add', ...(notes ? { kind: 'note' } : {}), categoryId, listId, id: to.taskId, title: notes ? '' : t.imageViewer, details: '', images: [image],
+      type: 'task.add', ...(notes ? { kind: /** @type {const} */ ('note') } : {}), categoryId, listId, id: to.taskId, title: notes ? '' : t.imageViewer, details: '', images: [image],
       ...(place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}),
     };
   }
   const keepEditing = editing && !emptied && !to.created;
   if (editing && !keepEditing && getActiveInlineEdit()?.() === false) return;
+  /** @type {WorkspaceAction} */
   const first = emptied ? { type: 'task.delete', categoryId, listId: from.listId, taskId: from.taskId }
     : { type: 'task.images', categoryId, listId: from.listId, taskId: from.taskId, images: rest };
   if (!dispatch(first, { render: false })) return;
@@ -552,6 +684,7 @@ function moveCardImage(from, imageId, place) {
   getSync()?.wake();
 }
 
+/** @param {Toast | null | undefined} banner */
 function undoPictureMove(banner) {
   const move = banner?.pictureMove;
   if (!move) return;
@@ -559,6 +692,7 @@ function undoPictureMove(banner) {
   if (behindOtherTab() && takeOtherTabWorkspace()) caughtUp = true;
   if (takeSharedLists()) caughtUp = true;
   const { categoryId, image, from, to } = move;
+  /** @param {string} listId @param {string} taskId */
   const locate = (listId, taskId) => getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   const canRestoreSource = () => {
     if (from.emptied) {
@@ -583,10 +717,11 @@ function undoPictureMove(banner) {
 
   // Off where it went: a note or task made for it goes again, and one it joined lets it go.
   const target = locate(to.listId, to.taskId);
-  /** @type {{ deleted: boolean, prevImages: any[] } | null} */
+  /** @type {{ deleted: boolean, prevImages: ImageRef[] } | null} */
   let removedFromTarget = null;
   if (target?.images?.some(kept => kept.id === image.id)) {
     const left = target.images.filter(kept => kept.id !== image.id);
+    /** @type {WorkspaceAction} */
     const action = to.created || (!left.length && !target.title && !target.details)
       ? { type: 'task.delete', categoryId, listId: to.listId, taskId: to.taskId }
       : { type: 'task.images', categoryId, listId: to.listId, taskId: to.taskId, images: left };
@@ -628,14 +763,20 @@ function undoPictureMove(banner) {
   getSync()?.wake();
 }
 
+/**
+ * @param {string} listId
+ * @param {boolean} notes
+ * @param {Blob[]} files
+ * @param {{ before?: string, last?: boolean }} [position]
+ */
 async function addImageItem(listId, notes, files, position = {}) {
-  const categoryId = getState().selectedId;
+  const categoryId = getState().selectedId ?? '';
   const result = await addImageFiles(images, files);
   if (result.error) showActionError(result.error);
   if (!result.added) return;
   const onlyName = result.images.length === 1 ? result.names.get(result.images[0].id) ?? '' : '';
   const title = notes ? '' : newTaskTitle('', result.images.length, onlyName);
-  if (dispatch({ type: 'task.add', ...(notes ? { kind: 'note' } : {}), categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
+  if (dispatch({ type: 'task.add', ...(notes ? { kind: /** @type {const} */ ('note') } : {}), categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
     { message: notes ? t.noteAdded : 'Task added.' })) {
     playSound('image');
     getSync()?.wake();

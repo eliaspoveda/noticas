@@ -108,4 +108,9 @@ test('boardDiff returns none, scoped listIds, or full redraw accurately', () => 
   const firstAdded = structuredClone(empty);
   firstAdded.categories[0].lists[0].tasks.push(task('x'));
   assert.deepEqual(boardDiff(empty, firstAdded), { kind: 'full' });
+
+  const becameShared = structuredClone(base);
+  becameShared.categories[0].sharedCategoryId = 'sc-1';
+  assert.deepEqual(boardDiff(base, becameShared), { kind: 'full' });
+  assert.deepEqual(boardDiff(becameShared, base), { kind: 'full' });
 });

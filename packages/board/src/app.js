@@ -112,7 +112,8 @@ function accountKeys(context) {
       const key = context?.key ?? await deviceKey(id);
       if (!key) throw new Error('This device holds no key for the account.');
       const { data } = await client.auth.getSession();
-      return ensureAccountKeyPairs(client, data?.session?.user, key);
+      if (!data?.session?.user) throw new Error('The session has ended.');
+      return ensureAccountKeyPairs(client, data.session.user, key);
     })();
     accountKeysRequest = request;
     request.catch(() => { if (accountKeysRequest === request) accountKeysRequest = null; });
@@ -188,7 +189,7 @@ const shared = sync && account.id && account.client && recordStore ? createShare
   },
 }) : null;
 
-const reminderPush = sync && account.id ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
+const reminderPush = sync && account.id && account.client ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
 const loaded = sync ? null : load(storage);
 const store = createBoardStore({
   initialState: shared ? shared.board() : /** @type {ReturnType<typeof load>} */ (loaded).state,

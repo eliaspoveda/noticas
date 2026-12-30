@@ -4,6 +4,14 @@ import { icon } from './icons.js';
 // The download page, at /download on the web: mobile platforms, then desktop ones, each its mark, its name and its
 // download, or Coming soon until it has one. A new platform is one entry here and its name in text.js. The Android row offers the
 // latest release on GitHub, whose address and version the build writes into the noticas-apk meta tags.
+/**
+ * @typedef {'mobile' | 'desktop'} GroupId
+ * @typedef {'android' | 'ios' | 'macos' | 'windows' | 'linux'} PlatformId
+ * @typedef {{ id: PlatformId, icon: string }} Platform
+ * @typedef {{ id: GroupId, platforms: Platform[] }} PlatformGroup
+ */
+
+/** @type {PlatformGroup[]} */
 const groups = [
   { id: 'mobile', platforms: [{ id: 'android', icon: 'android' }, { id: 'ios', icon: 'apple' }] },
   { id: 'desktop', platforms: [{ id: 'linux', icon: 'linux' }, { id: 'macos', icon: 'apple' }, { id: 'windows', icon: 'windows' }] },
@@ -11,6 +19,7 @@ const groups = [
 
 export const isDownloadPage = () => /^\/download\/?$/.test(location.pathname);
 
+/** @param {string} name */
 const meta = name => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') || null;
 
 /** The latest Android release: where GitHub serves its APK, and its version. Null when there is none. */
@@ -33,6 +42,7 @@ function action(id, apk) {
  *   signIn, as in the copy the build writes for visitors without scripts, the header has no Sign in.
  */
 export function downloadPageHTML({ signedIn, apk = androidRelease(), signIn = true }) {
+  /** @param {Platform} platform */
   const row = ({ id, icon: mark }) => `<li class="download-platform">
       <h3>${icon(mark)}${t.download.platforms[id]}</h3>
       <div class="download-actions">${action(id, apk)}</div>

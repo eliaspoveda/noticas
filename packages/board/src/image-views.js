@@ -25,6 +25,9 @@ const TAP_SLOP = 10;
  * The strip of images on a card, cropped to the card's height for images; a click opens the card, and then the whole image. `waiting`
  * pictures still being prepared show as placeholders after them, in the places left. A card being edited gives each
  * image shown a remove button (`removable`).
+ * @param {import('./core.js').ImageRef[] | undefined} images
+ * @param {number} [waiting]
+ * @param {boolean} [removable]
  */
 export function imagesHTML(images, waiting = 0, removable = false) {
   if (!images?.length && !waiting) return '';
@@ -32,6 +35,7 @@ export function imagesHTML(images, waiting = 0, removable = false) {
   const shown = list.slice(0, CARD_IMAGES);
   const placeholders = Math.min(waiting, CARD_IMAGES - shown.length);
   const more = list.length - shown.length;
+  /** @param {import('./core.js').ImageRef} image @param {number} index */
   const tile = (image, index) => `<button type="button"
     class="task-image" data-action="image.open" data-image-id="${e(image.id)}" aria-haspopup="dialog"
     aria-label="${e(p.openImage(index + 1, list.length))}" style="--image-ratio:${Number(image.width)}/${Number(image.height)}"><img
@@ -44,7 +48,11 @@ export function imagesHTML(images, waiting = 0, removable = false) {
     '<span class="task-image is-preparing" aria-hidden="true"></span>'.repeat(placeholders)}</div>`;
 }
 
-/** How many of `files` will be prepared for an item that has `current` images: as many as it has room for. */
+/**
+ * How many of `files` will be prepared for an item that has `current` images: as many as it has room for.
+ * @param {{ length: number }} files
+ * @param {import('./core.js').ImageRef[]} [current]
+ */
 export function imagesToPrepare(files, current = []) {
   return Math.max(0, Math.min(files.length, MAX_IMAGES_PER_ITEM - current.length));
 }
@@ -57,7 +65,7 @@ export function showImages(library, root = document.body) {
   /** @param {HTMLImageElement} img */
   function loadImage(img) {
     if (img.src || 'loading' in img.dataset) return;
-    const id = img.dataset.image;
+    const id = img.dataset.image ?? '';
     const holder = img.parentElement;
     const shown = library.shown(id);
     if (shown) {
@@ -103,7 +111,7 @@ export function showImages(library, root = document.body) {
   function fill() {
     scheduled = false;
     for (const img of /** @type {NodeListOf<HTMLImageElement>} */ (root.querySelectorAll('img[data-image]:not([src]):not([data-loading])'))) {
-      const id = img.dataset.image;
+      const id = img.dataset.image ?? '';
       const shown = library.shown(id);
       if (shown) {
         img.src = shown;
@@ -394,6 +402,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   let lastTap = null;
   let dragged = false;
   let pressedImage = false;
+  /** @param {number} value @param {number} min @param {number} max */
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   function applyZoom(animate = false) {
     zoom = clamp(zoom, 1, MAX_ZOOM);
@@ -406,6 +415,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     dialog.classList.toggle('is-zoomed', zoom > 1);
   }
   // Zooms to `next`, keeping the point of the picture at (x, y) on the screen where it is.
+  /** @param {number} next @param {number} x @param {number} y @param {boolean} [animate] */
   function zoomAt(next, x, y, animate = false) {
     const box = img.getBoundingClientRect();
     const centreX = box.left + box.width / 2 - panX;
@@ -416,6 +426,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     zoom = target;
     applyZoom(animate);
   }
+  /** @param {number} next */
   function zoomAtCentre(next) {
     const box = stage.getBoundingClientRect();
     zoomAt(next, box.left + box.width / 2, box.top + box.height / 2, true);
@@ -435,6 +446,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     else gesture = null;
   }
 
+  /** @param {number} position */
   function show(position) {
     index = Math.max(0, Math.min(images.length - 1, position));
     const image = images[index];
@@ -552,6 +564,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
       applyZoom();
     }
   });
+  /** @param {PointerEvent} event */
   const pointerEnd = event => {
     if (!pointers.delete(event.pointerId)) return;
     if (event.type === 'pointerup' && !pointers.size && swipeStart && zoom <= 1.01 && images.length > 1) {
@@ -654,11 +667,15 @@ export const imageAddHTML = `<button type="button" class="icon-button image-fiel
 /**
  * Serialized queue that prepares image files, shows waiting placeholders, deduplicates IDs, enforces
  * `MAX_IMAGES_PER_ITEM`, records filenames, and reports quota/limit errors.
- * @param {{ library: any, getImages: () => any[], isActive: () => boolean,
- *   onWaiting: (list: any[], waiting: number) => void,
- *   onCommit: (nextImages: any[], appendable: any[], names: Map<string, string>, error: string) => boolean,
+ * @param {{
+ *   library: ReturnType<typeof import('./image-library.js').createImageLibrary>,
+ *   getImages: () => import('./core.js').ImageRef[],
+ *   isActive: () => boolean,
+ *   onWaiting: (list: import('./core.js').ImageRef[], waiting: number) => void,
+ *   onCommit: (nextImages: import('./core.js').ImageRef[], appendable: import('./core.js').ImageRef[], names: Map<string, string>, error: string) => boolean,
  *   onError: (error: string) => void,
- *   onBusyChange?: (busy: boolean) => void }} options
+ *   onBusyChange?: (busy: boolean) => void,
+ * }} options
  */
 export function createImageAddQueue({ library, getImages, isActive, onWaiting, onCommit, onError, onBusyChange }) {
   let activeAdds = 0;
@@ -688,7 +705,7 @@ export function createImageAddQueue({ library, getImages, isActive, onWaiting, o
       const added = result.images.slice(before.length);
       let nextError = result.error;
       let merged = latest;
-      /** @type {any[]} */
+      /** @type {import('./core.js').ImageRef[]} */
       let appendable = [];
       if (added.length) {
         const existingIds = new Set(latest.map(item => item.id));
@@ -792,6 +809,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
 
   // Keeps the tiles in step with a new list of pictures: Undos stay where they are, pictures gone are dropped, new ones
   // go at the end.
+  /** @param {import('./core.js').ImageRef[]} next */
   function set(next) {
     if (!change(next)) return false;
     const ids = new Set(next.map(image => image.id));
@@ -806,6 +824,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
   }
 
   // Removes a picture at once, leaving Undo in its place for a few seconds.
+  /** @param {import('./core.js').ImageRef} image */
   function remove(image) {
     const index = slots.findIndex(slot => 'image' in slot && slot.image.id === image.id);
     const next = current.filter(item => item.id !== image.id);
@@ -837,6 +856,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     return true;
   }
 
+  /** @param {string} imageId */
   function restore(imageId) {
     const index = slots.findIndex(slot => 'undo' in slot && slot.undo.image.id === imageId);
     if (index < 0) return;
@@ -942,5 +962,5 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     markImageDrop(null);
   });
   render();
-  return { images: () => current, nameOf: id => fileNames.get(id) ?? '', add };
+  return { images: () => current, nameOf: (/** @type {string} */ id) => fileNames.get(id) ?? '', add };
 }

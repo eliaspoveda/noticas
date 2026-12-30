@@ -4,27 +4,42 @@
 import { reduce } from './board-motion.js';
 import { ease } from './motion.js';
 
+/** @type {KeyframeAnimationOptions} */
 const moveTiming = { duration: 280, easing: ease };
+/** @type {KeyframeAnimationOptions} */
 const enterTiming = { duration: 220, easing: ease, fill: 'backwards' };
+/** @type {KeyframeAnimationOptions} */
 const exitTiming = { duration: 200, easing: 'ease-out', fill: 'forwards' };
 // Past this many visible changes the tints stop helping the eye find anything.
 const cueLimit = 24;
 
+/** @typedef {{ element: HTMLElement, rect: DOMRect }} SyncListSnapshot */
+/** @typedef {{ element: HTMLElement, rect: DOMRect, listId: string }} SyncTaskSnapshot */
+
+/** @param {DOMRect} rect */
 const hasSize = rect => rect.width > 0 && rect.height > 0;
 
-/** Measures the board before a sync redraws it. The old elements are kept to fade out removed rows. */
+/**
+ * Measures the board before a sync redraws it. The old elements are kept to fade out removed rows.
+ * @param {HTMLElement} app
+ */
 export function captureSyncLayout(app) {
+  /** @type {Map<string, SyncTaskSnapshot>} */
   const tasks = new Map();
+  /** @type {Map<string, SyncListSnapshot>} */
   const lists = new Map();
-  for (const element of app.querySelectorAll('.list[data-list]')) {
-    lists.set(element.dataset.list, { element, rect: element.getBoundingClientRect() });
+  for (const element of /** @type {NodeListOf<HTMLElement>} */ (app.querySelectorAll('.list[data-list]'))) {
+    if (element.dataset.list) lists.set(element.dataset.list, { element, rect: element.getBoundingClientRect() });
   }
-  for (const element of app.querySelectorAll('.list [data-task]')) {
-    tasks.set(element.dataset.task, { element, rect: element.getBoundingClientRect(), listId: element.dataset.listId });
+  for (const element of /** @type {NodeListOf<HTMLElement>} */ (app.querySelectorAll('.list [data-task]'))) {
+    if (element.dataset.task) {
+      tasks.set(element.dataset.task, { element, rect: element.getBoundingClientRect(), listId: element.dataset.listId ?? '' });
+    }
   }
   return { tasks, lists };
 }
 
+/** @param {Element} host @param {((cue: HTMLElement) => void) | undefined} onCue */
 function addCue(host, onCue) {
   const cue = document.createElement('span');
   cue.className = 'sync-change-cue';
@@ -38,6 +53,7 @@ function addCue(host, onCue) {
   fade.finished.then(remove, remove);
 }
 
+/** @param {HTMLElement} element */
 function detach(element) {
   element.removeAttribute('id');
   element.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
@@ -46,6 +62,7 @@ function detach(element) {
 }
 
 // A removed row stays where it was inside its list while it fades, so the list clips it as it scrolls.
+/** @param {HTMLElement} app @param {SyncTaskSnapshot} task */
 function fadeOutTask(app, { element, rect, listId }) {
   const content = app.querySelector(`.list[data-list="${CSS.escape(listId)}"] .list-content`);
   if (!content || !hasSize(rect)) return null;
@@ -67,6 +84,7 @@ function fadeOutTask(app, { element, rect, listId }) {
   return fade;
 }
 
+/** @param {HTMLElement} app @param {SyncListSnapshot} list */
 function fadeOutList(app, { element, rect }) {
   const viewport = { width: innerWidth, height: innerHeight };
   if (!hasSize(rect) || rect.right <= 0 || rect.left >= viewport.width || rect.bottom <= 0 || rect.top >= viewport.height) return null;
@@ -92,7 +110,9 @@ function fadeOutList(app, { element, rect }) {
  */
 export function animateSyncChanges(app, before, changes, { onCue } = {}) {
   const motion = !reduce.matches;
+  /** @type {(Animation | null)[]} */
   const animations = [];
+  /** @type {Map<string, { dx: number, dy: number }>} */
   const listShift = new Map();
   const board = app.querySelector('#board');
 
@@ -102,7 +122,7 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
     const old = before.lists.get(id);
     if (!motion) continue;
     if (!old) {
-      if (changes.addedLists.has(id)) animations.push(element.animate({ opacity: [0, 1] }, /** @type {KeyframeAnimationOptions} */ (enterTiming)));
+      if (changes.addedLists.has(id)) animations.push(element.animate({ opacity: [0, 1] }, enterTiming));
       continue;
     }
     const rect = element.getBoundingClientRect();
@@ -113,6 +133,7 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
   }
 
   let cues = 0;
+  /** @param {Element} host */
   const cue = host => { if (cues++ < cueLimit) addCue(host, onCue); };
   for (const element of /** @type {NodeListOf<HTMLElement>} */ (app.querySelectorAll('.list [data-task]'))) {
     const id = element.dataset.task;
@@ -121,7 +142,7 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
     const rect = element.getBoundingClientRect();
     if (changes.addedTasks.has(id)) {
       if (motion && hasSize(rect)) {
-        animations.push(element.animate({ opacity: [0, 1], transform: ['translateY(4px)', 'none'] }, /** @type {KeyframeAnimationOptions} */ (enterTiming)));
+        animations.push(element.animate({ opacity: [0, 1], transform: ['translateY(4px)', 'none'] }, enterTiming));
       }
       cue(element);
       continue;
@@ -129,7 +150,7 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
     if (changes.editedTasks.has(id)) cue(element);
     if (!motion || !old || !hasSize(old.rect) || !hasSize(rect)) continue;
     // A row inside a list that slides moves with it, so it only adds its own change of place.
-    const shift = listShift.get(element.dataset.listId) ?? { dx: 0, dy: 0 };
+    const shift = (element.dataset.listId ? listShift.get(element.dataset.listId) : undefined) ?? { dx: 0, dy: 0 };
     const dx = old.rect.left - rect.left - shift.dx, dy = old.rect.top - rect.top - shift.dy;
     if (Math.abs(dx) < .5 && Math.abs(dy) < .5) continue;
     animations.push(element.animate({ transform: [`translate(${dx}px,${dy}px)`, 'none'] }, moveTiming));
@@ -152,7 +173,7 @@ export function animateSyncChanges(app, before, changes, { onCue } = {}) {
     }
   }
 
-  const running = animations.filter(Boolean);
+  const running = animations.filter(/** @returns {animation is Animation} */ animation => Boolean(animation));
   // Keep scroll snap from using the lists' translated positions as snap points.
   if (board && listShift.size) {
     board.classList.add('list-layout-moving');

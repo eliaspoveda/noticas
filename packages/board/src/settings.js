@@ -55,6 +55,7 @@ export function accountMenuHTML({ recoveryCodeSetUp = null, syncStatus = null } 
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
+/** @param {{ id: string, email: string, name?: string | null }[] | null} people @param {string} [error] */
 export function blockedPeopleHTML(people, error = '') {
   const rows = error ? ''
     : people === null ? `<li class="share-person"><small>${t.blockedPeopleLoading}</small></li>`
@@ -85,10 +86,16 @@ export function storageSummary(spaceUsed, imageUsage) {
     nearlyFull: spaceUsed >= WORKSPACE_NEARLY_FULL || (typeof imageUsage === 'number' && imageUsage >= IMAGE_NEARLY_FULL_BYTES),
   };
 }
+/** @param {boolean} full */
 const nearlyFull = full => full ? ' data-nearly-full' : '';
+/** @param {number} share */
 const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
 
-/** @typedef {{ space: ReturnType<typeof import('./core.js').workspaceSpace>, imageUsage?: number | null }} StorageShown */
+/**
+ * @typedef {keyof typeof t.weekStarts} WeekStartChoice
+ * @typedef {keyof typeof t.timeFormats} TimeFormatChoice
+ * @typedef {{ space: ReturnType<typeof import('./core.js').workspaceSpace>, imageUsage?: number | null }} StorageShown
+ */
 
 /**
  * What takes the space, as a bar and a row for each part, then the image storage when images go to the account.
@@ -133,7 +140,7 @@ export function dateTimeHTML() {
       <div class="settings-choice">
         <span id="week-start-label">${t.weekStart}</span>
         <div id="week-start-picker" class="theme-picker" role="radiogroup" aria-labelledby="week-start-label">
-          ${weekStartChoices.map(choice => {
+          ${/** @type {WeekStartChoice[]} */ (weekStartChoices).map(choice => {
             const label = weekdayName(choice === 'monday' ? 1 : 0);
             return `<label class="theme-option week-start-option" data-tooltip="${e(label)}">
             <input type="radio" name="week-start" value="${choice}" class="sr-only" aria-label="${e(label)}"${choice === weekStartChoice() ? ' checked' : ''}>
@@ -146,7 +153,7 @@ export function dateTimeHTML() {
       <div class="settings-choice">
         <span id="time-format-label">${t.timeFormat}</span>
         <div id="time-format-picker" class="theme-picker" role="radiogroup" aria-labelledby="time-format-label">
-          ${timeFormatChoices.map(choice => `<label class="theme-option week-start-option" data-tooltip="${e(t.timeFormatExamples[choice])}">
+          ${/** @type {TimeFormatChoice[]} */ (timeFormatChoices).map(choice => `<label class="theme-option week-start-option" data-tooltip="${e(t.timeFormatExamples[choice])}">
             <input type="radio" name="time-format" value="${choice}" class="sr-only" aria-label="${e(t.timeFormatNames[choice])}"${choice === timeFormatChoice() ? ' checked' : ''}>
             <span aria-hidden="true">${t.timeFormats[choice]}</span>
           </label>`).join('')}
@@ -164,7 +171,9 @@ export function dateTimeHTML() {
  */
 export function settingsHTML({ haptics, trashCount = 0, archivedCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
   const summary = storageSummary(spaceUsed, imageUsage);
-  const dateTimeSummary = `${t.weekStarts[weekStartChoice()]} · ${t.timeFormats[timeFormatChoice()]}`;
+  const weekStart = /** @type {WeekStartChoice} */ (weekStartChoice());
+  const timeFormat = /** @type {TimeFormatChoice} */ (timeFormatChoice());
+  const dateTimeSummary = `${t.weekStarts[weekStart]} · ${t.timeFormats[timeFormat]}`;
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" data-action="account.menu" aria-haspopup="dialog">
         <span>${t.accountTitle}</span><span class="settings-value">${e(accountLabel() || '')}</span>
@@ -219,6 +228,7 @@ export function settingsHTML({ haptics, trashCount = 0, archivedCount = 0, image
 }
 
 // A settings row led by an icon: what goes out of Noticas shows a download, what comes in an upload.
+/** @param {string} action @param {string} name @param {string} label @param {string} attrs */
 const iconRow = (action, name, label, attrs) =>
   `<button type="button" data-action="${action}" class="settings-icon-row" ${attrs}>${icon(name)}<span>${label}</span></button>`;
 
@@ -291,24 +301,28 @@ export function positionAccountPanel(dialog, trigger) {
   }
 }
 
+/** @param {HTMLDialogElement} dialog */
 export function attachWeekStartPicker(dialog) {
-  const picker = dialog.querySelector('#week-start-picker');
+  const picker = /** @type {HTMLElement | null} */ (dialog.querySelector('#week-start-picker'));
   if (!picker) return;
   const status = dialog.querySelector('.week-start-status');
-  picker.onchange = ({ target }) => { status.textContent = selectWeekStart(target.value) ? '' : t.weekStartSaveFailed; };
+  picker.onchange = ({ target }) => {
+    if (status && target instanceof HTMLInputElement) status.textContent = selectWeekStart(target.value) ? '' : t.weekStartSaveFailed;
+  };
 }
 
-/** @param {() => void} onChange Shows reminder times again in the chosen format. */
+/** @param {HTMLDialogElement} dialog @param {() => void} onChange Shows reminder times again in the chosen format. */
 export function attachTimeFormatPicker(dialog, onChange) {
-  const picker = dialog.querySelector('#time-format-picker');
+  const picker = /** @type {HTMLElement | null} */ (dialog.querySelector('#time-format-picker'));
   if (!picker) return;
   const status = dialog.querySelector('.time-format-status');
   picker.onchange = ({ target }) => {
-    status.textContent = selectTimeFormat(target.value) ? '' : t.timeFormatSaveFailed;
+    if (status && target instanceof HTMLInputElement) status.textContent = selectTimeFormat(target.value) ? '' : t.timeFormatSaveFailed;
     onChange();
   };
 }
 
+/** @param {HTMLDialogElement} dialog */
 export function updateSettingsTheme(dialog) {
   if (!dialog.open) return;
   const appearance = updateThemePicker(dialog);

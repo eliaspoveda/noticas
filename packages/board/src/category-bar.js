@@ -1,5 +1,6 @@
 import { prefersReducedMotion, pulseDuration, pulseElement, pulseOut, pulsePeak, pulseSettle } from './motion.js';
 
+/** @param {Element} element */
 const inlinePadding = element => {
   const style = getComputedStyle(element);
   return parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
@@ -81,6 +82,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   // gives one pulse in step with it, growing just past full size, then settling; its highlight shows at once. The icon
   // starts from its resting size so nothing jumps on the first frame. A tab that comes out from behind More fades in
   // where it lands.
+  /** @param {string} id */
   function select(id, { animate = false } = {}) {
     const previous = selectedTab();
     const wasShown = new Set(tabs.filter(tab => !tab.hidden));
@@ -99,6 +101,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     }
   }
 
+  /** @param {Element | null} icon */
   function pulseIcon(icon) {
     pulseElement(icon);
   }
@@ -124,9 +127,10 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     clearTimeout(press.timer);
     press = null;
   };
+  /** @param {PointerEvent} event */
   const pointerDown = event => {
     endPress();
-    const tab = event.target.closest('.category-bar-tab');
+    const tab = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (event.target)?.closest?.('.category-bar-tab') ?? null);
     if (!tab || event.pointerType !== 'touch' || !event.isPrimary) return;
     suppressClick = false;
     press = {
@@ -137,15 +141,17 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
       }, HOLD_DELAY),
     };
   };
+  /** @param {PointerEvent} event */
   const pointerMove = event => {
     if (press && press.id === event.pointerId
       && Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP) endPress();
   };
   // The tap that ends a hold doesn't also open the category, and the browser's own long-press menu stays away.
   // A tap on the open category, which has nothing to open, gives the tick and the icon's pulse a change would.
+  /** @param {MouseEvent} event */
   const click = event => {
     if (!suppressClick) {
-      const tab = event.target.closest('.category-bar-tab');
+      const tab = /** @type {Element | null} */ (event.target)?.closest?.('.category-bar-tab');
       if (tab?.hasAttribute('aria-current')) {
         onSelect?.();
         if (!prefersReducedMotion()) pulseIcon(tab.querySelector('.category-icon'));
@@ -156,8 +162,9 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     event.preventDefault();
     event.stopImmediatePropagation();
   };
+  /** @param {PointerEvent} event */
   const contextMenu = event => {
-    if ((event.pointerType === 'touch' || press) && event.target.closest('.category-bar-tab')) event.preventDefault();
+    if ((event.pointerType === 'touch' || press) && /** @type {Element | null} */ (event.target)?.closest?.('.category-bar-tab')) event.preventDefault();
   };
   bar.addEventListener('pointerdown', pointerDown);
   bar.addEventListener('pointermove', pointerMove);

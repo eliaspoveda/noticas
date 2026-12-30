@@ -4,9 +4,12 @@
 // - An icon that is all line, such as plus or an arrow, is a stroke with round ends. The tick keeps the square ends of
 //   Noticas's mark, as it sits in square boxes.
 // Android draws the same paths (NoticasIcons.java), and icon-parity.test.mjs compares the two.
+/** @param {string} d */
 const solid = d => `<path d="${d}" fill="currentColor" fill-rule="evenodd" stroke="none"/>`;
+/** @param {string} d @param {number} [width] */
 const line = (d, width) => `<path d="${d}"${width ? ` stroke-width="${width}"` : ''}/>`;
 const check = '<path d="m5 12 4 4L19 6" pathLength="1" stroke-linecap="square" stroke-linejoin="miter"/>';
+/** @type {Record<string, string>} */
 const paths = {
   plus: line('M12 5v14M5 12h14'),
   search: solid('M2.8 10.3a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0 -15 0zM5.7 10.3a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0z') + line('M16.6 16.6 20 20', 3.2),
@@ -157,4 +160,5 @@ const paths = {
   windows: solid('M3.4 4.2A0.8 0.8 0 0 1 4.2 3.4L10.6 3.4A0.8 0.8 0 0 1 11.4 4.2L11.4 10.6A0.8 0.8 0 0 1 10.6 11.4L4.2 11.4A0.8 0.8 0 0 1 3.4 10.6zM3.4 13.4A0.8 0.8 0 0 1 4.2 12.6L10.6 12.6A0.8 0.8 0 0 1 11.4 13.4L11.4 19.8A0.8 0.8 0 0 1 10.6 20.6L4.2 20.6A0.8 0.8 0 0 1 3.4 19.8zM12.6 4.2A0.8 0.8 0 0 1 13.4 3.4L19.8 3.4A0.8 0.8 0 0 1 20.6 4.2L20.6 10.6A0.8 0.8 0 0 1 19.8 11.4L13.4 11.4A0.8 0.8 0 0 1 12.6 10.6zM12.6 13.4A0.8 0.8 0 0 1 13.4 12.6L19.8 12.6A0.8 0.8 0 0 1 20.6 13.4L20.6 19.8A0.8 0.8 0 0 1 19.8 20.6L13.4 20.6A0.8 0.8 0 0 1 12.6 19.8z'),
   linux: solid('M12 2.4c-2.6 0-4 2.1-4 4.8 0 2.3-2.6 4.3-3.2 7.4-.5 2.6.9 5 2.6 6.3.3.2.6.3 1 .3h7.2c.4 0 .7-.1 1-.3 1.7-1.3 3.1-3.7 2.6-6.3-.6-3.1-3.2-5.1-3.2-7.4 0-2.7-1.4-4.8-4-4.8zM9.7 6.6a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0 -1.6 0zM12.7 6.6a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0 -1.6 0zM12 10.8c-1.9 0-3 2.3-3 4.4s1.2 3.8 3 3.8 3-1.7 3-3.8-1.1-4.4-3-4.4z'),
 };
+/** @param {string} name */
 export const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;

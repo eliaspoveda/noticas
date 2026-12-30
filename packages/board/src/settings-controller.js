@@ -650,9 +650,11 @@ export function createSettingsController(deps) {
 
   /** @param {HTMLElement} target */
   function openSyncConflictDialog(target) {
+    const sync = getSync();
+    if (!sync) return;
     store.activeInlineEdit?.();
     showSyncDialog({
-      sync: getSync(),
+      sync,
       workspace: store.state,
       dialog,
       close: closeDialog,

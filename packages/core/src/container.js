@@ -21,6 +21,8 @@
  * @typedef {{ content: any, revision: string | null, generation: number, pending: string | null, sent: string | null,
  *   base?: { revision: string | null, content: any }, gone?: boolean }} ContainerRecord
  * @typedef {{ mode: 'waiting' | 'synced' | 'error' | 'gone', error?: any }} ContainerStatus
+ * @param {unknown} a
+ * @param {unknown} b
  */
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -56,12 +58,14 @@ export function createContainer({
   uploaded = () => {}, canUpload = () => true, permanent = error => Boolean(error?.code || error?.status),
   upgrade = record => record,
 }) {
-  /** The record, or null before this device holds one. @type {any} */
+  /** The record, or null before this device holds one. @type {ContainerRecord | null} */
   let record = null;
   /** The store's stamp for the record this tab last read or wrote. @type {string | null} */
   let stamp = null;
   // The contents this tab and the store last agreed on, and whether this tab has saved over them since.
-  let settled = null, dirty = false;
+  /** @type {any} */
+  let settled = null;
+  let dirty = false;
   /** @type {Promise<void> | null} */
   let loading = null;
   /** @type {Promise<void> | null} */
@@ -78,21 +82,26 @@ export function createContainer({
   let writes = Promise.resolve();
   let storeFailed = false;
 
+  /** @param {ContainerStatus['mode']} mode @param {any} [error] */
   function setStatus(mode, error) {
     if (status.mode === mode && status.error === error) return;
     status = error === undefined ? { mode } : { mode, error };
     try { changed(); } catch { /* The container carries on. */ }
   }
   const restStatus = () => setStatus(record?.gone ? 'gone' : record?.pending || !record?.revision ? 'waiting' : 'synced');
+  /** @param {{ content: any, previous: any, notes?: Record<string, any>, lost?: any }} change */
   function tell(change) {
     try { applied(change); } catch { /* The record is kept either way. */ }
   }
 
+  /** @param {ContainerRecord} next */
   function set(next) {
     record = next;
     writeSeq += 1;
     persist();
   }
+  // Once there is a record it is only ever replaced, never cleared.
+  const held = () => /** @type {ContainerRecord} */ (record);
 
   function persist() {
     const seq = writeSeq;
@@ -142,7 +151,7 @@ export function createContainer({
     restStatus();
     const { content: _, ...notes } = result;
     if (!same(content, mine.content)) tell({ content, previous: mine.content, notes, ...(result.content ? {} : { lost: mine.content }) });
-    if (record.pending) wake(700);
+    if (held().pending) wake(700);
   }
 
   /** Reads this device's record. Safe to call again; `check` and `save` wait for it. */
@@ -153,7 +162,7 @@ export function createContainer({
       if (!record) {
         record = upgrade(stored.record);
         stamp = stored.stamp;
-        settled = record.content;
+        settled = held().content;
         restStatus();
         return;
       }
@@ -191,16 +200,19 @@ export function createContainer({
     writes = writes.then(() => takeUp()).catch(() => {});
   });
 
+  /** @param {string} revision @param {any} content @param {number} generation */
   function acknowledge(revision, content, generation) {
-    const pending = record.pending === revision ? null : record.pending;
-    const previous = record.revision;
-    set({ ...record, revision, generation, sent: null, pending, base: pending ? { revision, content } : undefined });
+    const mine = held();
+    const pending = mine.pending === revision ? null : mine.pending;
+    const previous = mine.revision;
+    set({ ...mine, revision, generation, sent: null, pending, base: pending ? { revision, content } : undefined });
     try { uploaded({ revision, previous, content }); } catch { /* It is saved either way. */ }
     if (pending) { setStatus('waiting'); wake(700); }
     else setStatus('synced');
   }
 
   // The cloud holds a version this device has not seen.
+  /** @param {string} revision @param {{ content: any, generation: number }} row */
   function receive(revision, { content, generation }) {
     const previous = record?.content ?? null;
     if (!record || !record.revision) {
@@ -225,14 +237,15 @@ export function createContainer({
     if (!same(content, previous)) tell({ content, previous });
   }
 
+  /** @param {string} revision @param {any} cloud @param {number} generation @param {any} base */
   function combine(revision, cloud, generation, base) {
-    const device = record.content;
+    const { content: device, generation: seen } = held();
     const result = merge(base, device, cloud);
     const { content: merged, ...notes } = result;
     const content = merged ?? cloud;
     const edited = !same(content, cloud);
     set({
-      content, revision, generation: Math.max(generation, record.generation), sent: null,
+      content, revision, generation: Math.max(generation, seen), sent: null,
       pending: edited ? crypto.randomUUID() : null, base: edited ? { revision, content: cloud } : undefined,
     });
     if (edited) { setStatus('waiting'); wake(); }
@@ -240,16 +253,19 @@ export function createContainer({
     if (!same(content, device) || !merged) tell({ content, previous: device, notes, ...(merged ? {} : { lost: device }) });
   }
 
+  /** @param {any} head @param {any} context */
   async function upload(head, context) {
-    const { content, revision, pending } = record;
-    const generation = record.generation + 1;
+    const mine = held();
+    const { content, revision } = mine;
+    const pending = /** @type {string} */ (mine.pending);
+    const generation = mine.generation + 1;
     // Remember the attempted revision so a lost response can be acknowledged on the next check.
-    set({ ...record, sent: pending });
+    set({ ...mine, sent: pending });
     const saved = await remote.save({ expected: revision, revision: pending, generation, content }, head, context);
     if (stopped) return;
     if (saved) acknowledge(pending, content, generation);
     else {
-      set({ ...record, sent: null });
+      set({ ...held(), sent: null });
       wake();
     }
   }
@@ -328,7 +344,7 @@ export function createContainer({
     /** The contents as this device holds them, or null before it holds any. */
     get content() { return record?.content ?? null; },
     get hasRecord() { return Boolean(record); },
-    get hasPendingChanges() { return Boolean(record?.pending) && !record.gone; },
+    get hasPendingChanges() { return Boolean(record?.pending) && !record?.gone; },
     /** Whether this device holds changes the cloud never took, also for a row that is gone. */
     get unsent() { return Boolean(record?.pending); },
     /** The cloud's copy that the changes waiting to upload started from, or null when nothing waits or it isn't known. */

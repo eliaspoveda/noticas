@@ -75,7 +75,7 @@ export { TITLE_LIMIT, oneLine };
  * @typedef {{ index: number, deleted?: number, shared?: string }} Deletion
  * @typedef {Deletion & { kind: 'category', entity: Category, categoryId?: undefined, listId?: undefined, children?: undefined }} DeletedCategory
  * @typedef {Deletion & { kind: 'list', entity: List, categoryId: string, listId?: undefined, children?: undefined }} DeletedList
- * @typedef {Deletion & { kind: 'task', entity: Item, categoryId: string, listId: string, children?: Item[], replaced?: { id: string, field: 'title' | 'details' } }} DeletedItem
+ * @typedef {Deletion & { kind: 'task', entity: Item, categoryId: string, listId: string, children?: Item[], replaced?: { id: string, field: 'title' | 'details', at?: number } }} DeletedItem
  * @typedef {DeletedCategory | DeletedList | DeletedItem} TrashEntry
  *
  * @typedef {object} Workspace
@@ -1128,7 +1128,7 @@ const encoder = new TextEncoder();
 /**
  * Whether a deletion is older than the trash keeps. Entries saved before deletions had a time stay until pushed out.
  * A device whose clock is ahead of the time the server last vouched for counts by that time: see trusted-time.js.
- * @param {TrashEntry} entry
+ * @param {{ deleted?: number }} entry
  * @param {number} now
  */
 export const trashExpired = (entry, now) => entry.deleted !== undefined && Number.isSafeInteger(entry.deleted) && entry.deleted <= trustedTime(now) - TRASH_KEPT_MS;

@@ -191,7 +191,7 @@ const signingKeys = {
 // Both public keys are an uncompressed P-256 point.
 const publicKeyPattern = /^v1\.([\w-]{87})$/;
 
-/** @param {unknown} value */
+/** @param {unknown} value @returns {value is string} */
 export const isAccountPublicKey = value => typeof value === 'string' && publicKeyPattern.test(value);
 
 // The device's workspace key only encrypts and decrypts, so the private key is made exportable, its bytes are

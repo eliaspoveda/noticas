@@ -21,10 +21,13 @@ const MAX_KEYS = 3;
 const MAX_NAME = 400;
 const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 const keyPattern = /^[\w-]{43}$/;
+/** @param {unknown} value @returns {value is Record<string, any>} */
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** @param {any} value */
 const time = value => Number.isFinite(value) && value >= 0 ? (value === 0 ? 0 : value) : 0;
 const nameSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 
+/** @param {string} text @param {number} limit */
 function cutName(text, limit) {
   if (text.length <= limit) return text;
   if (nameSegmenter) {
@@ -41,6 +44,19 @@ function cutName(text, limit) {
 
 export const SHARED_CATEGORY_VERSION = 1;
 
+/**
+ * @typedef {{ id: string, at: number, keys: Record<string, string> }} SharedCategoryEntry A list in a category, with its keys by epoch.
+ *
+ * @typedef {object} SharedCategoryContent What a shared category holds for everyone in it.
+ * @property {number} version
+ * @property {string} name
+ * @property {string | null} icon
+ * @property {{ name: number, icon: number }} at
+ * @property {SharedCategoryEntry[]} lists
+ * @property {SharedCategoryEntry[]} deleted
+ */
+
+/** @param {unknown} value @returns {Record<string, string>} */
 function readKeys(value) {
   if (!isObject(value)) return {};
   const epochs = Object.keys(value).filter(epoch => /^[1-9]\d{0,9}$/.test(epoch) && keyPattern.test(value[epoch]))
@@ -48,6 +64,7 @@ function readKeys(value) {
   return Object.fromEntries(epochs.map(epoch => [epoch, value[epoch]]));
 }
 
+/** @param {unknown} value @param {number} limit @param {Set<string>} seen @returns {SharedCategoryEntry[]} */
 function readEntries(value, limit, seen) {
   if (!Array.isArray(value)) return [];
   const entries = [];
@@ -63,6 +80,8 @@ function readEntries(value, limit, seen) {
 /**
  * A category's content as anyone in the category may have saved it, made safe to use: unknown fields dropped,
  * every list once, within the limits. Throws for content of a later version.
+ * @param {unknown} value
+ * @returns {SharedCategoryContent}
  */
 export function readSharedCategory(value) {
   const content = isObject(value) ? value : {};
@@ -81,22 +100,28 @@ export function readSharedCategory(value) {
   };
 }
 
-/** A new category's content. */
+/** A new category's content. @param {{ name: string, icon?: string | null }} category */
 export function newSharedCategory({ name, icon = null }, now = Date.now()) {
   return readSharedCategory({ version: SHARED_CATEGORY_VERSION, name, icon, at: { name: now, icon: now }, lists: [], deleted: [] });
 }
 
+/** @param {SharedCategoryContent} content @param {string} id */
 const entryOf = (content, id) => content.lists.find(entry => entry.id === id) ?? content.deleted.find(entry => entry.id === id) ?? null;
+/** @param {SharedCategoryContent} content @param {string} id */
 const isLive = (content, id) => content.lists.some(entry => entry.id === id);
 
 /**
  * Stamps what changed from `previous` to `next` with the time: a new name or icon, and each list added, restored or
  * deleted.
+ * @param {SharedCategoryContent} previous
+ * @param {SharedCategoryContent} next
+ * @returns {SharedCategoryContent}
  */
 export function stampSharedCategory(previous, next, now = Date.now()) {
   const at = { ...next.at };
   if (next.name !== previous.name) at.name = now;
   if (next.icon !== previous.icon) at.icon = now;
+  /** @param {SharedCategoryEntry} entry @param {boolean} live */
   const stamp = (entry, live) => {
     const before = entryOf(previous, entry.id);
     return !before || isLive(previous, entry.id) !== live ? { ...entry, at: now } : entry;

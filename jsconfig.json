@@ -58,6 +58,7 @@
     "packages/board/src/image-store.js",
     "packages/board/src/image-views.js",
     "packages/board/src/init-chrome.js",
+    "packages/board/src/inline-edit.js",
     "packages/board/src/invite-email-stop.js",
     "packages/board/src/keyboard-sheet.js",
     "packages/board/src/landing.js",

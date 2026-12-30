@@ -24,11 +24,11 @@ export { SharedListError, listAsWorkspace, listFromCopy, ownWorkspace, restoredW
 
 /**
  * @param {{
- *   sync: any, client: any, owner: string, store: import('./record-store.js').RecordStore,
- *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
- *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
+ *   sync: import('./shared-lists/state.js').Sync, client: any, owner: string, store: import('./record-store.js').RecordStore,
+ *   accountKeys: import('./shared-lists/state.js').AccountKeysReader,
+ *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: import('./shared-lists/state.js').Notice) => void,
  *   leaves?: boolean, finishesSharing?: boolean, rotates?: boolean,
- *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, queue?: (items: any[], sharedId: string, from?: string) => void, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string, options?: { all?: boolean }) => Promise<void> } | null,
+ *   images?: import('./shared-lists/state.js').SharedImages | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
  * workspace key. `changed` runs when the board has changed underneath the app: a shared list's contents arrived or
@@ -86,16 +86,17 @@ export function createSharedLists({
     heir: ctx.heir, heirs: ctx.heirs, askToTakeOver: ctx.askToTakeOver, handoverRequest: ctx.handoverRequest,
     withdrawHandover: ctx.withdrawHandover, ownedLists: ctx.ownedLists,
     canUploadWorkspace: ctx.canUploadWorkspace,
-    /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
+    /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. @param {import('./model.js').Workspace} candidate */
     saved: candidate => candidate === state.lastBoard,
     /** The shared lists whose contents changed since the app last took the board. */
     get behind() { return [...state.lists.values()].some(entry => entry.shown && entry.container.content !== entry.shown); },
-    /** The container of a shared list on the board. */
+    /** The container of a shared list on the board. @param {string} sharedId */
     list: sharedId => state.lists.get(sharedId)?.container ?? null,
     /** This account's role on a list, once its grant has been opened. */
     role: ctx.roleOf, viewOnly: ctx.viewOnly,
-    /** Keeps a list's container while it has no pointer yet, and lets it go again. */
+    /** Keeps a list's container while it has no pointer yet, and lets it go again. @param {string} sharedId */
     hold(sharedId) { state.held.add(sharedId); return ctx.open(sharedId).container; },
+    /** @param {string} sharedId */
     release(sharedId) { state.held.delete(sharedId); ctx.track(sync.workspace); },
     edit: ctx.edit,
     /** The recovery copies of shared lists that are kept in the record store, shaped like the sync engine's. */

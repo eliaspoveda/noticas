@@ -326,7 +326,7 @@ async function unwrapHandoverChallenge(wrappedChallenge, privateKey, subject) {
  * @param {{
  *   signingKey: CryptoKey, listId: string, epoch: number, fromOwner: string, toOwner: string, toSigningKey: string,
  *   toPublicKey?: string, expiresAt?: number,
- *   members: { id: string, email: string, role: string, publicKey?: string, pending?: number, emailed?: boolean }[],
+ *   members: import('./model.js').PinnedMember[],
  * }} handover
  * @returns {Promise<{ payload: string, signature: string, wrappedChallenge: string }>}
  */

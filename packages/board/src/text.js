@@ -143,6 +143,7 @@ export const copy = {
   // @generated:category-icon-words:end
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
+  noListsToEdit: 'No lists to edit.',
   manageLists: 'Manage lists',
   reorderLists: 'Reorder lists',
   reorderListsHelp: 'Press Space or Enter on a handle to pick up a list. Use Up or Down to move it, then Enter to place or Escape to cancel.',

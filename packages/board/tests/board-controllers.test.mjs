@@ -699,3 +699,31 @@ test('boardMenus shows Move to category on desktop, preserves right-click point,
     globalThis.getComputedStyle = prevGetComputedStyle;
   }
 });
+
+test('Manage lists says there are no lists once the last one is gone', async () => {
+  const { createCategoryManagerController } = await import('../src/category-manager-controller.js');
+  globalThis.MutationObserver ??= class { observe() {} disconnect() {} };
+  const node = () => ({
+    open: false, dataset: {}, style: { setProperty() {}, removeProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    innerHTML: '', addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
+    hasAttribute: () => false, contains: () => false, querySelector: () => null, querySelectorAll: () => [], focus() {},
+  });
+  const content = node();
+  const categoryManager = {
+    ...node(), showModal() { this.open = true; },
+    querySelector: selector => (selector === '.category-manager-categories' ? content : null),
+  };
+  const category = { id: 'cat-1', name: 'One', lists: [] };
+  const doc = { ...globalThis.document, body: node() };
+  const manager = createCategoryManagerController({
+    doc, app: node(), dialog: node(), categoryManager, taskScreen: node(), narrow: { matches: false },
+    store: { state: { selectedId: 'cat-1', categories: [category], trash: [] }, current: () => category, menu: null, activeInlineEdit: null },
+    getAccount: () => null, getToasts: () => ({ render() {} }), getDragController: () => null, getListNavigation: () => null,
+    getRefreshStatus: () => () => {}, getCloseMenu: () => () => {}, getTrackOverlayHistory: () => () => {},
+    compactCategories: () => false, hideTooltip() {}, pulse() {},
+  });
+  assert.equal(manager.openListReorder(), true);
+  assert.match(content.innerHTML, /No lists to edit\./);
+  assert.doesNotMatch(content.innerHTML, /undefined/);
+});

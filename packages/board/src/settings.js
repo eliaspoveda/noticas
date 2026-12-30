@@ -259,12 +259,13 @@ export function storagePageHTML({ space, imageUsage = undefined, completed = 0, 
   return compactDialogHTML(t.storage, content, null, { headerBack: true });
 }
 
-/** The desktop sidebar `trigger` sits in, when the account panel opens over it from the left edge. */
+/** The desktop sidebar `trigger` sits in, when the account panel opens over it from the left edge. @param {Element | null | undefined} trigger */
 export function sidebarOf(trigger) {
   return trigger && getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
     ? trigger.closest('.sidebar') : null;
 }
 
+/** @param {HTMLElement} dialog @param {Element | null | undefined} trigger */
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
     // In the desktop sidebar the account sits at the bottom left, so the blade opens from the left edge covering it.

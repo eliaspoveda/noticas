@@ -5,6 +5,7 @@ import { button, compactDialogHTML } from './dialog-shell.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { isAndroid } from './platform.js';
 
+/** @param {HTMLDialogElement} surface */
 export function positionFullScreenDialog(surface) {
   const viewport = window.visualViewport;
   if (!surface.open || !viewport) return;
@@ -22,10 +23,15 @@ export function positionFullScreenDialog(surface) {
 // backdrop that closes them; and confirmations, which are dialogs of their own (the Settings blade's reach past it).
 const FLOATING = '.toast-stack, .popover-menu, .popover-backdrop';
 
-/** Whether a press on `target` belongs to `surface` itself rather than to something floating over it from inside. */
+/**
+ * Whether a press on `target` belongs to `surface` itself rather than to something floating over it from inside.
+ * @param {HTMLElement} surface
+ * @param {EventTarget | null} target
+ */
 export function isOwnPress(surface, target) {
-  if (target?.closest?.(FLOATING)) return false;
-  const owner = target?.closest?.('dialog');
+  const pressed = /** @type {Element | null} */ (target);
+  if (pressed?.closest?.(FLOATING)) return false;
+  const owner = pressed?.closest?.('dialog');
   return !owner || owner === surface;
 }
 
@@ -40,6 +46,7 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
   /** @type {number | null} */
   let backdropPointer = null;
   let releasedOutside = false;
+/** @param {PointerEvent} event */
   function isOutside(event) {
     // A press on something floating over the dialog, even past its edges, is that thing's to handle.
     if (!isOwnPress(surface, event.target)) return false;
@@ -70,11 +77,15 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
   }, options);
 }
 
-// A copy of the account panel that is showing, to fade out while the next panel slides in.
+/**
+ * A copy of the account panel that is showing, to fade out while the next panel slides in.
+ * @param {HTMLDialogElement} dialog
+ * @param {Pick<DOMRect, 'left' | 'top'>} from
+ */
 export function snapshotAccountPanel(dialog, from) {
-  const content = dialog.firstElementChild;
+  const content = /** @type {HTMLElement} */ (dialog.firstElementChild);
   const bounds = content.getBoundingClientRect();
-  const body = content.querySelector('.compact-dialog-body');
+  const body = /** @type {HTMLElement} */ (content.querySelector('.compact-dialog-body'));
   const layer = document.createElement('div');
   layer.className = 'compact-dialog account-panel-outgoing';
   layer.inert = true;
@@ -97,9 +108,19 @@ export function snapshotAccountPanel(dialog, from) {
   return { layer, opacity: Number(getComputedStyle(content).opacity), scrollTop: body.scrollTop, scrollLeft: body.scrollLeft };
 }
 
-// Returns the animations, so a new navigation can cancel them.
+/**
+ * @typedef {'forward' | 'back'} PanelDirection
+ * @typedef {ReturnType<typeof snapshotAccountPanel>} OutgoingPanel
+ */
+
+/**
+ * Returns the animations, so a new navigation can cancel them.
+ * @param {HTMLElement} dialog
+ * @param {PanelDirection} direction
+ * @param {OutgoingPanel | null} outgoing
+ */
 function animateAccountPanelNavigation(dialog, direction, outgoing) {
-  const content = dialog.firstElementChild;
+  const content = /** @type {HTMLElement} */ (dialog.firstElementChild);
   const width = `${content.getBoundingClientRect().width}px`;
   const slide = direction === 'back' ? -30 : 30;
   const timing = { duration: 260, easing: 'cubic-bezier(.2,.75,.25,1)' };
@@ -116,7 +137,7 @@ function animateAccountPanelNavigation(dialog, direction, outgoing) {
   if (outgoing) {
     const { layer, opacity, scrollTop, scrollLeft } = outgoing;
     dialog.append(layer);
-    layer.querySelector('.compact-dialog-body').scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
+    /** @type {HTMLElement} */ (layer.querySelector('.compact-dialog-body')).scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
     const exit = `${-slide}px 0`;
     const fade = layer.animate([
       { opacity, translate: 'none', easing: easeExit },
@@ -209,7 +230,7 @@ export function pushHistoryOverlay(stateKey, onBack) {
   };
 }
 
-/** Tracks animated navigation between panels inside a `<dialog>` surface. */
+/** Tracks animated navigation between panels inside a `<dialog>` surface. @param {HTMLDialogElement} surface */
 export function createPanelMotionController(surface) {
   /** @type {Animation[]} */
   let animations = [];
@@ -220,6 +241,7 @@ export function createPanelMotionController(surface) {
       surface.classList.remove('page-moving');
       surface.querySelector(':scope > .account-panel-outgoing')?.remove();
     },
+    /** @param {PanelDirection} direction @param {OutgoingPanel | null} outgoing */
     start(direction, outgoing) {
       const motion = animateAccountPanelNavigation(surface, direction, outgoing);
       animations = motion;
@@ -318,7 +340,12 @@ export function mountPopoverMenu({
   return { backdrop, collapsedTransform };
 }
 
-/** Handles ArrowUp/ArrowDown/Home/End/Escape/Tab navigation for a mounted popover menu. */
+/**
+ * Handles ArrowUp/ArrowDown/Home/End/Escape/Tab navigation for a mounted popover menu.
+ * @param {KeyboardEvent} event
+ * @param {HTMLElement} menu
+ * @param {() => void} onClose
+ */
 export function handlePopoverMenuKey(event, menu, onClose) {
   const items = /** @type {HTMLButtonElement[]} */ ([...menu.querySelectorAll('button:not(:disabled)')]);
   const index = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));

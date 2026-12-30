@@ -40,6 +40,7 @@
     "packages/board/src/category-dialog-position.js",
     "packages/board/src/category-fade.js",
     "packages/board/src/category-icons.js",
+    "packages/board/src/category-manager-controller.js",
     "packages/board/src/changelog.js",
     "packages/board/src/conversion-motion.js",
     "packages/board/src/core.js",

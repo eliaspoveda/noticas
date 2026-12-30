@@ -16,7 +16,53 @@ import {
   showCheckboxTool, showPageReminder, showTaskTitleRequired, storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { prefersReducedMotion } from './motion.js';
+import { find, part } from './dom.js';
 
+/**
+ * @typedef {import('./core.js').ImageRef} ImageRef
+ * @typedef {import('./board-store.js').Item} Item
+ * @typedef {import('./board-store.js').List} List
+ * @typedef {import('./reminder-format.js').Reminder} Reminder
+ *
+ * @typedef {{ taskId: string } & (
+ *   | { type: 'task.edit', title?: string, details?: string }
+ *   | { type: 'task.images', images: ImageRef[] }
+ *   | { type: 'task.reminder', reminder: Reminder | null }
+ *   | { type: 'task.toggle' }
+ *   | { type: 'task.subtask.add', id: string, title: string, details: string, done: boolean }
+ * )} ScreenChange A change to the open item or one of its subtasks; the board adds where the item is.
+ * @typedef {{ kind?: 'note', title: string, details: string, reminder?: Reminder, images?: ImageRef[] }} NewItemFields
+ * @typedef {'save' | 'discard' | 'delete' | 'parent' | 'toggle'} CloseAction
+ *
+ * @typedef {object} TaskScreenOptions
+ * @property {HTMLDialogElement} dialog
+ * @property {List} list
+ * @property {Item} task The saved item, or a new one's first title and details.
+ * @property {List[]} lists
+ * @property {{ id: string, name: string, lists: List[] }[] | null} [listGroups]
+ * @property {((list: List, fields: NewItemFields) => boolean) | false | null} [create] Saves a new item; only a draft has it.
+ * @property {(change: ScreenChange, message?: string) => boolean} update
+ * @property {(destination: List) => boolean} move
+ * @property {(edited: boolean) => HTMLElement | null} restoreBoard Returns the item's card.
+ * @property {(closed: { restored: HTMLElement | null, action: CloseAction | undefined, fromHistory: boolean }) => void} onClose
+ * @property {typeof import('./dialogs.js').dismissOnBackdrop} dismissOnBackdrop
+ * @property {string} [reminderHint]
+ * @property {(reminder: Reminder | null) => void} [onReminderSet]
+ * @property {boolean} [note]
+ * @property {((listId: string) => boolean) | null} [defaultNoteForList]
+ * @property {() => boolean} [canTurn]
+ * @property {() => void} [turn]
+ * @property {(subtaskId: string, beforeId: string | null) => boolean} reorderSubtask
+ * @property {import('./drag.js').DragFeedback} dragFeedback
+ * @property {import('./image-library.js').ImageLibrary} library
+ * @property {File[]} [addImages]
+ * @property {() => HTMLElement | null} [card]
+ * @property {() => void} [place]
+ *
+ * @typedef {ReturnType<typeof showTaskScreen>} TaskScreen
+ */
+
+/** @param {TaskScreenOptions} options */
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
   reminderHint = '', onReminderSet, note = false, defaultNoteForList = null, canTurn = () => false, turn, reorderSubtask, dragFeedback, library, addImages = [], card, place,
@@ -31,6 +77,7 @@ export function showTaskScreen({
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
   // The picker names the list's category too, as the list may be in another category than the board behind.
+  /** @param {{ id: string, name: string }} list */
   const placeOf = ({ id, name }) => placeHTML(groups?.find(group => group.lists.some(item => item.id === id))?.name, name);
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
@@ -93,28 +140,36 @@ export function showTaskScreen({
     </div>
     ${listPickerHTML('task-list-picker', isDraft ? t.addTo : t.moveToList)}`;
 
-  const title = dialog.querySelector('[name="title"]');
-  const surface = dialog.querySelector('.task-screen-surface');
-  const completion = dialog.querySelector('.task-screen-title input');
-  const details = dialog.querySelector('[name="details"]');
-  const picker = dialog.querySelector('#task-list-picker');
+  /** @type {HTMLTextAreaElement} */
+  const title = part(dialog, '[name="title"]');
+  const surface = part(dialog, '.task-screen-surface');
+  /** @type {HTMLInputElement | null} */
+  const completion = find(dialog, '.task-screen-title input');
+  /** @type {HTMLTextAreaElement} */
+  const details = part(dialog, '[name="details"]');
+  /** @type {HTMLDialogElement} */
+  const picker = part(dialog, '#task-list-picker');
   // Only a new task has a Save button: saved tasks keep their edits as they go and close with Back.
-  const saveButton = dialog.querySelector('.fullscreen-primary-action');
-  const titleError = dialog.querySelector('[data-title-error]');
-  const trigger = dialog.querySelector('[data-action="task.pick-list"]');
-  const parentLink = dialog.querySelector('[data-action="task.open-parent"]');
-  const subtasks = dialog.querySelector('.task-screen-subtasks');
-  const addSubtask = dialog.querySelector('[data-action="task.subtask.add"]');
-  const draftRow = dialog.querySelector('.task-screen-subtask-draft');
-  const draft = draftRow.querySelector('textarea');
+  /** @type {HTMLButtonElement | null} */
+  const saveButton = find(dialog, '.fullscreen-primary-action');
+  const titleError = part(dialog, '[data-title-error]');
+  const trigger = find(dialog, '[data-action="task.pick-list"]');
+  const parentLink = find(dialog, '[data-action="task.open-parent"]');
+  const subtasks = part(dialog, '.task-screen-subtasks');
+  const addSubtask = part(dialog, '[data-action="task.subtask.add"]');
+  const draftRow = part(dialog, '.task-screen-subtask-draft');
+  /** @type {HTMLTextAreaElement} */
+  const draft = part(draftRow, 'textarea');
+  /** @type {(() => boolean)[]} */
   const subtaskEdits = [];
-  const reminderButton = dialog.querySelector('.task-screen-reminder-button');
-  const reminderRow = dialog.querySelector('.task-screen-reminder');
-  const checkboxTool = dialog.querySelector('.checkbox-tool');
-  const menuButton = dialog.querySelector('[data-action="task.screen-menu"]');
-  const subtaskGroup = dialog.querySelector('.task-screen-subtask-group');
+  const reminderButton = part(dialog, '.task-screen-reminder-button');
+  const reminderRow = part(dialog, '.task-screen-reminder');
+  const checkboxTool = part(dialog, '.checkbox-tool');
+  const menuButton = find(dialog, '[data-action="task.screen-menu"]');
+  const subtaskGroup = part(dialog, '.task-screen-subtask-group');
   let draftSaved = false;
-  const removeReminder = dialog.querySelector('[data-action="task.remove-reminder"]');
+  const removeReminder = part(dialog, '[data-action="task.remove-reminder"]');
+  /** @type {Reminder | null} */
   let reminder = isDraft ? null : task.reminder ?? null;
   const autoSize = CSS.supports('field-sizing: content');
   title.value = task.title;
@@ -142,11 +197,13 @@ export function showTaskScreen({
   const events = new AbortController();
   const { signal } = events;
   // A saved task's links, which its text can't open while it is being edited, show as buttons under it.
-  bindLiveLinks(dialog.querySelector('.item-links'), title, details, signal);
+  bindLiveLinks(find(dialog, '.item-links'), title, details, signal);
   attachBullets(details, signal);
   // A saved task's images are stored as they change; a new one's wait to be saved with it.
+  /** @type {HTMLButtonElement | null} */
+  const imageButton = find(dialog, '.image-field-add');
   const imageField = attachImageField({
-    field: dialog.querySelector('.image-field'), addButton: dialog.querySelector('.image-field-add'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
+    field: part(dialog, '.image-field'), addButton: imageButton, scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
     change(images) {
       if (!persisted()) {
         queueMicrotask(() => {
@@ -170,6 +227,7 @@ export function showTaskScreen({
   // Only a draft with a reminder but no title, description, or images still needs a leave warning.
   const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !asNote && !details.value.trim() && !imageField.images().length && Boolean(reminder), signal) : null;
 
+/** @param {ScreenChange} action @param {string} [message] */
   function apply(action, message) {
     if (!update(action, message)) return false;
     edited = true;
@@ -192,9 +250,10 @@ export function showTaskScreen({
   }
 
   function renderReminder() {
-    showPageReminder(reminderRow, reminder, isOverdue({ ...task, reminder }));
+    showPageReminder(reminderRow, reminder, isOverdue({ ...task, reminder: reminder ?? undefined }));
   }
 
+/** @param {Reminder | null} next */
   function setReminder(next) {
     if (persisted() && !apply({ type: 'task.reminder', taskId: task.id, reminder: next }, next ? 'Reminder set.' : 'Reminder removed.')) return false;
     reminder = next;
@@ -208,11 +267,14 @@ export function showTaskScreen({
   // it, clear of the panel's faded bottom edge and of a keyboard laid over the page. New lines grow in and the
   // keyboard slides up after the line is chosen, so the panel follows each change in size while the person is
   // still adding subtasks.
+  /** @type {HTMLElement | null} */
   let subtaskLine = null;
   // The line itself has focus, or the one above it while a typed subtask adds the line below.
+/** @param {HTMLElement} row */
   const addingAt = row => row.contains(document.activeElement)
     || Boolean(row.previousElementSibling?.matches('li') && row.previousElementSibling.contains(document.activeElement));
   // Scrolls the panel so a line ending at `lineBottom` sits clear of its faded bottom edge and of the keyboard.
+/** @param {Element} panel @param {number} lineBottom */
   function keepAboveFade(panel, lineBottom) {
     const viewport = window.visualViewport;
     const lift = parseFloat(dialog.style.getPropertyValue('--keyboard-lift')) || 0;
@@ -225,11 +287,12 @@ export function showTaskScreen({
   function revealSubtaskLine(row = subtaskLine) {
     subtaskLine = row;
     const panel = row?.closest('.task-screen-panel');
-    if (!panel || !row.isConnected || row.hidden || !addingAt(row)) return;
+    if (!panel || !row?.isConnected || row.hidden || !addingAt(row)) return;
     keepAboveFade(panel, row.getBoundingClientRect().bottom);
   }
   // The same for the line being typed in a title or details: the browser only scrolls the caret to the panel's
   // edge, where the fade would hide it.
+/** @param {HTMLTextAreaElement} field */
   function revealCaret(field) {
     const panel = field.closest('.task-screen-panel');
     if (!panel || document.activeElement !== field || field.selectionEnd == null) return;
@@ -240,7 +303,8 @@ export function showTaskScreen({
     if (isDraft && panel) panel.toggleAttribute('data-overflowing', panel.scrollHeight > panel.clientHeight + 1);
   };
   dialog.addEventListener('input', event => {
-    if (event.target instanceof HTMLTextAreaElement) requestAnimationFrame(() => revealCaret(event.target));
+    const { target } = event;
+    if (target instanceof HTMLTextAreaElement) requestAnimationFrame(() => revealCaret(target));
   }, { signal });
   const subtaskResize = new ResizeObserver(() => {
     revealSubtaskLine();
@@ -263,6 +327,7 @@ export function showTaskScreen({
     subtasks.classList.toggle('is-single', subtasks.querySelectorAll(':scope > [data-subtask-row]').length < 2);
   }
 
+/** @param {Item} subtask */
   function addSubtaskRow(subtask) {
     const row = document.createElement('li');
     row.className = 'task-screen-subtask';
@@ -270,9 +335,10 @@ export function showTaskScreen({
     row.innerHTML = `${taskCheckHTML(subtask)}
       <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="done"></textarea>
       ${reorderHandleHTML(subtask.title || t.subtaskTitle, 'task-screen-subtask-handle', 'task-screen-subtask-help')}`;
-    const field = row.querySelector('textarea');
+    /** @type {HTMLTextAreaElement} */
+    const field = part(row, 'textarea');
     const check = row.querySelector('input');
-    const handle = row.querySelector('[data-drag]');
+    const handle = part(row, '[data-drag]');
     // Only a subtask with a title takes part in the order: an empty line being typed stays last.
     const updateHandle = () => {
       const named = Boolean(field.value.trim());
@@ -337,11 +403,11 @@ export function showTaskScreen({
   }
 
   const subtaskDrag = attachSubtaskDrag({
-    ...dragFeedback, list: subtasks, dialog, scroller: dialog.querySelector('.task-screen-panel'),
+    ...dragFeedback, list: subtasks, dialog, scroller: part(dialog, '.task-screen-panel'),
     canStart: () => reorderable && !closing,
     onDrop(id) {
-      const row = subtasks.querySelector(`[data-subtask-row="${CSS.escape(id)}"]`);
-      if (reorderSubtask(id, row?.nextElementSibling?.dataset.subtaskRow ?? null)) edited = true;
+      const next = /** @type {HTMLElement | null | undefined} */ (find(subtasks, `[data-subtask-row="${CSS.escape(id)}"]`)?.nextElementSibling);
+      if (reorderSubtask(id, next?.dataset.subtaskRow ?? null)) edited = true;
     },
   });
   signal.addEventListener('abort', () => subtaskDrag.cancel(), { once: true });
@@ -379,7 +445,7 @@ export function showTaskScreen({
   function commitDraft({ keepOpen = false } = {}) {
     if (draftRow.hidden) return true;
     const title = draft.value.trim();
-    if (title) {
+    if (title && subtaskParentId) {
       const subtask = { id: uid(), title, details: '', done: false };
       if (!apply({ type: 'task.subtask.add', taskId: subtaskParentId, ...subtask }, t.subtaskAdded)) return false;
       addSubtaskRow(subtask);
@@ -399,6 +465,7 @@ export function showTaskScreen({
     return commitTask() && commitSubtasks();
   }
 
+/** @returns {NewItemFields} */
   function draftFields() {
     const currentImages = imageField.images();
     const images = currentImages.length ? { images: currentImages } : {};
@@ -413,7 +480,7 @@ export function showTaskScreen({
   }
 
   function showTitleError() {
-    showTaskTitleRequired(title, message => { titleError.textContent = message; });
+    showTaskTitleRequired(title, (/** @type {string} */ message) => { titleError.textContent = message; });
   }
 
   function clearTitleError() {
@@ -424,7 +491,7 @@ export function showTaskScreen({
   function saveDraft() {
     if (!canSave()) return true;
     const fields = draftFields();
-    if (!create(list, fields)) return false;
+    if (!create || !create(list, fields)) return false;
     draftSaved = true;
     showKind();
     saved = { title: fields.title, details: fields.details };
@@ -433,6 +500,7 @@ export function showTaskScreen({
     return true;
   }
 
+/** @param {CloseAction} [action] @param {{ fromHistory?: boolean }} [options] @returns {boolean} */
   function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
     closeReminderPicker();
@@ -510,7 +578,7 @@ export function showTaskScreen({
 
   // A new task or note saves whenever it has a title, description, or image; Save stays disabled while completely empty.
   function canSave() { return Boolean(title.value.trim() || details.value.trim() || imageField.images().length); }
-  function updateSaveButton() { if (isDraft) saveButton.disabled = !canSave(); }
+  function updateSaveButton() { if (saveButton) saveButton.disabled = !canSave(); }
   updateSaveButton();
   title.addEventListener('input', () => {
     if (title.value.trim()) clearTitleError();
@@ -647,7 +715,7 @@ export function showTaskScreen({
         updateSaveButton();
         updateUnloadGuard?.();
       }
-      trigger.querySelector('span').innerHTML = placeOf(list);
+      part(trigger, 'span').innerHTML = placeOf(list);
       return true;
     },
   });
@@ -668,11 +736,13 @@ export function showTaskScreen({
   if (isDraft) open();
   else moveCardPage(open, onScreen(card?.()), () => surface, { closing: false, under: () => card?.() ?? null });
   // Undo of a reminder removed here puts it back on the open page too.
+/** @param {Reminder | null} next */
   const showReminder = next => {
     reminder = next;
     edited = true;
     renderReminder();
   };
+/** @param {'note' | 'task'} kind @param {Item | null} [nextItem] @param {Item[] | null} [nextSubtasks] */
   const setKind = (kind, nextItem = null, nextSubtasks = null) => {
     asNote = kind === 'note';
     if (nextItem) {
@@ -715,12 +785,13 @@ export function showTaskScreen({
 
 // Where the line holding a text field's caret ends on screen, measured with a copy of the field's text up to the caret,
 // laid out with the field's own font and width.
+/** @param {HTMLTextAreaElement} field */
 function caretBottom(field) {
   const style = getComputedStyle(field);
   const mirror = document.createElement('div');
-  for (const name of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth',
+  for (const name of /** @type {const} */ (['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth',
     'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight',
-    'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'tabSize', 'direction']) mirror.style[name] = style[name];
+    'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'tabSize', 'direction'])) mirror.style[name] = style[name];
   Object.assign(mirror.style, { position: 'fixed', top: '0', left: '-9999px', visibility: 'hidden', whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere', wordBreak: style.wordBreak });
   mirror.textContent = field.value.slice(0, field.selectionEnd);

@@ -160,7 +160,7 @@ const sharedLists = () => /** @type {SharedLists} */ (shared);
 
 /** @type {import('./board-store.js').Sync | null} */
 const sync = account.client ? createSync({
-  storage, owner: account.id, client: account.client, verifySession: account.verifySession,
+  storage, owner: /** @type {string} */ (account.id), client: account.client, verifySession: account.verifySession,
   canApply: () => store.canApplySync() && store.interactionSettled(() => sync?.wake()),
   applyWorkspace: (/** @type {Workspace} */ workspace) => persistence.applyWorkspace(sharedLists().board(workspace)),
   beforeMerge: (/** @type {Workspace} */ base, /** @type {Workspace} */ mine, /** @type {Workspace} */ theirs) => sharedLists().beforeMerge(base, mine, theirs),

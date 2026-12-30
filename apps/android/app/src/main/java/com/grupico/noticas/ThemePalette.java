@@ -309,7 +309,8 @@ public final class ThemePalette {
                 0xFF2546e8, 0xFF2546e8, 0xFFffffff, 0xFFb1202c, 0xFF17704a, 0xFF156844,
                 0xFFf6c851, 0xFF211600,
                 70, 90, 85, 53, 10, 7,
-                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false));
+                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false),
+                new Primary(0xFF2546e8, 0xFFffffff, 0xFF1d3bd1));
         put(m, "catppuccin-latte", "Catppuccin Latte", false,
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFeff1f5, 0xFFb90a31, 0xFF40a02b, 0xFF1b6a03,
@@ -352,10 +353,11 @@ public final class ThemePalette {
         // 21 Dark palettes
         put(m, "noticas-dark", "Noticas Dark", true,
                 0xFF171a21, 0xFF0d0f14, 0xFF222631, 0xFF232b4d, 0xFF2a2e39, 0xFFe8eaf0,
-                0xFF8ea4ff, 0xFF8ea4ff, 0xFF0d0f14, 0xFFff8d8a, 0xFF74d3a0, 0xFF74d3a0,
+                0xFF5c7cff, 0xFF7a97ff, 0xFF171a21, 0xFFff8d8a, 0xFF74d3a0, 0xFF74d3a0,
                 0xFFedc264, 0xFF211600,
                 68, 90, 85, 44, 8, 0,
-                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false));
+                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false),
+                new Primary(0xFF3b5fff, 0xFFffffff, 0xFF3152e8));
         put(m, "violet-dark", "Violet Dark", true,
                 0xFF1f1f1f, 0xFF151515, 0xFF303030, 0xFF343140, 0xFF4a4658, 0xFFffffff,
                 0xFF8a6eff, 0xFFa18bff, 0xFF1f1f1f, 0xFFf8748c, 0xFF1ea885, 0xFF4bb99d,

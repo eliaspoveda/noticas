@@ -1257,7 +1257,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --task-detail-size:var(--text-xs);
     --task-detail-line-height:16px;
     --task-detail-spacing:var(--space-2);
-    --note-text-lines:9
+    --note-text-lines:7
   }
   .task .task-check>span { --task-ring-stroke:2.35px }
 }

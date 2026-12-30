@@ -31,10 +31,9 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertNotEquals(0, p.quietText);
-            if (!id.startsWith("violet-")) assertEquals(p.accentText, p.primaryFill);
+            if (ThemePalette.isOmarchy(id)) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            if ("noticas-dark".equals(id)) assertEquals(p.page, p.primaryInk);
-            else if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
+            if (ThemePalette.isOmarchy(id)) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -55,10 +54,9 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertNotEquals(0, p.quietText);
-            if (!id.startsWith("violet-")) assertEquals(p.accentText, p.primaryFill);
+            if (ThemePalette.isOmarchy(id)) assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
-            if ("noticas-dark".equals(id)) assertEquals(p.page, p.primaryInk);
-            else if (!id.startsWith("violet-")) assertEquals(p.background, p.primaryInk);
+            if (ThemePalette.isOmarchy(id)) assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
             assertNotEquals(0, p.accentSelected);
@@ -103,14 +101,24 @@ public final class ThemePaletteTest {
             assertEquals(p.buttonLine, sharp.buttonLine);
             assertEquals(8f, sharp.surfaceStyle.panelElevationDp, 0.001f);
         }
-        ThemePalette noticas = ThemePalette.byId("noticas-light");
-        assertEquals(noticas.accentTint, noticas.buttonFill);
-        assertEquals(noticas.accentTintStrong, noticas.buttonFillPressed);
-        assertEquals(noticas.accent, noticas.buttonLine);
-        assertEquals(noticas.foreground, noticas.buttonInk);
-        assertEquals(noticas.accent, noticas.panelBorder);
-        assertEquals(2f, noticas.surfaceStyle.panelBorderDp, 0.001f);
-        assertEquals(6f, noticas.surfaceStyle.panelElevationDp, 0.001f);
+        ThemePalette noticasLight = ThemePalette.byId("noticas-light");
+        assertEquals(0xFF2546e8, noticasLight.buttonFill);
+        assertEquals(0xFF1d3bd1, noticasLight.buttonFillPressed);
+        assertEquals(0, noticasLight.buttonLine);
+        assertEquals(0xFFffffff, noticasLight.buttonInk);
+        assertEquals(noticasLight.accent, noticasLight.panelBorder);
+        assertEquals(2f, noticasLight.surfaceStyle.panelBorderDp, 0.001f);
+        assertEquals(6f, noticasLight.surfaceStyle.panelElevationDp, 0.001f);
+        ThemePalette noticasDark = ThemePalette.byId("noticas-dark");
+        assertEquals(0xFF3b5fff, noticasDark.buttonFill);
+        assertEquals(0xFF3152e8, noticasDark.buttonFillPressed);
+        assertEquals(0, noticasDark.buttonLine);
+        assertEquals(0xFFffffff, noticasDark.buttonInk);
+        ThemePalette miriRosa = ThemePalette.byId("miri-rosa");
+        assertEquals(miriRosa.accentTint, miriRosa.buttonFill);
+        assertEquals(miriRosa.accentTintStrong, miriRosa.buttonFillPressed);
+        assertEquals(miriRosa.accent, miriRosa.buttonLine);
+        assertEquals(miriRosa.foreground, miriRosa.buttonInk);
         ThemePalette omarchy = ThemePalette.byId("tokyo-night");
         assertEquals(0f, omarchy.surfaceStyle.panelElevationDp, 0.001f);
     }

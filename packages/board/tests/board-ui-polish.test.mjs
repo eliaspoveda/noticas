@@ -1339,18 +1339,17 @@ test('fullscreen task and note views share one #task-screen on web and one showT
   assert.match(checkboxView, /resolveSize\(Math\.round\(40f \* density\), widthMeasureSpec\)/);
 });
 
-test('title-only notes without description or images render like descriptions on web and Android', () => {
+test('notes match task-title typography for descriptions and stay regular weight when title-only on web and Android', () => {
   const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
   const boardAdapter = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/BoardAdapter.java', import.meta.url), 'utf8');
 
-  // Web: bold title only when description or images are present (or while editing); title-only notes use description size, line-height, and regular weight.
+  // Web: note bodies align with task titles; bold title only when description or images are present (or while editing).
+  assert.match(boardCss, /:is\(\.task\.note:not\(\.note-editing\),\.task\.is-note,\.task-draft\.is-note>\.task\) \{\s*--task-detail-size:var\(--task-title-size\);\s*--task-detail-line-height:var\(--task-title-line-height\)\s*\}/);
   assert.match(boardCss, /:is\(\.task\.note:not\(\.note-editing\):has\(\.note-text,\.task-images\),\.is-note\) h3 \{ font-weight:700 \}/);
-  assert.match(boardCss, /\.task\.note:not\(\.note-editing\):not\(:has\(\.note-text,\.task-images\)\) h3 \{\s*font-size:var\(--task-detail-size\); line-height:var\(--task-detail-line-height\); font-weight:400\s*\}/);
-  assert.match(boardCss, /\.task\.note:not\(\.note-editing\):not\(:has\(\.note-text,\.task-images\)\) \.task-title-text \{\s*--task-title-line-height:var\(--task-detail-line-height\)\s*\}/);
 
-  // Android: title-only notes (no details and no images) use regular 13sp/20sp description styling and body measurement.
+  // Android: note bodies and titles share 15sp/22sp task-title sizing; title-only notes stay regular weight.
   assert.match(boardAdapter, /boolean titleOnly = !row\.title\.isEmpty\(\) && row\.details\.isEmpty\(\) && !hasImages;/);
   assert.match(boardAdapter, /h\.title\.setTypeface\(titleOnly \? fonts\.regular : fonts\.bold\);/);
-  assert.match(boardAdapter, /h\.title\.setTextSize\(TypedValue\.COMPLEX_UNIT_SP, titleOnly \? 13 : 15\);/);
-  assert.match(boardAdapter, /UiStyle\.cssLines\(h\.title, titleOnly \? 20f : 22f\);/);
+  assert.match(boardAdapter, /title\.setTextSize\(TypedValue\.COMPLEX_UNIT_SP, 15\);\s*UiStyle\.cssLines\(title, 22f\);/);
+  assert.match(boardAdapter, /body\.setTextSize\(TypedValue\.COMPLEX_UNIT_SP, 15\);\s*UiStyle\.cssLines\(body, 22f\);/);
 });

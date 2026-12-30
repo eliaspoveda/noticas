@@ -63,6 +63,11 @@
         "panelShadow": "0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%)",
         "font": "sans",
         "chosenEdge": false
+      },
+      "primary": {
+        "fill": "#2546e8",
+        "ink": "#ffffff",
+        "pressed": "#1d3bd1"
       }
     },
     {
@@ -302,7 +307,7 @@
       "mode": "dark",
       "noticas": true,
       "colors": {
-        "accent": "#8ea4ff",
+        "accent": "#5c7cff",
         "selection": "#232b4d",
         "muted": "#2a2e39",
         "background": "#171a21",
@@ -312,6 +317,9 @@
         "red": "#ff8d8a",
         "yellow": "#edc264",
         "green": "#74d3a0"
+      },
+      "readable": {
+        "accentText": "#7a97ff"
       },
       "strengths": {
         "detail": 68,
@@ -329,8 +337,10 @@
         "font": "sans",
         "chosenEdge": false
       },
-      "readable": {
-        "primaryInk": "#0d0f14"
+      "primary": {
+        "fill": "#3b5fff",
+        "ink": "#ffffff",
+        "pressed": "#3152e8"
       }
     },
     {

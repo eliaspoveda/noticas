@@ -29,7 +29,7 @@
         <item name="android:colorAccent">#6441E6</item>
     </style>
     <style name="ThemeOverlay.Noticas.NoticasDark" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#8EA4FF</item>
+        <item name="android:colorAccent">#7A97FF</item>
     </style>
     <style name="ThemeOverlay.Noticas.VioletDark" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#A18BFF</item>

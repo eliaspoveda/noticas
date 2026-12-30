@@ -1429,10 +1429,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             android.text.TextPaint bodyPaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             UiStyle.exactPaint(bodyPaint);
             bodyPaint.setTypeface(fonts.regular);
-            bodyPaint.setTextSize(13 * density);
-            float lineHeight = bodyPaint.getFontSpacing() + UiStyle.dp(ctx, 2);
+            bodyPaint.setTextSize(15 * density);
+            float lineHeight = bodyPaint.getFontSpacing() + UiStyle.dp(ctx, 3);
             final int minLines = 6;
-            final int minImageH = UiStyle.dp(ctx, 120);
+            final int minImageH = UiStyle.dp(ctx, 132);
             final int capImageH = Math.min(UiStyle.dp(ctx, 640),
                     Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.7f));
             List<String> blockIds = new ArrayList<>();
@@ -1456,7 +1456,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 boolean onlyImages = hasImages && row.title.isEmpty() && row.details.isEmpty();
                 boolean titleOnly = !row.title.isEmpty() && row.details.isEmpty() && !hasImages;
                 fixedLowerBound += UiStyle.dp(ctx, onlyImages ? 24 : 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
-                if (!row.title.isEmpty()) fixedLowerBound += titleOnly ? Math.round(lineHeight) : minTitleH;
+                if (!row.title.isEmpty()) fixedLowerBound += minTitleH;
                 if (!Links.distinct(row.title, row.details).isEmpty()) fixedLowerBound += UiStyle.dp(ctx, 34);
                 if (hasImages) {
                     fixedLowerBound += onlyImages ? 0 : UiStyle.dp(ctx, 6);
@@ -1493,7 +1493,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 int card = UiStyle.dp(ctx, onlyImages ? 24 : 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
                 if (!row.title.isEmpty()) {
                     card += titleOnly
-                            ? layoutHeight(Links.plainLinkify(row.title, w), bodyPaint, w, UiStyle.dp(ctx, 2))
+                            ? layoutHeight(Links.plainLinkify(row.title, w), bodyPaint, w, UiStyle.dp(ctx, 3))
                             : layoutHeight(Links.plainLinkify(row.title, w), titlePaint, w, UiStyle.dp(ctx, 3));
                 }
                 if (!Links.distinct(row.title, row.details).isEmpty()) card += UiStyle.dp(ctx, 34);
@@ -1514,7 +1514,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     }
                 }
                 if (!row.details.isEmpty()) {
-                    int h = layoutHeight(Links.plainLinkify(formatBullets(row.details), w), bodyPaint, w, UiStyle.dp(ctx, 2));
+                    int h = layoutHeight(Links.plainLinkify(formatBullets(row.details), w), bodyPaint, w, UiStyle.dp(ctx, 3));
                     card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
                     totalFlex += h;
                     blockIds.add(row.taskId);
@@ -2085,14 +2085,12 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             boolean hasImages = row.images != null && row.images.length() > 0;
-            // A note with only a title (no description or images) is styled like a description so quick notes don't
+            // A note with only a title (no description or images) stays at regular weight so quick notes don't
             // become a wall of bold text; adding a description or image promotes the title back to a bold heading.
             boolean titleOnly = !row.title.isEmpty() && row.details.isEmpty() && !hasImages;
             if (!row.title.isEmpty()) {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(titleOnly ? fonts.regular : fonts.bold);
-                h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, titleOnly ? 13 : 15);
-                UiStyle.cssLines(h.title, titleOnly ? 20f : 22f);
                 h.title.setPlainText(row.title);
                 h.title.setTextColor(palette.foreground);
             } else {
@@ -2102,7 +2100,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!row.details.isEmpty()) {
                 h.body.setVisibility(View.VISIBLE);
                 h.body.setTypeface(fonts.regular);
-                // With no title the text names the note, in the title's ink but at the text's size (13px).
+                // With no title the text names the note, in the title's ink.
                 boolean promoted = row.title.isEmpty();
                 int bodyColor = promoted ? palette.foreground : palette.detailInk;
                 Integer lines = noteLines.get(row.taskId);
@@ -2130,7 +2128,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 card.setPadding(padSide, padBlock, padSide, padBlock);
             }
             if (row.images != null && row.images.length() > 0) {
-                int minStripPx = UiStyle.dp(ctx, 120);
+                int minStripPx = UiStyle.dp(ctx, 132);
                 int capStripPx = Math.min(UiStyle.dp(ctx, 640),
                         Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.7f));
                 int stripMaxPx;
@@ -3369,8 +3367,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 body = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(body);
                 body.setTypeface(fonts.regular);
-                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                UiStyle.cssLines(body, 20f);
+                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                UiStyle.cssLines(body, 22f);
                 body.setEllipsize(TextUtils.TruncateAt.END);
                 body.setVisibility(View.GONE);
                 card.addView(body);

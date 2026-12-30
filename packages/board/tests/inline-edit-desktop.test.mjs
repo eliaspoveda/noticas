@@ -497,7 +497,7 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     })()`);
     assert.equal(withDetailsStyle.fontWeight, '700', 'note with description uses bold title weight');
     assert.equal(withDetailsStyle.lineHeight, withDetailsStyle.titleLineHeight, 'note with description uses title line-height');
-    assert.notEqual(titleOnlyStyle.fontSize, withDetailsStyle.fontSize, 'title-only note uses smaller description font-size than titled note with description');
+    assert.equal(titleOnlyStyle.fontSize, withDetailsStyle.fontSize, 'title-only note and titled note share task-title font-size');
 
     // Another tab deletes the task being edited while the reminder picker is open, and then the page is hidden, which
     // saves the open edit. The edit says the item is gone rather than failing on the missing task.

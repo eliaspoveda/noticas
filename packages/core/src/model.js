@@ -511,6 +511,7 @@ function prependCompletedTasks(tasks, group) {
 
 // A child belongs to the preceding root in its visible group. Keep the saved
 // link when a parent is temporarily absent so completion and deletion Undo can restore it.
+/** @param {readonly Item[]} tasks @returns {{ active: Item[], completed: Item[], parents: Map<string, string> }} */
 export function groupTasks(tasks) {
   const active = tasks.filter(task => !task.done);
   const completed = completedTasks(tasks);
@@ -528,8 +529,9 @@ export function groupTasks(tasks) {
 // How a list shows its items: in the order they were put (manual), by name, or by reminder, soonest first. Sorted,
 // a list shows its tasks first and its notes after them, each sorted.
 export const SORT_ORDERS = ['manual', 'name', 'reminder'];
+/** @param {{ sortOrder?: string } | null | undefined} list @returns {SortOrder} */
 export const sortOrderOf = list => list?.sortOrder === 'name' || list?.sortOrder === 'reminder' ? list.sortOrder : 'manual';
-/** Whether a list puts its items in an order of its own, so they aren't moved by hand. */
+/** Whether a list puts its items in an order of its own, so they aren't moved by hand. @param {{ sortOrder?: string } | null | undefined} list */
 export const isSortedList = list => sortOrderOf(list) !== 'manual';
 
 const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -541,6 +543,7 @@ const byReminderKey = (first, second) => (first === second ? 0 : first === null 
 // Sort each visible group without separating subtasks from their parent. A task is placed by its own name or
 // reminder, and its subtasks are sorted below it. Completed tasks keep the order they were completed in when sorted
 // by reminder, since a completed task's reminder no longer comes.
+/** @param {readonly Item[]} tasks @param {string} sortOrder @returns {ReturnType<typeof groupTasks>} */
 export function sortedTaskGroups(tasks, sortOrder) {
   const groups = groupTasks(tasks);
   if (sortOrder !== 'name' && sortOrder !== 'reminder') return groups;
@@ -589,6 +592,7 @@ const groupedParent = (task, tasks) => {
   return parentId ? tasks.find(candidate => candidate.id === parentId) ?? null : null;
 };
 const canAddSubtasks = (task, tasks) => !groupedParent(task, tasks);
+/** @param {readonly Item[]} tasks @param {string} parentId */
 export const taskChildren = (tasks, parentId) => {
   const { parents } = groupTasks(tasks);
   return tasks.filter(task => task.parentId === parentId && (task.done || parents.get(task.id) === parentId));
@@ -608,6 +612,7 @@ function clearDetachedParents(tasks) {
 
 const doneParent = (tasks, task) => tasks.find(item => item.id === task.parentId && item.done && !item.parentId) ?? null;
 
+/** @param {Item} task @param {readonly Item[]} tasks @returns {Item | null} */
 export function parentForNewSubtasks(task, tasks) {
   const parent = groupedParent(task, tasks) ?? task;
   return canAddSubtasks(parent, tasks) ? parent : null;
@@ -715,10 +720,12 @@ const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 //
 // A note is its text (`details`) with an optional title, and the times it was made and last edited. It can have a
 // reminder, and has no completion or subtasks. See the version numbers for what an older Noticas would misread.
+/** @param {{ kind?: string } | null | undefined} item */
 export const isNote = item => item?.kind === 'note';
 const itemKinds = ['task', 'note'];
 
 // A note without a title is named by the first line of its text, and one that is only images is called Image.
+/** @param {{ title: string, details: string, images?: readonly unknown[] }} item @returns {string} */
 export function itemName(item) {
   return item.title || item.details.trim().split('\n', 1)[0].trim() || (item.images?.length ? IMAGE_NAME : '');
 }

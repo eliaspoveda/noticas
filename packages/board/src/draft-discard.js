@@ -8,7 +8,7 @@ import { copy as t } from './text.js';
 export const draftDiscardOpen = () => Boolean(document.querySelector('.draft-discard-confirmation'));
 
 /**
- * @param {{ addControl: (control: Element) => void }} events the inline edit's, so presses in the question don't
+ * @param {{ addControl: (control: HTMLElement) => void }} events the inline edit's, so presses in the question don't
  *   count as leaving it
  * @param {{ title: string, discard: () => void, keep: () => void }} choices
  */

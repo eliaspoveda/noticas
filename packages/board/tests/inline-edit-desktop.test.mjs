@@ -499,6 +499,53 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     assert.equal(withDetailsStyle.lineHeight, withDetailsStyle.titleLineHeight, 'note with description uses title line-height');
     assert.notEqual(titleOnlyStyle.fontSize, withDetailsStyle.fontSize, 'title-only note uses smaller description font-size than titled note with description');
 
+    // Another tab deletes the task being edited while the reminder picker is open, and then the page is hidden, which
+    // saves the open edit. The edit says the item is gone rather than failing on the missing task.
+    await evaluate(`document.querySelector('.list .task-add-button').click()`);
+    await waitFor('Boolean(document.querySelector(".task-draft:not([inert]) [name=title]"))', 'draft open for the deleted task');
+    await evaluate(`(() => {
+      const checkbox = document.querySelector('.task-draft .checkbox-tool');
+      if (checkbox.getAttribute('aria-pressed') !== 'true') checkbox.click();
+      const title = document.querySelector('.task-draft [name="title"]');
+      title.value = 'Deleted elsewhere';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await pressEscape();
+    await waitFor('!document.querySelector(".task-draft")', 'draft for the deleted task saved');
+    await settle();
+    const deletedElsewhere = await evaluate(`(async () => {
+      const card = [...document.querySelectorAll('[data-task]')].find(el => el.textContent.includes('Deleted elsewhere'));
+      const id = card.dataset.task;
+      card.querySelector('[data-field="title"]').click();
+      await new Promise(r => setTimeout(r, 320));
+      const reminder = card.querySelector('.task-inline-reminder');
+      reminder.focus();
+      reminder.click();
+      const pickerOpen = Boolean(document.querySelector('.reminder-picker[open]'));
+      const title = card.querySelector('[name="title"]');
+      title.value = 'Changed here';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      const saved = JSON.parse(localStorage.getItem('still.local.v1'));
+      for (const category of saved.categories) {
+        for (const list of category.lists) list.tasks = list.tasks.filter(task => task.id !== id);
+      }
+      localStorage.setItem('still.local.v1', JSON.stringify(saved));
+      window.dispatchEvent(new Event('pagehide'));
+      return { pickerOpen, error: card.querySelector('.inline-edit-error')?.textContent ?? null };
+    })()`);
+    assert.equal(deletedElsewhere.pickerOpen, true, 'reminder picker opened from the edit');
+    assert.match(deletedElsewhere.error ?? '', /deleted in another tab/, 'the edit says the task was deleted in another tab');
+
+    // Leaving that edit asks whether to discard it, as for any refused change, rather than staying open for good.
+    await evaluate(`document.querySelector('.reminder-picker [data-reminder="cancel"]').click()`);
+    await waitFor('!document.querySelector(".reminder-picker")', 'reminder picker closed');
+    await evaluate(`document.querySelector('.task-editing [name="title"]').focus()`);
+    await pressEscape();
+    await waitFor('Boolean(document.querySelector(".draft-discard-confirmation[open]"))', 'asked to discard the edit of the deleted task');
+    await evaluate(`document.querySelector('.draft-discard-confirmation .danger-text').click()`);
+    await waitFor('!document.querySelector(".task-editing")', 'edit of the deleted task closed');
+    await waitFor(`![...document.querySelectorAll('[data-task]')].some(el => /Deleted elsewhere|Changed here/.test(el.textContent))`, 'deleted task gone from the board');
+
     assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) ws.close();

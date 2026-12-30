@@ -20,27 +20,82 @@ import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { attachBullets, showBullets } from './bullets.js';
 import { imageViewerOpen } from './image-views.js';
+import { closestTo, find, findAll, part } from './dom.js';
 
+/**
+ * @typedef {import('./board-store.js').Workspace} Workspace
+ * @typedef {import('./board-store.js').List} List
+ * @typedef {import('./board-store.js').Item} Item
+ * @typedef {import('./board-store.js').FinishInlineEdit} FinishInlineEdit
+ * @typedef {import('./board-dispatch.js').Dispatch} Dispatch
+ * @typedef {import('./board-dispatch.js').DispatchOptions} DispatchOptions
+ * @typedef {import('./reminder-format.js').Reminder} Reminder
+ * @typedef {'title' | 'details'} ItemField
+ * @typedef {{ id: string, title: string }} NewSubtask
+ * @typedef {ReturnType<typeof watchInlineEdit>} InlineEditEvents
+ * @typedef {(id: string, newSubtasks?: NewSubtask[], options?: { morph?: boolean }) => void} TurnItem
+ *
+ * @typedef {object} InlineEditingDeps
+ * @property {HTMLElement} app
+ * @property {() => Workspace} state Reads the current workspace.
+ * @property {() => FinishInlineEdit | null} activeEdit
+ * @property {(finish: FinishInlineEdit | null) => void} setActiveEdit
+ * @property {Dispatch} dispatch
+ * @property {(text: string) => void} announce
+ * @property {(restoreFocus?: boolean) => void} closeMenu
+ * @property {Pick<MediaQueryList, 'matches'>} narrow
+ * @property {() => string} reminderHint
+ * @property {(reminder: Reminder) => void} reminderSaved
+ * @property {(taskId: string, reminder: Reminder | null, options: DispatchOptions) => DispatchOptions} reminderOptions
+ * @property {(listId: string) => void} refreshSortedTaskCards
+ * @property {(item: Item | undefined) => boolean} imagesFull
+ * @property {(card: HTMLElement, button: HTMLElement) => Promise<unknown>} pickImagesFor
+ * @property {(categoryId: string, listId: string, taskId: string, imageId: string) => void} removeEditedCardImage
+ * @property {(taskId: string, item: Item) => void} refreshCardImages
+ * @property {(list: List) => boolean} canTurn
+ * @property {TurnItem} turnItem
+ * @property {(card: HTMLElement) => void} deleteTask
+ * @property {(list: Element | null) => void} [clampNotes]
+ * @property {(card: HTMLElement) => void} [revealTask]
+ * @property {() => boolean} [hasActiveOverlay]
+ * @property {() => void} [wakeSync]
+ * @property {(listId: string) => string} addTaskSelector
+ */
+
+const DELETED_ELSEWHERE = 'This item was deleted in another tab, so your changes couldn’t be saved.';
+
+/** @param {HTMLElement} card @param {Item} task */
 export function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.toggle"]')?.setAttribute('aria-label', taskToggleLabel(task));
   const menuButton = card.querySelector('[data-action="task.menu"]');
   menuButton?.setAttribute('aria-label', p.menu(task.title));
-  for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
+  for (const trigger of findAll(card, '[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }
   card.querySelector('[data-action="task.open"]')?.setAttribute('aria-label', p.openTask(task.title));
   card.setAttribute('aria-label', p.dragTask(task.title));
 }
 
+/**
+ * @param {HTMLElement[]} inputs
+ * @param {FinishInlineEdit} finish
+ * @param {(() => boolean | void) | null} [onEnter] Moves Enter on to another field, or returns false to save.
+ * @param {{ isInsideFocus?: (focused: Element | null) => boolean }} [options]
+ */
 export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {}) {
   const events = new AbortController();
   const { signal } = events;
+  /** @type {Set<HTMLElement>} */
   const fields = new Set();
-  let outsidePointer = null, controlPointer = null;
+  /** @type {number | null} */
+  let outsidePointer = null;
+  /** @type {number | null} */
+  let controlPointer = null;
   const capture = { capture: true, signal };
   // A press on one of the edit's own controls, or on an icon inside one. Safari and Firefox on
   // macOS don't focus a clicked button, so focus alone can't tell.
-  const owns = node => [...fields].some(field => field === node || field.contains?.(node));
+  /** @param {EventTarget | null} node */
+  const owns = node => [...fields].some(field => field === node || field.contains?.(/** @type {Node | null} */ (node)));
   const finishIfBlurred = () => { if (!owns(document.activeElement)) return finish(); };
   // Keep the fields in place until an outside click has reached its target.
   document.addEventListener('pointerdown', event => {
@@ -48,6 +103,7 @@ export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {})
     if (owns(event.target)) controlPointer = event.pointerId;
     else outsidePointer = event.pointerId;
   }, capture);
+  /** @param {PointerEvent} event */
   const releasePointer = event => {
     if (event.pointerId === controlPointer) setTimeout(() => { controlPointer = null; }, 0);
     if (event.pointerId !== outsidePointer) return;
@@ -65,6 +121,7 @@ export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {})
       event.stopPropagation();
     }
   }, capture);
+  /** @param {HTMLElement} input @param {(() => boolean | void) | null} [onEnter] */
   function addInput(input, onEnter) {
     fields.add(input);
     input.addEventListener('blur', event => {
@@ -85,6 +142,7 @@ export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {})
   }
   for (const input of inputs) addInput(input, onEnter);
   // A control that belongs to the edit, so moving focus to it keeps the edit open.
+  /** @param {HTMLElement} control */
   const addControl = control => {
     fields.add(control);
     if (!control || control.matches?.('dialog')) return;
@@ -101,21 +159,25 @@ export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {})
   return { signal, addInput, addControl, abort: () => events.abort() };
 }
 
+/** @param {HTMLElement} group @param {InlineEditEvents} events */
 function watchSubtaskInputs(group, events) {
+  /** @type {HTMLTextAreaElement[]} */
   const inputs = [];
   function pruneTrailingEmpty() {
     while (inputs.length >= 2) {
       const last = inputs.at(-1);
       const prev = inputs.at(-2);
-      if (last.value.trim() || prev.value.trim() || last === document.activeElement) break;
+      if (!last || !prev || last.value.trim() || prev.value.trim() || last === document.activeElement) break;
       inputs.pop();
       last.closest('.task-subtask-prompt')?.remove();
     }
   }
+  /** @returns {HTMLTextAreaElement} */
   function addInput(animate = false) {
     group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
-    const row = group.lastElementChild;
-    const input = row.querySelector('textarea');
+    const row = /** @type {HTMLElement} */ (group.lastElementChild);
+    /** @type {HTMLTextAreaElement} */
+    const input = part(row, 'textarea');
     inputs.push(input);
     input.removeAttribute('aria-describedby');
     input.setAttribute('aria-description', t.subtaskInputHelp);
@@ -147,6 +209,7 @@ function watchSubtaskInputs(group, events) {
   return read;
 }
 
+/** @param {Item} item @param {ItemField} field @param {boolean} asNote */
 function itemEditInput(item, field, asNote) {
   const input = document.createElement('textarea');
   input.className = 'task-inline-input';
@@ -166,6 +229,7 @@ function itemEditInput(item, field, asNote) {
   return input;
 }
 
+/** @param {string} className @param {HTMLElement} child @param {boolean} [inert] */
 function wrapPrompt(className, child, inert = true) {
   const prompt = document.createElement('div');
   prompt.className = className;
@@ -178,6 +242,16 @@ function wrapPrompt(className, child, inert = true) {
 
 // Shared toolbar controller for desktop inline editing (new drafts, saved tasks, and saved notes):
 // wires Checkbox, Add image, and Add/Change/Remove reminder with consistent Escape/blur handling.
+/**
+ * @param {{
+ *   tools: HTMLElement, events: InlineEditEvents, isActive?: () => boolean,
+ *   canTurn?: boolean, onToggleKind: (keyboard: boolean) => void,
+ *   canAddImages?: () => boolean, onPickImages: (button: HTMLElement) => Promise<unknown>,
+ *   reminderTitle: () => string, getReminder: () => Reminder | null, reminderHint: () => string,
+ *   onSaveReminder: (reminder: Reminder | null) => boolean,
+ *   getLastField: () => HTMLElement | null,
+ * }} options
+ */
 export function attachInlineEditTools({
   tools, events, isActive = () => true,
   canTurn = true, onToggleKind,
@@ -193,7 +267,7 @@ export function attachInlineEditTools({
 
   checkboxTool.hidden = !canTurn;
   events.addControl(checkboxTool);
-  attachCheckboxTool(checkboxTool, keyboard => onToggleKind(keyboard), signal);
+  attachCheckboxTool(checkboxTool, (/** @type {boolean} */ keyboard) => onToggleKind(keyboard), signal);
 
   const showImageButton = () => { imageButton.hidden = !canAddImages(); };
   showImageButton();
@@ -235,24 +309,25 @@ export function attachInlineEditTools({
 
 // While a card is edited, a row of its tools sits under its description and above subtasks: its checkbox, Add image
 // and Add reminder, as icons, the reminder's date beside its bell once one is set.
+/** @param {HTMLElement} card @param {Item} task @param {boolean} [checked] */
 function showInlineReminderRow(card, task, checked = true) {
-  let row = card.querySelector(':scope>.task-reminder-prompt');
+  let row = find(card, ':scope>.task-reminder-prompt');
   if (!row) {
     card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div>${inlineEditToolsHTML(checked)}</div></div>`);
-    row = card.lastElementChild;
+    row = /** @type {HTMLElement} */ (card.lastElementChild);
   } else {
     row.inert = false;
     const checkboxTool = row.querySelector('.checkbox-tool');
     if (checkboxTool) showCheckboxTool(checkboxTool, checked);
   }
-  renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
+  renderReminderButton(part(row, '.task-inline-reminder'), task.reminder, part(row, '.task-inline-reminder-clear'));
   return row;
 }
 
 // A saved draft's empty reminder row folds away with its details, as when an edit closes, instead of vanishing at once.
+/** @param {HTMLElement} card @param {Item} task @param {number} height @param {boolean} [checked] */
 export function foldSavedReminderRow(card, task, height, checked = true) {
-  showInlineReminderRow(card, task, checked);
-  const prompt = card.querySelector(':scope>.task-reminder-prompt');
+  const prompt = showInlineReminderRow(card, task, checked);
   prompt.inert = true;
   const open = { height: `${height}px`, opacity: 1, visibility: 'visible', gridTemplateRows: 'minmax(0,1fr)' };
   const fold = prompt.animate([open, { ...open, height: '0px', opacity: 0 }], inlineEditCloseTiming);
@@ -265,11 +340,12 @@ export function foldSavedReminderRow(card, task, height, checked = true) {
 }
 
 // A set reminder shows a remove button right after it.
+/** @param {HTMLElement} button @param {Reminder | null | undefined} reminder @param {HTMLElement | null} [clear] */
 function renderReminderButton(button, reminder, clear) {
   const label = reminder ? formatReminder(reminder) : t.addReminder;
-  button.querySelector('span').textContent = label;
+  part(button, 'span').textContent = label;
   button.classList.toggle('has-value', Boolean(reminder));
-  button.classList.toggle('is-overdue', isOverdue({ reminder }));
+  button.classList.toggle('is-overdue', isOverdue({ reminder: reminder ?? undefined }));
   button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : t.addReminder);
   if (clear) clear.hidden = !reminder;
   // In a card's row of tool icons the bell has no words of its own, so a pointer resting on it names it, as Add image
@@ -282,10 +358,12 @@ function renderReminderButton(button, reminder, clear) {
 
 // The rows that read as one panel with the inline subtask editor: the parent task and its
 // subtasks down to the editor. A row shown apart from its group keeps its own highlight.
+/** @param {HTMLElement} card @param {string} parentId @param {HTMLElement} anchor */
 function inlineEditPanelRows(card, parentId, anchor) {
-  const parent = card.dataset.task === parentId ? card : card.parentElement.querySelector(`:scope>[data-task="${parentId}"]`);
+  const parent = card.dataset.task === parentId ? card : find(/** @type {HTMLElement} */ (card.parentElement), `:scope>[data-task="${parentId}"]`);
+  /** @type {HTMLElement[]} */
   const rows = [];
-  for (let row = parent; row; row = row.nextElementSibling) {
+  for (let row = parent; row; row = /** @type {HTMLElement | null} */ (row.nextElementSibling)) {
     rows.push(row);
     if (row === anchor) return rows.includes(card) ? rows : [card];
     if (row !== parent && row.dataset.parentTask !== parentId) break;
@@ -293,12 +371,16 @@ function inlineEditPanelRows(card, parentId, anchor) {
   return [card];
 }
 
+/**
+ * @param {List} list @param {NewSubtask[]} subtasks @param {Element} listElement @param {HTMLElement | null} editor
+ * @returns {HTMLElement[]}
+ */
 function insertSubtaskCards(list, subtasks, listElement, editor) {
   const { active, parents } = groupTasks(list.tasks);
   const subtaskId = subtasks[0].id;
   const index = active.findIndex(task => task.id === subtaskId);
   if (index < 0) return [];
-  const group = listElement.querySelector('.task-list');
+  const group = part(listElement, '.task-list');
   const end = index + subtasks.length;
   const next = active[end];
   const nextCard = next ? group.querySelector(`[data-task="${next.id}"]`) : null;
@@ -307,12 +389,13 @@ function insertSubtaskCards(list, subtasks, listElement, editor) {
   if (insertionPoint) insertionPoint.insertAdjacentHTML('beforebegin', rows);
   else group.insertAdjacentHTML('beforeend', rows);
   syncListCards(group);
-  return subtasks.map(({ id }) => group.querySelector(`[data-task="${id}"]`));
+  return subtasks.map(({ id }) => part(group, `[data-task="${id}"]`));
 }
 
 /**
  * Unified saved-item inline editor for desktop tasks and notes.
  * `state` reads the current workspace, and `activeEdit`/`setActiveEdit` share the open edit's finish function.
+ * @param {InlineEditingDeps} deps
  */
 export function createInlineEditing({
   app, state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow,
@@ -321,8 +404,10 @@ export function createInlineEditing({
   canTurn, turnItem, deleteTask, clampNotes, revealTask,
   hasActiveOverlay, wakeSync, addTaskSelector,
 }) {
+  /** @type {((target: HTMLElement) => HTMLElement | null) | null} */
   let editedField = null;
 
+  /** @param {{ card: HTMLElement | null, field?: ItemField }} options */
   function editSavedItem({ card, field = 'title' }) {
     if (hasActiveOverlay?.()) return false;
     activeEdit()?.();
@@ -330,28 +415,51 @@ export function createInlineEditing({
     closeMenu(false);
     // A click on this item that also ended the edit of another may have redrawn the list under it.
     if (card && card.isConnected === false) {
-      card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
+      card = find(app, `[data-task="${CSS.escape(card.dataset.task ?? '')}"]`);
     }
     if (!card) return false;
-    const listId = card.dataset.listId, taskId = card.dataset.task, categoryId = state().selectedId;
+    const { listId, task: taskId } = card.dataset, categoryId = state().selectedId;
+    if (!listId || !taskId || !categoryId) return false;
+    const list = state().categories.find(c => c.id === categoryId)?.lists.find(candidate => candidate.id === listId);
+    const item = list?.tasks.find(task => task.id === taskId);
+    if (!list || !item) return false;
+    return editCard({ card, field, categoryId, listId, taskId, openedList: list, item });
+  }
+
+  /**
+   * @param {{ card: HTMLElement, field: ItemField, categoryId: string, listId: string, taskId: string, openedList: List, item: Item }} options
+   */
+  function editCard({ card, field, categoryId, listId, taskId, openedList, item }) {
     const findList = () => state().categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
     const findTask = () => findList()?.tasks.find(task => task.id === taskId);
-    const item = findTask();
-    if (!item) return false;
     const startedAsNote = isNote(item);
     let noteMode = startedAsNote;
-    const subtaskParentId = startedAsNote ? taskId : parentForNewSubtasks(item, findList().tasks)?.id;
+    const subtaskParentId = startedAsNote ? taskId : parentForNewSubtasks(item, openedList.tasks)?.id;
 
     // Where the reminder chip's bell was, for the reminder row to glide from.
     const chipBefore = !reduce.matches && card.querySelector('.reminder-chip>svg')?.getBoundingClientRect();
     const noteBefore = startedAsNote ? captureNoteCard(card) : null;
 
-    let titleField, titleRow, titlePrompt = null;
-    let detailsField, detailsPrompt = null;
-    let titleInput, detailsInput;
-    let titleBefore = false, detailsBefore = false;
+    /** @type {HTMLElement} */
+    let titleField;
+    /** @type {HTMLElement} */
+    let titleRow;
+    /** @type {HTMLElement | null} */
+    let titlePrompt = null;
+    /** @type {HTMLElement} */
+    let detailsField;
+    /** @type {HTMLElement | null} */
+    let detailsPrompt = null;
+    /** @type {HTMLTextAreaElement} */
+    let titleInput;
+    /** @type {HTMLTextAreaElement} */
+    let detailsInput;
+    /** @type {number | false} */
+    let titleBefore = false;
+    /** @type {ReturnType<typeof inlineDetailsLayout> | false} */
+    let detailsBefore = false;
 
-    const textNode = card.querySelector('.task-text');
+    const textNode = part(card, '.task-text');
     if (startedAsNote) {
       titleInput = itemEditInput(item, 'title', true);
       detailsInput = itemEditInput(item, 'details', true);
@@ -381,9 +489,9 @@ export function createInlineEditing({
       card.classList.add('note-editing', 'is-note');
       if (!reduce.matches) card.getBoundingClientRect();
     } else {
-      titleField = card.querySelector('.task-title>.task-field');
-      detailsPrompt = card.querySelector('.task-details-prompt');
-      detailsField = detailsPrompt || card.querySelector('.task-text>p.task-field');
+      titleField = part(card, '.task-title>.task-field');
+      detailsPrompt = find(card, '.task-details-prompt');
+      detailsField = detailsPrompt || part(card, '.task-text>p.task-field');
       titleInput = itemEditInput(item, 'title', false);
       detailsInput = detailsPrompt?.querySelector('textarea') || itemEditInput(item, 'details', false);
       if (detailsPrompt) {
@@ -403,9 +511,16 @@ export function createInlineEditing({
       ? (item.title && (field === 'title' || !item.details) ? titleInput : detailsInput)
       : (field === 'title' ? titleInput : detailsInput);
 
+    const cardList = () => /** @type {HTMLElement} */ (card.closest('.list'));
+    /** @param {Element} row */
+    const rowAfter = row => /** @type {HTMLElement | null} */ (row.nextElementSibling);
     let subtaskAnchor = card;
-    let subtaskEditor = null, readSubtasks = null;
+    /** @type {HTMLElement | null} */
+    let subtaskEditor = null;
+    /** @type {ReturnType<typeof watchSubtaskInputs> | null} */
+    let readSubtasks = null;
     const editingSubtask = Boolean(card.dataset.parentTask);
+    /** @type {HTMLElement[]} */
     let panelRows = [];
 
     function createSubtaskEditor() {
@@ -413,16 +528,18 @@ export function createInlineEditing({
       subtaskAnchor = card;
       // A completed subtask can be shown apart from the rest of its group.
       if (!startedAsNote && item.done && subtaskParentId !== taskId && card.dataset.parentTask !== subtaskParentId) {
-        const parentCard = card.closest('.list').querySelector(`[data-task="${subtaskParentId}"]:not([hidden])`);
+        const parentCard = find(cardList(), `[data-task="${subtaskParentId}"]:not([hidden])`);
         if (parentCard && !parentCard.closest('.completed-section:not([open])')) subtaskAnchor = parentCard;
       }
-      while (subtaskAnchor.nextElementSibling?.dataset.parentTask === subtaskParentId) {
-        subtaskAnchor = subtaskAnchor.nextElementSibling;
+      let next = rowAfter(subtaskAnchor);
+      while (next && next.dataset.parentTask === subtaskParentId) {
+        subtaskAnchor = next;
+        next = rowAfter(subtaskAnchor);
       }
-      if (!subtaskAnchor.nextElementSibling?.matches?.('.task-inline-subtasks[inert]')) {
+      if (!next?.matches?.('.task-inline-subtasks[inert]')) {
         subtaskAnchor.insertAdjacentHTML('afterend', inlineSubtasksHTML);
       }
-      subtaskEditor = subtaskAnchor.nextElementSibling;
+      subtaskEditor = rowAfter(subtaskAnchor);
       subtaskEditor?.classList.toggle('task-inline-subtasks-apart', editingSubtask);
       panelRows = subtaskEditor && !editingSubtask ? inlineEditPanelRows(card, subtaskParentId, subtaskAnchor) : [];
       for (const row of panelRows) row.classList.add('task-edit-panel');
@@ -430,22 +547,22 @@ export function createInlineEditing({
 
     function wireSubtaskEditor() {
       if (!subtaskEditor || readSubtasks) return;
-      readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
+      readSubtasks = watchSubtaskInputs(part(subtaskEditor, '.task-subtask-inputs'), events);
       if (!reduce.matches) subtaskEditor.getBoundingClientRect();
       subtaskEditor.inert = false;
       if (!reduce.matches) {
         subtaskEditor.getAnimations?.().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
       }
-      showDoneSubtasks(subtaskEditor.querySelector('.task-done-subtasks'),
+      showDoneSubtasks(part(subtaskEditor, '.task-done-subtasks'),
         startedAsNote || editingSubtask || item.done
-          ? [] : findList().tasks.filter(child => child.parentId === subtaskParentId && child.done));
+          ? [] : (findList()?.tasks ?? []).filter(child => child.parentId === subtaskParentId && child.done));
       subtaskEditor.addEventListener?.('focusin', event => {
         if (event.target instanceof HTMLTextAreaElement) lastField = event.target;
       }, { signal: events.signal });
       if (subtaskAnchor !== card) {
         // Existing subtasks have their own controls between these two editor fields.
-        const firstSubtaskInput = subtaskEditor.querySelector('.task-done-subtasks:not([hidden]) input, textarea');
-        const lastCardStop = () => [...toolsPrompt.querySelectorAll('button:not([hidden])')].at(-1) ?? detailsInput;
+        const firstSubtaskInput = part(subtaskEditor, '.task-done-subtasks:not([hidden]) input, textarea');
+        const lastCardStop = () => [...findAll(toolsPrompt, 'button:not([hidden])')].at(-1) ?? detailsInput;
         toolsPrompt.addEventListener('keydown', event => {
           if (event.key !== 'Tab' || event.shiftKey || event.target !== lastCardStop()) return;
           event.preventDefault();
@@ -469,6 +586,7 @@ export function createInlineEditing({
       titleInput.removeAttribute('aria-invalid');
       titleInput.setAttribute('aria-describedby', 'inline-edit-help');
     };
+    /** @param {string} message */
     const showError = message => {
       clearError();
       const error = document.createElement('small');
@@ -481,8 +599,12 @@ export function createInlineEditing({
       announce(message);
     };
 
+    // What opened the edit, to focus once it closes.
+    const fieldTrigger = () => find(card, `[data-field="${field}"]`) || find(card, '[data-field="title"]');
+
     let pickingImages = false, refused = false, discarded = false;
 
+    /** @type {FinishInlineEdit} */
     function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
       if (activeEdit() !== finish) return;
       // Choosing a reminder moves focus into its picker, and pictures into the file picker or viewer; the edit stays open meanwhile.
@@ -525,7 +647,7 @@ export function createInlineEditing({
         if (changed && !latest) {
           if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id: taskId, title: rawTitle, details: rawDetails },
             { render: false, message: t.noteAdded })) { refused = true; return false; }
-        } else if (changed) {
+        } else if (changed && latest) {
           const patch = {
             ...(rawTitle !== latest.title && { title: rawTitle }),
             ...(rawDetails !== latest.details && rawDetails !== showBullets(latest.details) && { details: rawDetails }),
@@ -533,7 +655,7 @@ export function createInlineEditing({
           if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, ...patch },
             { render: false, message: t.noteSaved })) { refused = true; return false; }
           if (!findTask()) {
-            showError('This item was deleted in another tab, so your changes couldn’t be saved.');
+            showError(DELETED_ELSEWHERE);
             refused = true;
             return false;
           }
@@ -562,13 +684,13 @@ export function createInlineEditing({
           card.querySelector(':scope>span.task-check')?.remove();
           card.classList.remove('task-editing', 'note-editing', 'is-note', 'task-edit-panel');
           deleteTask(card);
-          if (escape) focusQuietly(app.querySelector(addTaskSelector(listId)));
+          if (escape) focusQuietly(find(app, addTaskSelector(listId)));
           wakeSync?.();
           return;
         }
         // Close the note in place using the same CSS grid-template-rows collapse mechanism as tasks.
         const animate = !reduce.matches;
-        const pillBefore = animate && reminderPill(card)?.querySelector('svg').getBoundingClientRect();
+        const pillBefore = animate && reminderPill(card)?.querySelector('svg')?.getBoundingClientRect();
         const noteFieldBefore = animate ? captureNoteField(detailsField, detailsInput) : null;
         const updated = findTask() ?? { ...item, title: rawTitle, details: rawDetails };
         const closingTitle = !updated.title
@@ -600,7 +722,8 @@ export function createInlineEditing({
         collapseInlinePanel(toolsPrompt, () => {
           if (!card.classList.contains('task-editing')) toolsPrompt.remove();
         });
-        if (subtaskEditor) collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
+        const closingEditor = subtaskEditor;
+        if (closingEditor) collapseInlinePanel(closingEditor, () => closingEditor.remove());
 
         clampNotes?.(card.closest('.list'));
         if (noteFieldBefore) glideNoteIntoCard(card, noteFieldBefore);
@@ -629,16 +752,40 @@ export function createInlineEditing({
             refused = true;
             return false;
           }
-          if (newSubtasks.length && subtaskEditor) {
-            insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor);
-            readSubtasks.clear?.();
+          const savedList = findList(), saved = findTask();
+          if (!savedList || !saved) {
+            showError(DELETED_ELSEWHERE);
+            refused = true;
+            return false;
           }
-          updateTaskLabels(card, findTask());
+          if (newSubtasks.length && subtaskEditor) {
+            insertSubtaskCards(savedList, newSubtasks, cardList(), subtaskEditor);
+            readSubtasks?.clear();
+          }
+          updateTaskLabels(card, saved);
         }
         return false;
       }
       if (draftDiscardOpen()) return false;
-      if (!latest) return;
+      if (!latest) {
+        // Another tab deleted the task, so there is nothing to save to. As with any refused change, leaving the edit asks
+        // whether to discard it; the next catch-up then draws the board without the task.
+        if (!cancel) {
+          if (submit) showError(DELETED_ELSEWHERE);
+          else askToDiscardDraft(events, {
+            title: t.discardTitle, discard: () => finish({ cancel: true }), keep: () => titleInput.focus({ preventScroll: true }),
+          });
+          return false;
+        }
+        setActiveEdit(null);
+        editedField = null;
+        events.abort();
+        for (const row of panelRows) row.classList.remove('task-edit-panel');
+        subtaskEditor?.remove();
+        card.remove();
+        wakeSync?.();
+        return;
+      }
       const invalid = !cancel && !noteMode && !rawTitle;
       const subtasks = cancel || noteMode ? [] : readSubtasks?.() ?? [];
       // Escape with the title cleared keeps the previous title, so it can always close the edit.
@@ -671,7 +818,7 @@ export function createInlineEditing({
           return false;
         }
         if (!findTask()) {
-          showError('This item was deleted in another tab, so your changes couldn’t be saved.');
+          showError(DELETED_ELSEWHERE);
           refused = true;
           return false;
         }
@@ -694,12 +841,12 @@ export function createInlineEditing({
       }
       const animate = !reduce.matches;
       // A set reminder glides from the reminder row back to its chip while the toolbar collapses smoothly.
-      const pillBefore = animate && reminderPill(card)?.querySelector('svg').getBoundingClientRect();
+      const pillBefore = animate && reminderPill(card)?.querySelector('svg')?.getBoundingClientRect();
       holdReminderRow(card, false);
       card.classList.remove('task-editing');
       for (const row of panelRows) row.classList.remove('task-edit-panel');
       if (invalid) showError(t.inlineTitleKept);
-      const updated = findTask();
+      const updated = findTask() ?? latest;
       const titleLeaving = animate && titleInput.getBoundingClientRect().height;
       const detailsLeaving = animate && inlineDetailsLayout(detailsPrompt?.querySelector('p') ?? detailsField, detailsInput);
       if (detailsLeaving && detailsPrompt) {
@@ -721,20 +868,22 @@ export function createInlineEditing({
       collapseInlinePanel(toolsPrompt, () => {
         if (!card.classList.contains('task-editing')) toolsPrompt.remove();
       });
-      if (updated?.images?.length) refreshCardImages(taskId, updated);
+      if (updated.images?.length) refreshCardImages(taskId, updated);
       updateTaskLabels(card, updated);
-      const childCards = newSubtasks.length ? insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor) : [];
+      const savedList = findList();
+      const childCards = newSubtasks.length && savedList ? insertSubtaskCards(savedList, newSubtasks, cardList(), subtaskEditor) : [];
       const [childCard] = childCards;
-      if (subtaskEditor) {
+      const closingEditor = subtaskEditor;
+      if (closingEditor) {
         if (animate && childCard) animateTaskRows(childCards, true, 0, inlineEditTiming);
-        collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
+        collapseInlinePanel(closingEditor, () => closingEditor.remove());
       }
       refreshSortedTaskCards(listId);
       const chip = pillBefore && card.querySelector('.reminder-chip');
       if (chip) glideFrom(chip, pillBefore, chip.querySelector('svg'));
-      if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
-      else if (escape) focusQuietly(card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'));
-      else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
+      if (submit && childCard) find(childCard, '[data-field="title"]')?.focus();
+      else if (escape) focusQuietly(fieldTrigger());
+      else if (focus) fieldTrigger()?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
 
@@ -761,7 +910,7 @@ export function createInlineEditing({
         return true;
       }
       if (!subtaskEditor || card.dataset.parentTask !== subtaskParentId || subtaskAnchor !== card || !titleInput.value.trim()) return false;
-      focusSubtaskInput(subtaskEditor.querySelector('textarea'));
+      focusSubtaskInput(part(subtaskEditor, 'textarea'));
       return true;
     }, { isInsideFocus: focused => card.contains(focused) || Boolean(focused?.closest('.task-inline-subtasks')) });
 
@@ -779,7 +928,7 @@ export function createInlineEditing({
     const { checkboxTool, showImageButton } = attachInlineEditTools({
       tools: toolsPrompt, events,
       isActive: () => activeEdit() === finish,
-      canTurn: canTurn(findList()),
+      canTurn: canTurn(openedList),
       onToggleKind(keyboard) {
         if (activeEdit() !== finish) return;
         const hasSubtasks = !startedAsNote
@@ -819,7 +968,7 @@ export function createInlineEditing({
           reminderOptions(taskId, next, { render: false }))) return false;
         card.querySelector('.reminder-chip-row')?.remove();
         const latest = findTask();
-        if (latest) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(latest));
+        if (latest) part(card, '.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(latest));
         if (next) reminderSaved(next);
         return true;
       },
@@ -831,18 +980,18 @@ export function createInlineEditing({
     if (editSurface) {
       events.addControl(editSurface);
       editSurface.addEventListener('click', event => {
-        const removeButton = event.target.closest('[data-remove-image]');
+        const removeButton = closestTo(event.target, '[data-remove-image]');
         if (removeButton) {
           event.stopPropagation();
           const focused = lastField;
-          removeEditedCardImage(categoryId, listId, taskId, removeButton.dataset.removeImage);
+          removeEditedCardImage(categoryId, listId, taskId, removeButton.dataset.removeImage ?? '');
           if (activeEdit() === finish) {
             showImageButton();
             focused.focus({ preventScroll: true });
           }
           return;
         }
-        if (!startedAsNote && !event.target.closest('a, button, input, label, textarea')) {
+        if (!startedAsNote && !closestTo(event.target, 'a, button, input, label, textarea')) {
           lastField.focus({ preventScroll: true });
         }
       }, { signal: events.signal });
@@ -852,12 +1001,14 @@ export function createInlineEditing({
 
     // A task's completed subtasks show in its edit, ticked; unticking one saves the edit and puts the subtask back
     // under its task, as unticking it in Completed does.
+    /** @param {HTMLElement} group @param {Item[]} subtasks */
     function showDoneSubtasks(group, subtasks) {
       group.innerHTML = subtasks.map(inlineDoneSubtaskHTML).join('');
       group.hidden = !subtasks.length;
-      for (const row of group.children) {
-        const check = row.querySelector('input');
-        const subtaskId = row.dataset.doneSubtask;
+      for (const row of /** @type {Iterable<HTMLElement>} */ (group.children)) {
+        /** @type {HTMLInputElement} */
+        const check = part(row, 'input');
+        const subtaskId = row.dataset.doneSubtask ?? '';
         events.addControl(row);
         events.addControl(check);
         check.addEventListener('change', () => {
@@ -869,7 +1020,7 @@ export function createInlineEditing({
 
     if (!startedAsNote) {
       let editScope = card;
-      if (subtaskEditor) editScope = card.parentElement === subtaskAnchor.parentElement ? card.parentElement : card.closest('.list');
+      if (subtaskEditor) editScope = card.parentElement && card.parentElement === subtaskAnchor.parentElement ? card.parentElement : cardList();
       watchUntitledDraftUnload(editScope, titleInput,
         () => detailsInput.value.trim() !== item.details || readSubtasks?.().length, events.signal);
     }
@@ -888,8 +1039,11 @@ export function createInlineEditing({
   }
 
   return {
-    editTaskField: trigger => editSavedItem({ card: trigger.closest('[data-task]'), field: trigger.dataset.field }),
+    /** @param {HTMLElement} trigger */
+    editTaskField: trigger => editSavedItem({ card: closestTo(trigger, '[data-task]'), field: trigger.dataset.field === 'details' ? 'details' : 'title' }),
+    /** @param {{ card: HTMLElement | null, atTitle?: boolean }} options */
     editNoteInline: ({ card, atTitle = false }) => editSavedItem({ card, field: atTitle ? 'title' : 'details' }),
+    /** @param {HTMLElement} card */
     editedTaskField: card => editedField?.(card) ?? null,
     clearEditedField: () => { editedField = null; },
   };

@@ -1887,3 +1887,83 @@ fn category_deleted_lists_and_purge_use_valid_schema_keys_map_and_list_name() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sync_and_return_board_reports_pending_on_failure_and_persists_conflict() {
+    let _serial = crate::hold_test_serial();
+    let owner_id = "11111111-1111-4111-8111-111111111111";
+    let owner = make_account(owner_id, "owner@test.local");
+    let dir = std::env::temp_dir().join(format!("noticas-share-sync-status-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+
+    // 1. Server returns 500 on workspace sync: response must report "pending", not "synced".
+    let fail_url = spawn_mock(|_method, path, _body| {
+        if path.starts_with("/rest/v1/noticas_workspaces") {
+            return (500, json!({ "message": "temporary outage" }).to_string());
+        }
+        (200, "[]".to_string())
+    });
+    let fail_client = SupabaseClient::new(&fail_url, "key");
+    let session = ShareSession {
+        dir: &dir,
+        acc: &owner.acc,
+        ws_key: &owner.ws_key,
+        client: &fail_client,
+        token: "tok",
+    };
+    let mut store = LocalStore {
+        workspace: initial_state(Some(owner_id)),
+        revision: Some(random_uuid()),
+        generation: 2,
+        pending: true,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+    let res_pending = sync_and_return_board(&session, &mut store, &[]);
+    assert_eq!(res_pending["syncStatus"], json!("pending"));
+    assert_eq!(res_pending["hasPendingSync"], json!(true));
+
+    // 2. Server returns a conflicting cloud workspace (different rev, no merge base):
+    // response must persist conflict and report "conflict".
+    let cloud_rev = random_uuid();
+    let mut cloud_ws = initial_state(Some(owner_id));
+    cloud_ws.categories[0].name = "Cloud Changed".to_string();
+    let cloud_ct =
+        noticas_core::crypto::encrypt_workspace(&owner.ws_key, owner_id, &cloud_rev, &cloud_ws, 3)
+            .unwrap();
+    let conflict_url = spawn_mock(move |_method, path, _body| {
+        if path.starts_with("/rest/v1/noticas_workspaces") {
+            return (
+                200,
+                json!([{
+                    "revision": cloud_rev,
+                    "ciphertext": cloud_ct
+                }])
+                .to_string(),
+            );
+        }
+        (200, "[]".to_string())
+    });
+    let conflict_client = SupabaseClient::new(&conflict_url, "key");
+    let session_conflict = ShareSession {
+        dir: &dir,
+        acc: &owner.acc,
+        ws_key: &owner.ws_key,
+        client: &conflict_client,
+        token: "tok",
+    };
+    let res_conflict = sync_and_return_board(&session_conflict, &mut store, &[]);
+    assert_eq!(res_conflict["syncStatus"], json!("conflict"));
+    assert!(
+        !res_conflict["conflict"].is_null(),
+        "conflict summary must be included in board response"
+    );
+    assert!(
+        crate::conflict::read(&dir, owner_id).is_some(),
+        "conflict must be persisted to disk"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

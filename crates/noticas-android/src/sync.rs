@@ -191,6 +191,9 @@ pub(crate) fn sync_maintenance_impl(storage_dir: &str, supabase_url: &str, pub_k
     };
     let now = trusted_stamp(now_unix_ms());
     let _round = begin_long();
+    if read_account(&dir).is_none_or(|cur| cur.id != acc.id) {
+        return json!({ "ok": true }).to_string();
+    }
     let Some(mut store) = read_for_long(&dir) else {
         return json!({ "ok": false }).to_string();
     };
@@ -252,6 +255,9 @@ fn sync_core(
             return ok_board_response(&dir, &store, Some(&acc), "offline");
         }
         Err(_) => {
+            if read_account(&dir).is_none_or(|cur| cur.id != acc.id) {
+                return open_local_impl(storage_dir, false);
+            }
             set_sync_trouble(Some((SESSION_ENDED.to_string(), true)));
             let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
                 workspace: initial_state(Some(&acc.id)),
@@ -269,6 +275,10 @@ fn sync_core(
 
     let now = trusted_stamp(now_unix_ms());
     let _round = begin_long();
+    if read_account(&dir).is_none_or(|cur| cur.id != acc.id) {
+        drop(_round);
+        return open_local_impl(storage_dir, false);
+    }
     let read = read_for_long(&dir);
     if read.is_none() && local_unreadable().is_some() {
         // Nothing is synced while this device's copy can't be read: a fresh workspace would overwrite it.
@@ -943,6 +953,9 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         }
     }
     let _round = begin_long();
+    if read_account(&dir).is_none_or(|cur| cur.id != acc.id) {
+        return err_json("Sign in to manage sharing.");
+    }
     let mut store = read_for_long(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
         revision: None,

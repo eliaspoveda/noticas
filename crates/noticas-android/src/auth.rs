@@ -101,20 +101,23 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
         workspace_key_wrapped: Some(wrapped_key),
         session: authenticated.session.clone(),
     };
-    if let Err(e) = write_account(&dir, &acc) {
-        revoke_session(&client, &authenticated.session);
-        return err_json(&e);
-    }
-    // Changes this account left unsynced when it signed out here come back and sync now.
-    let kept = kept_paths(&dir, &acc.id);
-    if kept.workspace.exists() {
-        let _store = hold(&runtime().store_lock);
-        let _ = fs::remove_dir_all(dir.join("images"));
-        let _ = fs::remove_file(crate::images::queue_path(&dir));
-        if fs::rename(&kept.workspace, dir.join("workspace.json")).is_ok() {
-            let _ = fs::rename(&kept.images, dir.join("images"));
-            let _ = fs::rename(&kept.uploads, crate::images::queue_path(&dir));
-            invalidate_store_cache(&dir);
+    {
+        let _round = begin_long();
+        if let Err(e) = write_account(&dir, &acc) {
+            revoke_session(&client, &authenticated.session);
+            return err_json(&e);
+        }
+        // Changes this account left unsynced when it signed out here come back and sync now.
+        let kept = kept_paths(&dir, &acc.id);
+        if kept.workspace.exists() {
+            let _store = hold(&runtime().store_lock);
+            let _ = fs::remove_dir_all(dir.join("images"));
+            let _ = fs::remove_file(crate::images::queue_path(&dir));
+            if fs::rename(&kept.workspace, dir.join("workspace.json")).is_ok() {
+                let _ = fs::rename(&kept.images, dir.join("images"));
+                let _ = fs::rename(&kept.uploads, crate::images::queue_path(&dir));
+                invalidate_store_cache(&dir);
+            }
         }
     }
     sync_impl(storage_dir, supabase_url, pub_key)
@@ -557,7 +560,11 @@ fn claim_and_sign_in(
                                 workspace_key_wrapped: Some(wrapped_key),
                                 session: sess,
                             };
-                            if write_account(&dir, &acc).is_ok() {
+                            let wrote = {
+                                let _round = begin_long();
+                                write_account(&dir, &acc).is_ok()
+                            };
+                            if wrote {
                                 return sync_impl(storage_dir, supabase_url, pub_key);
                             }
                         }

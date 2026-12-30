@@ -97,19 +97,27 @@ export function listAsWorkspace(name, content) {
 }
 
 /**
+ * An item of a list copied under other IDs. A subtask whose parent isn't among them stands on its own.
+ * @param {import('../model.js').Item} item
+ * @param {Map<string, string>} ids
+ */
+function withIds(item, ids) {
+  const copy = { ...structuredClone(item), id: /** @type {string} */ (ids.get(item.id)) };
+  const parentId = item.parentId && ids.get(item.parentId);
+  if (parentId) copy.parentId = parentId;
+  else delete copy.parentId;
+  return copy;
+}
+
+/**
  * The list a recovery copy of a shared list holds, as a list to add to the board: new IDs throughout, so it can sit
  * beside the list it was copied from and beside an earlier copy of it. `raw` is the copy's backup text.
  */
 export function listFromCopy(raw) {
   const source = parseBackup(raw).categories.flatMap(category => category.lists)[0];
   if (!source) throw new Error('This copy holds no list.');
-  const ids = new Map(source.tasks.map(item => [item.id, uid()]));
-  const tasks = source.tasks.map(item => {
-    const copy = { ...structuredClone(item), id: ids.get(item.id) };
-    if (ids.has(item.parentId)) copy.parentId = ids.get(item.parentId);
-    else delete copy.parentId;
-    return copy;
-  });
+  const ids = new Map(source.tasks.map(item => [item.id, /** @type {string} */ (uid())]));
+  const tasks = source.tasks.map(item => withIds(item, ids));
   return { id: uid(), name: source.name, tasks };
 }
 
@@ -241,13 +249,7 @@ export function listOfOwn(workspace, pointer, content) {
   const taken = idsIn(workspace, pointer);
   const renamed = list.tasks.some(item => taken.has(item.id));
   const ids = new Map(list.tasks.map(item => [item.id, renamed ? uid() : item.id]));
-  list.tasks = list.tasks.map(({ at, ...item }) => {
-    /** @type {Record<string, any>} */
-    const copy = { ...structuredClone(item), id: ids.get(item.id) };
-    if (ids.has(item.parentId)) copy.parentId = ids.get(item.parentId);
-    else delete copy.parentId;
-    return copy;
-  });
+  list.tasks = list.tasks.map(({ at, ...item }) => withIds(item, ids));
   return { list, renamed };
 }
 

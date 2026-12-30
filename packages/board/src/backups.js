@@ -120,6 +120,7 @@ export function createBackups({
    * @param {string} [suffix]
    */
   async function downloadCopy(backup, suffix = '') {
+    /** @type {import('./core.js').Workspace | null} */
     let workspace = null;
     try { workspace = parseBackup(backup); } catch { /* Downloaded as it is. */ }
     if (!workspace || !workspaceImages(workspace).size) {

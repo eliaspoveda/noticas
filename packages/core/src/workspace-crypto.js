@@ -140,7 +140,7 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
   try {
     const plaintext = await maybeGunzip(decrypted, MAX_WORKSPACE_BYTES + GZIP_DECOMPRESS_HEADROOM, workspaceSizeError);
     const workspace = parseBackup(decoder.decode(plaintext));
-    const updatedAt = Number.isSafeInteger(workspace?.updatedAt) && workspace.updatedAt > 0 ? workspace.updatedAt : null;
+    const updatedAt = workspace?.updatedAt !== undefined && Number.isSafeInteger(workspace.updatedAt) && workspace.updatedAt > 0 ? workspace.updatedAt : null;
     if (workspace && 'updatedAt' in workspace) delete workspace.updatedAt;
     return updatedAt !== null ? { workspace, generation, updatedAt } : { workspace, generation };
   } catch (error) {

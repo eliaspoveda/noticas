@@ -31,9 +31,23 @@ export { TITLE_LIMIT, oneLine };
  * @property {import('./images.js').ImageRef[]} [images]
  * @property {Record<string, number>} [at] When each field last changed, for an item of a shared list.
  *
+ * @typedef {object} PinnedMember Someone a list or a category was shared with, as its owner's workspace records them.
+ * @property {string} id
+ * @property {string} email
+ * @property {string} [role]
+ * @property {string} [publicKey] Left out while the address has no account.
+ * @property {number} [pending] When someone without an account was invited.
+ * @property {boolean} [emailed] Whether the invite email was sent.
+ * @property {number} [removing] When this device started taking them off.
+ *
  * @typedef {{ owner: string, signingKey: string, epoch: number }} HandedOver
- * @typedef {{ owner: string, signingKey: string, epoch: number, members?: any[], viewer?: true, category?: string, handedOver?: HandedOver }} SharedListPin
- * @typedef {{ owner: string, signingKey: string, epoch: number, members?: any[], joined?: boolean }} SharedCategoryPin
+ * @typedef {{ owner: string, signingKey: string, epoch: number, members?: PinnedMember[], email?: string, viewer?: true, category?: string, handedOver?: HandedOver }} SharedListPin
+ * @typedef {{ owner: string, signingKey: string, epoch: number, members?: PinnedMember[], joined?: boolean }} SharedCategoryPin
+ *
+ * What a list or a category is left holding while it is being shared, so a device that stops halfway can finish or
+ * undo it. With `hold`, a list is shared for an invite, and a category's shared copy is waiting to be deleted.
+ * @typedef {{ id: string, shared: SharedListPin, hold?: boolean, at?: number }} ListSharing
+ * @typedef {{ id: string, at: number, hold?: boolean, invite?: string, taken?: boolean }} CategorySharing
  *
  * @typedef {object} List
  * @property {string} id
@@ -43,8 +57,9 @@ export { TITLE_LIMIT, oneLine };
  * @property {number} [archivedAt]
  * @property {string} [sharedId]
  * @property {SharedListPin} [shared]
- * @property {Record<string, { date: string, time?: string, note?: true }>} [reminders]
+ * @property {Record<string, PointerReminder>} [reminders]
  * @property {Record<string, number>} [at]
+ * @property {ListSharing} [sharing] On a list of the person's own that is being shared, or whose shared list is being deleted.
  * @property {boolean | string} [unavailable] Set on the board while a shared list can't be shown: why it can't, or true.
  *
  * @typedef {object} Category
@@ -55,6 +70,7 @@ export { TITLE_LIMIT, oneLine };
  * @property {number} [archivedAt]
  * @property {string} [sharedCategoryId]
  * @property {SharedCategoryPin} [sharedCategory]
+ * @property {CategorySharing} [sharing] As a list's.
  *
  * @typedef {{ index: number, deleted?: number, shared?: string }} Deletion
  * @typedef {Deletion & { kind: 'category', entity: Category, categoryId?: undefined, listId?: undefined, children?: undefined }} DeletedCategory
@@ -69,6 +85,17 @@ export { TITLE_LIMIT, oneLine };
  * @property {boolean} haptics
  * @property {TrashEntry[]} trash
  * @property {number} [updatedAt]
+ *
+ * @typedef {any} Untrusted Something read from storage, a file or another device, which nothing has checked yet.
+ *
+ * @typedef {{ date: string, time?: string, note?: true }} PointerReminder The person's own alert for an item of a shared list.
+ * @typedef {object} SharedListContent What a shared list holds for everyone on it, as sharedListContent gives it.
+ * @property {number} version
+ * @property {string} name
+ * @property {Item[]} tasks
+ * @property {SharedDeletion[]} trash
+ * @property {Record<string, number>} [at]
+ * @typedef {Omit<DeletedItem, 'categoryId' | 'listId' | 'shared'>} SharedDeletion
  */
 
 /**
@@ -115,16 +142,27 @@ export { TITLE_LIMIT, oneLine };
  *       completedIndex?: number, withSubtasks?: boolean }
  * )} ItemAction
  * @typedef {WorkspaceOnlyAction | ListAction | ItemAction} WorkspaceAction
+ *
+ * @typedef {{ trashDropped?: TrashEntry[], workspaceFill?: number }} TransitionReport What a change did besides what it was asked.
  */
 
 export const uid = () => crypto.randomUUID();
+/** @param {Category} category */
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
-/** How many tasks and how many notes the lists hold. */
+/** How many tasks and how many notes the lists hold. @param {readonly List[]} lists */
 export function itemCounts(lists) {
   const counts = { tasks: 0, notes: 0 };
   for (const list of lists) for (const item of list.tasks) counts[item.kind === 'note' ? 'notes' : 'tasks']++;
   return counts;
 }
+
+/**
+ * @typedef {{ exact: boolean, words: string[] }} SearchTerm
+ * @typedef {{ folded: string, starts: number[] | null, ends: number[] | null }} FoldedText
+ * @typedef {{ index: number, done?: boolean, completedIndex?: number }} ItemPosition
+ * @typedef {{ code: string, message: string, listId?: string, listName?: string, sharedList?: boolean, categoryName?: string }} CountProblem
+ * @typedef {{ id: number, title: string, details?: string, note?: boolean, picture?: boolean, subtasks?: { id: number, title: string, details?: string }[] }} StarterItem
+ */
 
 const searchCharacters = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 
@@ -133,17 +171,21 @@ const searchCharacters = typeof Intl.Segmenter === 'function' ? new Intl.Segment
 // signs only count as emojis when given the emoji variation selector.
 const EMOJI_PATTERN = /(?:\p{RI}+|[#*0-9]\uFE0F?\u20E3|(?:(?![©®™])\p{Extended_Pictographic}|[©®™]\uFE0F)(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007E}]+\u{E007F})*(?:\u200D(?:\p{RI}+|[#*0-9]\uFE0F?\u20E3|(?:(?![©®™])\p{Extended_Pictographic}|[©®™]\uFE0F)(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007E}]+\u{E007F})*))*|[\uFE0E\uFE0F\u200D])/gu;
 
+/** @param {string | null | undefined} text */
 export function stripEmojis(text) {
   return String(text ?? '').replace(EMOJI_PATTERN, '').replace(/\s+/g, ' ').trim();
 }
 
+/** @param {string} value */
 export const hasListTitleText = value => stripEmojis(value).length > 0;
 
 // Mobile list tabs show the list title as written, emojis included.
+/** @param {string | null | undefined} name */
 export function listTabLabel(name) {
   return String(name ?? '').trim();
 }
 
+/** @param {string} text @param {number} limit */
 function safeCut(text, limit) {
   if (text.length <= limit) return text.length;
   if (searchCharacters) {
@@ -158,12 +200,14 @@ function safeCut(text, limit) {
   return code >= 0xD800 && code <= 0xDBFF ? limit - 1 : limit;
 }
 
+/** @param {string} query */
 export function normalizeSearchQuery(query) {
   const term = query.trim().normalize();
   const characters = (searchCharacters?.segment(term) ?? term)[Symbol.iterator]();
   return characters.next().done || characters.next().done ? '' : term;
 }
 
+/** @param {number} code */
 function isCombiningDiacritic(code) {
   return (code >= 0x0300 && code <= 0x036F)
     || (code >= 0x1AB0 && code <= 0x1AFF)
@@ -172,6 +216,7 @@ function isCombiningDiacritic(code) {
     || (code >= 0xFE20 && code <= 0xFE2F);
 }
 
+/** @param {string} text */
 function isAscii(text) {
   for (let i = 0; i < text.length; i++) {
     if (text.charCodeAt(i) > 0x7F) return false;
@@ -179,6 +224,7 @@ function isAscii(text) {
   return true;
 }
 
+/** @type {Record<string, string>} */
 const FOLD_SPECIAL = {
   '\u2019': "'", '\u2018': "'", '\u02BC': "'",
   '\u0142': 'l', '\u0141': 'L',
@@ -187,6 +233,7 @@ const FOLD_SPECIAL = {
   '\u00DF': 'ss', '\u1E9E': 'ss',
 };
 
+/** @param {string} text */
 function foldAccents(text) {
   if (isAscii(text)) return text;
   let out = '';
@@ -199,6 +246,7 @@ function foldAccents(text) {
 
 const WORD_CHAR_RE = /[\p{Alphabetic}\p{N}_]/u;
 
+/** @param {number} code */
 function isAsciiWordCode(code) {
   return (code >= 0x30 && code <= 0x39)
     || (code >= 0x41 && code <= 0x5A)
@@ -206,6 +254,7 @@ function isAsciiWordCode(code) {
     || code === 0x5F;
 }
 
+/** @param {string} str @param {number} idx */
 function isWordCharBefore(str, idx) {
   if (idx <= 0) return false;
   const code = str.charCodeAt(idx - 1);
@@ -217,6 +266,7 @@ function isWordCharBefore(str, idx) {
   return WORD_CHAR_RE.test(str[idx - 1]);
 }
 
+/** @param {string} str @param {number} idx */
 function isWordCharAt(str, idx) {
   if (idx >= str.length) return false;
   const code = str.charCodeAt(idx);
@@ -228,12 +278,14 @@ function isWordCharAt(str, idx) {
   return WORD_CHAR_RE.test(str[idx]);
 }
 
+/** @param {string} ch */
 function isQuoteChar(ch) {
   return ch === '"' || ch === '\u201C' || ch === '\u201D';
 }
 
 // Strips combining diacritics and lowercases while tracking each folded UTF-16 code unit's span in the original NFC
 // text, so matches on unaccented queries highlight the exact accented characters in titles and excerpts.
+/** @param {string} text @returns {FoldedText} */
 function foldSearchText(text) {
   if (isAscii(text)) return { folded: text.toLowerCase(), starts: null, ends: null };
   let folded = '';
@@ -258,6 +310,7 @@ function foldSearchText(text) {
   return { folded, starts, ends };
 }
 
+/** @param {string} foldedQuery @returns {SearchTerm[]} */
 function parseSearchTerms(foldedQuery) {
   const terms = [];
   const len = foldedQuery.length;
@@ -292,7 +345,13 @@ function parseSearchTerms(foldedQuery) {
   return terms;
 }
 
-/** @returns {[number, number] | null} */
+/**
+ * @returns {[number, number] | null}
+ * @param {string} foldedStr
+ * @param {string[]} words
+ * @param {boolean} requireLeft
+ * @param {boolean} requireRight
+ */
 function findPhraseInFolded(foldedStr, words, requireLeft, requireRight, fromIndex = 0) {
   if (!words.length || !foldedStr.length) return null;
   const first = words[0];
@@ -326,6 +385,7 @@ function findPhraseInFolded(foldedStr, words, requireLeft, requireRight, fromInd
   return null;
 }
 
+/** @param {FoldedText} text @param {SearchTerm[]} terms */
 function searchMatchRanges({ folded, starts, ends }, terms, offset = 0) {
   const matches = [];
   for (const term of terms) {
@@ -347,6 +407,7 @@ function searchMatchRanges({ folded, starts, ends }, terms, offset = 0) {
   }
   matches.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
+  /** @type {[number, number][]} */
   const ranges = [];
   for (const [start, end] of matches) {
     const last = ranges.at(-1);
@@ -356,6 +417,7 @@ function searchMatchRanges({ folded, starts, ends }, terms, offset = 0) {
   return ranges;
 }
 
+/** @param {{ categories: readonly Category[] }} workspace @param {string} query */
 export function searchTasks({ categories }, query, { categoryId = null } = {}) {
   const term = normalizeSearchQuery(query);
   if (!term) return [];
@@ -376,7 +438,7 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
         const titleFolded = foldSearchText(title);
         const detailsEmpty = !rawDetails;
         let details = '';
-        /** @type {{ folded: string, starts: number[] | null, ends: number[] | null } | null} */
+        /** @type {FoldedText | null} */
         let detailsFolded = null;
         const getDetailsFolded = () => {
           if (!detailsFolded) {
@@ -493,16 +555,19 @@ export function completedTasks(tasks) {
     .sort((a, b) => (b.completedOrder ?? 0) - (a.completedOrder ?? 0));
 }
 
+/** @param {Item[]} tasks */
 function setCompletedOrder(tasks) {
   tasks.forEach((task, index) => { task.completedOrder = tasks.length - index; });
 }
 
 // Where a new item goes: first, unless the action names the item it goes before or asks for the end.
+/** @param {readonly Item[]} tasks @param {{ before?: string, last?: boolean }} action */
 function addIndex(tasks, action) {
   const before = typeof action.before === 'string' ? tasks.findIndex(task => task.id === action.before) : -1;
   return before >= 0 ? before : action.last === true ? tasks.length : 0;
 }
 
+/** @param {readonly Item[]} tasks @param {Item[]} group */
 function prependCompletedTasks(tasks, group) {
   const completed = completedTasks(tasks).filter(task => !group.includes(task));
   const firstOrder = completed[0]?.completedOrder ?? 0;
@@ -536,9 +601,12 @@ export const sortOrderOf = list => list?.sortOrder === 'name' || list?.sortOrder
 export const isSortedList = list => sortOrderOf(list) !== 'manual';
 
 const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+/** @param {string} a @param {string} b */
 const byNameKey = (a, b) => nameCollator.compare(a, b);
 // Those with a reminder come first, soonest first; those without keep their own order after them.
+/** @param {Item} task */
 const reminderKey = task => task.reminder ? `${task.reminder.date}T${task.reminder.time ?? DEFAULT_REMINDER_TIME}` : null;
+/** @param {string | null} first @param {string | null} second */
 const byReminderKey = (first, second) => (first === second ? 0 : first === null ? 1 : second === null ? -1 : first < second ? -1 : 1);
 
 // Sort each visible group without separating subtasks from their parent. A task is placed by its own name or
@@ -551,6 +619,7 @@ export function sortedTaskGroups(tasks, sortOrder) {
   const keyOf = sortOrder === 'name' ? itemName : reminderKey;
   const compareKey = sortOrder === 'name' ? byNameKey : byReminderKey;
   const keys = new Map();
+  /** @param {Item} task */
   const key = task => {
     let value = keys.get(task);
     if (value === undefined) {
@@ -559,14 +628,19 @@ export function sortedTaskGroups(tasks, sortOrder) {
     }
     return value;
   };
+  /** @param {Item} a @param {Item} b */
   const compare = (a, b) => compareKey(key(a), key(b));
+  /** @type {Item[]} */
   const notes = [];
+  /** @type {Item[]} */
   const openTasks = [];
   for (const item of groups.active) (isNote(item) ? notes : openTasks).push(item);
+  /** @param {Item[]} items */
   const sort = items => {
+    /** @type {Item[][]} */
     const blocks = [];
     for (const task of items) {
-      if (groups.parents.has(task.id)) blocks.at(-1).push(task);
+      if (groups.parents.has(task.id)) blocks.at(-1)?.push(task);
       else blocks.push([task]);
     }
     blocks.sort((a, b) => compare(a[0], b[0]));
@@ -587,11 +661,13 @@ export function sortedTaskGroups(tasks, sortOrder) {
   return { ...groups, active, completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
+/** @param {Item} task @param {readonly Item[]} tasks */
 const groupedParent = (task, tasks) => {
   if (!task.parentId) return null;
   const parentId = task.done ? task.parentId : groupTasks(tasks).parents.get(task.id);
   return parentId ? tasks.find(candidate => candidate.id === parentId) ?? null : null;
 };
+/** @param {Item} task @param {readonly Item[]} tasks */
 const canAddSubtasks = (task, tasks) => !groupedParent(task, tasks);
 /** @param {readonly Item[]} tasks @param {string} parentId */
 export const taskChildren = (tasks, parentId) => {
@@ -601,6 +677,7 @@ export const taskChildren = (tasks, parentId) => {
 
 // An open task separated from its open (or missing) parent is already shown at the top level; drop the stale link
 // before a later move, completion, or deletion can put them back together and silently re-adopt it.
+/** @param {Item[]} tasks */
 function clearDetachedParents(tasks) {
   const { parents } = groupTasks(tasks);
   const byId = new Map(tasks.map(task => [task.id, task]));
@@ -611,6 +688,7 @@ function clearDetachedParents(tasks) {
   }
 }
 
+/** @param {readonly Item[]} tasks @param {Item} task */
 const doneParent = (tasks, task) => tasks.find(item => item.id === task.parentId && item.done && !item.parentId) ?? null;
 
 /** @param {Item} task @param {readonly Item[]} tasks @returns {Item | null} */
@@ -619,6 +697,7 @@ export function parentForNewSubtasks(task, tasks) {
   return canAddSubtasks(parent, tasks) ? parent : null;
 }
 
+/** @param {Item[]} tasks @param {Item} parent @param {NewSubtask[]} subtasks */
 function addSubtasks(tasks, parent, subtasks) {
   if (!subtasks.length || !canAddSubtasks(parent, tasks)) return;
   delete parent.parentId;
@@ -635,29 +714,40 @@ function addSubtasks(tasks, parent, subtasks) {
 // Completing a repeating task leaves it completed and adds the next occurrence where it was,
 // with fresh copies of its subtasks. The completed task remembers the copy so reopening it
 // straight away puts the series back on the original task.
-function addNextOccurrence(list, item, children, reminder, id = uid()) {
+/** @param {List} list @param {Item} item @param {Item[]} children @param {import('./reminders.js').Reminder} reminder */
+function addNextOccurrence(list, item, children, reminder, id = /** @type {string} */ (uid())) {
   // The copies refer to the same images as the tasks they repeat; an image's file stays while anything refers to it.
+  /** @param {Item} task */
   const images = task => task.images ? { images: structuredClone(task.images) } : {};
-  /** @type {Record<string, any>} */
+  /** @type {Item} */
   const copy = { id, title: item.title, details: item.details, done: false, reminder, ...images(item) };
   if (item.parentId) copy.parentId = item.parentId;
   const copies = children.map(child => ({ id: uid(), title: child.title, details: child.details, done: false, parentId: id, ...images(child) }));
   list.tasks.splice(list.tasks.indexOf(item), 0, copy, ...copies);
-  item.reminder = { ...item.reminder, next: id };
+  item.reminder = { .../** @type {import('./reminders.js').Reminder} */ (item.reminder), next: id };
 }
 
+/** @param {import('./images.js').ImageRef[] | undefined} a @param {import('./images.js').ImageRef[] | undefined} b */
 const sameImages = (a, b) => {
   const left = a ?? [];
   const right = b ?? [];
   return left.length === right.length && left.every((img, i) => img.id === right[i].id && img.key === right[i].key
     && img.width === right[i].width && img.height === right[i].height);
 };
-const sameRepeat = (a, b) => Boolean(a && b)
+/**
+ * @param {import('./reminders.js').ReminderRepeat | undefined} a
+ * @param {import('./reminders.js').ReminderRepeat | undefined} b
+ */
+const sameRepeat = (a, b) => !!a && !!b
   && a.every === b.every && a.unit === b.unit
   && (a.start ?? undefined) === (b.start ?? undefined)
   && (a.until ?? undefined) === (b.until ?? undefined)
   && (a.count ?? undefined) === (b.count ?? undefined)
   && JSON.stringify(a.weekdays ?? null) === JSON.stringify(b.weekdays ?? null);
+/**
+ * @param {import('./reminders.js').Reminder | null | undefined} a
+ * @param {import('./reminders.js').Reminder | null | undefined} b
+ */
 const sameReminder = (a, b) => {
   if (!a && !b) return true;
   if (!a || !b) return false;
@@ -668,8 +758,9 @@ const sameReminder = (a, b) => {
     && (a.repeat || b.repeat ? sameRepeat(a.repeat, b.repeat) : true);
 };
 
+/** @param {List} list @param {Item} item one whose reminder has made its next occurrence @param {Date} actionNow */
 function withdrawNextOccurrence(list, item, actionNow) {
-  const { next: nextId, ...reminder } = item.reminder;
+  const { next: nextId, ...reminder } = /** @type {import('./reminders.js').Reminder} */ (item.reminder);
   const copy = list.tasks.find(task => task.id === nextId);
   const origChildren = taskChildren(list.tasks, item.id);
   const copies = copy ? taskChildren(list.tasks, copy.id) : [];
@@ -733,6 +824,7 @@ export function itemName(item) {
 
 // A task that becomes a note counts as made at that moment. A note coming back from Undo keeps its own times.
 // A completed task's reminder has been and gone, so only an open one's stays.
+/** @param {Item} item @param {number} now */
 function toNote(item, now) {
   if (item.done || item.reminder?.next) delete item.reminder;
   item.kind = 'note';
@@ -743,6 +835,7 @@ function toNote(item, now) {
   item.edited ??= now;
 }
 
+/** @param {string | undefined} rawDetails */
 function promoteDetailsToTitle(rawDetails) {
   const [first, ...rest] = String(rawDetails ?? '').trim().split('\n');
   let title = first.trim().replace(/^(?:•|[-*])\s+/, '');
@@ -757,6 +850,7 @@ function promoteDetailsToTitle(rawDetails) {
 }
 
 // A task needs a title, so an untitled note gives it the first line of its text.
+/** @param {Item} item */
 function toTask(item) {
   delete item.kind;
   delete item.created;
@@ -771,6 +865,9 @@ function toTask(item) {
 /**
  * Gives each item the form of its kind: a note loses what only a task has, and a task what only a note has. A
  * task whose parent is a note, or is not among `items`, stands on its own. `items` is a whole list's.
+ * @param {Item[]} items
+ * @param {number} now
+ * @returns {void}
  */
 export function fitItems(items, now) {
   for (const item of items) {
@@ -784,6 +881,7 @@ export function fitItems(items, now) {
 
 // Turns a task into a note or a note into a task, in place. An open one's reminder stays with it, and a task's
 // subtasks stay where they are as tasks of their own.
+/** @param {List} list @param {Item} item @param {'task' | 'note'} kind @param {number} now */
 function setItemKind(list, item, kind, now) {
   if (kind === 'note') {
     if (isNote(item)) return;
@@ -810,6 +908,7 @@ function setItemKind(list, item, kind, now) {
 // This turns every such list into a plain one whose items are marked as notes, in the workspace, its trash and the
 // contents of shared lists. Remove it, with every caller, once every account and shared list has been saved by a
 // Noticas that has it (workspace version 8, shared list version 2), as the plan for mixed lists says.
+/** @param {Untrusted[]} lists @param {Untrusted[]} [deleted] */
 export function convertNotesLists(lists, deleted = []) {
   /** @type {Set<string>} */
   const notesLists = new Set();
@@ -826,6 +925,7 @@ export function convertNotesLists(lists, deleted = []) {
   }
   return notesLists.size > 0;
 }
+/** @param {Untrusted} item */
 function markNote(item) {
   if (!item || typeof item !== 'object') return;
   item.kind = 'note';
@@ -834,13 +934,13 @@ function markNote(item) {
   delete item.reminder;
   delete item.parentId;
 }
-/** TEMPORARY, with convertNotesLists: the same for a whole workspace. */
+/** TEMPORARY, with convertNotesLists: the same for a whole workspace. @param {Untrusted} workspace */
 export function convertWorkspaceNotesLists(workspace) {
   if (!workspace || !Array.isArray(workspace.categories)) return workspace;
   const trash = Array.isArray(workspace.trash) ? workspace.trash : [];
   const lists = [
-    ...workspace.categories.flatMap(category => Array.isArray(category?.lists) ? category.lists : []),
-    ...trash.flatMap(entry => entry?.kind === 'list' ? [entry.entity] : entry?.kind === 'category' && Array.isArray(entry.entity?.lists) ? entry.entity.lists : []),
+    ...workspace.categories.flatMap((/** @type {Untrusted} */ category) => Array.isArray(category?.lists) ? category.lists : []),
+    ...trash.flatMap((/** @type {Untrusted} */ entry) => entry?.kind === 'list' ? [entry.entity] : entry?.kind === 'category' && Array.isArray(entry.entity?.lists) ? entry.entity.lists : []),
   ];
   if (convertNotesLists(lists, trash)) stampVersion(workspace);
   return workspace;
@@ -857,31 +957,44 @@ export function convertWorkspaceNotesLists(workspace) {
 // `sharedId`. Everything here that changes a workspace therefore works on shared lists too, and `splitBoard`
 // takes the result apart again: what goes into the workspace, and what goes into each shared list.
 const uuidPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+/** @param {{ sharedId?: string } | null | undefined} list */
 export const isSharedList = list => typeof list?.sharedId === 'string';
 // A category shared with other people (shared-category.js): its name, icon and the order of its lists are kept in
 // the category's content beside the workspace, and each of its lists is a pointer like any shared list's, whose
 // `shared.category` names the category. The workspace's category holds `sharedCategoryId` and under
 // `sharedCategory` what this account pinned for it: its owner, the owner's signing key and the epoch floor.
+/** @param {{ sharedCategoryId?: string } | null | undefined} category */
 export const isSharedCategory = category => typeof category?.sharedCategoryId === 'string';
-/** Whether a list is in a shared category, as the pointer of a list in one says. */
-export const inSharedCategory = list => isSharedList(list) && typeof list.shared?.category === 'string';
+/**
+ * Whether a list is in a shared category, as the pointer of a list in one says.
+ * @param {{ sharedId?: string, shared?: SharedListPin } | null | undefined} list
+ */
+export const inSharedCategory = list => isSharedList(list) && typeof list?.shared?.category === 'string';
 // An archived category is put out of sight but kept whole, for as long as the person wants it: `archivedAt` is when it
 // was archived. It stays in `categories`, in its place, so unarchiving puts it back where it was, and it counts
 // toward every limit like any other. The board leaves it out of the category bar, the sidebar and the list picker
 // while it is closed, and its reminders don't go off until it is unarchived. Archiving is the person's own: in a
 // shared category it is kept on their workspace's copy, not in the category's content, so it hides it for them alone.
+/** @param {{ archivedAt?: number } | null | undefined} category */
 export const isArchivedCategory = category => Number.isSafeInteger(category?.archivedAt);
-/** Whether a list is archived on its own inside an active category. */
+/** Whether a list is archived on its own inside an active category. @param {{ archivedAt?: number } | null | undefined} list */
 export const isArchivedList = list => Number.isSafeInteger(list?.archivedAt);
-/** The categories the bar and sidebar show: those not archived, then the open one if it is archived. */
+/**
+ * The categories the bar and sidebar show: those not archived, then the open one if it is archived.
+ * @param {{ categories: Category[], selectedId: string | null }} workspace
+ */
 export function shownCategories({ categories, selectedId }) {
   const shown = categories.filter(category => !isArchivedCategory(category));
   const open = categories.find(category => category.id === selectedId);
-  return isArchivedCategory(open) ? [...shown, open] : shown;
+  return open && isArchivedCategory(open) ? [...shown, open] : shown;
 }
+/** @param {{ categories: Category[] }} workspace */
 export const archivedCategories = ({ categories }) => categories.filter(isArchivedCategory);
-/** The lists a category shows on the board: those not archived, then the open archived one if any. */
-/** @param {any} category @param {string | null} [openArchivedListId] */
+/**
+ * The lists a category shows on the board: those not archived, then the open archived one if any.
+ * @param {Category | null | undefined} category
+ * @param {string | null} [openArchivedListId]
+ */
 export function shownLists(category, openArchivedListId = null) {
   if (!category) return [];
   if (isArchivedCategory(category)) return category.lists;
@@ -889,7 +1002,7 @@ export function shownLists(category, openArchivedListId = null) {
   const open = openArchivedListId ? category.lists.find(list => list.id === openArchivedListId && isArchivedList(list)) : null;
   return open ? [...shown, open] : shown;
 }
-/** Archived lists belonging to active categories, in workspace order. */
+/** Archived lists belonging to active categories, in workspace order. @param {{ categories: Category[] }} workspace */
 export const archivedLists = ({ categories }) => categories.flatMap(category =>
   isArchivedCategory(category) ? [] : category.lists.filter(isArchivedList).map(list => ({ category, list })));
 export const ARCHIVE_LAST_CATEGORY = 'Keep at least one category that isn’t archived.';
@@ -901,29 +1014,43 @@ export const SHARED_CATEGORY_MOVE_OUT = 'A list in a shared category is shared w
  * note, in its items or its trash, and version 1 otherwise.
  */
 export const SHARED_LIST_VERSION = 2;
-/** The version a shared list's contents need for what they hold. */
-export const sharedListVersion = content => [...(content.tasks ?? []), ...(content.trash ?? []).map(entry => entry.entity)].some(isNote) ? 2 : 1;
+/**
+ * The version a shared list's contents need for what they hold.
+ * @param {{ tasks?: Item[], trash?: { entity: Category | List | Item }[] }} content
+ */
+export const sharedListVersion = content => [...(content.tasks ?? []), ...(content.trash ?? []).map(entry => entry.entity)].some(item => isNote(/** @type {Item} */ (item))) ? 2 : 1;
 export const SHARED_LIST_UNAVAILABLE = 'This shared list isn’t available right now.';
 
 // A reminder on a shared task is one person's own alert: it never repeats, since completing a repeating task
 // makes the next one for everybody.
+/** @param {{ date: string, time?: string }} reminder */
 const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
 
 // Marked as a note's, since the workspace holds it apart from the note: see version 11.
-/** An item's reminder as a shared list's pointer keeps it. */
-export const pointerReminder = item => ({ ...ownReminder(item.reminder), ...(isNote(item) ? { note: true } : {}) });
+/**
+ * An item's reminder as a shared list's pointer keeps it.
+ * @param {Item & { reminder: import('./reminders.js').Reminder }} item
+ */
+export const pointerReminder = item => ({ ...ownReminder(item.reminder), ...(isNote(item) ? { note: /** @type {const} */ (true) } : {}) });
+/** @param {PointerReminder} reminder */
 const fromPointer = ({ note, ...reminder }) => reminder;
 
+/** @param {Item} item */
 const withoutReminder = ({ reminder, ...task }) => task;
 
-/** What a shared list on the board holds for everyone on it, as it is saved in the shared list itself. */
+/**
+ * What a shared list on the board holds for everyone on it, as it is saved in the shared list itself.
+ * @param {List} list
+ * @param {TrashEntry[]} trash
+ * @returns {SharedListContent}
+ */
 function sharedListContent(list, trash) {
-  /** @type {Record<string, any>} */
+  /** @type {SharedListContent} */
   const content = {
     version: SHARED_LIST_VERSION, name: list.name,
     tasks: list.tasks.map(withoutReminder),
     // A reminder is the person's own, also on a task they deleted.
-    trash: trash.filter(entry => entry.shared === list.sharedId).map(({ categoryId, listId, shared, ...entry }) => ({
+    trash: /** @type {DeletedItem[]} */ (trash.filter(entry => entry.shared === list.sharedId)).map(({ categoryId, listId, shared, ...entry }) => ({
       ...entry, entity: withoutReminder(entry.entity), ...(entry.children && { children: entry.children.map(withoutReminder) }),
     })),
   };
@@ -932,10 +1059,15 @@ function sharedListContent(list, trash) {
   return content;
 }
 
-/** A pointer filled in with its shared list's contents, as the board shows it. `pointer` is the workspace's. */
+/**
+ * A pointer filled in with its shared list's contents, as the board shows it. `pointer` is the workspace's.
+ * @param {List} pointer
+ * @param {SharedListContent} content
+ * @returns {List}
+ */
 export function fillSharedList(pointer, content) {
   const { reminders = {}, ...list } = pointer;
-  /** @type {Record<string, any>} */
+  /** @type {List & { kind?: string }} */
   const filled = {
     ...list, name: content.name,
     tasks: content.tasks.map(task => Object.hasOwn(reminders, task.id) && !task.done
@@ -952,19 +1084,22 @@ export function fillSharedList(pointer, content) {
  * Takes a board apart: the workspace as it is saved, with each shared list reduced to its pointer, and the
  * contents of each shared list by `sharedId`. A list the board couldn't show (`unavailable`) has no contents here
  * and keeps its pointer as it was.
- * @returns {{ workspace: any, lists: Map<string, any> }}
+ * @param {Workspace} board
+ * @returns {{ workspace: Workspace, lists: Map<string, SharedListContent> }}
  */
 export function splitBoard(board) {
+  /** @type {Map<string, SharedListContent>} */
   const lists = new Map();
   const categories = board.categories.map(category => !category.lists.some(isSharedList) ? category : {
     ...category,
     lists: category.lists.map(list => {
       if (!isSharedList(list)) return list;
-      const { at, unavailable, tasks, ...pointer } = list;
-      pointer.tasks = [];
+      const { at, unavailable, tasks, ...rest } = list;
+      /** @type {List} */
+      const pointer = { ...rest, tasks: [] };
       if (unavailable) return pointer;
-      lists.set(list.sharedId, sharedListContent(list, board.trash));
-      const reminders = Object.fromEntries(tasks.filter(task => task.reminder && !task.done).map(task => [task.id, pointerReminder(task)]));
+      lists.set(/** @type {string} */ (list.sharedId), sharedListContent(list, board.trash));
+      const reminders = Object.fromEntries(tasks.filter(task => task.reminder && !task.done).map(task => [task.id, pointerReminder(/** @type {Item & { reminder: import('./reminders.js').Reminder }} */ (task))]));
       if (Object.keys(reminders).length) pointer.reminders = reminders;
       else delete pointer.reminders;
       return pointer;
@@ -993,15 +1128,19 @@ const encoder = new TextEncoder();
 /**
  * Whether a deletion is older than the trash keeps. Entries saved before deletions had a time stay until pushed out.
  * A device whose clock is ahead of the time the server last vouched for counts by that time: see trusted-time.js.
+ * @param {TrashEntry} entry
+ * @param {number} now
  */
-export const trashExpired = (entry, now) => Number.isSafeInteger(entry.deleted) && entry.deleted <= trustedTime(now) - TRASH_KEPT_MS;
+export const trashExpired = (entry, now) => entry.deleted !== undefined && Number.isSafeInteger(entry.deleted) && entry.deleted <= trustedTime(now) - TRASH_KEPT_MS;
 
 // How many of a list's items count toward the limits: the open ones. Completed tasks are history, held back only by
 // the workspace's size. A note is never completed, so every note counts.
+/** @param {readonly Item[]} tasks */
 const openCount = tasks => tasks.reduce((n, task) => n + (task?.done === true ? 0 : 1), 0);
 
 // A shared list is one record of its own with room for MAX_TASKS_PER_LIST items, completed ones included
 // (shared-list.js). A list of the person's own can have that many open.
+/** @param {Untrusted} list @returns {CountProblem | null} */
 function listCountProblem(list) {
   if (!Array.isArray(list?.tasks)) return null;
   const sharedList = isSharedList(list);
@@ -1016,6 +1155,8 @@ function listCountProblem(list) {
 /**
  * The first of the workspace's count limits it passes, as the details of a WorkspaceLimitError (see its `code`),
  * or null.
+ * @param {Untrusted} workspace
+ * @returns {CountProblem | null}
  */
 function workspaceCountProblem(workspace) {
   if (!Array.isArray(workspace?.categories)) return null;
@@ -1046,6 +1187,7 @@ function workspaceCountProblem(workspace) {
 /**
  * How much of its size limit the workspace on a board takes, from 0 to past 1. Deletions kept in Recently deleted
  * count: they are saved with it.
+ * @param {Workspace} board
  */
 export function workspaceFill(board) {
   return encoder.encode(serializeBackup(splitBoard(board).workspace)).byteLength / MAX_WORKSPACE_BYTES;
@@ -1054,9 +1196,11 @@ export function workspaceFill(board) {
  * What takes the workspace's space, each as a share of its size limit as workspaceFill gives it: completed tasks,
  * Recently deleted, and the rest (open tasks and notes, and the lists and categories that hold them). The three add up
  * to `used`. Shared lists are saved apart, so their items count toward none of them.
+ * @param {Workspace} board
  */
 export function workspaceSpace(board) {
   const { workspace } = splitBoard(board);
+  /** @param {string} text */
   const bytes = text => encoder.encode(text).byteLength;
   const total = bytes(serializeBackup(workspace));
   const deleted = total - bytes(serializeBackup({ ...workspace, trash: [] }));
@@ -1067,17 +1211,20 @@ export function workspaceSpace(board) {
       for (const task of list.tasks) if (task.done) completed += bytes(JSON.stringify(task)) + 1;
     }
   }
+  /** @param {number} value */
   const share = value => value / MAX_WORKSPACE_BYTES;
   return { used: share(total), completed: share(completed), deleted: share(deleted), open: share(total - completed - deleted) };
 }
 // From here Settings marks the space used, and the person is told once that Noticas is nearly full.
 export const WORKSPACE_NEARLY_FULL = 0.9;
+/** @param {Untrusted} workspace */
 export const workspaceCountError = workspace => workspaceCountProblem(workspace)?.message ?? '';
 export const LIST_ITEM_LIMIT = MAX_TASKS_PER_LIST;
 export const OPEN_ITEM_LIMIT = MAX_TASKS_PER_WORKSPACE;
 
 // On a board, the workspace and each shared list are saved apart, so each has its own size limit. An error for a
 // shared list names it in `shared`.
+/** @param {Workspace} workspace */
 export function assertWorkspaceLimits(workspace) {
   const problem = workspaceCountProblem(workspace);
   if (problem) throw new WorkspaceLimitError(problem.message, problem);
@@ -1097,9 +1244,12 @@ export function assertWorkspaceLimits(workspace) {
  * TRASH_LIMIT, and as many more as it takes for the workspace to fit its size limit. Then checks the workspace's
  * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped. Returns the entries
  * dropped to fit the size, which the person is told about: the others go as the trash says they will.
- * @param {any} workspace @param {number} [now] @param {{ trashDropped?: any[], workspaceFill?: number }} [report]
+ * @param {Workspace} workspace
+ * @param {number} [now]
+ * @param {TransitionReport} [report]
  */
 export function fitWorkspaceLimits(workspace, now = Date.now(), report = undefined) {
+  /** @type {TrashEntry[]} */
   const forSize = [];
   // The workspace and each shared list keep their own trash, each with its own limits.
   const counts = new Map();
@@ -1111,6 +1261,7 @@ export function fitWorkspaceLimits(workspace, now = Date.now(), report = undefin
   });
   if (kept.length !== workspace.trash.length) workspace.trash = kept;
   for (;;) {
+    /** @type {string | undefined} */
     let shared;
     try {
       const bytes = assertWorkspaceLimits(workspace);
@@ -1119,7 +1270,7 @@ export function fitWorkspaceLimits(workspace, now = Date.now(), report = undefin
     }
     catch (error) {
       const size = error instanceof WorkspaceLimitError && (error.code === 'size' || error.code === 'shared-size');
-      shared = /** @type {any} */ (error).shared;
+      shared = error instanceof WorkspaceLimitError ? error.shared : undefined;
       if (!size || !workspace.trash.some(entry => entry.shared === shared)) throw error;
     }
     // Measuring it all again for each entry would be slow, so drop as many as the excess suggests, then measure again.
@@ -1180,21 +1331,27 @@ export function fitWorkspaceLimits(workspace, now = Date.now(), report = undefin
 // workspace says it is version 11 while a note in it, or in the trash, has one, or a shared list's pointer holds one
 // for a note: only an account with one asks an older Noticas to update.
 export const WORKSPACE_VERSION = 11;
+/** @param {Item} item */
 const remindsOfNote = item => Boolean(item?.reminder && isNote(item));
+/** @param {List} list */
 const listRemindsOfNote = list => list.tasks.some(remindsOfNote)
   || Boolean(list.reminders && Object.values(list.reminders).some(reminder => reminder.note));
+/** @param {Workspace} workspace */
 const holdsNoteReminder = workspace => workspace.categories.some(category => category.lists.some(listRemindsOfNote))
   || Boolean(workspace.trash?.some(({ kind, entity }) => kind === 'task' ? remindsOfNote(entity)
     : kind === 'list' ? listRemindsOfNote(entity) : kind === 'category' && entity.lists.some(listRemindsOfNote)));
+/** @param {Workspace} workspace */
 function versionOf(workspace) {
   if (holdsNoteReminder(workspace)) return 11;
   let version = 1;
   let totalTasks = 0;
+  /** @param {Item} task */
   const checkTask = task => {
     if (version < 8 && isNote(task)) version = 8;
     else if (version < 6 && task.reminder?.occurrence) version = 6;
     else if (version < 2 && task.images?.length) version = 2;
   };
+  /** @param {List} list @param {boolean} countTotal */
   const checkList = (list, countTotal) => {
     if (version < 5 && list.sortOrder === 'reminder') version = 5;
     if (version < 4 && list.tasks.length > MAX_TASKS_PER_LIST) version = 4;
@@ -1240,7 +1397,10 @@ function versionOf(workspace) {
   return version;
 }
 
-/** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
+/**
+ * Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this.
+ * @param {Workspace} workspace
+ */
 export function stampVersion(workspace) {
   workspace.version = versionOf(workspace);
   return workspace;
@@ -1263,7 +1423,9 @@ export function emptyState() {
 export function boardFromContent(content, owner) {
   const word = typeof owner === 'string' && owner ? seededWords(`noticas.starter.v1:${owner}`) : null;
   const ids = Array.from({ length: content.nextId - 1 }, () => word ? seededUuid(word) : uid());
+  /** @param {number} number */
   const idOf = number => ids[number - 1];
+  /** @param {StarterItem} item */
   const itemsOf = item => {
     const id = idOf(item.id);
     return [
@@ -1289,16 +1451,20 @@ export function boardFromContent(content, owner) {
 export const initialState = owner => boardFromContent(starter, owner);
 // A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
 // newer version with icons this one lacks still loads; the interface shows its default icon for those.
+/** @param {unknown} value */
 const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
+/** @param {Untrusted} value */
 const iconValue = value => {
   if (!isCategoryIcon(value)) throw new Error('Choose an icon from the list.');
   return value;
 };
+/** @param {unknown} value @param {number} limit */
 const nameValue = (value, limit) => {
   const name = String(value ?? '').trim();
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
+/** @param {unknown} value */
 const listNameValue = value => {
   const name = nameValue(value, LIST_NAME_LIMIT);
   if (!hasListTitleText(name)) throw new Error('Include at least one character besides emojis.');
@@ -1311,7 +1477,9 @@ const noteValue = ({ title = '', details = '' }, hasImage = false) => {
   if ((!title && !details && !hasImage) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
+/** @param {import('./images.js').ImageRef[]} images */
 const withImages = images => images.length ? { images } : {};
+/** @param {{ title: string, details?: string }} text */
 const taskValue = ({ title, details = '' }) => {
   title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
@@ -1324,6 +1492,7 @@ const nonMeaningfulImageName = /^(?:image|blob|\d+|[\da-f]{8}-[\da-f]{4}-[\da-f]
 /**
  * Turns a picked image's filename into a task title: strips any path and final extension, collapses whitespace, and
  * drops empty or auto-generated names (generic paste names, numeric IDs, UUIDs, hashes, camera/WhatsApp names).
+ * @param {string | undefined} fileName
  */
 export function imageTitleFromFile(fileName) {
   const leaf = String(fileName ?? '').split(/[\\/]/).pop() ?? '';
@@ -1335,6 +1504,8 @@ export function imageTitleFromFile(fileName) {
 /**
  * The title a new task is saved with: what was typed, or, for one with images and no title, the single file's name
  * (without extension) or `Image`, and for two or more images, `<n> images`.
+ * @param {string | undefined} title
+ * @param {number | boolean} imageCount
  */
 export function newTaskTitle(title, imageCount, fileName = '') {
   const typed = String(title ?? '').trim();
@@ -1348,6 +1519,9 @@ export function newTaskTitle(title, imageCount, fileName = '') {
 /**
  * Resolves a new task draft's title and details: if no title was typed, promotes the first line of details
  * (matching `toTask` when converting an untitled note), or falls back to `newTaskTitle` for image-only drafts.
+ * @param {string | undefined} title
+ * @param {string | undefined} details
+ * @param {number | boolean} imageCount
  */
 export function newTaskFields(title, details, imageCount, fileName = '') {
   const typed = String(title ?? '').trim();
@@ -1358,12 +1532,20 @@ export function newTaskFields(title, details, imageCount, fileName = '') {
 }
 
 // The index describes the position in the destination after removal.
+/**
+ * @template T
+ * @param {T[]} source
+ * @param {T} entity
+ * @param {number} index
+ * @param {T[]} [destination]
+ */
 function move(source, entity, index, destination = source) {
   if (!Number.isInteger(index)) return;
   source.splice(source.indexOf(entity), 1);
   destination.splice(Math.max(0, Math.min(destination.length, index)), 0, entity);
 }
 
+/** @param {List} source @param {List} destination @param {Item} item @param {Item[]} children @param {ItemPosition} place */
 function moveTaskWithChildren(source, destination, item, children, { index, done: targetDone, completedIndex }) {
   const moving = new Set([item, ...children]);
   const sameList = source === destination;
@@ -1390,17 +1572,19 @@ function moveTaskWithChildren(source, destination, item, children, { index, done
   const completedChildren = done && changesStatus ? children : completedTasks(children);
   if (done || (!sameList && completedChildren.length)) {
     const completed = completedTasks(destination.tasks).filter(task => !moving.has(task));
-    const position = done && Number.isInteger(completedIndex) ? Math.max(0, Math.min(completed.length, completedIndex)) : 0;
+    const position = done && completedIndex !== undefined && Number.isInteger(completedIndex) ? Math.max(0, Math.min(completed.length, completedIndex)) : 0;
     completed.splice(position, 0, ...(done ? [item] : []), ...completedChildren);
     setCompletedOrder(completed);
   }
 }
 
+/** @param {List} source @param {List} destination @param {ItemPosition & { taskId: string }} action */
 export function previewTaskGroupMove(source, destination, action) {
+  /** @param {List} list */
   const copy = list => ({ ...list, tasks: list.tasks.map(task => ({ ...task })) });
   const from = copy(source);
   const to = source === destination ? from : copy(destination);
-  const parent = from.tasks.find(task => task.id === action.taskId);
+  const parent = /** @type {Item} */ (from.tasks.find(task => task.id === action.taskId));
   moveTaskWithChildren(from, to, parent, taskChildren(from.tasks, parent.id), action);
   return to;
 }
@@ -1408,11 +1592,14 @@ export function previewTaskGroupMove(source, destination, action) {
 /**
  * Applies an action to a copy of the state and returns the copy. `report`, when given, gets `trashDropped`: the
  * deletions dropped from the trash, oldest first, so the change would fit the size limit (see fitWorkspaceLimits).
- * @param {any} current @param {any} action @param {{ trashDropped?: any[], workspaceFill?: number }} [report]
+ * @param {Workspace} current
+ * @param {WorkspaceAction} action
+ * @param {TransitionReport} [report]
+ * @returns {Workspace}
  */
 export function transition(current, action, report) {
   // When the action happens, for the times a note keeps. Tests pass their own.
-  const now = Number.isSafeInteger(action.now) ? action.now : trustedStamp(Date.now());
+  const now = action.now !== undefined && Number.isSafeInteger(action.now) ? action.now : trustedStamp(Date.now());
   if ((action.type === 'category.select' || action.type === 'haptics')
     && current.version
     && current.trash.length <= TRASH_LIMIT
@@ -1422,31 +1609,41 @@ export function transition(current, action, report) {
       const category = current.categories.find(c => c.id === (action.categoryId || current.selectedId));
       next = category ? { ...current, selectedId: category.id } : { ...current };
     } else {
-      next = { ...current, haptics: Boolean(action.enabled) };
+      next = { ...current, haptics: Boolean(/** @type {{ enabled?: boolean }} */ (action).enabled) };
     }
     if (report) report.trashDropped = [];
     return next;
   }
   const state = structuredClone(current);
   const { categories, trash } = state;
+  // What the action names, whichever kind it is.
+  const target = /** @type {{ listId?: string, taskId?: string, toCategoryId?: string, toListId?: string }} */ (action);
   const category = categories.find(c => c.id === (action.categoryId || state.selectedId));
-  const list = category?.lists.find(c => c.id === action.listId);
-  const item = list?.tasks.find(t => t.id === action.taskId);
+  const list = category?.lists.find(c => c.id === target.listId);
+  const item = list?.tasks.find(t => t.id === target.taskId);
 
+  /**
+   * @template T
+   * @param {TrashEntry['kind']} kind
+   * @param {T[]} items
+   * @param {T} entity
+   * @param {{ categoryId?: string, listId?: string, children?: Item[], shared?: string }} [parent]
+   */
   function remove(kind, items, entity, parent = {}) {
     const index = items.indexOf(entity);
     items.splice(index, 1);
-    trash.push({ kind, entity, index, ...parent, deleted: now });
+    trash.push(/** @type {TrashEntry} */ ({ kind, entity, index, ...parent, deleted: now }));
     return index;
   }
 
   // A shared list the board can't show has no items here to change, and nothing may be put into it.
-  const destination = action.toListId === undefined ? null
-    : categories.find(c => c.id === (action.toCategoryId || category?.id))?.lists.find(c => c.id === action.toListId);
+  const { toListId, toCategoryId } = target;
+  const destination = toListId === undefined ? null
+    : categories.find(c => c.id === (toCategoryId || category?.id))?.lists.find(c => c.id === toListId);
   if ((list?.unavailable || destination?.unavailable) && /^task\.|^list\.(rename|delete-completed|restore-completed)$/.test(action.type)) {
     throw new Error(SHARED_LIST_UNAVAILABLE);
   }
-  const deletedEntry = action.type === 'undo' && (action.deletedId === undefined ? trash.at(-1) : trash.find(entry => entry.entity.id === action.deletedId));
+  const deletedEntry = action.type !== 'undo' ? null : (action.deletedId === undefined ? trash.at(-1) : trash.find(entry => entry.entity.id === action.deletedId));
   if (deletedEntry?.shared && categories.some(c => c.lists.some(peer => peer.sharedId === deletedEntry.shared && peer.unavailable))) {
     throw new Error(SHARED_LIST_UNAVAILABLE);
   }
@@ -1485,7 +1682,7 @@ export function transition(current, action, report) {
       // The open category, archived, gives way to the one beside it among those still shown, as a deleted one does.
       if (state.selectedId === category.id) {
         const index = categories.indexOf(category);
-        state.selectedId = (categories.slice(index + 1).find(each => !isArchivedCategory(each)) ?? others.at(-1)).id;
+        state.selectedId = (categories.slice(index + 1).find(each => !isArchivedCategory(each)) ?? others[others.length - 1]).id;
       }
       break;
     }
@@ -1535,7 +1732,7 @@ export function transition(current, action, report) {
       if (list) delete list.archivedAt;
       break;
     case 'list.delete': {
-      if (!list) break;
+      if (!category || !list) break;
       // A list in a shared category is deleted for everyone in it, and kept in the category's Recently deleted: its
       // pointer goes, and the category's content notes the deletion when the board is saved.
       if (inSharedCategory(list)) {
@@ -1553,13 +1750,13 @@ export function transition(current, action, report) {
     // Takes a shared list off this person's board: its pointer goes, with their reminders for its tasks. The shared
     // list itself is untouched, and its deletions stay in it.
     case 'list.unpin': {
-      if (!list || !isSharedList(list)) break;
+      if (!category || !list || !isSharedList(list)) break;
       category.lists.splice(category.lists.indexOf(list), 1);
       state.trash = trash.filter(entry => entry.shared !== list.sharedId);
       break;
     }
     // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
-    case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
+    case 'list.discard': if (category && list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
     case 'list.restore-completed': {
       // Undo for Delete completed tasks puts saved copies back where each was, `items` being { index, task } in order.
@@ -1579,7 +1776,7 @@ export function transition(current, action, report) {
       break;
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
-      if (!list || !destination || !Number.isInteger(action.index)) break;
+      if (!category || !list || !destination || !Number.isInteger(action.index)) break;
       // A list of this person's own moves into a shared category, which then shares it as a copy of its own
       // (shared-categories.js). One shared on its own can't, and one leaves a shared category only as a copy, which
       // moveOutOfCategory makes.
@@ -1617,9 +1814,9 @@ export function transition(current, action, report) {
       list.tasks.splice(addIndex(list.tasks, action), 0, task, ...children);
       break;
     }
-    case 'task.subtask.add': if (item && !isNote(item)) addSubtasks(list.tasks, item, [action]); break;
+    case 'task.subtask.add': if (list && item && !isNote(item)) addSubtasks(list.tasks, item, [action]); break;
     case 'task.edit': {
-      if (!item) break;
+      if (!list || !item) break;
       const mergedAction = {
         ...action,
         title: action.title === undefined ? item.title : action.title,
@@ -1640,7 +1837,7 @@ export function transition(current, action, report) {
       break;
     }
     case 'task.toggle': {
-      if (!item || isNote(item)) break;
+      if (!list || !item || isNote(item)) break;
       clearDetachedParents(list.tasks);
       if (item.done) {
         const children = taskChildren(list.tasks, item.id);
@@ -1678,7 +1875,7 @@ export function transition(current, action, report) {
     // Sets the images of a note or task, in the order given. A note left with no words and no images is not kept:
     // whoever removes its last image deletes the note instead.
     case 'task.images': {
-      if (!item) break;
+      if (!list || !item) break;
       const images = typeof action.removeId === 'string' && action.removeId
         ? (item.images ?? []).filter(image => image.id !== action.removeId)
         : imagesValue(action.images);
@@ -1689,7 +1886,7 @@ export function transition(current, action, report) {
       break;
     }
     case 'task.reminder': {
-      if (!item) break;
+      if (!list || !item) break;
       if (action.reminder) item.reminder = reminderValue(action.reminder);
       else delete item.reminder;
       break;
@@ -1710,9 +1907,9 @@ export function transition(current, action, report) {
       break;
     }
     // Turns a task into a note or a note into a task, where it is (setItemKind).
-    case 'task.kind': if (item && itemKinds.includes(action.kind)) setItemKind(list, item, action.kind, now); break;
+    case 'task.kind': if (list && item && itemKinds.includes(action.kind)) setItemKind(list, item, action.kind, now); break;
     case 'task.delete': {
-      if (!item) break;
+      if (!category || !list || !item) break;
       clearDetachedParents(list.tasks);
       // A parent takes its child tasks with it. They wait in its undo entry and come back with it.
       const children = taskChildren(list.tasks, item.id);
@@ -1729,7 +1926,7 @@ export function transition(current, action, report) {
     case 'task.move': {
       const destinationCategory = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       const destination = destinationCategory?.lists.find(c => c.id === action.toListId);
-      if (!item || !destination || !Number.isInteger(action.index)) break;
+      if (!list || !item || !destination || !Number.isInteger(action.index)) break;
       clearDetachedParents(list.tasks);
       if (destination !== list) clearDetachedParents(destination.tasks);
       // A note has no completion or nesting, and goes wherever it is put, except between a task and its subtasks:
@@ -1753,15 +1950,14 @@ export function transition(current, action, report) {
       }
       const subtasks = action.withSubtasks ? taskChildren(list.tasks, item.id) : [];
       // A task goes under a task, never under a note.
-      // A copy, so the caller's action is left as it was.
-      if (action.parentId && isNote(destination.tasks.find(task => task.id === action.parentId))) action = { ...action, parentId: undefined };
+      const parentId = isNote(destination.tasks.find(task => task.id === action.parentId)) ? undefined : action.parentId;
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);
         // Tasks nest one level deep. An open task whose subtasks are all completed looks like any other task on the
         // board, so it can still become a subtask, and its completed subtasks go to its new parent.
-        if (action.parentId && action.parentId !== item.id && !item.done && subtasks.every(task => task.done)) {
-          item.parentId = action.parentId;
-          if (groupTasks(destination.tasks).parents.has(item.id)) for (const task of subtasks) task.parentId = action.parentId;
+        if (parentId && parentId !== item.id && !item.done && subtasks.every(task => task.done)) {
+          item.parentId = parentId;
+          if (groupTasks(destination.tasks).parents.has(item.id)) for (const task of subtasks) task.parentId = parentId;
           else delete item.parentId;
         }
         break;
@@ -1769,7 +1965,7 @@ export function transition(current, action, report) {
       move(list.tasks, item, action.index, destination.tasks);
       if (typeof action.done === 'boolean') item.done = action.done;
       if (!item.done) delete item.completedOrder;
-      else if (Number.isInteger(action.completedIndex)) {
+      else if (action.completedIndex !== undefined && Number.isInteger(action.completedIndex)) {
         const completed = completedTasks(destination.tasks);
         const index = Math.max(0, Math.min(completed.length - 1, action.completedIndex));
         if (completed[index] !== item) {
@@ -1779,8 +1975,8 @@ export function transition(current, action, report) {
       }
       // A subtask put in another place under the parent it has stays there: one of the two may be completed, and then
       // they aren't in the same visible group.
-      const sameParent = list === destination && item.parentId === action.parentId;
-      if (action.parentId) item.parentId = action.parentId;
+      const sameParent = list === destination && item.parentId === parentId;
+      if (parentId) item.parentId = parentId;
       else delete item.parentId;
       // A completed task's place among the completed comes from when it was completed, not from where it is put, so it
       // can go under any task that takes subtasks.
@@ -1796,14 +1992,17 @@ export function transition(current, action, report) {
       const entry = trash[entryIndex];
       const parentCategory = categories.find(c => c.id === entry.categoryId);
       const parentList = parentCategory?.lists.find(c => c.id === entry.listId);
+      /** @type {unknown[] | undefined} The collection of that kind of thing. */
       const items = entry.kind === 'category' ? categories : entry.kind === 'list' ? parentCategory?.lists : parentList?.tasks;
       if (!items) throw new Error('Restore the containing category or list first.');
-      if (entry.replaced) {
+      if (entry.kind === 'task' && entry.replaced && parentList) {
+        const { replaced } = entry;
         // A text that lost a clash in a shared list goes back into the item it was the text of, in place of the
         // text that is there now. `values` gives other text to put there instead, as when both are kept.
-        const live = parentList.tasks.find(task => task.id === entry.replaced.id);
+        const live = parentList.tasks.find(task => task.id === replaced.id);
         if (live) {
-          const given = action.values ?? { [entry.replaced.field]: entry.entity[entry.replaced.field] };
+          /** @type {{ title?: string, details?: string }} */
+          const given = action.values ?? { [replaced.field]: entry.entity[replaced.field] };
           const text = { title: live.title, details: live.details, ...(typeof given.title === 'string' && { title: given.title }), ...(typeof given.details === 'string' && { details: given.details }) };
           const value = isNote(live) ? noteValue(text, Boolean(live.images?.length)) : taskValue(text);
           if (value.title !== live.title || value.details !== live.details) Object.assign(live, value, isNote(live) ? { edited: now } : {});
@@ -1830,7 +2029,7 @@ export function transition(current, action, report) {
       }
       items.splice(Math.min(Math.max(0, index), items.length), 0, ...restored);
       // Each item comes back in the form of its own kind, and a subtask whose parent has become a note stands alone.
-      if (entry.kind === 'task') fitItems(items, now);
+      if (entry.kind === 'task') fitItems(/** @type {Item[]} */ (items), now);
       state.selectedId = entry.kind === 'category' ? entry.entity.id : entry.categoryId;
       trash.splice(entryIndex, 1);
       break;
@@ -1874,7 +2073,7 @@ export function transition(current, action, report) {
       break;
     }
     case 'haptics': state.haptics = Boolean(action.enabled); break;
-    default: throw new Error(`Unknown action: ${action.type}`);
+    default: throw new Error(`Unknown action: ${/** @type {{ type: unknown }} */ (action).type}`);
   }
   // An item that has landed in a shared list keeps the person's reminder as their own alert, without a repeat.
   for (const peerCategory of state.categories) {
@@ -1888,13 +2087,18 @@ export function transition(current, action, report) {
   return stampVersion(state);
 }
 // Validate stored content before it can reach the interface.
+/** @param {Untrusted} s @returns {s is Workspace} */
 export function validateState(s) {
   const seen = new Set();
+  /** @param {unknown} value */
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
+  /** @param {string} value @param {number} limit */
   const name = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
+  /** @param {Untrusted} value */
   const stamp = value => value === undefined || (Number.isSafeInteger(value) && value > 0);
   // A note may have no title, as long as it has text; a task always has one. `untitled` lets any item go without, as
   // a deleted one may.
+  /** @param {Untrusted} t */
   const taskOk = (t, untitled = false) => t && id(t.id) && (t.kind === undefined || t.kind === 'note') && typeof t.title === 'string' && t.title.length <= TITLE_LIMIT && typeof t.details === 'string' && t.details.length <= 10000
     && areImages(t.images)
     && (t.title.trim().length > 0 || ((untitled || t.kind === 'note') && (t.details.trim().length > 0 || t.images !== undefined))) && typeof t.done === 'boolean'
@@ -1903,6 +2107,7 @@ export function validateState(s) {
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
     && (t.reminder === undefined || isReminder(t.reminder));
   // A pointer to a shared list names it and holds what was pinned for it; see isSharedList.
+  /** @param {Untrusted} c */
   const pointerOk = c => typeof c.sharedId === 'string' && uuidPattern.test(c.sharedId) && !!c.shared && typeof c.shared === 'object'
     && typeof c.shared.owner === 'string' && uuidPattern.test(c.shared.owner) && isAccountPublicKey(c.shared.signingKey)
     && Number.isSafeInteger(c.shared.epoch) && c.shared.epoch >= 1 && c.shared.epoch <= MAX_LIST_EPOCH
@@ -1917,17 +2122,20 @@ export function validateState(s) {
       && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
-  const listOk = c => c && id(c.id) && c.kind === undefined && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && stamp(c.archivedAt) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t))
+  /** @param {Untrusted} c */
+  const listOk = c => c && id(c.id) && c.kind === undefined && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && stamp(c.archivedAt) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every((/** @type {Untrusted} */ t) => taskOk(t))
     && (c.sharedId === undefined || pointerOk(c));
+  /** @param {Untrusted} c */
   const sharedCategoryOk = c => typeof c.sharedCategoryId === 'string' && uuidPattern.test(c.sharedCategoryId) && !!c.sharedCategory
     && typeof c.sharedCategory === 'object' && typeof c.sharedCategory.owner === 'string' && uuidPattern.test(c.sharedCategory.owner)
     && isAccountPublicKey(c.sharedCategory.signingKey)
     && Number.isSafeInteger(c.sharedCategory.epoch) && c.sharedCategory.epoch >= 1 && c.sharedCategory.epoch <= MAX_LIST_EPOCH
     && (c.sharedCategory.members === undefined || Array.isArray(c.sharedCategory.members))
     // Every list in a shared category is one of its lists, or a list of the person's own on its way into it.
-    && c.lists.every(list => !isSharedList(list) || list.shared.category === c.sharedCategoryId);
+    && c.lists.every((/** @type {Untrusted} */ list) => !isSharedList(list) || list.shared.category === c.sharedCategoryId);
+  /** @param {Untrusted} c */
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && stamp(c.archivedAt) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk)
-    && (c.sharedCategoryId === undefined ? c.lists.every(list => !inSharedCategory(list)) : sharedCategoryOk(c));
+    && (c.sharedCategoryId === undefined ? c.lists.every((/** @type {Untrusted} */ list) => !inSharedCategory(list)) : sharedCategoryOk(c));
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || !stamp(s.updatedAt)) return false;
   // The workspace's deletions and each shared list's are counted apart.
@@ -1940,7 +2148,7 @@ export function validateState(s) {
     deletions.set(t.shared, (deletions.get(t.shared) ?? 0) + 1);
     if (deletions.get(t.shared) > TRASH_LIMIT) return false;
     if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity, true) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'
-      || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
+      || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every((/** @type {Untrusted} */ child) => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
 }
@@ -1948,10 +2156,12 @@ export function validateState(s) {
 /**
  * When a workspace was last changed, in Unix ms: its own `updatedAt` when present, or the latest timestamp
  * found on its items, categories, lists or trash as a fallback for older snapshots.
+ * @param {Untrusted} workspace
  */
 export function workspaceUpdatedAt(workspace) {
   if (Number.isSafeInteger(workspace?.updatedAt) && workspace.updatedAt > 0) return workspace.updatedAt;
   let latest = 0;
+  /** @param {Untrusted} v */
   const check = v => { if (Number.isSafeInteger(v) && v > latest) latest = v; };
   for (const category of workspace?.categories ?? []) {
     check(category.archivedAt);
@@ -1971,6 +2181,8 @@ export function workspaceUpdatedAt(workspace) {
 /**
  * Whether a list and its deletions are valid on their own, as a shared list's contents are checked when they
  * arrive: by the rules every list follows, with IDs that are distinct within the list.
+ * @param {Untrusted} list
+ * @param {Untrusted[]} [trash]
  */
 export function validateList(list, trash = []) {
   const category = uid();

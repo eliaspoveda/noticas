@@ -15,6 +15,8 @@ import { createCategoryDialogPosition, syncCategoryManagerActions } from './cate
 import { attachCategoryDrag, attachListReorderDrag } from './drag.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
 import { playSound } from './sounds.js';
+import { categoryTabsPosition, selectCategoryTabs } from './category-tabs.js';
+import { stripRunsDown } from './drag-input.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { reduce } from './board-motion.js';
@@ -951,36 +953,52 @@ export function createCategoryManagerController(deps) {
     return true;
   }
 
-  /** @param {HTMLElement} tabs @param {number | null} [scrollTop] Where the strip was, when that should stay. */
-  function revealCategoryTab(tabs, scrollTop) {
-    if (tabs.scrollHeight <= tabs.clientHeight) return;
-    if (scrollTop != null) { tabs.scrollTop = scrollTop; return; }
+  /** @param {HTMLElement} tabs @param {{ top: number, left: number } | number | null} [scroll] Where the strip was, when that should stay. */
+  function revealCategoryTab(tabs, scroll) {
+    const down = stripRunsDown(tabs);
+    if (down) {
+      if (tabs.scrollHeight <= tabs.clientHeight) return;
+      const scrollTop = typeof scroll === 'number' ? scroll : scroll?.top;
+      if (scrollTop != null) { tabs.scrollTop = scrollTop; return; }
+      const tab = tabs.querySelector('.category-tab[aria-selected="true"]');
+      if (!tab) return;
+      const fade = parseFloat(getComputedStyle(tabs).scrollPaddingBlockEnd) || 0;
+      const strip = tabs.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+      if (rect.bottom > strip.bottom - fade) tabs.scrollTop += rect.bottom - strip.bottom + fade;
+      else if (rect.top < strip.top + fade) tabs.scrollTop -= strip.top + fade - rect.top;
+      return;
+    }
+    if (tabs.scrollWidth <= tabs.clientWidth) return;
+    const scrollLeft = typeof scroll === 'object' && scroll !== null ? scroll.left : null;
+    if (scrollLeft != null) { tabs.scrollLeft = scrollLeft; return; }
     const tab = tabs.querySelector('.category-tab[aria-selected="true"]');
     if (!tab) return;
-    const fade = parseFloat(getComputedStyle(tabs).scrollPaddingBlockEnd) || 0;
+    const fade = parseFloat(getComputedStyle(tabs).scrollPaddingInlineEnd) || 0;
     const strip = tabs.getBoundingClientRect(), rect = tab.getBoundingClientRect();
-    if (rect.bottom > strip.bottom - fade) tabs.scrollTop += rect.bottom - strip.bottom + fade;
-    else if (rect.top < strip.top + fade) tabs.scrollTop -= strip.top + fade - rect.top;
+    if (rect.right > strip.right - fade) tabs.scrollLeft += rect.right - strip.right + fade;
+    else if (rect.left < strip.left + fade) tabs.scrollLeft -= strip.left + fade - rect.left;
   }
 
   function syncSidebar() {
-    const collapsed = sidebarCollapsed();
-    syncSidebarResize(doc);
-    const toggle = find(doc, '#desktop-sidebar-toggle');
-    if (toggle) {
-      const label = collapsed ? t.expandSidebar : t.collapseSidebar;
-      toggle.setAttribute('aria-expanded', String(!collapsed));
-      toggle.setAttribute('aria-label', label);
-      if (collapsed) toggle.dataset.tooltip = label;
-      else delete toggle.dataset.tooltip;
-    }
+    const side = categoryTabsPosition() === 'side';
+    const tabs = find(doc, '#category-tabs');
+    if (tabs) tabs.setAttribute('aria-orientation', side ? 'vertical' : 'horizontal');
+    const collapsed = side && sidebarCollapsed();
+    if (side) syncSidebarResize(doc);
     for (const tab of findAll(doc, '.category-tab')) {
       if (collapsed) tab.dataset.tooltip = part(tab, '.category-name').dataset.label;
       else delete tab.dataset.tooltip;
     }
     for (const [selector, name] of [
-      ['#desktop-category-add', t.newCategory], ['#desktop-sidebar-search', t.searchPlaceholder],
-      ['#desktop-category-archived', t.archivedCategories], ['#desktop-sidebar-settings', t.settings],
+      ['#desktop-category-add', t.newCategory], ['#desktop-category-archived', t.archivedCategories],
+    ]) {
+      const row = find(doc, selector);
+      if (!row) continue;
+      if (!side || collapsed) row.dataset.tooltip = name;
+      else delete row.dataset.tooltip;
+    }
+    for (const [selector, name] of [
+      ['#desktop-sidebar-search', t.searchPlaceholder], ['#desktop-sidebar-settings', t.settings],
     ]) {
       const row = find(doc, selector);
       if (!row) continue;
@@ -1007,7 +1025,11 @@ export function createCategoryManagerController(deps) {
   function handleAction(action, id, target) {
     const activeMenu = store.menu;
     switch (action) {
-      case 'category.add': getToasts().dismissUndo(); categoryNameDialog(null, target); return true;
+      case 'category.add':
+        getToasts().dismissUndo();
+        if (activeMenu) getCloseMenu()(false);
+        categoryNameDialog(null, activeMenu?.trigger || target);
+        return true;
       case 'category.manage': manageCategories({ trigger: activeMenu?.trigger || target }); return true;
       case 'category.archived': manageCategories({ archived: true, trigger: activeMenu?.trigger || target }); return true;
       case 'category.archived-view': switchCategoryManagerView(true); return true;
@@ -1016,7 +1038,19 @@ export function createCategoryManagerController(deps) {
       case 'category.rename': categoryNameDialog(id, target); return true;
       case 'list.manage': openListReorder({ haptic: false }); return true;
       case 'list.rename-dialog': renameListPage(id, target); return true;
-      case 'sidebar.toggle': toggleSidebar(); return true;
+      case 'sidebar.toggle':
+        if (activeMenu) getCloseMenu()(false);
+        toggleSidebar();
+        return true;
+      case 'category-tabs.toggle': {
+        const next = categoryTabsPosition() === 'side' ? 'top' : 'side';
+        selectCategoryTabs(next);
+        syncSidebar();
+        getCloseMenu()(false);
+        dragFeedback.announce(t.categoryTabsMoved[next]);
+        playSound('switchOn');
+        return true;
+      }
       default: return false;
     }
   }

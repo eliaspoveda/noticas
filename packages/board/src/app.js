@@ -17,6 +17,7 @@ import {
 } from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { attachListDrag, attachTabDrag } from './drag.js';
+import { stripRunsDown } from './drag-input.js';
 import { attachTaskDrag } from './task-drag.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus } from './focus.js';
@@ -604,7 +605,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listScroll = captureListScroll(outgoing);
   const previousCategoryTab = find(document, '.category-tab[aria-selected="true"]');
   const previousCategory = previousCategoryTab?.dataset.id;
-  const categoryScroll = document.querySelector('.category-tabs')?.scrollTop;
+  const previousCategoryTabs = document.querySelector('.category-tabs');
+  const categoryScroll = previousCategoryTabs ? { top: previousCategoryTabs.scrollTop, left: previousCategoryTabs.scrollLeft } : null;
   const previousListTabs = find(document, '.list-tabs');
   const listTabsScroll = previousListTabs?.scrollLeft || 0;
   const previousList = previousListTabs && find(previousListTabs, '[aria-current]')?.dataset.id;
@@ -721,11 +723,6 @@ document.addEventListener('contextmenu', event => {
 });
 
 document.addEventListener('dblclick', event => {
-  if (!narrow.matches && closestTo(event.target, '#category-heading') && store.state.selectedId && !dispatcher.getDragController()?.isDragging()) {
-    window.getSelection()?.removeAllRanges();
-    categoryListOps.editCategoryTitle();
-    return;
-  }
   const listTitle = closestTo(event.target, '.board .list-title-drag');
   const listId = listTitle && closestTo(listTitle, '[data-list]')?.dataset.list;
   if (listId && !dispatcher.getDragController()?.isDragging() && !listTitle.closest('[data-unavailable]')) {
@@ -876,13 +873,19 @@ document.addEventListener('keydown', event => {
     handlePopoverMenuKey(event, menu.element, () => boardMenus.closeMenu());
   } else if (!dialog.open && target.matches('.category-tab')
       && (['Home', 'End'].includes(event.key)
-        || (['ArrowUp', 'ArrowDown'].includes(event.key) && target.matches(keyboardFocus)))) {
-    event.preventDefault();
-    const tabs = [...findAll(document, '.category-tabs>.category-tab')];
-    const index = tabs.indexOf(target);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-      : (index + (event.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length;
-    selectCategory(/** @type {string} */ (tabs[next].dataset.id));
+        || (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) && target.matches(keyboardFocus)))) {
+    const strip = target.closest('.category-tabs');
+    const vertical = Boolean(strip && stripRunsDown(strip));
+    const prevKey = vertical ? 'ArrowUp' : (strip && getComputedStyle(strip).direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft');
+    const nextKey = vertical ? 'ArrowDown' : (strip && getComputedStyle(strip).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
+    if (['Home', 'End', prevKey, nextKey].includes(event.key)) {
+      event.preventDefault();
+      const tabs = [...findAll(document, '.category-tabs>.category-tab')];
+      const index = tabs.indexOf(target);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : (index + (event.key === nextKey ? 1 : -1) + tabs.length) % tabs.length;
+      selectCategory(/** @type {string} */ (tabs[next].dataset.id));
+    }
   } else if (canUseBoardArrowKeys()) {
     boardNavigation?.handleKey(event);
   }

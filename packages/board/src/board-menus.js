@@ -9,6 +9,8 @@ import { button } from './view.js';
 import { categoryIcon } from './category-icons.js';
 import { listMoveMenuHTML } from './list-picker.js';
 import { listWidthChoice, listWidthChoices } from './list-width.js';
+import { categoryTabsPosition } from './category-tabs.js';
+import { sidebarCollapsed } from './sidebar.js';
 import { mountPopoverMenu } from './dialogs.js';
 import { reduce } from './board-motion.js';
 import { isOverdue } from './reminder-format.js';
@@ -102,9 +104,10 @@ export function createBoardMenus(deps) {
     const shared = getShared();
     const fromTab = trigger.matches('.category-tab, .category-bar-tab');
     const fromBar = trigger.id === 'category-bar-more';
+    const isCategoryBar = kind === 'category-bar';
     const choosingCategory = kind === 'category-picker';
     const acceptingShare = kind === 'share-accept';
-    if (!fromTab && currentMenu?.trigger === trigger && currentMenu.kind === kind) return closeMenu();
+    if (!fromTab && !isCategoryBar && currentMenu?.trigger === trigger && currentMenu.kind === kind) return closeMenu();
     const batch = kind === 'task' ? selection.taskMenuBatch(taskMenuCard(trigger))
       : kind === 'task-move' ? currentMenu?.batch ?? null : null;
     if (kind === 'task' && !batch && taskMenuCard(trigger)) selection.clearSelection();
@@ -114,6 +117,7 @@ export function createBoardMenus(deps) {
     el.className = 'popover-menu';
     el.setAttribute('role', 'menu');
     const label = acceptingShare ? t.inviteAcceptTo
+      : isCategoryBar ? t.categoryTabs
       : choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
       : fromTab ? p.menu(trigger.querySelector('.category-name')?.textContent ?? '')
       : kind === 'category' ? t.categoryOptions
@@ -121,7 +125,16 @@ export function createBoardMenus(deps) {
     el.setAttribute('aria-label', label);
 
     const divider = '<div class="menu-divider" role="separator"></div>';
-    if (acceptingShare) {
+    if (isCategoryBar) {
+      const side = categoryTabsPosition() === 'side';
+      const collapsed = side && sidebarCollapsed();
+      const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
+      el.innerHTML = button('category.add', t.newCategory, 'plus', '', dialogAttrs)
+        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs)
+        + divider
+        + button('category-tabs.toggle', side ? t.moveTabsToTop : t.moveTabsToSide, side ? 'tabs-top' : 'tabs-side', '', 'role="menuitem"')
+        + (side ? button('sidebar.toggle', collapsed ? t.expandSidebar : t.collapseSidebar, 'sidebar', '', 'role="menuitem"') : '');
+    } else if (acceptingShare) {
       el.classList.add('category-picker-menu');
       const rows = store.destinationCategories(null).map((/** @type {any} */ cat) => button(
         'shareInvite.accept-to', cat.name, categoryIcon(cat), '',
@@ -299,6 +312,10 @@ export function createBoardMenus(deps) {
     const categoryId = categoryMenu?.dataset.id || store.state.selectedId;
     if (categoryMenu && categoryId && !categoryMenu.hasAttribute('inert') && !categoryMenu.closest('[inert]')) {
       return { kind: 'category', id: categoryId, trigger: categoryMenu };
+    }
+    if (!compactCategories() && !target.closest('button, [role="tab"], .task-search, .sidebar-resize')) {
+      const bar = /** @type {HTMLElement | null} */ (target.closest(categoryTabsPosition() === 'side' ? '.sidebar' : '.topbar'));
+      if (bar) return { kind: 'category-bar', id: null, trigger: bar };
     }
     const tabEl = /** @type {HTMLElement | null} */ (target.closest('.list-tab'));
     if (tabEl) return { kind: 'list', id: tabEl.dataset.id ?? null, trigger: tabEl };

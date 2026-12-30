@@ -150,7 +150,7 @@
 }
 /* Everything drawn in the sidebar takes the sidebar's colours, which are the page's unless the theme sets its own. A
    category dragged out of it floats over the lists, outside this element, and keeps theirs. */
-.sidebar,.landing-demo-sidebar {
+:root[data-category-tabs="side"] .sidebar,.landing-demo-sidebar {
   --ink:var(--sidebar-ink); --quiet-text:var(--sidebar-quiet-text); --quiet-icon:var(--sidebar-quiet-icon);
   --subtle:var(--sidebar-subtle); --open-category:var(--sidebar-open-category); --panel-line:var(--sidebar-line);
   --accent-text:var(--sidebar-accent-text); --danger:var(--sidebar-danger); --hover-highlight:var(--sidebar-highlight);
@@ -264,17 +264,6 @@
 /* Once a category is made, the light goes out at once (settleCategoryAddButtons in app.js). */
 .category-add-row.category-add-settling,.category-add-row.category-add-settling * { transition:none !important }
 :where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:var(--focus-ring) }
-#desktop-category-manage { flex:none; color:var(--subtle) }
-/* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
-   it centres optically with the plus and the name. */
-#desktop-category-manage svg { width:18px; height:18px; translate:0 1px }
-@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
-  /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
-     categories leaves the bar quiet; a category's own menu also has Manage categories. */
-  #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
-  .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
-  body.category-manager-open #desktop-category-manage { opacity:1 }
-}
 .category-panel {
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
 }

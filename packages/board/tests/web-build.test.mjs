@@ -61,7 +61,7 @@ test('offline web build bundles and minifies JS, CSS, and HTML into optimal chun
     assert.ok(!css.includes('/* Omarchy'), 'strips CSS comments');
 
     const appJs = await readFile(join(out, 'src/app.js'), 'utf8');
-    assert.ok(appJs.includes('noticas.topbar.v1') && appJs.includes('dataset.topbar="hidden"'), 'bundles topbar startup setup');
+    assert.ok(appJs.includes('noticas.category-tabs.v1') && appJs.includes('dataset.categoryTabs="side"'), 'bundles category tabs startup setup');
   } finally {
     await rm(out, { recursive: true, force: true });
   }
@@ -109,7 +109,7 @@ test('hosted web build emits release chunks, CSP headers, service worker, static
     // The hosted entry (auth.js + its preloaded chunks) applies the saved desktop top bar preference before app.js loads.
     const authPreloads = [...index.matchAll(new RegExp(`href="/releases/${version}/src/([\\w.-]+\\.js)"`, 'g'))].map(m => m[1]);
     const authBundle = (await Promise.all(authPreloads.map(file => readFile(join(releaseSrc, file), 'utf8')))).join('\n');
-    assert.ok(authBundle.includes('noticas.topbar.v1') && authBundle.includes('dataset.topbar="hidden"'), 'hosted entry applies saved topbar preference on startup');
+    assert.ok(authBundle.includes('noticas.category-tabs.v1') && authBundle.includes('dataset.categoryTabs="side"'), 'hosted entry applies saved category tabs preference on startup');
 
     const releaseCss = await readFile(join(releaseSrc, 'styles.css'), 'utf8');
     assert.match(releaseCss, /url\(["']?\.\/jetbrains-mono-latin-wght-normal\.woff2["']?\)/, 'hosted styles.css resolves sibling font URLs');

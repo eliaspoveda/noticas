@@ -177,18 +177,18 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     allCss,
     /\.category-title-trigger:not\(:has\(>input\.category-title-input\)\)>?\.category-menu-button:not\(\[hidden\]\)/,
   );
-  // Search, Archived, Settings and Collapse show their labels at rest when the sidebar is open, fading out only when collapsed.
+  // Search, Archived and Settings show their labels at rest when the sidebar is open, fading out only when collapsed.
   assert.match(
     allCss,
-    /\[data-sidebar="collapsed"\]\s*:is\(\.category-tab,\.category-archived-row,\.sidebar-search-row,\.sidebar-settings-row,\.sidebar-toggle-row\)\s*\.category-name\s*\{\s*opacity:0\s*\}/,
+    /\[data-sidebar="collapsed"\]\s*:is\(\.category-tab,\.category-archived-row,\.sidebar-search-row,\.sidebar-settings-row\)\s*\.category-name\s*\{\s*opacity:0\s*\}/,
   );
   assert.match(
     allCss,
-    /\[data-topbar="hidden"\]\s*\.sidebar>\.sidebar-search-row/,
+    /\[data-category-tabs="side"\]\s*\.sidebar>\.sidebar-search-row/,
   );
   assert.match(
     allCss,
-    /\[data-topbar="hidden"\]\s*\.sidebar>\.sidebar-settings-row/,
+    /\[data-category-tabs="side"\]\s*\.sidebar>\.sidebar-settings-row/,
   );
   assert.doesNotMatch(
     allCss,
@@ -202,7 +202,7 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   // hover highlights into the sidebar's right padding when overlay or thin scrollbars are used.
   const thinScrollbarIndex = allCss.indexOf('scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent');
   const webkitResetMatch = allCss.match(
-    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*\.category-tabs\s*\{\s*scrollbar-gutter:stable;\s*scrollbar-width:auto;\s*scrollbar-color:auto;\s*margin-inline-end:calc\(-1 \* var\(--sidebar-padding\)\);\s*padding-inline-end:max\(0px,calc\(var\(--sidebar-padding\) - var\(--list-scrollbar-width\)\)\)\s*\}\s*\}/,
+    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*:root\[data-category-tabs="side"\]\s*\.category-tabs\s*\{\s*scrollbar-gutter:stable;\s*scrollbar-width:auto;\s*scrollbar-color:auto;\s*margin-inline-end:calc\(-1 \* var\(--sidebar-padding\)\);\s*padding-inline-end:max\(0px,calc\(var\(--sidebar-padding\) - var\(--list-scrollbar-width\)\)\)\s*\}\s*\}/,
   );
   assert.ok(thinScrollbarIndex >= 0 && webkitResetMatch && webkitResetMatch.index > thinScrollbarIndex);
   // Keep the resize handle flush inside the sidebar so Gecko/WebRender never leaves an unrepainted overhang strip.
@@ -736,7 +736,7 @@ test('hover-revealed scrollbars fade smoothly in CSS for Firefox and inline via 
   const appJs = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 
   assert.match(chromeCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*\.list-body\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}\s*\}/);
-  assert.match(desktopCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*\.category-tabs\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}/);
+  assert.match(desktopCss, /@media \(forced-colors:none\) and \(prefers-reduced-motion:no-preference\)\s*\{\s*:root\[data-category-tabs="side"\]\s*\.category-tabs\s*\{\s*transition:--list-scrollbar-opacity var\(--duration-medium\) ease\s*\}/);
   assert.match(chromeCss, /\.list-body,\.category-tabs,:root \.list>\.list-body\.completed-collapsing\s*\{\s*transition:none\s*\}/);
   assert.match(chromeCss, /\.list>\.list-body:hover/);
   assert.doesNotMatch(chromeCss, /\.list:hover>\.list-body/);

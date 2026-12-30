@@ -5,20 +5,23 @@
    Its board carries a floating notice that says so, with Unarchive, the last of the notices that take turns. The
    archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
 :is(.category-tab-archived,.category-bar-tab-archived) .category-icon { opacity:.8 }
-/* The sidebar's Search, Archived, Settings and Collapse rows live only in the desktop sidebar. */
-.category-archived-row,.sidebar-search-row,.sidebar-settings-row,.sidebar-toggle-row,.category-tab-shared { display:none }
+/* The sidebar's Search, Archived and Settings rows live only in the desktop sidebar. */
+.category-archived-row,.sidebar-search-row,.sidebar-settings-row,.category-tab-shared { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   .desktop-only-setting { display:none }
 }
 
-/* On screens wider than a phone, outside Android, the categories, search and settings sit in a sidebar along the left
-   edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar
-   does, and names each in a tooltip. */
+/* On screens wider than a phone, outside Android, the categories run across a top bar by default, or sit in a
+   collapsible sidebar along the left edge when the user chooses Side in Settings. */
 .sidebar-resize { display:none }
 @property --category-fade-top { syntax:'<length>'; inherits:false; initial-value:0px }
 @property --category-fade-bottom { syntax:'<length>'; inherits:false; initial-value:0px }
+@property --category-fade-left { syntax:'<length>'; inherits:false; initial-value:0px }
+@property --category-fade-right { syntax:'<length>'; inherits:false; initial-value:0px }
 @keyframes category-fade-top { from { --category-fade-top:0px } to { --category-fade-top:var(--category-fade-size) } }
 @keyframes category-fade-bottom { from { --category-fade-bottom:var(--category-fade-size) } to { --category-fade-bottom:0px } }
+@keyframes category-fade-left { from { --category-fade-left:0px } to { --category-fade-left:var(--category-fade-size) } }
+@keyframes category-fade-right { from { --category-fade-right:var(--category-fade-size) } to { --category-fade-right:0px } }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root {
     --category-fade-size:32px;
@@ -35,67 +38,132 @@
   @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
     :root { --list-add-row-height:36px }
   }
+
+  /* Shared desktop category tab colours, focus ring and top-bar action sizing. */
+  .category-tab { display:flex; align-items:center; text-align:start; min-height:0; font-size:var(--text-md) }
+  .category-tab[aria-selected="false"] { color:var(--quiet-text) }
+  :where(.mouse-hover) .category-tab[aria-selected="false"]:hover,
+  .category-tab[aria-selected="false"]:is(:active,[aria-expanded="true"],.drag-ghost),
+  :root:not(.pointer-focus) .category-tab[aria-selected="false"]:focus-visible {
+    color:var(--ink)
+  }
+  /* The tabs scroll, which clips anything drawn outside them, so the keyboard ring is drawn just inside a tab's edge:
+     outside it, the last tab lost its edge and every tab most of its sides. */
+  :root:not(.pointer-focus) .category-tab:focus-visible .category-tab-content {
+    outline-offset:-2px
+  }
+  :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
+    width:var(--control-sm); min-width:var(--control-sm); height:var(--control-sm)
+  }
+  :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after {
+    width:var(--control-sm); height:var(--control-sm)
+  }
+  :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg {
+    width:20px; height:20px
+  }
+
+  /* Default desktop layout: horizontal category tabs across the top bar, leaving the board the full window width. */
+  :root:not([data-category-tabs="side"]) .topbar {
+    position:relative; z-index:4; min-height:0; height:calc(var(--sidebar-padding) + var(--sidebar-control-size));
+    padding:0 var(--board-gutter); gap:var(--space-2);
+    background:var(--chrome-fill); backdrop-filter:var(--chrome-backdrop-filter); box-shadow:inset 0 -1px var(--panel-line);
+    user-select:none
+  }
+  :root:not([data-category-tabs="side"]) .category-tabs {
+    align-self:stretch; align-items:center; min-width:0; margin:0; padding:0; gap:var(--space-1);
+    overflow:auto hidden; scrollbar-width:none
+  }
+  :root:not([data-category-tabs="side"]) .category-tabs::-webkit-scrollbar { display:none }
+  @supports (animation-timeline:scroll()) {
+    :root:not([data-category-tabs="side"]) .category-tabs {
+      scroll-padding-inline:var(--category-fade-size);
+      mask:linear-gradient(to right,transparent,#000 var(--category-fade-left),#000 calc(100% - var(--category-fade-right)),transparent);
+      animation:category-fade-left linear both,category-fade-right linear both; animation-timeline:scroll(self inline);
+      animation-range:0 var(--category-fade-size),calc(100% - var(--category-fade-size)) 100%
+    }
+    @media (forced-colors:active) {
+      :root:not([data-category-tabs="side"]) .category-tabs { mask:none }
+    }
+  }
+  :root:not([data-category-tabs="side"]) .category-tab { min-width:0; max-width:220px }
+  :root:not([data-category-tabs="side"]) .category-tab-content {
+    min-height:var(--control-sm); padding:var(--space-1-5) var(--space-2-5); column-gap:var(--space-1-5)
+  }
+  :root:not([data-category-tabs="side"]) .category-tab-content:has(>.category-tab-shared) {
+    grid-template-columns:auto minmax(0,1fr) auto
+  }
+  :root:not([data-category-tabs="side"]) .category-tab-shared {
+    display:inline-flex; align-items:center; margin-inline-start:var(--space-1); color:var(--quiet-icon)
+  }
+  :root:not([data-category-tabs="side"]) .category-tab-shared>svg { width:15px; height:15px }
+  :root:not([data-category-tabs="side"]) .category-tab-actions { gap:var(--space-1) }
+  :root:not([data-category-tabs="side"]) .category-tabs:not(:empty)+.category-tab-actions { padding-inline-start:var(--space-1-5) }
+  :root:not([data-category-tabs="side"]) #desktop-category-add { min-width:var(--control-sm); color:var(--quiet-icon) }
+  :root:not([data-category-tabs="side"]) #desktop-category-add .category-tab-content {
+    min-height:var(--control-sm); padding:var(--space-1-5) var(--space-2)
+  }
+  :root:not([data-category-tabs="side"]) .sidebar>.category-archived-row {
+    display:inline-flex; order:2; min-width:var(--control-sm); padding:0; margin-inline-start:var(--space-1); color:var(--quiet-icon)
+  }
+  :root:not([data-category-tabs="side"]) .sidebar>.category-archived-row .category-tab-content {
+    width:var(--control-sm); height:var(--control-sm); min-height:var(--control-sm); padding:0
+  }
+  :root:not([data-category-tabs="side"]) .sidebar>.category-archived-row svg { width:20px; height:20px }
+  :root:not([data-category-tabs="side"]) .category-navigation>[data-action="settings"] { order:3; margin-inline-start:var(--space-1) }
+
+  /* Optional vertical sidebar layout ([data-category-tabs="side"]): the categories, search and settings sit along the
+     left edge with no top bar, giving the lists the screen's full height. Collapsed, it keeps the category icons and
+     names each in a tooltip. */
   /* Only the board: the sign-in, startup and recovery pages stay a column. */
-  main:not(.signin-page,.app-status) {
+  :root[data-category-tabs="side"] main:not(.signin-page,.app-status) {
     display:grid;
     grid-template-columns:auto minmax(0,1fr);
-    grid-template-rows:auto minmax(0,1fr);
-    grid-template-areas:
-      "sidebar topbar"
-      "sidebar panel"
-  }
-  :root[data-topbar="hidden"] main:not(.signin-page,.app-status) {
     grid-template-rows:minmax(0,1fr);
     grid-template-areas:"sidebar panel"
   }
-  .topbar { display:contents }
-  #category-panel { grid-area:panel }
+  :root[data-category-tabs="side"] .topbar { display:contents }
+  :root[data-category-tabs="side"] #category-panel { grid-area:panel }
   /* Unless the theme gives it its own, the sidebar takes the page's colour, as the phone's category bar does, so it
      frames the lists instead of reading as one more of them, and the same line marks its edge, where lists scrolled
      sideways pass under it. The line is drawn inside the edge, so nothing in the sidebar moves, and a soft shadow
      comes in over it as the board scrolls sideways (list-scroll.js), matching the list headers. */
-  .sidebar { position:relative; z-index:3 }
-  .sidebar {
+  :root[data-category-tabs="side"] .sidebar { position:relative; z-index:3 }
+  :root[data-category-tabs="side"] .sidebar {
     grid-area:sidebar; flex:none; width:var(--sidebar-width); min-height:0;
     padding:var(--sidebar-padding); overflow:clip;
     display:grid; align-items:center; gap:0;
-    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto "toggle" auto / minmax(0,1fr);
+    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto / minmax(0,1fr);
     background:var(--sidebar-fill); backdrop-filter:var(--chrome-backdrop-filter);
     box-shadow:inset -1px 0 var(--panel-line),2px 0 5px color-mix(in srgb,var(--scroll-shadow-color) calc(100% * var(--sidebar-shadow,0)),transparent);
     user-select:none; --tooltip-side:end
   }
-  :root[data-topbar="hidden"] .sidebar {
-    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto "toggle" auto / minmax(0,1fr)
-  }
-  :root[data-sidebar="collapsed"] .sidebar { width:var(--sidebar-collapsed-width) }
+  :root[data-category-tabs="side"][data-sidebar="collapsed"] .sidebar { width:var(--sidebar-collapsed-width) }
   /* The sidebar's edge, open or collapsed, is a handle flush inside its line. Keeping it inside the sidebar's own box
      avoids a transparent overhang that Gecko/WebRender can leave unrepainted when the sidebar first expands. Pointed
      at for a moment, held, or focused, the line turns the focus colour, so it shows it can be moved without marking
      the edge the rest of the time. */
-  .sidebar-resize {
+  :root[data-category-tabs="side"] .sidebar-resize {
     display:block; position:absolute; inset-block:0; inset-inline-end:0; z-index:1; width:6px;
     cursor:col-resize; touch-action:none
   }
-  .sidebar-resize::after {
+  :root[data-category-tabs="side"] .sidebar-resize::after {
     content:''; position:absolute; inset-block:0; inset-inline-end:0; width:3px; background:var(--focus); opacity:0;
     transition:opacity var(--duration-fast) ease
   }
-  .mouse-hover .sidebar-resize:hover::after { opacity:1; transition-delay:var(--duration-fast) }
-  :root.sidebar-resizing .sidebar-resize::after,:where(:root:not(.pointer-focus)) .sidebar-resize:focus-visible::after {
+  :root[data-category-tabs="side"].mouse-hover .sidebar-resize:hover::after { opacity:1; transition-delay:var(--duration-fast) }
+  :root[data-category-tabs="side"].sidebar-resizing .sidebar-resize::after,:where(:root[data-category-tabs="side"]:not(.pointer-focus)) .sidebar-resize:focus-visible::after {
     opacity:1; transition-delay:0s
   }
-  .sidebar-resize:focus-visible { outline:none }
+  :root[data-category-tabs="side"] .sidebar-resize:focus-visible { outline:none }
   /* While the edge is dragged, the sidebar follows the pointer at once rather than sliding, except as it collapses or
      opens, and the pointer keeps the resize cursor wherever it goes. */
-  :root.sidebar-resizing:not(.sidebar-snapping) .sidebar { transition:none }
-  :root.sidebar-resizing,:root.sidebar-resizing * { cursor:col-resize !important; user-select:none }
-  .sidebar .desktop-category-navigation { display:contents }
-  .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
-  .sidebar>.sidebar-toggle-row { grid-area:toggle; display:flex; margin-block-start:var(--space-0-5) }
-  :root:not([data-topbar="hidden"]) .sidebar>:is(.sidebar-search-row,.sidebar-settings-row) { display:none }
-  :root[data-topbar="hidden"] .sidebar>.sidebar-search-row { grid-area:search; display:flex; margin-block-start:var(--space-0-5) }
-  :root[data-topbar="hidden"] .sidebar>.sidebar-settings-row { grid-area:settings; display:flex; margin-block-start:var(--space-0-5) }
-  :root[data-topbar="hidden"] #desktop-sidebar-search[aria-expanded="true"] {
+  :root[data-category-tabs="side"].sidebar-resizing:not(.sidebar-snapping) .sidebar { transition:none }
+  :root[data-category-tabs="side"].sidebar-resizing,:root[data-category-tabs="side"].sidebar-resizing * { cursor:col-resize !important; user-select:none }
+  :root[data-category-tabs="side"] .sidebar .desktop-category-navigation { display:contents }
+  :root[data-category-tabs="side"] .sidebar>.sidebar-search-row { grid-area:search; display:flex; margin-block-start:var(--space-0-5) }
+  :root[data-category-tabs="side"] .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
+  :root[data-category-tabs="side"] .sidebar>.sidebar-settings-row { grid-area:settings; display:flex; margin-block-start:var(--space-0-5) }
+  :root[data-category-tabs="side"] #desktop-sidebar-search[aria-expanded="true"] {
     --hover-highlight-opacity:1; color:var(--ink)
   }
   /* The sidebar toggle's icon mirrors the sidebar's state: wide pane + left chevron when open (click to collapse),
@@ -104,57 +172,13 @@
   .sidebar-icon-arrow { transform-box:view-box; transform-origin:14.5px 12px; transform:translateX(0) rotate(0deg) }
   :root[data-sidebar="collapsed"] .sidebar-icon-pane { transform:scaleX(.36) }
   :root[data-sidebar="collapsed"] .sidebar-icon-arrow { transform:translateX(-1.7px) rotate(180deg) }
-  /* Above the lists: the open category's name on the left (with its shared icon when shared), and Search and Settings
-     on the right, matching the mobile order. Its bottom edge lines up with the bottom of the first category's highlight
-     in the sidebar, with its title and controls centred inside the bar. */
-  .category-navigation {
-    grid-area:topbar; position:relative; z-index:4;
-    display:flex; align-items:center; gap:var(--space-2);
-    min-width:0; height:calc(var(--sidebar-padding) + var(--sidebar-control-size));
-    padding:0 var(--board-gutter);
-    background:var(--chrome-fill); backdrop-filter:var(--chrome-backdrop-filter); box-shadow:inset 0 -1px var(--panel-line)
-  }
-  .category-heading {
-    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0;
-    clip:auto; clip-path:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:1.2;
-    user-select:none
-  }
-  input.category-title-input[type="text"] {
-    flex:0 1 280px; min-width:80px; height:var(--control-sm); margin:0; padding:0;
-    border:1px solid transparent; border-inline:0; border-radius:0; background:transparent;
-    color:var(--ink); font:inherit; font-size:var(--text-lg); font-weight:700; caret-color:var(--ink)
-  }
-  .category-navigation>.category-share-button:not([hidden]) {
-    display:inline-flex; flex:none; width:28px; min-width:28px;
-    height:28px; color:var(--quiet-icon)
-  }
-  .category-navigation>.category-share-button:focus-visible,
-  :where(.mouse-hover) .category-navigation>.category-share-button:hover { color:var(--ink) }
-  .category-title-trigger:not(:has(>input.category-title-input))>.category-menu-button:not([hidden]) {
-    display:inline-flex; flex:none; order:1; width:28px; min-width:28px;
-    height:28px; color:var(--quiet-icon)
-  }
-  .category-title-trigger>.category-menu-button:is(:focus-visible,[aria-expanded="true"]),
-  :where(.mouse-hover) .category-title-trigger>.category-menu-button:hover { color:var(--ink) }
-  .category-share-button svg,
-  .category-menu-button svg { width:18px; height:18px }
-  .category-actions {
-    display:flex; flex:none; order:2; align-items:center; gap:var(--action-gap); margin-inline-start:auto
-  }
-  :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
-    width:var(--control-sm); min-width:var(--control-sm); height:var(--control-sm)
-  }
-  .category-navigation>[data-action="settings"] {
-    order:2; margin-inline-start:var(--space-1)
-  }
-  :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after {
-    width:var(--control-sm); height:var(--control-sm)
-  }
-  :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg {
-    width:20px; height:20px
-  }
-  .category-tabs {
+  /* In sidebar mode there is no top bar: Search and Settings live at the sidebar's foot, and the search palette floats
+     centred over the board. */
+  :root[data-category-tabs="side"] .category-navigation { display:contents }
+  :root[data-category-tabs="side"] .category-navigation>:not(.category-actions),
+  :root[data-category-tabs="side"] .category-actions>[data-action="search"] { display:none }
+  :root[data-category-tabs="side"] .category-actions { display:contents }
+  :root[data-category-tabs="side"] .category-tabs {
     grid-area:tabs; flex-direction:column; align-self:stretch; min-height:0; margin:0; padding:0;
     gap:var(--space-0-5); overflow:hidden auto
   }
@@ -163,7 +187,7 @@
      the sidebar's edge in a fixed gutter kept whether or not they scroll, so the categories keep the other rows' width
      and stay clear of it. In Firefox, where overlay or thin scrollbars do not reserve --list-scrollbar-width, the tabs
      keep the sidebar's own padding instead. */
-  .category-tabs {
+  :root[data-category-tabs="side"] .category-tabs {
     --list-scrollbar-opacity:0;
     --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity)),transparent);
     scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent
@@ -171,7 +195,7 @@
   :where(.mouse-hover) .sidebar:hover .category-tabs,
   :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) { --list-scrollbar-opacity:1 }
   @media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
-    .category-tabs { transition:--list-scrollbar-opacity var(--duration-medium) ease }
+    :root[data-category-tabs="side"] .category-tabs { transition:--list-scrollbar-opacity var(--duration-medium) ease }
     :where(.mouse-hover) .sidebar:hover .category-tabs,
     :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) {
       transition-duration:var(--duration-fast)
@@ -179,7 +203,7 @@
   }
   /* Reset standard scrollbar properties after the rule above so ::-webkit-scrollbar keeps its --list-scrollbar-width gutter. */
   @supports selector(::-webkit-scrollbar-thumb) {
-    .category-tabs {
+    :root[data-category-tabs="side"] .category-tabs {
       scrollbar-gutter:stable; scrollbar-width:auto; scrollbar-color:auto;
       margin-inline-end:calc(-1 * var(--sidebar-padding));
       padding-inline-end:max(0px,calc(var(--sidebar-padding) - var(--list-scrollbar-width)))
@@ -188,83 +212,67 @@
   /* Categories cut off at the top or bottom fade out, as a task's page does, and each fade goes as that end scrolls
      into view. The scrollbar beside them stays whole. A category reached with the keyboard stops clear of the fades. */
   @supports (animation-timeline:scroll()) {
-    .category-tabs {
+    :root[data-category-tabs="side"] .category-tabs {
       scroll-padding-block:var(--category-fade-size);
       mask:linear-gradient(transparent,#000 var(--category-fade-top),#000 calc(100% - var(--category-fade-bottom)),transparent);
       animation:category-fade-top linear both,category-fade-bottom linear both; animation-timeline:scroll(self);
       animation-range:0 var(--category-fade-size),calc(100% - var(--category-fade-size)) 100%
     }
     @supports selector(::-webkit-scrollbar-thumb) {
-      .category-tabs {
+      :root[data-category-tabs="side"] .category-tabs {
         mask:linear-gradient(transparent,#000 var(--category-fade-top),#000 calc(100% - var(--category-fade-bottom)),transparent)
             left / calc(100% - var(--list-scrollbar-width)) 100% no-repeat,
           linear-gradient(#000,#000) right / var(--list-scrollbar-width) 100% no-repeat
       }
     }
     @media (forced-colors:active) {
-      .category-tabs { mask:none }
+      :root[data-category-tabs="side"] .category-tabs { mask:none }
     }
   }
-  .category-tab-actions { grid-area:add; margin-block:var(--space-0-5) var(--space-4) }
-  .category-tabs:not(:empty)+.category-tab-actions { padding:0 }
-  .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
-  .category-tab[aria-selected="false"] { color:var(--quiet-text) }
-  :where(.mouse-hover) .category-tab[aria-selected="false"]:hover,
-  .category-tab[aria-selected="false"]:is(:active,[aria-expanded="true"],.drag-ghost),
-  :root:not(.pointer-focus) .category-tab[aria-selected="false"]:focus-visible {
-    color:var(--ink)
-  }
-  .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
+  :root[data-category-tabs="side"] .category-tab-actions { grid-area:add; margin-block:var(--space-0-5) var(--space-4); justify-content:flex-start }
+  :root[data-category-tabs="side"] .category-tabs:not(:empty)+.category-tab-actions { padding:0 }
+  :root[data-category-tabs="side"] .category-tab { max-width:none }
+  :root[data-category-tabs="side"] .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
   /* Names start where Search's, Collapse's and Settings' do, one control's width in from the row's edge: the icon's
      column runs to there from inside the tab's 1px edge and its padding. */
-  .category-tab-content {
+  :root[data-category-tabs="side"] .category-tab-content {
     grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr); column-gap:0
   }
   /* A pixel back from the padding, so the icons share Search's and Settings' centre line. */
-  .category-tab-content>svg { width:20px; height:20px; margin-inline-start:-1px }
-  .category-tab-content>.overdue-dot { inset-block-start:6px; inset-inline-start:6px }
+  :root[data-category-tabs="side"] .category-tab-content>svg { width:20px; height:20px; margin-inline-start:-1px }
+  :root[data-category-tabs="side"] .category-tab-content>.overdue-dot { inset-block-start:6px; inset-inline-start:6px }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */
-  /* The tabs scroll, which clips anything drawn outside them, so the keyboard ring is drawn just inside a tab's edge:
-     outside it, the last tab lost its bottom edge and every tab most of its sides. */
-  :root:not(.pointer-focus) .category-tab:focus-visible .category-tab-content {
-    outline-offset:-2px
-  }
-  :root[data-sidebar="collapsed"] .category-tab { min-width:0 }
-  :root[data-sidebar="collapsed"] :is(.category-tab,.category-archived-row,.sidebar-search-row,.sidebar-settings-row,.sidebar-toggle-row) .category-name { opacity:0 }
-  :root[data-topbar="hidden"]:not([data-sidebar="collapsed"]) .category-tab-content:has(>.category-tab-shared) {
+  :root[data-category-tabs="side"][data-sidebar="collapsed"] .category-tab { min-width:0 }
+  :root[data-category-tabs="side"][data-sidebar="collapsed"] :is(.category-tab,.category-archived-row,.sidebar-search-row,.sidebar-settings-row) .category-name { opacity:0 }
+  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) .category-tab-content:has(>.category-tab-shared) {
     grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr) auto
   }
-  :root[data-topbar="hidden"]:not([data-sidebar="collapsed"]) .category-tab-shared {
+  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) .category-tab-shared {
     display:inline-flex; align-items:center; margin-inline-start:var(--space-1-5); color:var(--quiet-icon)
   }
-  :root[data-topbar="hidden"]:not([data-sidebar="collapsed"]) .category-tab-shared>svg {
+  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) .category-tab-shared>svg {
     width:15px; height:15px
   }
-  .category-tab-actions { justify-content:flex-start }
-  .category-add-row { display:flex; flex:1; min-width:0 }
-  .category-add-row .category-tab-content { display:grid; justify-content:start }
-  .category-add-row .category-name {
+  :root[data-category-tabs="side"] .category-add-row { display:flex; flex:1; min-width:0; color:var(--quiet-text) }
+  :root[data-category-tabs="side"] .category-add-row .category-tab-content { display:grid; justify-content:start }
+  :root[data-category-tabs="side"] .category-add-row .category-name {
     position:static; width:auto; height:auto; clip-path:none
   }
-  /* Manage categories is in each category's menu, which a right-click opens, so the sidebar has no pencil. */
-  #desktop-category-manage { display:none }
   /* New category shows its icon alone at rest, lined up with the categories' icons, so the categories lead.
      Pointed at or reached with the keyboard, it writes its name beside its icon; collapsed, where there is no room
      for that, it names itself in a tooltip instead. Archived and Collapse always show their names while the sidebar
      is open, and fade out with the category names when collapsed. */
-  #desktop-category-add .category-name { opacity:0 }
-  :root.mouse-hover:not([data-sidebar="collapsed"]) #desktop-category-add:hover .category-name,
-  :root:not([data-sidebar="collapsed"]) :is(#desktop-category-add[data-pointer-over],#desktop-category-add:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
+  :root[data-category-tabs="side"] #desktop-category-add .category-name { opacity:0 }
+  :root[data-category-tabs="side"].mouse-hover:not([data-sidebar="collapsed"]) #desktop-category-add:hover .category-name,
+  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) :is(#desktop-category-add[data-pointer-over],#desktop-category-add:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
     opacity:1
   }
-  /* All sidebar utility rows read in the quiet colour of the lists' options at rest, and light fully on hover/focus. */
-  .category-add-row { color:var(--quiet-text) }
 
   /* Search opens as a palette centred near the top of the board, over the top bar when it shows, with the field and
      everything under it in one accent frame. */
   .task-search {
-    --search-field-height:52px; --search-sidebar:var(--sidebar-width);
+    --search-field-height:52px; --search-sidebar:0px;
     position:absolute; z-index:var(--layer-menu); inset-block-start:var(--space-3); inset-inline-start:50%;
     width:min(600px,calc(100vw - var(--search-sidebar) - 2 * var(--board-gutter))); max-height:min(70dvh,600px);
     display:flex; flex-direction:column; overflow:hidden; translate:-50% 0; opacity:0;
@@ -273,29 +281,25 @@
   }
   :root:dir(rtl) .task-search { translate:50% 0 }
   .task-search:not([inert]) { opacity:1 }
-  :root[data-sidebar="collapsed"] .task-search { --search-sidebar:var(--sidebar-collapsed-width) }
+  :root[data-category-tabs="side"] .task-search {
+    --search-sidebar:var(--sidebar-width);
+    position:fixed; inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2)
+  }
+  :root[data-category-tabs="side"][data-sidebar="collapsed"] .task-search { --search-sidebar:var(--sidebar-collapsed-width) }
   .search-field input[type="search"] { border-radius:0; background:transparent }
   /* The accent frame already shows where typing goes. */
   .search-field input[type="search"]:focus-visible { outline:none }
   .search-field:has(+ .search-panel:not([hidden])) { border-block-end:1px solid var(--panel-line) }
-  /* When the desktop top bar is hidden, Search and Settings move to the sidebar's foot, and the palette, with no bar
-     to sit in, is placed over the board by the window. */
-  :root[data-topbar="hidden"] .category-navigation { display:contents }
-  :root[data-topbar="hidden"] .category-navigation>:not(.category-actions),
-  :root[data-topbar="hidden"] .category-actions>[data-action="search"] { display:none }
-  :root[data-topbar="hidden"] .category-actions { display:contents }
-  :root[data-topbar="hidden"] .task-search {
-    position:fixed; inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2)
-  }
 
   /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar;
      the empty-category Add list slot adds the same top offset so it aligns with where the first list starts. */
   .board { padding-block-start:var(--space-1) }
   .board>.empty-list-slot { margin-block-start:var(--space-2-5) }
-  /* Beside the sidebar, the corner starts at the lists' left edge and rests on the same line as the list arrows. */
+  /* The notice corner starts at the lists' left edge and rests on the same line as the list arrows. */
   body { --notice-bottom:calc(var(--board-bottom-inset) + var(--safe-area-bottom)) }
-  #board-notices { --notice-left:var(--sidebar-width) }
-  :root[data-sidebar="collapsed"] #board-notices { --notice-left:var(--sidebar-collapsed-width) }
+  #board-notices { --notice-left:0px }
+  :root[data-category-tabs="side"] #board-notices { --notice-left:var(--sidebar-width) }
+  :root[data-category-tabs="side"][data-sidebar="collapsed"] #board-notices { --notice-left:var(--sidebar-collapsed-width) }
   #board-notices {
     left:calc(var(--notice-left) + var(--board-gutter)); max-inline-size:min(var(--notice-width),calc(100vw - var(--notice-left) - 2 * var(--board-gutter)))
   }
@@ -303,21 +307,21 @@
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   /* Expanding opens the sidebar first and fades names in once room is mostly open; collapsing fades names out while
      the toggle icon responds immediately and the sidebar narrows right behind the fade. */
-  .sidebar { transition:width var(--duration-medium) var(--ease) }
+  :root[data-category-tabs="side"] .sidebar { transition:width var(--duration-medium) var(--ease) }
   :is(.sidebar-icon-pane,.sidebar-icon-arrow) {
     transition:transform var(--duration-medium) var(--ease)
   }
-  :root[data-sidebar="collapsed"]:not(.sidebar-resizing) .sidebar {
+  :root[data-category-tabs="side"][data-sidebar="collapsed"]:not(.sidebar-resizing) .sidebar {
     transition:width var(--duration-medium) var(--ease) 45ms
   }
-  :is(.category-tab .category-name,.category-add-row .category-name) {
+  :root[data-category-tabs="side"] :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity var(--duration-fast) ease-out 90ms
   }
-  :root[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name) {
+  :root[data-category-tabs="side"][data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity 100ms var(--ease-exit)
   }
   /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
-  :root:not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
+  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
   .task-search { transition:opacity var(--duration-fast) var(--ease),translate var(--duration-fast) var(--ease) }

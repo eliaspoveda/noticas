@@ -217,61 +217,51 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', clickCount: 1 });
     };
-    const doubleClickAt = async (x, y) => {
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 2 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 2 });
-    };
     const pressEscape = async () => {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    await waitFor('window.innerWidth === 1280 && window.innerHeight === 900 && Boolean(document.querySelector("#category-heading") && document.querySelector("#category-menu"))', 'desktop category header');
+    await waitFor('window.innerWidth === 1280 && window.innerHeight === 900 && Boolean(document.querySelector("#category-tabs"))', 'desktop category tabs');
     await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
-    await evaluate(`document.querySelector('#category-menu').click()`);
-    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'desktop kebab menu');
-    const desktopKebabItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
-    await pressEscape();
-    await waitFor('!document.querySelector(".popover-menu")', 'desktop kebab menu closed');
+    // Desktop defaults to horizontal top category tabs.
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-tabs')).flexDirection`), 'row');
+    assert.equal(await evaluate(`document.querySelector('#category-tabs').getAttribute('aria-orientation')`), 'horizontal');
 
-    const desktopCenter = await evaluate(`(() => { const r = document.querySelector('#category-heading').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await rightClickAt(desktopCenter.x, desktopCenter.y);
-    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'desktop category title context menu');
-    const desktopContextItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
-    assert.deepEqual(desktopContextItems, desktopKebabItems, 'desktop right-click matches kebab menu');
+    // Right-clicking a category tab opens the category options menu on desktop.
+    const tabCenter = await evaluate(`(() => { const r = document.querySelector('.category-tabs .category-tab[aria-selected="true"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await rightClickAt(tabCenter.x, tabCenter.y);
+    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'desktop category tab context menu');
     await pressEscape();
     await waitFor('!document.querySelector(".popover-menu")', 'desktop context menu closed');
 
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'flex');
-    await doubleClickAt(desktopCenter.x, desktopCenter.y);
-    await waitFor('Boolean(document.querySelector("input.category-title-input"))', 'desktop category inline edit');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'none', 'kebab icon hides while editing category title');
+    // Switch to vertical sidebar in Settings: top bar hides and Search/Settings live in the sidebar.
+    await evaluate(`document.querySelector('.category-navigation > [data-action="settings"]').click()`);
+    await waitFor('Boolean(document.querySelector("#category-tabs-picker"))', 'settings category tabs picker');
+    await evaluate(`document.querySelector('#category-tabs-picker input[value="side"]').click()`);
+    await waitFor(`document.documentElement.dataset.categoryTabs === 'side'`, 'switched to sidebar tabs');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-tabs')).flexDirection`), 'column');
+    assert.equal(await evaluate(`document.querySelector('#category-tabs').getAttribute('aria-orientation')`), 'vertical');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#desktop-sidebar-settings')).display`), 'flex');
+    await evaluate(`document.querySelector('#category-tabs-picker input[value="top"]').click()`);
+    await waitFor(`!document.documentElement.dataset.categoryTabs`, 'switched back to top tabs');
     await pressEscape();
-    await waitFor('Boolean(document.querySelector("#category-heading"))', 'category heading restored');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'flex');
+    await waitFor('!document.querySelector("#editor")?.open', 'settings closed');
 
-    // 5a. List and category kebab icons hide at rest and show on mouse hover
+    // 5a. List kebab icons hide at rest and show on mouse hover
     const moveMouse = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     await moveMouse(1260, 880);
     await waitFor(
       `document.documentElement.classList.contains('mouse-hover')`
-      + ` && getComputedStyle(document.querySelector('#category-menu')).opacity === '0'`
       + ` && getComputedStyle(document.querySelector('.list > .list-head > [data-action="list.menu"]')).opacity === '0'`,
-      'kebab icons hidden when not hovered'
+      'list kebab icon hidden when not hovered'
     );
     const listRect = await evaluate(`(() => { const r = document.querySelector('.list').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await moveMouse(listRect.x, listRect.y);
     await waitFor(
       `getComputedStyle(document.querySelector('.list > .list-head > [data-action="list.menu"]')).opacity === '1'`,
       'list kebab icon visible on list hover'
-    );
-    await moveMouse(desktopCenter.x, desktopCenter.y);
-    await waitFor(
-      `getComputedStyle(document.querySelector('#category-menu')).opacity === '1'`,
-      'category kebab icon visible on category bar hover'
     );
     const listTitleCenter = await evaluate(`(() => { const r = document.querySelector('.list > .list-head [data-drag]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await evaluate(`window.__listDropMinOpacity = 1;`);

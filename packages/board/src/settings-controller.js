@@ -16,7 +16,7 @@ import {
 } from './dialogs.js';
 import { playSound, setSoundsEnabled } from './sounds.js';
 import { reduce } from './board-motion.js';
-import { setTopbarHidden } from './topbar.js';
+import { selectCategoryTabs } from './category-tabs.js';
 import { signOutPrompt } from './account.js';
 import { passwordField } from './password-field.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
@@ -67,6 +67,7 @@ import { closestTo, find, findAll, part } from './dom.js';
  *   fullScreenManager: () => boolean,
  *   categoryManagerFromSettings: () => boolean,
  *   reopenAfterChildDialog: () => void,
+ *   syncSidebar?: () => void,
  * }} getCategoryManager
  * @property {() => () => string[]} getOwnedSharedLists
  * @property {() => { recoveries: () => unknown[] }} getRecoveryCopies
@@ -113,9 +114,9 @@ export function createSettingsController(deps) {
   let recoveryCodeSetUp = null;
 
   const isSettingsPanel = () => dialog.classList.contains('account-panel-dialog');
-  const desktopHiddenTopbar = () => !isAndroid && !narrow.matches && doc.documentElement.dataset.topbar === 'hidden';
-  const searchTrigger = () => find(app, desktopHiddenTopbar() ? '#desktop-sidebar-search' : '.category-actions [data-action="search"]');
-  const settingsTrigger = () => find(app, desktopHiddenTopbar() ? '#desktop-sidebar-settings' : '.category-navigation > [data-action="settings"]');
+  const desktopSidebar = () => !isAndroid && !narrow.matches && doc.documentElement.dataset.categoryTabs === 'side';
+  const searchTrigger = () => find(app, desktopSidebar() ? '#desktop-sidebar-search' : '.category-actions [data-action="search"]');
+  const settingsTrigger = () => find(app, desktopSidebar() ? '#desktop-sidebar-settings' : '.category-navigation > [data-action="settings"]');
   const cancelDialogMotion = () => dialogMotion.cancel();
 
   function syncDialogViewport() {
@@ -400,16 +401,18 @@ export function createSettingsController(deps) {
         if (checked) playSound('switchOn');
       };
     }
-    /** @type {HTMLInputElement | null} */
-    const topbarToggle = find(dialog, '#topbar-toggle');
-    if (topbarToggle) {
-      topbarToggle.onchange = () => {
-        const { checked } = topbarToggle;
-        const saved = setTopbarHidden(!checked);
-        const status = dialog.querySelector('.topbar-status');
-        if (status) status.textContent = saved ? '' : t.topBarSaveFailed;
-        announce(checked ? t.topBarShown : t.topBarHidden);
-        playSound(checked ? 'switchOn' : 'switchOff');
+    /** @type {HTMLElement | null} */
+    const categoryTabsPicker = find(dialog, '#category-tabs-picker');
+    if (categoryTabsPicker) {
+      categoryTabsPicker.onchange = ({ target }) => {
+        if (!(target instanceof HTMLInputElement)) return;
+        const position = target.value === 'side' ? 'side' : 'top';
+        const saved = selectCategoryTabs(position);
+        const status = dialog.querySelector('.category-tabs-status');
+        if (status) status.textContent = saved ? '' : t.categoryTabsSaveFailed;
+        getCategoryManager().syncSidebar?.();
+        announce(t.categoryTabsMoved[position]);
+        playSound('switchOn');
       };
     }
     if (!android) return;

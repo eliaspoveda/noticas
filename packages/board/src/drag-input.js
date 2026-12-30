@@ -218,7 +218,7 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
 // says so, not its shape: a sidebar with only a category or two is wider than it is tall.
 /** @param {Element} element */
 export function stripRunsDown(element) {
-  return getComputedStyle(element).flexDirection.startsWith('column');
+  return typeof getComputedStyle === 'function' && getComputedStyle(element).flexDirection.startsWith('column');
 }
 
 /**

@@ -6,6 +6,7 @@ import { describeRepeat, formatReminder, reminderChipHTML } from './reminder-for
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
 import { sidebarWidths } from './sidebar.js';
+import { categoryTabsPosition } from './category-tabs.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
 import { prefersReducedMotion } from './motion.js';
 import { isAndroid } from './platform.js';
@@ -96,11 +97,10 @@ function categoryNavigationHTML(state, cat, loading = false) {
     `id="category-menu" data-id="${cat?.id ?? ''}" aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false"${waiting}${cat ? '' : ' hidden'}`);
   return `<div class="sidebar">
     <div class="desktop-category-navigation"${waiting}>
-      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
+      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="${categoryTabsPosition() === 'side' ? 'vertical' : 'horizontal'}">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
           aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
-        ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>
     <button type="button" id="desktop-sidebar-search" class="category-add-row sidebar-search-row" data-action="search"
@@ -108,8 +108,6 @@ function categoryNavigationHTML(state, cat, loading = false) {
     ${archivedRow}
     <button type="button" id="desktop-sidebar-settings" class="category-add-row sidebar-settings-row" data-action="settings"
       aria-label="${t.settings}" ${dialogAttrs}><span class="category-tab-content">${icon('gear')}<span class="category-name" aria-hidden="true">${t.settings}</span></span></button>
-    <button type="button" id="desktop-sidebar-toggle" class="category-add-row sidebar-toggle-row" data-action="sidebar.toggle"
-      aria-label="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"><span class="category-tab-content">${icon('sidebar')}<span class="category-name" aria-hidden="true">${t.collapse}</span></span></button>
     <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
       aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div>
   </div>

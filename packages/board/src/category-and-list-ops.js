@@ -1,11 +1,10 @@
 // Category and list mutations: reorder/move, batch list drop, archive/unarchive, add, inline title rename,
 // delete, and delete-completed operations.
 import {
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, hasListTitleText, inSharedCategory,
+  LIST_NAME_LIMIT, WorkspaceLimitError, hasListTitleText, inSharedCategory,
   isArchivedCategory, isArchivedList, isSharedCategory, isSharedList, itemCounts, listTabLabel, transition, uid,
 } from './core.js';
 import { copy as t, phrases as p } from './text.js';
-import { categoryIcon } from './category-icons.js';
 import { watchInlineEdit } from './inline-edit.js';
 import { focusQuietly } from './focus.js';
 import { animateListReturn, prepareListFlight } from './drag.js';
@@ -706,46 +705,6 @@ export function createCategoryAndListOps(deps) {
     editListTitle(listId, { added: true });
   }
 
-  function editCategoryTitle() {
-    store.activeInlineEdit?.();
-    const cat = store.current();
-    const heading = doc.querySelector('#category-heading');
-    if (!cat || !heading) return;
-    closeMenu(false);
-    const original = cat.name;
-    const input = doc.createElement('input');
-    input.type = 'text';
-    input.className = 'category-title-input';
-    input.maxLength = CATEGORY_NAME_LIMIT;
-    input.value = original;
-    input.placeholder = t.categoryName;
-    input.autocapitalize = 'sentences';
-    input.autocomplete = 'off';
-    input.enterKeyHint = 'done';
-    input.setAttribute('aria-label', t.categoryName);
-    input.setAttribute('aria-describedby', 'inline-edit-help');
-
-    /** @type {FinishInlineEdit} */
-    const finish = ({ cancel = false, escape = false } = {}) => {
-      if (store.activeInlineEdit !== finish) return;
-      const name = input.value.trim();
-      store.activeInlineEdit = null;
-      getClearEditedField()?.();
-      events.abort();
-      if (!cancel && name && name !== original) {
-        if (dispatch({ type: 'category.rename', categoryId: cat.id, name, icon: categoryIcon(cat) }, { message: p.renamed(name) })) return;
-      }
-      input.replaceWith(heading);
-      if (escape) focusQuietly(find(doc, '#category-menu'));
-    };
-
-    store.activeInlineEdit = finish;
-    heading.replaceWith(input);
-    const events = watchInlineEdit([input], finish);
-    input.focus({ preventScroll: true });
-    input.setSelectionRange(input.value.length, input.value.length);
-  }
-
   // ---- Category & list delete and delete-completed ----
 
   /** @param {string} id */
@@ -947,7 +906,6 @@ export function createCategoryAndListOps(deps) {
     undoArchiveList,
     addList,
     editListTitle,
-    editCategoryTitle,
     removeEntity,
     deleteCompletedTasks,
     undoDeleteCompleted,

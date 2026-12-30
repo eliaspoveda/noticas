@@ -68,7 +68,6 @@
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
 .list-tabs>.list-tab::after { width:auto }
-body.category-manager-open #desktop-category-manage,
 .category-tab[aria-expanded="true"],
 #category-bar-more[aria-expanded="true"],
 .category-title-trigger>.category-menu-button[aria-expanded="true"],

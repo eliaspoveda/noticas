@@ -817,10 +817,11 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
 .settings-icon-row>svg { flex:none; width:18px; height:18px; color:var(--muted) }
 .settings-icon-row>svg+span { flex:1 }
 .settings-actions { display:grid }
-.settings-actions>:is(button,.settings-toggle) {
+.settings-actions>:is(button,.settings-toggle):not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg);
   margin-inline:calc(-1 * var(--space-3)); padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); text-align:start
 }
+.settings-actions>[hidden] { display:none }
 .about-details { display:grid; gap:var(--space-3); margin:0; line-height:1.45 }
 .about-details div { display:grid; gap:var(--space-0-5) }
 .about-details dt { color:var(--muted); font-size:var(--text-sm) }

@@ -32,17 +32,28 @@ const KEEP_SCHEMA_KEYS = [
   'userEditedTimestampUsec', 'createdTimestampUsec', 'color', 'attachments', 'labels', 'annotations',
 ];
 
+/**
+ * A note as Keep writes it. Nothing about it has been checked but that it is an object.
+ * @typedef {Record<string, any>} SourceNote
+ * @typedef {{ dir: string, filePath: string, mimetype: string }} Attachment
+ * @typedef {import('./model.js').Item & { completedAt: number, attachments?: Attachment[] }} ImportedItem
+ *   With when it was completed, or 0, and the pictures it had.
+ */
+
 export class GoogleKeepFileError extends Error {}
 const notGoogleKeep = () => new GoogleKeepFileError('This isn’t a Google Keep export. Choose the .zip file from Google Takeout, or a Keep .json file.');
 
+/** @param {string} value @param {number} limit */
 const shorten = (value, limit) => {
   if (value.length <= limit) return value;
   let end = limit - 1;
   if (end > 0 && value.charCodeAt(end - 1) >= 0xD800 && value.charCodeAt(end - 1) <= 0xDBFF) end -= 1;
   return `${value.slice(0, end).trimEnd()}…`;
 };
+/** @param {unknown} value */
 const clean = value => typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
 
+/** @param {unknown} value */
 const usecToMs = value => {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -50,12 +61,15 @@ const usecToMs = value => {
   return ms > 0 && ms <= MAX_SAFE_INT ? ms : 0;
 };
 
+/** @param {string} path */
 const normalizePath = path => String(path ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
+/** @param {string} path */
 const dirOf = path => {
   const norm = normalizePath(path);
   const slash = norm.lastIndexOf('/');
   return slash >= 0 ? norm.slice(0, slash + 1) : '';
 };
+/** @param {string} path */
 const baseOf = path => {
   const norm = normalizePath(path);
   const slash = norm.lastIndexOf('/');
@@ -63,6 +77,7 @@ const baseOf = path => {
 };
 
 // Keep Takeout occasionally writes `.jpeg` in filePath while the zip entry is `.jpg` (or vice versa).
+/** @param {string} name */
 function jpegVariants(name) {
   const lower = name.toLowerCase();
   if (lower.endsWith('.jpeg')) return [lower, `${lower.slice(0, -5)}.jpg`];
@@ -70,6 +85,7 @@ function jpegVariants(name) {
   return [lower];
 }
 
+/** @param {string} filePath @param {string} mimetype */
 function isImageAttachment(filePath, mimetype) {
   if (typeof mimetype === 'string' && mimetype.trim()) {
     return mimetype.trim().toLowerCase().startsWith('image/');
@@ -119,9 +135,9 @@ async function unzipKeepExport(bytes) {
     throw new GoogleKeepFileError('This .zip has no Google Keep notes in it. In Google Takeout, select Keep and export again.');
   }
 
-  /** @type {Map<string, any>} */
+  /** @type {Map<string, ReturnType<typeof readZip>[number]>} */
   const byPath = new Map();
-  /** @type {Map<string, any>} */
+  /** @type {Map<string, ReturnType<typeof readZip>[number]>} */
   const byBase = new Map();
   for (const entry of usable) {
     const norm = normalizePath(entry.name);
@@ -132,6 +148,7 @@ async function unzipKeepExport(bytes) {
     if (base && !byBase.has(base)) byBase.set(base, entry);
   }
 
+  /** @param {string} dir @param {string} filePath */
   const findEntry = (dir, filePath) => {
     const rel = normalizePath(filePath);
     if (!rel) return null;
@@ -173,7 +190,9 @@ async function unzipKeepExport(bytes) {
 
   return {
     notes,
+    /** @param {string} dir @param {string} filePath */
     hasAttachment: (dir, filePath) => Boolean(findEntry(dir, filePath)),
+    /** @param {string} dir @param {string} filePath */
     readAttachment: async (dir, filePath) => {
       const entry = findEntry(dir, filePath);
       if (!entry) return null;
@@ -183,11 +202,13 @@ async function unzipKeepExport(bytes) {
   };
 }
 
+/** @param {unknown} data @returns {data is SourceNote} */
 function isKeepObject(data) {
-  return Boolean(data) && typeof data === 'object' && !Array.isArray(data)
+  return data !== null && typeof data === 'object' && !Array.isArray(data)
     && KEEP_SCHEMA_KEYS.some(key => key in data);
 }
 
+/** @param {SourceNote} note @param {string} title @param {string} details */
 function annotationLines(note, title, details) {
   if (!Array.isArray(note.annotations)) return [];
   const existing = `${title}\n${details}`;
@@ -204,6 +225,7 @@ function annotationLines(note, title, details) {
   return lines;
 }
 
+/** @param {string} raw */
 function listNameOf(raw) {
   const cleaned = clean(raw).replace(/\s+/g, ' ');
   const base = hasListTitleText(cleaned) ? cleaned : cleaned ? `${cleaned} Untitled list` : 'Untitled list';
@@ -229,8 +251,9 @@ export function parseGoogleKeep(source) {
   let skippedAttachments = 0;
   let imageCount = 0;
 
-  /** @type {Map<string, { name: string, rank: number, groups: any[] }>} */
+  /** @type {Map<string, { name: string, rank: number, groups: { pinned: boolean, sortTime: number, items: ImportedItem[] }[] }>} */
   const buckets = new Map();
+  /** @param {string} key @param {string} name @param {number} rank */
   const bucketFor = (key, name, rank) => {
     let bucket = buckets.get(key);
     if (!bucket) {
@@ -255,7 +278,7 @@ export function parseGoogleKeep(source) {
     const sortTime = edited || created;
 
     // Collect image attachments that exist in the archive (capped at MAX_IMAGES_PER_ITEM).
-    /** @type {Array<{ dir: string, filePath: string, mimetype: string }>} */
+    /** @type {Attachment[]} */
     const attachments = [];
     if (Array.isArray(note.attachments)) {
       for (const att of note.attachments) {
@@ -466,6 +489,7 @@ export async function prepareGoogleKeepImages(parsed, shrink, { maxFiles = Infin
   return { itemImages, pictures, importedImages, skippedImages, quotaSkipped };
 }
 
+/** @param {ImportedItem[][]} groups */
 function completedUnits(groups) {
   const units = [];
   for (const [root, ...subtasks] of groups) {
@@ -476,12 +500,14 @@ function completedUnits(groups) {
 }
 
 const encoder = new TextEncoder();
+/** @param {string} str */
 const utf8Bytes = str => {
   for (let i = 0; i < str.length; i++) {
     if (str.charCodeAt(i) >= 0x80) return encoder.encode(str).byteLength;
   }
   return str.length;
 };
+/** @param {ImportedItem} raw @param {Map<string, import('./images.js').ImageRef[]> | undefined} itemImages */
 const itemJsonBytes = (raw, itemImages) => {
   const { completedAt: _c, attachments: _a, ...item } = raw;
   const imgs = itemImages?.get(raw.id);
@@ -490,6 +516,11 @@ const itemJsonBytes = (raw, itemImages) => {
   return utf8Bytes(JSON.stringify(item)) + 20; // comma + worst-case "completedOrder":999999
 };
 
+/**
+ * @param {ImportedItem[][]} groups
+ * @param {Set<ImportedItem>} leftOut
+ * @param {Map<string, import('./images.js').ImageRef[]> | undefined} itemImages
+ */
 function listItems(groups, leftOut, itemImages) {
   const leftOutRootIds = new Set();
   for (const [root] of groups) if (leftOut.has(root)) leftOutRootIds.add(root.id);
@@ -517,12 +548,13 @@ function listItems(groups, leftOut, itemImages) {
   return tasks;
 }
 
+/** @param {number} n @param {string} one */
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
 /**
  * Adds parsed Google Keep lists to the workspace in a new "Google Keep" category (or more than one
  * when there are over 30 lists). Only open tasks and notes count toward workspace limits.
- * @param {any} workspace
+ * @param {import('./model.js').Workspace} workspace
  * @param {ReturnType<typeof parseGoogleKeep>} parsed
  * @param {Map<string, import('./images.js').ImageRef[]>} [itemImages]
  */
@@ -657,6 +689,7 @@ export function importGoogleKeep(workspace, parsed, itemImages) {
   }
 }
 
+/** @param {ReturnType<typeof parseGoogleKeep>} parsed */
 function synthesizePreviewImages(parsed) {
   /** @type {Map<string, import('./images.js').ImageRef[]>} */
   const map = new Map();

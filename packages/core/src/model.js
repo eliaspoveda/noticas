@@ -1498,7 +1498,7 @@ export function imageTitleFromFile(fileName) {
   const leaf = String(fileName ?? '').split(/[\\/]/).pop() ?? '';
   const base = oneLine(leaf.replace(/\.[^.]*$/, '')).trim();
   if (!base || nonMeaningfulImageName.test(base)) return '';
-  return (base.length > TITLE_LIMIT ? safeCut(base, TITLE_LIMIT) : base).trim();
+  return base.slice(0, safeCut(base, TITLE_LIMIT)).trim();
 }
 
 /**

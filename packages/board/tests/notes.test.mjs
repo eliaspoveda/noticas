@@ -167,6 +167,11 @@ test('a task with an image needs no title, and names single or multiple images c
   assert.equal(imageTitleFromFile('Screenshot_2026-12-21.png'), 'Screenshot_2026-12-21');
 });
 
+test('a file name longer than a title is cut to fit one', () => {
+  assert.equal(imageTitleFromFile(`${'x'.repeat(1100)}.png`), 'x'.repeat(1024));
+  assert.equal(newTaskTitle('', 1, `${'x'.repeat(1023)}😀.png`), 'x'.repeat(1023));
+});
+
 test('a note turned into a task takes its first line as the title if it has none', () => {
   let state = withNote({ details: 'Call the bank\nAsk about the card' });
   state = act(state, { type: 'task.kind', listId: 'ideas', taskId: 'note', kind: 'task' });

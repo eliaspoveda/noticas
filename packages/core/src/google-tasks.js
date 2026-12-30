@@ -19,16 +19,25 @@ const TASKS_PER_LIST = 500;
 const TASKS_PER_WORKSPACE = 2000;
 const DETAILS_LIMIT = 10000;
 
+/**
+ * A task as Google writes it. Nothing about it has been checked.
+ * @typedef {Record<string, any>} SourceTask
+ * @typedef {import('./model.js').Item & { completedAt: number }} ImportedTask With when it was completed, or 0.
+ */
+
 export class GoogleTasksFileError extends Error {}
 const notGoogleTasks = () => new GoogleTasksFileError('This isn’t a Google Tasks export. Choose the .zip file from Google Takeout, or the Tasks.json inside it.');
 
+/** @param {string} value @param {number} limit */
 const shorten = (value, limit) => {
   if (value.length <= limit) return value;
   let end = limit - 1;
   if (end > 0 && value.charCodeAt(end - 1) >= 0xD800 && value.charCodeAt(end - 1) <= 0xDBFF) end -= 1;
   return `${value.slice(0, end).trimEnd()}…`;
 };
+/** @param {unknown} value */
 const clean = value => typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
+/** @param {unknown} value */
 const timeOf = value => {
   const at = typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? at : 0;
@@ -53,12 +62,14 @@ async function unzipTasksJson(bytes) {
   catch { throw new GoogleTasksFileError('The Google Takeout file could not be opened. Download it again and try once more.'); }
 }
 
+/** @param {SourceTask} task */
 function reminderOf(task) {
   // A task with a time carries it in scheduled_time. Its due field is only a date, at midnight UTC.
   const times = Array.isArray(task.scheduled_time) ? task.scheduled_time : [];
   const start = timeOf((times.find(entry => entry?.current) ?? times[0])?.start);
   if (start) {
     const at = new Date(start);
+    /** @param {number} n */
     const pad = n => String(n).padStart(2, '0');
     return { date: localDate(at), time: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
   }
@@ -66,6 +77,7 @@ function reminderOf(task) {
   return isReminderDate(date) ? { date } : null;
 }
 
+/** @param {SourceTask} task */
 function taskFields(task) {
   let title = oneLine(clean(task.title));
   let details = clean(task.notes);
@@ -85,6 +97,7 @@ function taskFields(task) {
   return { title, details: shorten([details, ...links].filter(Boolean).join('\n\n'), DETAILS_LIMIT) };
 }
 
+/** @param {SourceTask} task @param {string} id @param {string} [parentId] @returns {ImportedTask | null} */
 function convert(task, id, parentId) {
   const fields = taskFields(task);
   if (!fields) return null;
@@ -104,16 +117,19 @@ function convert(task, id, parentId) {
 export function parseGoogleTasks(json) {
   let data;
   try { data = JSON.parse(json); } catch { throw notGoogleTasks(); }
+  /** @type {{ title?: unknown, items?: SourceTask[] }[]} */
   const sourceLists = data?.items;
   if (!Array.isArray(sourceLists) || sourceLists.some(list => !list || typeof list !== 'object' || ('items' in list && !Array.isArray(list.items)))) {
     throw notGoogleTasks();
   }
   if (!sourceLists.length) throw new GoogleTasksFileError('This export has no task lists.');
 
+  /** @param {SourceTask} a @param {SourceTask} b */
   const byPosition = (a, b) => String(a.position ?? '').localeCompare(String(b.position ?? ''));
   return sourceLists.map(source => {
     const items = (source.items ?? []).filter(task => task && typeof task === 'object' && !task.deleted && !task.hidden);
     const ids = new Set(items.map(task => task.id).filter(Boolean));
+    /** @param {SourceTask} task */
     const isChild = task => Boolean(task.parent) && task.parent !== task.id && ids.has(task.parent);
     const children = new Map();
     for (const task of items) {
@@ -121,6 +137,7 @@ export function parseGoogleTasks(json) {
       children.set(task.parent, [...children.get(task.parent) ?? [], task]);
     }
     const visited = new Set();
+    /** @param {SourceTask} parentTask @param {string} groupParentId */
     const flattenDescendants = (parentTask, groupParentId) => {
       if (!parentTask.id) return [];
       const result = [];
@@ -138,6 +155,7 @@ export function parseGoogleTasks(json) {
       }
       return result;
     };
+    /** @param {SourceTask} task @returns {ImportedTask[][]} */
     const buildGroups = task => {
       if (task.id && visited.has(task.id)) return [];
       if (task.id) visited.add(task.id);
@@ -156,6 +174,7 @@ export function parseGoogleTasks(json) {
 
 // Completed tasks leave in units: a completed task with its completed subtasks, or a completed
 // subtask of an open task on its own. Units are newest first, as the completed section shows them.
+/** @param {ImportedTask[][]} groups */
 function completedUnits(groups) {
   const units = [];
   for (const [root, ...subtasks] of groups) {
@@ -166,17 +185,20 @@ function completedUnits(groups) {
 }
 
 const encoder = new TextEncoder();
+/** @param {string} str */
 const utf8Bytes = str => {
   for (let i = 0; i < str.length; i++) {
     if (str.charCodeAt(i) >= 0x80) return encoder.encode(str).byteLength;
   }
   return str.length;
 };
+/** @param {ImportedTask} task */
 const taskJsonBytes = task => {
   const { completedAt: _c, ...rest } = task;
   return utf8Bytes(JSON.stringify(rest)) + 20; // comma + worst-case "completedOrder":999999
 };
 
+/** @param {ImportedTask[][]} groups @param {Set<ImportedTask>} leftOut @returns {import('./model.js').Item[]} */
 function listTasks(groups, leftOut) {
   const leftOutRootIds = new Set();
   for (const [root] of groups) if (leftOut.has(root)) leftOutRootIds.add(root.id);
@@ -192,17 +214,19 @@ function listTasks(groups, leftOut) {
   }
   const order = completedUnits(groups).flatMap(unit => unit.tasks).filter(task => !leftOut.has(task));
   const byId = new Map(tasks.map(task => [task.id, task]));
-  order.forEach((task, index) => { byId.get(task.id).completedOrder = order.length - index; });
+  order.forEach((task, index) => { /** @type {import('./model.js').Item} */ (byId.get(task.id)).completedOrder = order.length - index; });
   return tasks;
 }
 
+/** @param {number} n @param {string} one */
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
 /**
  * Adds the lists to the workspace in a new Google Tasks category, or more than one when there
  * are over 30 lists. Only open tasks count toward the workspace's limits. When the workspace's size doesn't leave
  * room for everything, the oldest completed tasks are left out; open tasks are never left out.
- * @param {any} workspace @param {ReturnType<typeof parseGoogleTasks>} lists
+ * @param {import('./model.js').Workspace} workspace
+ * @param {ReturnType<typeof parseGoogleTasks>} lists
  */
 export function importGoogleTasks(workspace, lists) {
   // A shared list's items are not in the workspace and don't count toward its total.

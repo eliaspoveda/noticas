@@ -39,11 +39,13 @@ test('shared categories omit the sidebar shared icon and the duplicate board-end
     const ownCategory = { id: 'cat-own', name: 'Own', lists: [{ id: 'list-2', name: 'Tasks', tasks: [] }] };
     const ws = workspaceHTML({ categories: [sharedWithLists, ownCategory], selectedId: sharedWithLists.id }, sharedWithLists, new Map());
     assert.doesNotMatch(ws, /category-shared-badge/);
+    assert.doesNotMatch(ws, /category-tab-shared/);
     assert.doesNotMatch(categoryPanelHTML(sharedWithLists, new Map()), /board-shared-category/);
 
     account.id = null;
     const signedOutWs = workspaceHTML({ categories: [sharedWithLists, ownCategory], selectedId: sharedWithLists.id }, sharedWithLists, new Map());
     assert.doesNotMatch(signedOutWs, /category-shared-badge/);
+    assert.doesNotMatch(signedOutWs, /category-tab-shared/);
   } finally {
     account.id = previousId;
   }

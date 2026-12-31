@@ -1563,7 +1563,7 @@ public class MainActivity extends Activity
         StringBuilder sig = new StringBuilder();
         boolean sharedCat = currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty();
         sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName)
-                .append('|').append(sharedCat).append('|').append(archivedCount > 0);
+                .append('|').append(!tabletMode && sharedCat).append('|').append(archivedCount > 0);
         if (tabletMode && cats != null) {
             for (int i = 0; i < cats.length(); i++) {
                 JSONObject c = cats.optJSONObject(i);
@@ -1696,18 +1696,6 @@ public class MainActivity extends Activity
                 archBtn.setContentDescription("Archived categories");
                 archBtn.setOnClickListener(v -> SettingsAndScreens.showArchivedCategories(this, this, null));
                 catRow.addView(archBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
-            }
-
-            if (sharedCat) {
-                JSONObject sharedCategory = currentCategory;
-                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, bar.quietIcon);
-                people.setContentDescription("Shared category");
-                people.setBackground(UiStyle.pressedToolbarSquare(this, bar));
-                people.setOnClickListener(v -> {
-                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    openCategorySharing(sharedCategory);
-                });
-                catRow.addView(people, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
             }
 
             topBar.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

@@ -651,10 +651,6 @@ final class CategoryAndListManagerScreens {
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 name.setTextColor(p.foreground);
                 edit.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                if (!cat.optString("sharedCategoryId").isEmpty()) {
-                    NoticasIcons.IconView sh = new NoticasIcons.IconView(ctx, "people", 15f, p.muted);
-                    edit.addView(sh, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
-                }
                 edit.setOnClickListener(v -> showCategoryEditorDialog(ctx, host, cat, closeParent, refreshSelf));
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 elp.rightMargin = UiStyle.dp(ctx, 8);

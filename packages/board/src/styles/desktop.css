@@ -6,7 +6,7 @@
    archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
 :is(.category-tab-archived,.category-bar-tab-archived) .category-icon { opacity:.8 }
 /* The sidebar's Search, Archived and Settings rows live only in the desktop sidebar. */
-.category-archived-row,.sidebar-search-row,.sidebar-settings-row,.category-tab-shared { display:none }
+.category-archived-row,.sidebar-search-row,.sidebar-settings-row { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   .desktop-only-setting { display:none }
 }
@@ -99,13 +99,6 @@
   :root:not([data-category-tabs="side"]) .category-tab-content {
     min-height:var(--control-sm); padding:var(--space-1-5) var(--space-2-5); column-gap:var(--space-1-5)
   }
-  :root:not([data-category-tabs="side"]) .category-tab-content:has(>.category-tab-shared) {
-    grid-template-columns:auto minmax(0,1fr) auto
-  }
-  :root:not([data-category-tabs="side"]) .category-tab-shared {
-    display:inline-flex; align-items:center; margin-inline-start:var(--space-1); color:var(--quiet-icon)
-  }
-  :root:not([data-category-tabs="side"]) .category-tab-shared>svg { width:15px; height:15px }
   :root:not([data-category-tabs="side"]) .category-tab-actions { gap:var(--space-1) }
   :root:not([data-category-tabs="side"]) .category-tabs:not(:empty)+.category-tab-actions { padding-inline-start:var(--space-1-5) }
   :root:not([data-category-tabs="side"]) #desktop-category-add { min-width:var(--control-sm); color:var(--quiet-icon) }
@@ -254,15 +247,6 @@
      sidebar narrows. Collapsed tabs keep their names for screen readers. */
   :root[data-category-tabs="side"][data-sidebar="collapsed"] .category-tab { min-width:0 }
   :root[data-category-tabs="side"][data-sidebar="collapsed"] :is(.category-tab,.category-archived-row,.sidebar-search-row,.sidebar-settings-row) .category-name { opacity:0 }
-  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) .category-tab-content:has(>.category-tab-shared) {
-    grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr) auto
-  }
-  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) .category-tab-shared {
-    display:inline-flex; align-items:center; margin-inline-start:var(--space-1-5); color:var(--quiet-icon)
-  }
-  :root[data-category-tabs="side"]:not([data-sidebar="collapsed"]) .category-tab-shared>svg {
-    width:15px; height:15px
-  }
   :root[data-category-tabs="side"] .category-add-row { display:flex; flex:1; min-width:0; color:var(--quiet-text) }
   :root[data-category-tabs="side"] .category-add-row .category-tab-content { display:grid; justify-content:start }
   :root[data-category-tabs="side"] .category-add-row .category-name {

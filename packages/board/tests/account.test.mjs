@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reauthenticate, signOutAccount, signOutPrompt } from '../src/account.js';
+import { endAccountSession, reauthenticate, signOutAccount, signOutPrompt } from '../src/account.js';
 import { copy } from '../src/text.js';
 import { createSync, transition, workspaceStorageKey } from '../src/core.js';
 import { exampleWorkspace } from './fixtures.mjs';
@@ -278,4 +278,47 @@ test('signOutAccount clears transient service-worker caches before completing si
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
   }
+});
+
+test('endAccountSession closes workspace before clearing data and always clears transient caches before reload', async () => {
+  // 1. Clean sign-out: closeWorkspace must run BEFORE forgetAccount and clearAccountData, and account.id is cleared immediately.
+  const events = [];
+  const state = {
+    id: owner,
+    hasUnsyncedWork: () => false,
+    closeWorkspace: () => { events.push('closeWorkspace'); },
+  };
+  await endAccountSession({
+    id: owner,
+    account: state,
+    resettingPassword: false,
+    forgetAccount: () => {
+      assert.equal(state.id, null, 'account.id must already be cleared before forgetAccount');
+      events.push('forgetAccount');
+    },
+    removeDeviceKey: async () => { events.push('removeDeviceKey'); },
+    clearAccountData: async () => { events.push('clearAccountData'); },
+    clearCaches: async () => { events.push('clearCaches'); },
+    leaveWorkspace: () => { events.push('leaveWorkspace'); },
+  });
+  assert.deepEqual(events, ['closeWorkspace', 'forgetAccount', 'clearAccountData', 'leaveWorkspace']);
+
+  // 2. Sign-out with unsynced work: must still closeWorkspace first and await clearCaches before leaveWorkspace.
+  const unsyncedEvents = [];
+  const unsyncedState = {
+    id: owner,
+    hasUnsyncedWork: () => true,
+    closeWorkspace: () => { unsyncedEvents.push('closeWorkspace'); },
+  };
+  await endAccountSession({
+    id: owner,
+    account: unsyncedState,
+    resettingPassword: false,
+    forgetAccount: () => { unsyncedEvents.push('forgetAccount'); },
+    removeDeviceKey: async () => { unsyncedEvents.push('removeDeviceKey'); },
+    clearAccountData: async () => { unsyncedEvents.push('clearAccountData'); },
+    clearCaches: async () => { unsyncedEvents.push('clearCaches'); },
+    leaveWorkspace: () => { unsyncedEvents.push('leaveWorkspace'); },
+  });
+  assert.deepEqual(unsyncedEvents, ['closeWorkspace', 'forgetAccount', 'removeDeviceKey', 'clearCaches', 'leaveWorkspace']);
 });

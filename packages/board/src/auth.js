@@ -1,6 +1,6 @@
 import { aboutHTML } from './about.js';
 import { appearanceHTML, attachThemePicker, updateThemePicker } from './appearance.js';
-import { account, accountInitial, clearTransientCaches, endLogin, reauthenticate, signOutAccount } from './account.js';
+import { account, accountInitial, clearTransientCaches, endAccountSession, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
@@ -241,8 +241,8 @@ async function deleteVerifiedAccount(client, id) {
   return { localDataRemains: notice !== 'deleted' };
 }
 
-/** @param {string} id @param {SupabaseClient} client @returns {Promise<SessionCheck>} */
-async function checkSession(id, client) {
+/** @param {string} id @param {SupabaseClient} client @param {{ isCurrent?: () => boolean }} [options] @returns {Promise<SessionCheck>} */
+async function checkSession(id, client, { isCurrent = () => true } = {}) {
   /** @type {{ user: User | null } | undefined} */
   let data;
   /** @type {AuthFailure} */
@@ -252,9 +252,11 @@ async function checkSession(id, client) {
     catch { error = { name: 'AuthRetryableFetchError' }; }
     if (!error && data?.user?.id === id && !data.user.is_anonymous) {
       const email = data.user.email?.trim() || '';
-      try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
       const name = accountNameOf(data.user);
-      rememberName(id, name);
+      if (isCurrent()) {
+        try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
+        rememberName(id, name);
+      }
       const profile = { id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(data.user) };
       return { profile, verified: true };
     }
@@ -264,7 +266,7 @@ async function checkSession(id, client) {
     try { profile = rememberedAccount(id); } catch { /* Offline access requires local storage. */ }
     return { profile, message: t.signInUnavailable };
   }
-  forgetAccount(id);
+  if (isCurrent()) forgetAccount(id);
   return { message: error?.name === 'AuthSessionMissingError' ? '' : t.accountSessionExpired };
 }
 
@@ -311,7 +313,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     if (verified) return true;
     if (!navigator.onLine) return false;
     // Startup and sync can share the same request. Sync retries if auth is temporarily unavailable.
-    verification ??= checkSession(id, client).then(result => {
+    verification ??= checkSession(id, client, { isCurrent: () => account.id === id && !ending && !deleting }).then(result => {
       if (account.id !== id) return false;
       if (!result.profile) sessionEnded();
       if (result.verified && result.profile) {
@@ -333,15 +335,9 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   async function sessionEnded() {
     if (account.id !== id || deleting || ending) return;
     ending = true;
-    forgetAccount(id);
-    if (!resettingPassword) {
-      if (account.hasUnsyncedWork?.()) {
-        await removeDeviceKey(id).catch(() => {});
-      } else {
-        await clearAccountData(id).catch(() => {});
-      }
-    }
-    leaveWorkspace();
+    await endAccountSession({
+      id, account, resettingPassword, forgetAccount, removeDeviceKey, clearAccountData, leaveWorkspace,
+    });
   }
 
   function checkSessionRemoval() {

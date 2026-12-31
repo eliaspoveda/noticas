@@ -24,7 +24,7 @@ pub struct ExecResult {
     pub changed: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct ParsedArgs {
     positionals: Vec<String>,
     flags: HashMap<String, bool>,

@@ -415,7 +415,9 @@ pub(super) fn run(env: CmdEnv<'_>) -> Result<ExecResult, String> {
                 let mut cur = apply_preserving_selection(state, &Value::Object(act), now)?;
                 if where_opt.is_some() && where_opt != Some("first") {
                     let cur_ids = short_ids(&cur);
-                    cur = move_item_in_state(&cur, &new_id, &p, where_opt, ctx, &cur_ids, now)?;
+                    let mut p_move = p.clone();
+                    p_move.values.insert("list".to_string(), lid.clone());
+                    cur = move_item_in_state(&cur, &new_id, &p_move, where_opt, ctx, &cur_ids, now)?;
                 }
                 cur
             };

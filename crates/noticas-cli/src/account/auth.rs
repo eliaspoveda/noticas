@@ -141,13 +141,22 @@ pub fn sign_in(
     })?;
 
     let persist = || -> Result<(AccountMeta, String), String> {
-        if let Some(prev) = read_account(folder) {
-            if prev.id != authed.user_id || prev.supabase_url != config.supabase_url {
-                forget_folder(folder);
-            }
+        let same_account = read_account(folder).filter(|prev| {
+            prev.id == authed.user_id && prev.supabase_url == config.supabase_url
+        });
+        if same_account.is_none() {
+            forget_folder(folder);
         }
         ensure_private_dir(folder)?;
         let store = SecretStore::choose(folder);
+        if let Some(prev) = same_account {
+            let prev_backend = SecretBackend::from_str(&prev.secrets);
+            if prev_backend != store.backend() {
+                let old_store = SecretStore::new(folder, prev_backend);
+                let _ = old_store.remove("workspace-key");
+                let _ = old_store.remove("session");
+            }
+        }
         store.set("workspace-key", &base64url(&*authed.workspace_key))?;
         store.set(
             "session",

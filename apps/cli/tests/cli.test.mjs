@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
@@ -1092,4 +1092,18 @@ test('open batch stdin and interactive TTY prompts do not hold FolderLock or blo
   const ptyDone = new Promise(resolve => ptyProc.on('close', resolve));
   ptyProc.stdin.end('no\n');
   await ptyDone;
+});
+
+test('sign-in wipes orphaned scope and cached list records when account.json is missing or corrupt', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  mkdirSync(join(computer.folder, 'lists'), { recursive: true });
+  writeFileSync(join(computer.folder, 'account.json'), '{not valid json');
+  writeFileSync(join(computer.folder, 'scope.json'), JSON.stringify({ sharedLists: true }));
+  writeFileSync(join(computer.folder, 'lists', 'stale-list.json'), JSON.stringify({ record: { content: {} } }));
+
+  const res = await computer.login();
+  assert.equal(res.code, 0, res.err);
+  assert.equal(existsSync(join(computer.folder, 'scope.json')), false, 'orphaned scope.json must be wiped on sign-in');
+  assert.equal(existsSync(join(computer.folder, 'lists', 'stale-list.json')), false, 'orphaned list cache must be wiped on sign-in');
 });

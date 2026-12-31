@@ -182,3 +182,47 @@ test('accepting a shared list offer enforces TOFU owner signing key check agains
     'spoofed offer must not be added to the board',
   );
 });
+
+test('rotating a shared category key never re-grants a member marked for removal', async t => {
+  const server = sharedListsServer();
+  const [pat, sam, eve, bob] = await Promise.all(['pat', 'sam', 'eve', 'bob'].map(name => server.account(`${name}@example.com`)));
+  const patDev = await device(t, server, pat);
+  const samDev = await device(t, server, sam);
+  const eveDev = await device(t, server, eve);
+  const bobDev = await device(t, server, bob);
+
+  patDev.act({ type: 'category.add', name: 'Team', id: 'team' });
+  patDev.act({ type: 'list.add', categoryId: 'team', name: 'Plans', id: 'p1' });
+  const categoryId = await patDev.shared.shareCategory('team', { email: 'sam@example.com' });
+  await patDev.round();
+  await patDev.shared.inviteToCategory(categoryId, 'eve@example.com');
+  await patDev.shared.inviteToCategory(categoryId, 'bob@example.com');
+  await patDev.round();
+
+  for (const d of [samDev, eveDev, bobDev]) {
+    const [offer] = await d.shared.categoryOffers();
+    await d.shared.acceptCategory(offer);
+    await d.round();
+  }
+
+  // Mark Eve for removal while offline so her removing flag is persisted in pin.members
+  // while she still has a row in noticas_category_members on the server.
+  server.failure = () => ({ message: 'Failed to fetch' });
+  await assert.rejects(patDev.shared.removeFromCategory(categoryId, eve.id));
+  server.failure = null;
+
+  const pinBefore = patDev.sync.workspace.categories.find(c => c.sharedCategoryId === categoryId)?.sharedCategory;
+  assert.ok(pinBefore.members.find(m => m.id === eve.id)?.removing, 'Eve is marked removing in pin.members');
+
+  // Now remove Bob while online: rotation must also revoke Eve and must not grant Eve the epoch-2 key.
+  await patDev.shared.removeFromCategory(categoryId, bob.id);
+  const memberIds = server.tables.noticas_category_members
+    .filter(row => row.category_id === categoryId)
+    .map(row => row.user_id);
+  assert.equal(memberIds.includes(eve.id), false, 'Eve must be removed from server category members');
+  assert.equal(memberIds.includes(bob.id), false, 'Bob must be removed from server category members');
+  assert.equal(memberIds.includes(sam.id), true, 'Sam stays a member');
+  const pinAfter = patDev.sync.workspace.categories.find(c => c.sharedCategoryId === categoryId)?.sharedCategory;
+  assert.equal(pinAfter.epoch, 2);
+  assert.deepEqual(pinAfter.members.map(m => m.id), [sam.id]);
+});

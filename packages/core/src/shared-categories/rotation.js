@@ -118,9 +118,16 @@ export function createCategoryRotation(ctx) {
       // the record, to the public key saved there. Someone on the server's list whom the record doesn't know is
       // put back when the owner's own signature gave them the current key; anyone else was added by another of the
       // owner's devices a moment ago, or by the server, and the change waits. Nobody is taken out over it.
-      const record = (ctx.pinsOf(categoryId)?.members ?? []).filter(member => !member.pending && isAccountPublicKey(member.publicKey));
+      const members = ctx.pinsOf(categoryId)?.members ?? [];
+      const removing = new Set([
+        ...removed,
+        ...members.filter(member => member.removing && !member.pending).map(member => member.id),
+      ]);
+      removing.delete(owner);
+      const record = members.filter(member => !member.pending && !removing.has(member.id) && isAccountPublicKey(member.publicKey));
       /** @type {string[]} */
-      const staying = rows.map((/** @type {Row} */ row) => row.user_id).filter((/** @type {string} */ id) => id !== owner && !removed.includes(id));
+      const staying = rows.map((/** @type {Row} */ row) => row.user_id).filter((/** @type {string} */ id) => id !== owner && !removing.has(id));
+      const removedIds = [...removing].filter(id => rows.some((/** @type {Row} */ row) => row.user_id === id));
       if (staying.some(id => !record.some(member => member.id === id))) {
         if (await completeRecord(categoryId).catch(() => false)) continue;
         throw makeError('record-behind');
@@ -152,7 +159,7 @@ export function createCategoryRotation(ctx) {
       try {
         data = await ctx.ask(client.rpc('noticas_rotate_category_key', {
           p_id: categoryId, p_expected_revision: expected, p_new_revision: revision, p_new_epoch: epoch, p_ciphertext: ciphertext,
-          p_grants: grants, p_removed: removed,
+          p_grants: grants, p_removed: removedIds,
         }));
       } catch (error) {
         if (/** @type {Caught} */ (error).cause?.code === 'NS001') continue;
@@ -161,7 +168,7 @@ export function createCategoryRotation(ctx) {
       if (Array.isArray(data) ? data.length : data) continue;
       Object.assign(entry, { content, revision, generation, epoch, key, role: 'owner', due: false });
       edit(workspace => changePins(workspace, categoryId, ({ members = [], ...pins }) => ({
-        ...pins, epoch: Math.max(pins.epoch, epoch), members: members.filter(member => !removed.includes(member.id)),
+        ...pins, epoch: Math.max(pins.epoch, epoch), members: members.filter(member => !removing.has(member.id)),
       })));
       ctx.persist(categoryId);
       for (const listId of entry.rows?.keys() ?? []) ctx.saveAgain(categoryId, listId);

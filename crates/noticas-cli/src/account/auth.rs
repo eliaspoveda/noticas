@@ -204,9 +204,16 @@ pub(super) fn unlock_and_refresh_session_cached(
     config: &ServerConfig,
     mut cache: Option<&mut UnlockedSecretsCache>,
 ) -> Result<UnlockedSession, String> {
-    let account = read_account(folder)
-        .ok_or_else(|| "You are not signed in. Run `noticas login` to sign in.".to_string())?;
+    let Some(account) = read_account(folder) else {
+        if let Some(c) = cache.as_deref_mut() {
+            c.invalidate();
+        }
+        return Err("You are not signed in. Run `noticas login` to sign in.".to_string());
+    };
     if account.supabase_url != config.supabase_url {
+        if let Some(c) = cache.as_deref_mut() {
+            c.invalidate();
+        }
         return Err(
             "This folder is signed in to another server. Run `noticas login` to sign in."
                 .to_string(),
@@ -500,6 +507,61 @@ mod tests {
         assert!(
             seen.lock().unwrap().is_empty(),
             "bearer token must not be sent to a mismatched server URL"
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cached_unlock_invalidates_cache_on_logout_or_server_mismatch() {
+        let (cfg, _seen) = mock_server(|_method, _path| (200, "{}".to_string()));
+        let tmp = std::env::temp_dir().join(format!("noticas-cli-cache-inv-{}", now_unix_ms()));
+        ensure_private_dir(&tmp).unwrap();
+        let uid = "11111111-1111-4111-8111-111111111111";
+
+        let mut cache = UnlockedSecretsCache::default();
+        cache.store(
+            uid,
+            &cfg.supabase_url,
+            SecretBackend::Keyring,
+            None,
+            [9u8; 32],
+            json!({ "access_token": "tok-stale" }).to_string(),
+        );
+        assert!(cache.get_cached(uid, &cfg.supabase_url, SecretBackend::Keyring, None).is_some());
+
+        // Missing account.json (after logout) must invalidate the in-memory cache.
+        let err = unlock_and_refresh_session_cached(&tmp, &cfg, Some(&mut cache))
+            .err()
+            .expect("expected error");
+        assert!(err.contains("not signed in"));
+        assert!(
+            cache.get_cached(uid, &cfg.supabase_url, SecretBackend::Keyring, None).is_none(),
+            "cache must be invalidated when account.json is missing"
+        );
+
+        // Server URL mismatch must also invalidate the in-memory cache.
+        let acc = AccountMeta {
+            id: uid.to_string(),
+            email: "a@example.com".to_string(),
+            secrets: "keyring".to_string(),
+            supabase_url: "https://other.example".to_string(),
+        };
+        write_private_file(&tmp.join("account.json"), &serde_json::to_string(&acc).unwrap()).unwrap();
+        cache.store(
+            uid,
+            &cfg.supabase_url,
+            SecretBackend::Keyring,
+            None,
+            [9u8; 32],
+            json!({ "access_token": "tok-stale" }).to_string(),
+        );
+        let err2 = unlock_and_refresh_session_cached(&tmp, &cfg, Some(&mut cache))
+            .err()
+            .expect("expected error");
+        assert!(err2.contains("another server"));
+        assert!(
+            cache.get_cached(uid, &cfg.supabase_url, SecretBackend::Keyring, None).is_none(),
+            "cache must be invalidated on server URL mismatch"
         );
         let _ = fs::remove_dir_all(&tmp);
     }

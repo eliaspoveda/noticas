@@ -95,3 +95,60 @@ test('concurrent operations share one open(), synchronous errors reject, and clo
   rs.close();
   assert.equal(closed, true);
 });
+
+test('createIdbStore recovers from synchronous open() throw and suppresses late onsuccess after onblocked', async t => {
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  t.after(() => { prev ? Object.defineProperty(globalThis, 'indexedDB', prev) : delete globalThis.indexedDB; });
+
+  // 1. Synchronous throw from factory.open() must not leave keepOpen: true wedged in opening state.
+  let throwOnce = true;
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {
+    open() {
+      if (throwOnce) {
+        throwOnce = false;
+        throw new Error('SecurityError');
+      }
+      const request = { result: null, error: null };
+      queueMicrotask(() => {
+        request.result = {
+          close() {},
+          transaction: () => {
+            const tx = { objectStore: () => ({ get: () => ({ result: 'recovered' }) }) };
+            queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+        };
+        request.onsuccess();
+      });
+      return request;
+    },
+  } });
+  const keepOpenStore = createIdbStore({ database: 'test-sync-throw', storeName: 'items', busyMessage: 'busy' });
+  await assert.rejects(keepOpenStore.transaction('readonly', s => s.get('a')), /SecurityError/);
+  assert.equal(await keepOpenStore.transaction('readonly', s => s.get('b')), 'recovered');
+
+  // 2. After onblocked rejects, a subsequent onsuccess must close the DB and NOT execute the rejected transaction.
+  let ranAfterBlock = false;
+  let closedLateDb = false;
+  let blockedReq;
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {
+    open() {
+      blockedReq = { result: null, error: null };
+      queueMicrotask(() => blockedReq.onblocked?.());
+      return blockedReq;
+    },
+  } });
+  const transientStore = createIdbStore({ database: 'test-blocked', storeName: 'keys', busyMessage: 'Key storage is busy.', keepOpen: false });
+  await assert.rejects(
+    transientStore.transaction('readwrite', () => { ranAfterBlock = true; }),
+    /Key storage is busy\./,
+  );
+  // Simulate IndexedDB unblocking and firing onsuccess on the already-rejected request.
+  blockedReq.result = {
+    close() { closedLateDb = true; },
+    transaction() { ranAfterBlock = true; throw new Error('should not run'); },
+  };
+  blockedReq.onsuccess();
+  assert.equal(ranAfterBlock, false, 'rejected transaction must not run when onsuccess fires after onblocked');
+  assert.equal(closedLateDb, true, 'late IDBDatabase handle must be closed');
+});

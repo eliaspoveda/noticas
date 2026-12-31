@@ -2169,3 +2169,32 @@ test('a new device does not re-offer an already-accepted shared category before 
   assert.ok(fresh.category('Home'), 'the accepted shared category arrives with the workspace');
   assert.deepEqual(await fresh.shared.categoryOffers(), []);
 });
+
+test('deletedLists, gather, and purgeList handle soft-deleted lists still in content.lists', async t => {
+  const { pat, hers, categoryId } = await shared(t);
+  const groceries = hers.category('Home').lists.find(l => l.name === 'Groceries');
+  assert.ok(groceries?.sharedId);
+
+  // Soft-delete the list on the server without running agree() so content.lists still holds it.
+  const { error: delErr } = await pat.client.rpc('noticas_delete_category_list', { p_list_id: groceries.sharedId });
+  assert.equal(delErr, null);
+
+  // deletedLists must still find and decrypt the soft-deleted list even before agree() moves it to content.deleted.
+  const deleted = await hers.shared.deletedCategoryLists(categoryId);
+  assert.deepEqual(deleted.map(d => [d.id, d.name]), [[groceries.sharedId, 'Groceries']]);
+
+  // deleteCategoryForEveryone must preserve it in the owner's Recently deleted instead of dropping it.
+  await hers.shared.deleteCategoryForEveryone(categoryId);
+  const trashedList = hers.sync.workspace.trash.find(e => e.kind === 'list' && e.entity.name === 'Groceries');
+  assert.ok(trashedList, 'soft-deleted list still in content.lists is preserved in trash on teardown');
+
+  // Verify purgeList cleans up an entry still in content.lists as well as content.deleted.
+  const setup2 = await shared(t);
+  const g2 = setup2.hers.category('Home').lists.find(l => l.name === 'Groceries');
+  const { error: delErr2 } = await setup2.pat.client.rpc('noticas_delete_category_list', { p_list_id: g2.sharedId });
+  assert.equal(delErr2, null);
+  await setup2.hers.shared.purgeCategoryList(setup2.categoryId, g2.sharedId);
+  const catRecord = await setup2.hers.store.get(`category.${setup2.categoryId}`);
+  assert.equal(catRecord.record.content.lists.some(l => l.id === g2.sharedId), false, 'purgeList removes entry from content.lists');
+  assert.equal(catRecord.record.content.deleted.some(l => l.id === g2.sharedId), false, 'purgeList removes entry from content.deleted');
+});

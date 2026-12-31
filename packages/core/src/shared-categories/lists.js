@@ -307,7 +307,11 @@ export function createCategoryLists(ctx) {
     const { error } = await client.rpc('noticas_purge_category_list', { p_list_id: sharedId }).then(answer => answer, (/** @type {unknown} */ failure) => ({ error: failure }));
     if (error) throw makeError(codeOf(error), error);
     if (images) await images.empty(sharedId).catch(() => {});
-    await ctx.commit(categoryId, content => ({ ...content, deleted: content.deleted.filter(each => each.id !== sharedId) }));
+    await ctx.commit(categoryId, content => ({
+      ...content,
+      lists: content.lists.filter(each => each.id !== sharedId),
+      deleted: content.deleted.filter(each => each.id !== sharedId),
+    }));
   }
 
   /**
@@ -319,7 +323,10 @@ export function createCategoryLists(ctx) {
     if (!await ctx.refresh(categoryId, { round: {} })) throw makeError('closed');
     const entry = entries.get(categoryId);
     const found = [];
-    for (const each of entry?.content?.deleted ?? []) {
+    const seen = new Set();
+    for (const each of entry?.content ? [...entry.content.deleted, ...entry.content.lists] : []) {
+      if (seen.has(each.id)) continue;
+      seen.add(each.id);
       const row = entry?.rows?.get(each.id);
       if (!row?.deleted_at) continue;
       let name = 'List';
@@ -328,9 +335,9 @@ export function createCategoryLists(ctx) {
         const key = data && await ctx.listKey(categoryId, each.id, data.epoch);
         if (key) name = (await decryptSharedList(key.key, { listId: each.id, revision: data.revision, epoch: data.epoch, ciphertext: data.ciphertext })).list?.name ?? name;
       } catch { /* Shown without its name. */ }
-      found.push({ id: each.id, name: String(name).slice(0, 100), deleted: Date.parse(row.deleted_at) || each.at });
+      found.push({ id: each.id, name: String(name).slice(0, 100), deleted: Date.parse(row.deleted_at) || each.at || now() });
     }
-    return found;
+    return found.sort((a, b) => b.deleted - a.deleted);
   }
 
   return { holdList, nameList, failed, addList, deleteList, moveOut, restoreList, purgeList, deletedLists };

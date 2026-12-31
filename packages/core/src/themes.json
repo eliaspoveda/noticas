@@ -68,6 +68,12 @@
         "fill": "#2546e8",
         "ink": "#ffffff",
         "pressed": "#1d3bd1"
+      },
+      "sidebar": {
+        "background": "#e6eafa",
+        "text": "#4b5163",
+        "selection": "#becaf9",
+        "line": "#d3daf6"
       }
     },
     {
@@ -243,6 +249,12 @@
         "panelShadow": "0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%)",
         "font": "sans",
         "chosenEdge": false
+      },
+      "sidebar": {
+        "background": "#fce6ee",
+        "text": "#7a4c69",
+        "selection": "#f3bfd3",
+        "line": "#f4d3e0"
       }
     },
     {
@@ -386,6 +398,12 @@
         "fill": "#2563eb",
         "ink": "#ffffff",
         "pressed": "#1d4ed8"
+      },
+      "sidebar": {
+        "background": "#12182b",
+        "text": "#a4aabb",
+        "selection": "#293459",
+        "line": "#222b4a"
       }
     },
     {
@@ -430,6 +448,13 @@
         "fill": "#6d4aff",
         "ink": "#ffffff",
         "pressed": "#6243e6"
+      },
+      "sidebar": {
+        "background": "#1e1b2c",
+        "text": "#b3b0bf",
+        "selection": "#3b3553",
+        "line": "#342f49",
+        "highlight": 8
       }
     },
     {

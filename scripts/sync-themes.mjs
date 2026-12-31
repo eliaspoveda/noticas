@@ -24,6 +24,23 @@ const jsKey = id => (/^[a-z]+$/.test(id) ? id : `'${id}'`);
 // The faint tint of a hovered, pressed or highlighted row, as a percentage of the text colour. The same percentage
 // shows more in some themes than others, so most set their own; theme-contrast.test.mjs has the least that shows.
 const highlightStrength = theme => theme.strengths?.highlight ?? (theme.mode === 'dark' ? 7 : 10);
+// Sidebar fields omitted in themes.json inherit the theme's main colours, so tinted bars only declare what differs.
+const resolveSidebar = theme => {
+  const sb = theme.sidebar;
+  if (!sb) return null;
+  const c = theme.colors;
+  const r = theme.readable ?? {};
+  return {
+    background: sb.background,
+    foreground: sb.foreground ?? c.foreground,
+    text: sb.text,
+    selection: sb.selection,
+    line: sb.line,
+    accentText: sb.accentText ?? r.accentText ?? c.accent,
+    red: sb.red ?? r.redText ?? c.red,
+    highlight: sb.highlight ?? highlightStrength(theme),
+  };
+};
 const px = n => (n === 0 ? '0px' : `${n}px`);
 const brandRadius = control => (control <= 0 ? '0%' : control <= 6 ? '13.333%' : '21.667%');
 
@@ -53,7 +70,7 @@ function renderCssThemes() {
     const s = theme.strengths ?? {};
     const sf = theme.surface ?? {};
     const pr = theme.primary;
-    const sb = theme.sidebar;
+    const sb = resolveSidebar(theme);
     const lines = [
       `[data-palette="${theme.id}"] {`,
       `  --theme-accent:${c.accent}; --theme-selection:${c.selection}; --theme-muted:${c.muted};`,
@@ -166,16 +183,18 @@ function renderJavaThemes() {
     const subtle = s.subtle ?? 85;
     const quiet = s.quiet ?? 52;
     const pr = theme.primary;
-    const primaryArg = pr ? `,\n                new Primary(${javaHex(pr.fill)}, ${javaHex(pr.ink)}, ${javaHex(pr.pressed)})` : '';
+    const sb = resolveSidebar(theme);
+    const primaryArg = pr ? `,\n                new Primary(${javaHex(pr.fill)}, ${javaHex(pr.ink)}, ${javaHex(pr.pressed)})` : sb ? ', null' : '';
+    const sidebarArg = sb ? `,\n                new Sidebar(${[sb.background, sb.foreground, sb.text, sb.selection, sb.accentText, sb.red].map(javaHex).join(', ')}, ${sb.highlight})` : '';
     const surfaceArg = sf
       ? `,\n                new Surface(${sf.radiusControl ?? 0}f, ${sf.radiusCard ?? 0}f, ${sf.radiusPanel ?? 0}f, ${sf.radiusChip ?? 0}f, ${sf.radiusCheck ?? 0}f, ${sf.panelBorderDp ?? 2}f, ${sf.cardElevationDp ?? 0}f, ${sf.panelElevationDp ?? 0}f, ${sf.paperGradientEnd ? javaHex(sf.paperGradientEnd) : '0'}, ${sf.surfaceGradientEnd ? javaHex(sf.surfaceGradientEnd) : '0'}, ${sf.blurRadiusDp ?? 0}f, "${sf.font ?? 'mono'}", ${sf.panelBorder ? javaHex(sf.panelBorder) : '0'}, ${sf.chosenEdge !== false})`
-      : '';
+      : pr || sb ? ', Surface.OMARCHY' : '';
     return [
       `        put(m, "${theme.id}", "${theme.label}", ${theme.mode === 'dark'},`,
       `                ${javaHex(c.background)}, ${javaHex(c.darkBackground)}, ${javaHex(c.lighterBackground)}, ${javaHex(c.selection)}, ${javaHex(c.muted)}, ${javaHex(c.foreground)},`,
       `                ${javaHex(c.accent)}, ${javaHex(accentText)}, ${javaHex(primaryInk)}, ${javaHex(danger)}, ${javaHex(c.green)}, ${javaHex(success)},`,
       `                ${javaHex(c.yellow)}, ${javaHex(yellowInk)},`,
-      `                ${detail}, ${muted}, ${subtle}, ${quiet}, ${highlightStrength(theme)}, ${s.openCategory ?? 0}${surfaceArg}${primaryArg});`,
+      `                ${detail}, ${muted}, ${subtle}, ${quiet}, ${highlightStrength(theme)}, ${s.openCategory ?? 0}${surfaceArg}${primaryArg}${sidebarArg});`,
     ].join('\n');
   };
 

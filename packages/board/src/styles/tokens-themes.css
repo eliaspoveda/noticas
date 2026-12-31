@@ -304,7 +304,7 @@
   --button-fill-hover:var(--theme-button-fill-hover,var(--accent-tint-strong));
   --button-line:var(--theme-button-line,var(--accent));
   --button-ink:var(--theme-button-ink,var(--ink));
-  /* The sidebar and desktop top bar share the page's colours unless a theme gives them their own, as Violet Light does.
+  /* The sidebar and desktop top bar share the page's colours unless a theme gives them their own, as most of Noticas's do.
      desktop.css hands these to everything drawn in them. */
   --sidebar-fill:var(--theme-sidebar-background,var(--chrome-fill));
   --sidebar-ink:var(--theme-sidebar-foreground,var(--ink));
@@ -366,6 +366,8 @@
   --theme-red-text:#b1202c; --theme-green-text:#156844; --theme-quiet-strength:53%; --theme-open-category-strength:7%;
   --theme-primary-fill:#2546e8; --theme-primary-ink:#ffffff; --theme-primary-pressed:#1d3bd1;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-sidebar-background:#e6eafa; --theme-sidebar-foreground:#12151e; --theme-sidebar-text:#4b5163; --theme-sidebar-selection:#becaf9;
+  --theme-sidebar-line:#d3daf6; --theme-sidebar-accent-text:#2546e8; --theme-sidebar-red:#b1202c; --theme-sidebar-highlight:color-mix(in srgb,#12151e 10%,transparent);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 7%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="catppuccin-latte"] {
@@ -409,6 +411,8 @@
   --theme-foreground:#5b2c4a;
   --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
   --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
+  --theme-sidebar-background:#fce6ee; --theme-sidebar-foreground:#5b2c4a; --theme-sidebar-text:#7a4c69; --theme-sidebar-selection:#f3bfd3;
+  --theme-sidebar-line:#f4d3e0; --theme-sidebar-accent-text:#ba1459; --theme-sidebar-red:#b0331d; --theme-sidebar-highlight:color-mix(in srgb,#5b2c4a 12%,transparent);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 7%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="violet-light"] {
@@ -441,6 +445,8 @@
   --theme-accent-text:#4da3ff; --theme-detail-strength:68%; --theme-quiet-strength:44%; --theme-highlight-strength:8%;
   --theme-primary-fill:#2563eb; --theme-primary-ink:#ffffff; --theme-primary-pressed:#1d4ed8;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-sidebar-background:#12182b; --theme-sidebar-foreground:#e8eaf0; --theme-sidebar-text:#a4aabb; --theme-sidebar-selection:#293459;
+  --theme-sidebar-line:#222b4a; --theme-sidebar-accent-text:#4da3ff; --theme-sidebar-red:#ff8d8a; --theme-sidebar-highlight:color-mix(in srgb,#e8eaf0 8%,transparent);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 16px rgb(0 0 0 / 50%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 25%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="violet-dark"] {
@@ -451,6 +457,8 @@
   --theme-accent-text:#a18bff; --theme-red-text:#f8748c; --theme-green-text:#4bb99d; --theme-quiet-strength:40%; --theme-highlight-strength:7%;
   --theme-primary-fill:#6d4aff; --theme-primary-ink:#ffffff; --theme-primary-pressed:#6243e6;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
+  --theme-sidebar-background:#1e1b2c; --theme-sidebar-foreground:#ffffff; --theme-sidebar-text:#b3b0bf; --theme-sidebar-selection:#3b3553;
+  --theme-sidebar-line:#342f49; --theme-sidebar-accent-text:#a18bff; --theme-sidebar-red:#f8748c; --theme-sidebar-highlight:color-mix(in srgb,#ffffff 8%,transparent);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 25%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="poppy-dark"] {

@@ -124,6 +124,35 @@ public final class ThemePaletteTest {
     }
 
     @Test
+    public void tabletTopBarTakesTheThemesOwnBarColours() {
+        ThemePalette page = ThemePalette.byId("violet-light");
+        ThemePalette bar = page.forTopBar();
+        assertEquals(0xFF221e3e, bar.page);
+        assertEquals(0xFFffffff, bar.foreground);
+        assertEquals(0xFFbdbcc5, bar.muted);
+        assertEquals(0xFF413e59, bar.openCategory);
+        assertEquals(0xFFad9aff, bar.openCategoryIcon(false));
+        assertEquals(0xFFf5385a, bar.danger);
+        assertTrue("light status bar icons", bar.dark);
+        assertFalse(page.dark);
+        // The Corners and Font settings keep them, and shape the bar too.
+        ThemePalette sharp = page.withAppearance("sharp", "mono").forTopBar();
+        assertEquals(bar.page, sharp.page);
+        assertEquals(0f, sharp.surfaceStyle.radiusControlDp, 0.001f);
+
+        for (ThemePalette p : ThemePalette.all().values()) {
+            ThemePalette b = p.forTopBar();
+            // Omarchy's themes and Poppy keep the page's colours; the others tint their bars.
+            boolean own = !ThemePalette.isOmarchy(p.id) && !p.id.startsWith("poppy");
+            assertEquals(p.id + " bar colours", own, b.page != p.page);
+            assertEquals(p.id + " status bar icons", p.dark || p.id.equals("violet-light"), b.dark);
+            assertTrue(p.id + " category names", contrast(b.muted, b.page) >= 4.5);
+            assertTrue(p.id + " open category name", contrast(b.foreground, b.openCategory) >= 4.5);
+            assertTrue(p.id + " bar icons", contrast(b.quietIcon, b.page) >= 3);
+        }
+    }
+
+    @Test
     public void noticasThemesAreKeptApartFromOmarchys() {
         assertArrayEquals(new String[]{"noticas-light", "miri-rosa", "violet-light", "poppy-light"}, ThemePalette.idsOf(false, false));
         assertArrayEquals(new String[]{"noticas-dark", "violet-dark", "poppy-dark"}, ThemePalette.idsOf(true, false));

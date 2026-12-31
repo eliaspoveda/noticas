@@ -87,6 +87,27 @@ public final class ThemePalette {
         }
     }
 
+    /** A theme's own colours for the tablet top bar, as the web's top bar and sidebar have. */
+    private static final class Sidebar {
+        final int background;
+        final int foreground;
+        final int text;
+        final int selection;
+        final int accentText;
+        final int danger;
+        final int highlightStrength;
+
+        Sidebar(int background, int foreground, int text, int selection, int accentText, int danger, int highlightStrength) {
+            this.background = background;
+            this.foreground = foreground;
+            this.text = text;
+            this.selection = selection;
+            this.accentText = accentText;
+            this.danger = danger;
+            this.highlightStrength = highlightStrength;
+        }
+    }
+
     public final String id;
     public final String label;
     public final boolean dark;
@@ -130,6 +151,7 @@ public final class ThemePalette {
     public final int danger;          // --danger / --red-text
     public final int success;         // --success / --green-text
     public final Surface surfaceStyle;
+    private final Sidebar sidebar;    // null = the tablet top bar takes the page's colours
     private final java.util.concurrent.ConcurrentHashMap<String, ThemePalette> appearanceCache =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -139,7 +161,8 @@ public final class ThemePalette {
             int accent, int accentText, int primaryInk, int danger, int green, int success,
             int yellow, int yellowInk,
             int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
-            Surface surfaceStyle, Primary primary) {
+            Surface surfaceStyle, Primary primary, Sidebar sidebar) {
+        this.sidebar = sidebar;
         this.id = id;
         this.label = label;
         this.dark = dark;
@@ -157,7 +180,7 @@ public final class ThemePalette {
         this.quietIcon = mix(foreground, background, quietStrength);
         this.quietText = mix(foreground, background, (70 * subtleStrength + 30 * quietStrength + 99) / 100);
         this.fieldLine = mix(foreground, background, 71);
-        this.hoverHighlight = (foreground & 0x00FFFFFF) | (Math.round(highlightStrength * 2.55f) << 24);
+        this.hoverHighlight = alpha(foreground, highlightStrength);
         this.accent = accent;
         this.accentText = accentText;
         this.primaryFill = primary != null ? primary.fill : accentText;
@@ -186,27 +209,29 @@ public final class ThemePalette {
         this.chosenIconFill = this.surfaceStyle.chosenEdge ? selection : chosenFill;
     }
 
-    private ThemePalette(ThemePalette base, Surface surfaceStyle) {
+    /** A copy with another shape, and with the bar's colours in place of the page's when {@code bar} is given. */
+    private ThemePalette(ThemePalette base, Surface surfaceStyle, Sidebar bar) {
+        this.sidebar = base.sidebar;
         this.id = base.id;
         this.label = base.label;
-        this.dark = base.dark;
+        this.dark = bar != null ? isDark(bar.background) : base.dark;
         this.background = base.background;
-        this.page = base.page;
+        this.page = bar != null ? bar.background : base.page;
         this.surface = base.surface;
         this.card = base.card;
         this.selection = base.selection;
-        this.openCategory = base.openCategory;
+        this.openCategory = bar != null ? bar.selection : base.openCategory;
         this.line = base.line;
-        this.foreground = base.foreground;
-        this.muted = base.muted;
-        this.subtle = base.subtle;
+        this.foreground = bar != null ? bar.foreground : base.foreground;
+        this.muted = bar != null ? bar.text : base.muted;
+        this.subtle = bar != null ? bar.text : base.subtle;
         this.detailInk = base.detailInk;
-        this.quietIcon = base.quietIcon;
-        this.quietText = base.quietText;
+        this.quietIcon = bar != null ? bar.text : base.quietIcon;
+        this.quietText = bar != null ? bar.text : base.quietText;
         this.fieldLine = base.fieldLine;
-        this.hoverHighlight = base.hoverHighlight;
+        this.hoverHighlight = bar != null ? alpha(bar.foreground, bar.highlightStrength) : base.hoverHighlight;
         this.accent = base.accent;
-        this.accentText = base.accentText;
+        this.accentText = bar != null ? bar.accentText : base.accentText;
         this.primaryFill = base.primaryFill;
         this.primaryFillPressed = base.primaryFillPressed;
         this.primaryInk = base.primaryInk;
@@ -223,7 +248,7 @@ public final class ThemePalette {
         this.successFill = base.successFill;
         this.yellow = base.yellow;
         this.yellowInk = base.yellowInk;
-        this.danger = base.danger;
+        this.danger = bar != null ? bar.danger : base.danger;
         this.success = base.success;
         this.surfaceStyle = surfaceStyle != null ? surfaceStyle : Surface.OMARCHY;
         this.panelBorder = base.panelBorder;
@@ -239,7 +264,20 @@ public final class ThemePalette {
 
     public ThemePalette withSurface(Surface surface) {
         Surface target = surface != null ? surface : Surface.OMARCHY;
-        return this.surfaceStyle == target ? this : new ThemePalette(this, target);
+        return this.surfaceStyle == target ? this : new ThemePalette(this, target, null);
+    }
+
+    /** The colours the tablet top bar is drawn in: the page's, unless the theme gives its bars their own. */
+    public ThemePalette forTopBar() {
+        return sidebar == null ? this : new ThemePalette(this, surfaceStyle, sidebar);
+    }
+
+    private static int alpha(int color, int pct) {
+        return (color & 0x00FFFFFF) | (Math.round(pct * 2.55f) << 24);
+    }
+
+    private static boolean isDark(int c) {
+        return 2126 * ((c >> 16) & 0xFF) + 7152 * ((c >> 8) & 0xFF) + 722 * (c & 0xFF) < 5000 * 255;
     }
 
     public boolean isSans() {
@@ -307,7 +345,8 @@ public final class ThemePalette {
                 0xFFf6c851, 0xFF211600,
                 70, 90, 85, 53, 10, 7,
                 new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false),
-                new Primary(0xFF2546e8, 0xFFffffff, 0xFF1d3bd1));
+                new Primary(0xFF2546e8, 0xFFffffff, 0xFF1d3bd1),
+                new Sidebar(0xFFe6eafa, 0xFF12151e, 0xFF4b5163, 0xFFbecaf9, 0xFF2546e8, 0xFFb1202c, 10));
         put(m, "catppuccin-latte", "Catppuccin Latte", false,
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFeff1f5, 0xFFb90a31, 0xFF40a02b, 0xFF1b6a03,
@@ -338,14 +377,16 @@ public final class ThemePalette {
                 0xFFec4d8f, 0xFFba1459, 0xFFffffff, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
                 80, 90, 85, 59, 12, 10,
-                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false));
+                new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false), null,
+                new Sidebar(0xFFfce6ee, 0xFF5b2c4a, 0xFF7a4c69, 0xFFf3bfd3, 0xFFba1459, 0xFFb0331d, 12));
         put(m, "violet-light", "Violet Light", false,
                 0xFFffffff, 0xFFf1f3fd, 0xFFf1f3fd, 0xFFe2dbff, 0xFFc5c9f8, 0xFF0c0c14,
                 0xFF6d4aff, 0xFF6441e6, 0xFFffffff, 0xFFb02841, 0xFF1ea885, 0xFF14735b,
                 0xFFff9900, 0xFF211600,
                 70, 90, 85, 49, 10, 5,
                 new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFFdee1fb, false),
-                new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
+                new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6),
+                new Sidebar(0xFF221e3e, 0xFFffffff, 0xFFbdbcc5, 0xFF413e59, 0xFFad9aff, 0xFFf5385a, 8));
         put(m, "poppy-light", "Poppy Light", false,
                 0xFFffffff, 0xFFf6f2ee, 0xFFf2efed, 0xFFffd8c6, 0xFFe5e5e5, 0xFF202020,
                 0xFFdc4c3e, 0xFFa81f00, 0xFFffffff, 0xFFb03d32, 0xFF058527, 0xFF04701f,
@@ -361,14 +402,16 @@ public final class ThemePalette {
                 0xFFedc264, 0xFF211600,
                 68, 90, 85, 44, 8, 0,
                 new Surface(12f, 12f, 16f, 6f, 4f, 2f, 0f, 6f, 0, 0, 0f, "sans", 0, false),
-                new Primary(0xFF2563eb, 0xFFffffff, 0xFF1d4ed8));
+                new Primary(0xFF2563eb, 0xFFffffff, 0xFF1d4ed8),
+                new Sidebar(0xFF12182b, 0xFFe8eaf0, 0xFFa4aabb, 0xFF293459, 0xFF4da3ff, 0xFFff8d8a, 8));
         put(m, "violet-dark", "Violet Dark", true,
                 0xFF1f1f1f, 0xFF151515, 0xFF303030, 0xFF343140, 0xFF4a4658, 0xFFffffff,
                 0xFF8a6eff, 0xFFa18bff, 0xFF1f1f1f, 0xFFf8748c, 0xFF1ea885, 0xFF4bb99d,
                 0xFFff9900, 0xFF211600,
                 70, 90, 85, 40, 7, 0,
                 new Surface(12f, 12f, 16f, 6f, 4f, 1f, 0f, 8f, 0, 0, 0f, "sans", 0xFF4a4658, false),
-                new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6));
+                new Primary(0xFF6d4aff, 0xFFffffff, 0xFF6243e6),
+                new Sidebar(0xFF1e1b2c, 0xFFffffff, 0xFFb3b0bf, 0xFF3b3553, 0xFFa18bff, 0xFFf8748c, 8));
         put(m, "poppy-dark", "Poppy Dark", true,
                 0xFF282828, 0xFF1f1f1f, 0xFF333333, 0xFF472525, 0xFF3d3d3d, 0xFFffffff,
                 0xFFde4c4a, 0xFFff7f74, 0xFF282828, 0xFFff7f74, 0xFF08a531, 0xFF3cc25e,
@@ -495,7 +538,7 @@ public final class ThemePalette {
             Surface surfaceStyle) {
         put(m, id, label, dark, bg, page, card, sel, line, fg, accent, accentText, primaryInk, danger, green, success,
                 yellow, yellowInk, detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength,
-                surfaceStyle, null);
+                surfaceStyle, null, null);
     }
 
     private static void put(
@@ -505,10 +548,22 @@ public final class ThemePalette {
             int yellow, int yellowInk,
             int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
             Surface surfaceStyle, Primary primary) {
+        put(m, id, label, dark, bg, page, card, sel, line, fg, accent, accentText, primaryInk, danger, green, success,
+                yellow, yellowInk, detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength,
+                surfaceStyle, primary, null);
+    }
+
+    private static void put(
+            Map<String, ThemePalette> m, String id, String label, boolean dark,
+            int bg, int page, int card, int sel, int line, int fg,
+            int accent, int accentText, int primaryInk, int danger, int green, int success,
+            int yellow, int yellowInk,
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
+            Surface surfaceStyle, Primary primary, Sidebar sidebar) {
         m.put(id, new ThemePalette(
                 id, label, dark, bg, page, card, sel, line, fg, accent, accentText, primaryInk, danger, green, success,
                 yellow, yellowInk,
-                detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, surfaceStyle, primary));
+                detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, surfaceStyle, primary, sidebar));
     }
 
     /** The light or dark themes that are Noticas's own, or those that are Omarchy's, in order. */

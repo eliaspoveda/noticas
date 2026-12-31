@@ -138,6 +138,7 @@ public class MainActivity extends Activity
     private final Map<Dialog, Runnable> openPageKindSyncs = new HashMap<>();
 
     private FrameLayout rootContainer;
+    private final ScreenBackdrop screenBackdrop = new ScreenBackdrop();
     private FrameLayout boardOverlay;
     private LinearLayout boardColumn;
     private CategoryFade categoryFade;
@@ -273,6 +274,7 @@ public class MainActivity extends Activity
         Reminders.actionsListener = reminderListener;
         rootContainer = new FrameLayout(this);
         rootContainer.setFitsSystemWindows(false);
+        rootContainer.setBackground(screenBackdrop);
         rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
             lastInsets = insets;
             v.post(this::applyTypingState);
@@ -656,6 +658,7 @@ public class MainActivity extends Activity
                 categoryBar.setBottomInset(catVisible ? insetBottom : 0);
             }
             positionFloatingControls();
+            placeTopBarBackdrop();
         } else {
             rootContainer.setPadding(insetLeft, insetTop, insetRight, insetBottom);
         }
@@ -893,7 +896,9 @@ public class MainActivity extends Activity
     }
 
     private void applyWindowTheme(boolean authScreen) {
-        String key = palette.id + "|" + authScreen;
+        // On a tablet, the status bar continues the top bar, which can have its own colours.
+        ThemePalette bar = !authScreen && isTabletMode() ? palette.forTopBar() : palette;
+        String key = palette.id + "|" + authScreen + "|" + (bar != palette);
         if (key.equals(lastWindowThemeKey)) return;
         lastWindowThemeKey = key;
         Integer overlay = THEME_OVERLAYS.get(palette.id);
@@ -901,18 +906,55 @@ public class MainActivity extends Activity
             getTheme().applyStyle(overlay, true);
         }
         int screenColor = authScreen ? palette.surface : palette.page;
-        getWindow().setStatusBarColor(screenColor);
+        getWindow().setStatusBarColor(authScreen ? screenColor : bar.page);
         getWindow().setNavigationBarColor(screenColor);
         WindowInsetsController ctrl = getWindow().getInsetsController();
         if (ctrl != null) {
-            int lightFlags = palette.dark ? 0
-                    : (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            int lightFlags = (bar.dark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
+                    | (palette.dark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
             ctrl.setSystemBarsAppearance(lightFlags,
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         }
-        rootContainer.setBackgroundColor(screenColor);
+        screenBackdrop.setColors(screenColor, authScreen ? screenColor : bar.page);
+    }
+
+    /** Continues the top bar's colour behind the status bar and any side insets, which Android draws edge to edge. */
+    private void placeTopBarBackdrop() {
+        screenBackdrop.setBarHeight(topBar != null ? insetTop + topBar.getBottom() : 0);
+    }
+
+    /** The page's colour, with the top bar's across the top. */
+    private static final class ScreenBackdrop extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint();
+        private int page;
+        private int bar;
+        private int barHeight;
+
+        void setColors(int page, int bar) {
+            this.page = page;
+            this.bar = bar;
+            invalidateSelf();
+        }
+
+        void setBarHeight(int height) {
+            if (barHeight == height) return;
+            barHeight = height;
+            invalidateSelf();
+        }
+
+        @Override public void draw(@NonNull android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            paint.setColor(page);
+            canvas.drawRect(b, paint);
+            if (bar == page) return;
+            paint.setColor(bar);
+            canvas.drawRect(b.left, b.top, b.right, b.top + barHeight, paint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
     }
 
     private void renderAuthScreen() {
@@ -1174,7 +1216,10 @@ public class MainActivity extends Activity
         boardOverlay.addView(inviteBanner, iblp);
         boardOverlay.setClipChildren(false);
         listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
-        topBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
+        topBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            placeInviteBanner();
+            placeTopBarBackdrop();
+        });
 
         // The sharp 56dp square floating plus (.add-task-fab): 0dp corners, 0 elevation, for the list on screen.
         fabView = buildAddFab();
@@ -1533,10 +1578,13 @@ public class MainActivity extends Activity
         if (nextSig.equals(lastTopBarSignature) && topBar.getChildCount() > 0) return;
         lastTopBarSignature = nextSig;
 
+        // Everything in the bar is drawn in its colours, which on a tablet can differ from the page's.
+        ThemePalette bar = tabletMode ? palette.forTopBar() : palette;
+        topBar.setTag(bar); // a menu opened from the bar lights its button in the same colours
         topBar.removeAllViews();
         categoryTitle.clear();
         if (tabletMode) {
-            topBar.setBackgroundColor(palette.page);
+            topBar.setBackgroundColor(bar.page);
             topBar.setMinimumHeight(UiStyle.dp(this, 68));
             topBar.setPadding(UiStyle.dp(this, 18), UiStyle.dp(this, 10), UiStyle.dp(this, 12), UiStyle.dp(this, 10));
 
@@ -1562,16 +1610,16 @@ public class MainActivity extends Activity
                     tab.setMinimumHeight(UiStyle.dp(this, 44));
                     tab.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 6), UiStyle.dp(this, 12), UiStyle.dp(this, 6));
                     if (active) {
-                        tabWrap.setBackground(UiStyle.controlBox(this, palette, palette.openCategory, 0, 0f));
+                        tabWrap.setBackground(UiStyle.controlBox(this, bar, bar.openCategory, 0, 0f));
                     } else {
-                        tabWrap.setBackground(UiStyle.pressedControl(this, palette));
+                        tabWrap.setBackground(UiStyle.pressedControl(this, bar));
                     }
                     boolean isArch = ArchivedCategories.isArchived(c);
                     if (isArch) tabWrap.setContentDescription(cname + ", Archived");
 
                     NoticasIcons.IconView ic = new NoticasIcons.IconView(
                             this, NoticasIcons.resolveCategoryIcon(c), 18f,
-                            active ? palette.openCategoryIcon(isArch) : palette.muted);
+                            active ? bar.openCategoryIcon(isArch) : bar.muted);
                     if (isArch) ic.setAlpha(.8f);
                     LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
                     ilp.rightMargin = UiStyle.dp(this, 8);
@@ -1581,16 +1629,16 @@ public class MainActivity extends Activity
                     lbl.setText(cname);
                     lbl.setTypeface(active ? fonts.bold : fonts.regular);
                     lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                    lbl.setTextColor(active ? palette.foreground : palette.muted);
+                    lbl.setTextColor(active ? bar.foreground : bar.muted);
                     lbl.setSingleLine(true);
                     lbl.setEllipsize(TextUtils.TruncateAt.END);
                     lbl.setMaxWidth(UiStyle.dp(this, 220));
                     tab.addView(lbl);
 
                     if (active) {
-                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "chevron-down", 18f, palette.quietIcon);
+                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "chevron-down", 18f, bar.quietIcon);
                         catMenu.setContentDescription("Category options");
-                        catMenu.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+                        catMenu.setBackground(UiStyle.pressedToolbarSquare(this, bar));
                         catMenu.setOnClickListener(v -> {
                             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                             showCategoryOptionsMenu(v, cid);
@@ -1604,7 +1652,7 @@ public class MainActivity extends Activity
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     if (ReminderFormatter.categoryHasOverdue(c, nowMs)) {
                         View dot = new View(this);
-                        dot.setBackground(UiStyle.overdueDot(this, palette));
+                        dot.setBackground(UiStyle.overdueDot(this, bar));
                         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(this, 6), UiStyle.dp(this, 6));
                         dlp.gravity = Gravity.TOP | Gravity.START;
                         dlp.setMarginStart(UiStyle.dp(this, 6));
@@ -1632,19 +1680,19 @@ public class MainActivity extends Activity
                 }
             }
 
-            NoticasIcons.IconView addCat = new NoticasIcons.IconView(this, "plus", 18f, palette.subtle);
+            NoticasIcons.IconView addCat = new NoticasIcons.IconView(this, "plus", 18f, bar.subtle);
             addCat.setContentDescription("New category");
             addCat.setOnClickListener(v -> SettingsAndScreens.showCategoryEditorDialog(
                     this, this, null, null, null));
             catRow.addView(addCat, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
 
-            NoticasIcons.IconView editCats = new NoticasIcons.IconView(this, "edit", 18f, palette.subtle);
+            NoticasIcons.IconView editCats = new NoticasIcons.IconView(this, "edit", 18f, bar.subtle);
             editCats.setContentDescription("Manage categories");
             editCats.setOnClickListener(v -> onManageCategories());
             catRow.addView(editCats, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
 
             if (archivedCount > 0) {
-                NoticasIcons.IconView archBtn = new NoticasIcons.IconView(this, "archive", 18f, palette.subtle);
+                NoticasIcons.IconView archBtn = new NoticasIcons.IconView(this, "archive", 18f, bar.subtle);
                 archBtn.setContentDescription("Archived categories");
                 archBtn.setOnClickListener(v -> SettingsAndScreens.showArchivedCategories(this, this, null));
                 catRow.addView(archBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
@@ -1652,9 +1700,9 @@ public class MainActivity extends Activity
 
             if (sharedCat) {
                 JSONObject sharedCategory = currentCategory;
-                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, palette.quietIcon);
+                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, bar.quietIcon);
                 people.setContentDescription("Shared category");
-                people.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+                people.setBackground(UiStyle.pressedToolbarSquare(this, bar));
                 people.setOnClickListener(v -> {
                     if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     openCategorySharing(sharedCategory);
@@ -1665,7 +1713,7 @@ public class MainActivity extends Activity
             topBar.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
             // Phone top bar: transparent on --paper, active category heading top-left, Search + Settings top-right
-            topBar.setBackgroundColor(palette.page);
+            topBar.setBackgroundColor(bar.page);
             topBar.setMinimumHeight(UiStyle.dp(this, 52));
             topBar.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, 12), 0);
 
@@ -1693,7 +1741,7 @@ public class MainActivity extends Activity
             titleTrigger.setOrientation(LinearLayout.HORIZONTAL);
             titleTrigger.setGravity(Gravity.CENTER_VERTICAL);
             if (hasCategory) {
-                titleTrigger.setBackground(UiStyle.pressedControl(this, palette));
+                titleTrigger.setBackground(UiStyle.pressedControl(this, bar));
                 titleTrigger.setContentDescription(activeCatName + ", Category options");
                 titleTrigger.setOnClickListener(v -> {
                     if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1710,7 +1758,7 @@ public class MainActivity extends Activity
             heading.setText(activeCatName);
             heading.setTypeface(fonts.bold);
             heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            heading.setTextColor(palette.foreground);
+            heading.setTextColor(bar.foreground);
             heading.setSingleLine(true);
             heading.setEllipsize(TextUtils.TruncateAt.END);
             heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1718,7 +1766,7 @@ public class MainActivity extends Activity
             titleTrigger.addView(heading, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
             if (hasCategory) {
-                NoticasIcons.IconView chevron = new NoticasIcons.IconView(this, "chevron-down", 16f, palette.quietIcon);
+                NoticasIcons.IconView chevron = new NoticasIcons.IconView(this, "chevron-down", 16f, bar.quietIcon);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(this, 16), UiStyle.dp(this, 16));
                 clp.rightMargin = UiStyle.dp(this, 8);
                 titleTrigger.addView(chevron, clp);
@@ -1731,9 +1779,9 @@ public class MainActivity extends Activity
             // A shared category says so with the people icon after its name, which opens who it is shared with.
             if (sharedCat) {
                 JSONObject sharedCategory = currentCategory;
-                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, palette.quietIcon);
+                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, bar.quietIcon);
                 people.setContentDescription("Shared category");
-                people.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+                people.setBackground(UiStyle.pressedToolbarSquare(this, bar));
                 people.setOnClickListener(v -> {
                     if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     openCategorySharing(sharedCategory);
@@ -1748,9 +1796,9 @@ public class MainActivity extends Activity
         }
 
         if (isTabletMode() && activeCatId != null && !activeCatId.isEmpty()) {
-            NoticasIcons.IconView addListBtn = new NoticasIcons.IconView(this, "plus", 20f, palette.quietIcon);
+            NoticasIcons.IconView addListBtn = new NoticasIcons.IconView(this, "plus", 20f, bar.quietIcon);
             addListBtn.setContentDescription("Add list");
-            addListBtn.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+            addListBtn.setBackground(UiStyle.pressedToolbarSquare(this, bar));
             addListBtn.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 onAddList();
@@ -1760,18 +1808,18 @@ public class MainActivity extends Activity
             topBar.addView(addListBtn, alp);
         }
 
-        NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.quietIcon);
+        NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, bar.quietIcon);
         searchBtn.setContentDescription("Search");
-        searchBtn.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+        searchBtn.setBackground(UiStyle.pressedToolbarSquare(this, bar));
         searchBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             SettingsAndScreens.showSearchScreen(this, this);
         });
         topBar.addView(searchBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
 
-        NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, palette.quietIcon);
+        NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, bar.quietIcon);
         settingsBtn.setContentDescription("Settings");
-        settingsBtn.setBackground(UiStyle.pressedToolbarSquare(this, palette));
+        settingsBtn.setBackground(UiStyle.pressedToolbarSquare(this, bar));
         settingsBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             SettingsAndScreens.showSettingsPanel(this, this);

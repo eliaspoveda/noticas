@@ -38,6 +38,14 @@ import java.util.function.Consumer;
 final class PopoverMenus {
     private PopoverMenus() {}
 
+    /** The colours the anchor is drawn in: those of the top bar, tagged with its own, or else the page's. */
+    private static ThemePalette paletteAround(View anchor, ThemePalette page) {
+        for (android.view.ViewParent p = anchor.getParent(); p instanceof View; p = p.getParent()) {
+            if (((View) p).getTag() instanceof ThemePalette) return (ThemePalette) ((View) p).getTag();
+        }
+        return page;
+    }
+
     private static boolean isInListTabBar(View view) {
         for (android.view.ViewParent p = view.getParent(); p != null; p = p.getParent()) {
             if (p instanceof ListTabBarView) return true;
@@ -94,12 +102,13 @@ final class PopoverMenus {
         final android.graphics.drawable.Drawable anchorBackground = anchor.getBackground();
         final int padL = anchor.getPaddingLeft(), padT = anchor.getPaddingTop(),
                 padR = anchor.getPaddingRight(), padB = anchor.getPaddingBottom();
+        final ThemePalette around = paletteAround(anchor, palette);
         int lit = UiStyle.dp(ctx, 36);
         boolean fullWidthHighlight = inTabBar || anchor instanceof ViewGroup;
         int insetX = fullWidthHighlight ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
         int insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
         anchor.setBackground(new android.graphics.drawable.InsetDrawable(
-                UiStyle.controlBox(ctx, palette, palette.hoverHighlight, 0, 0f), insetX, insetY, insetX, insetY));
+                UiStyle.controlBox(ctx, around, around.hoverHighlight, 0, 0f), insetX, insetY, insetX, insetY));
         anchor.setPadding(padL, padT, padR, padB);
         final List<NoticasIcons.IconView> litIcons = new ArrayList<>();
         collectAnchorIcons(anchor, litIcons);
@@ -107,7 +116,7 @@ final class PopoverMenus {
         for (int i = 0; i < litIcons.size(); i++) {
             NoticasIcons.IconView iv = litIcons.get(i);
             priorTints[i] = iv.getTint();
-            iv.setTint(palette.foreground);
+            iv.setTint(around.foreground);
             if ("chevron-down".equals(iv.getIconName())) {
                 iv.animate().cancel();
                 iv.animate().rotation(180f).setDuration(180L).setInterpolator(UiStyle.EASE).start();

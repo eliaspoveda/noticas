@@ -30,35 +30,37 @@ jobs:
           - key: linux-x64
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
+            targets: x86_64-unknown-linux-musl
             bin: noticas
             run_tests: true
             install_musl: true
           - key: linux-arm64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
+            targets: aarch64-unknown-linux-musl
             bin: noticas
             run_tests: true
             install_musl: true
           - key: darwin-arm64
-            os: macos-15
+            os: macos-latest
             target: aarch64-apple-darwin
+            targets: aarch64-apple-darwin, x86_64-apple-darwin
+            extra_key: darwin-x64
+            extra_target: x86_64-apple-darwin
             bin: noticas
             run_tests: true
-            install_musl: false
-          - key: darwin-x64
-            os: macos-15
-            target: x86_64-apple-darwin
-            bin: noticas
-            run_tests: false
             install_musl: false
           - key: win32-x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             bin: noticas.exe
             run_tests: true
             install_musl: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       # Actions are pinned to commits so a moved tag cannot change what runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +71,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with:
           shared-key: rust-release-${{ matrix.key }}
@@ -78,6 +80,9 @@ jobs:
         run: cargo test --locked -p noticas-cli
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }} -p noticas-cli
+      - name: Build extra release binary
+        if: matrix.extra_target != ''
+        run: cargo build --release --locked --target ${{ matrix.extra_target }} -p noticas-cli
       - name: Smoke-test native binary
         if: matrix.run_tests
         shell: bash
@@ -86,6 +91,12 @@ jobs:
         with:
           name: cli-${{ matrix.key }}
           path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.extra_target != ''
+        with:
+          name: cli-${{ matrix.extra_key }}
+          path: target/${{ matrix.extra_target }}/release/${{ matrix.bin }}
           if-no-files-found: error
 
   release:

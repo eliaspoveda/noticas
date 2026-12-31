@@ -22,7 +22,7 @@ use noticas_core::seeded::{is_starter_image, random_uuid};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -30,10 +30,10 @@ const LIMIT_HOW: &str = "To limit them to some categories, run `noticas scope` t
 const CHANGE_LIMIT_HOW: &str = "Choose others with `noticas scope set <category>...`, or lift the limit with `noticas scope all`.";
 
 fn stdin_is_tty() -> bool {
-    // SAFETY: standard POSIX isatty on fd 0.
-    unsafe { libc::isatty(libc::STDIN_FILENO) != 0 }
+    io::stdin().is_terminal()
 }
 
+#[cfg(unix)]
 fn prompt_tty(label: &str, hidden: bool) -> Result<String, String> {
     let mut stderr = io::stderr();
     let _ = write!(stderr, "{label}");
@@ -115,6 +115,64 @@ fn prompt_tty(label: &str, hidden: bool) -> Result<String, String> {
     res
 }
 
+#[cfg(target_os = "windows")]
+fn prompt_tty(label: &str, hidden: bool) -> Result<String, String> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{
+        GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
+    };
+
+    let mut stderr = io::stderr();
+    let _ = write!(stderr, "{label}");
+    let _ = stderr.flush();
+
+    let mut saved_mode: Option<(windows_sys::Win32::Foundation::HANDLE, u32)> = None;
+    if hidden {
+        // SAFETY: Standard Windows Console API calls on STD_INPUT_HANDLE.
+        unsafe {
+            let handle = GetStdHandle(STD_INPUT_HANDLE);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                let mut mode: u32 = 0;
+                if GetConsoleMode(handle, &mut mode) != 0 {
+                    if SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT) != 0 {
+                        saved_mode = Some((handle, mode));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut line = String::new();
+    let read_res = io::stdin().read_line(&mut line);
+
+    if let Some((handle, mode)) = saved_mode {
+        // SAFETY: Restoring previously captured console mode on the same handle.
+        unsafe {
+            let _ = SetConsoleMode(handle, mode);
+        }
+        let _ = writeln!(stderr);
+    }
+
+    match read_res {
+        Ok(0) => Err("Cancelled.".to_string()),
+        Ok(_) => Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string()),
+        Err(_) => Err("Cancelled.".to_string()),
+    }
+}
+
+#[cfg(not(any(unix, target_os = "windows")))]
+fn prompt_tty(label: &str, _hidden: bool) -> Result<String, String> {
+    let mut stderr = io::stderr();
+    let _ = write!(stderr, "{label}");
+    let _ = stderr.flush();
+    let mut line = String::new();
+    match io::stdin().read_line(&mut line) {
+        Ok(0) => Err("Cancelled.".to_string()),
+        Ok(_) => Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string()),
+        Err(_) => Err("Cancelled.".to_string()),
+    }
+}
+
 fn lists_count(count: usize) -> String {
     if count == 0 {
         "lists you share with other people".to_string()
@@ -142,15 +200,8 @@ fn shared_lists_state(shared_on: bool, count: usize) -> String {
 }
 
 fn local_ymd(now_ms: i64) -> (i32, u32, u32) {
-    let secs = now_ms.div_euclid(1000) as libc::time_t;
-    // SAFETY: localtime_r initializes `tm` from `secs`.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let ptr = unsafe { libc::localtime_r(&secs, &mut tm) };
-    if ptr.is_null() {
-        let (y, m, d, _, _, _) = epoch_ms_to_ymd_hm(now_ms);
-        return (y, m, d);
-    }
-    (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
+    let (y, m, d, _, _, _) = epoch_ms_to_ymd_hm(noticas_remote::local_time::wall_clock_ms(now_ms));
+    (y, m, d)
 }
 
 fn is_read_only_command(argv: &[String]) -> bool {

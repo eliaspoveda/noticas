@@ -53,6 +53,28 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  cli-cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    concurrency:
+      group: ${{ github.workflow }}-cli-${{ matrix.os }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+      cancel-in-progress: true
+    steps:
+      # Actions are pinned to commits so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          shared-key: rust-cli-${{ matrix.os }}
+      - run: cargo clippy --locked -p noticas-cli --all-targets -- -D warnings
+      - run: cargo test --locked -p noticas-cli
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 25

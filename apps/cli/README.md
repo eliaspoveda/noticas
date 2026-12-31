@@ -4,18 +4,20 @@
 
 ## Install
 
-`noticas` is a single Linux binary; it doesn't need Node.js to run.
+`noticas` is a native binary for Linux (`x64`, `arm64`), macOS (`arm64`, `x64`), and Windows (`x64`).
 
 ```sh
-npm install -g noticas        # or copy the static `noticas` binary onto your PATH
+npm install -g noticas        # installs the native binary for your platform
 noticas login                 # email and password; the password is not kept
 ```
 
-To build it from source (the musl build is static, with no runtime dependencies at all):
+Or download a standalone binary directly from [GitHub Releases](https://github.com/eliaspoveda/noticas/releases) (no Node.js required) and put it on your `PATH`.
+
+To build it from source:
 
 ```sh
-cargo build --release -p noticas-cli                                   # native Linux binary
-cargo build --release --target x86_64-unknown-linux-musl -p noticas-cli # statically linked musl binary
+cargo build --release -p noticas-cli                                   # native binary for this machine
+cargo build --release --target x86_64-unknown-linux-musl -p noticas-cli # statically linked Linux musl binary
 ```
 
 ## Use
@@ -76,7 +78,7 @@ Shared lists and categories are marked `"shared"`, and `"unavailable"` when they
 
 ## What is kept on your computer
 
-- The workspace key and session, in the desktop keyring on Linux when there is one, otherwise in a file only you can read.
+- The workspace key and session, in the OS keyring (Linux desktop keyring, macOS Keychain, or Windows Credential Manager) when available, otherwise in a file only you can read (`secrets.json`).
 - Unencrypted copies of the workspace, shared lists and backups, readable only by you, like your browser's copy.
 
 `noticas status` shows the folder; `noticas logout` removes it all. Account changes (email, password, recovery code, deletion) are done in the apps.

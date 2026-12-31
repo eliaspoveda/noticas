@@ -19,6 +19,38 @@ fn offset_ms(utc_ms: i64) -> i64 {
             }
         }
     }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+        use windows_sys::Win32::System::Time::{
+            FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
+        };
+        // Windows FILETIME epoch is 1601-01-01 (11644473600 seconds before Unix epoch), in 100ns ticks.
+        const UNIX_TO_WINDOWS_100NS: i128 = 116_444_736_000_000_000;
+        let utc_ticks = (utc_ms as i128) * 10_000 + UNIX_TO_WINDOWS_100NS;
+        if utc_ticks >= 0 && utc_ticks <= u64::MAX as i128 {
+            let u = utc_ticks as u64;
+            let utc_ft = FILETIME {
+                dwLowDateTime: u as u32,
+                dwHighDateTime: (u >> 32) as u32,
+            };
+            // SAFETY: Win32 time conversion functions initialize the output structs.
+            unsafe {
+                let mut utc_st: SYSTEMTIME = std::mem::zeroed();
+                let mut local_st: SYSTEMTIME = std::mem::zeroed();
+                let mut local_ft: FILETIME = std::mem::zeroed();
+                if FileTimeToSystemTime(&utc_ft, &mut utc_st) != 0
+                    && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc_st, &mut local_st)
+                        != 0
+                    && SystemTimeToFileTime(&local_st, &mut local_ft) != 0
+                {
+                    let local_ticks = ((local_ft.dwHighDateTime as u64) << 32)
+                        | (local_ft.dwLowDateTime as u64);
+                    return ((local_ticks as i128 - utc_ticks) / 10_000) as i64;
+                }
+            }
+        }
+    }
     0
 }
 

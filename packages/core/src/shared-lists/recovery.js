@@ -77,6 +77,14 @@ export function createSharedListsRecovery(ctx) {
     for (const id of await store.ids()) {
       if (state.stopped) return;
       if (isCategoryRecord(id)) continue;
+      if (id.startsWith('accepted-list:') || id.startsWith('accepted-category:')) {
+        const stored = await store.get(id).catch(() => null);
+        const at = Number(stored?.record?.at);
+        if (Number.isFinite(at) && at > 0 && now() - at >= 30 * 24 * 60 * 60 * 1000) {
+          await store.remove(id).catch(() => {});
+        }
+        continue;
+      }
       if (!id.startsWith(COPY) && (lists.has(id) || held.has(id) || awaited.has(id) || holderOf(sync.workspace, id))) continue;
       const stored = await store.get(id).catch(() => null);
       if (!stored) continue;

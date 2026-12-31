@@ -414,3 +414,33 @@ test('blocking an invite sender sweeps their open invites, refuses new ones, and
   await hers.shared.invite(groceriesSharedId, sam.email);
   assert.equal((await his.shared.invites()).length, 1);
 });
+
+test('local consent records for pending invites survive a restart and auto-join once granted', async t => {
+  let clock = Date.now();
+  const { server, hers, id } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const storage = memoryStorage();
+  const his1 = await device(t, server, sam, { now: () => clock, storage });
+  const [offer] = await his1.shared.invites();
+  assert.equal(await his1.shared.accept(offer, his1.board.categories[0].id), null);
+  assert.ok(await his1.store.get(`accepted-list:${id}`), 'consent record written on accept');
+
+  // Sam restarts his app before Pat's device issues the grant. sweep() must not wipe accepted-list:*!
+  his1.sync.stop();
+  his1.shared.stop();
+  const his2 = await device(t, server, sam, { now: () => clock, storage, store: his1.store });
+  await his2.round();
+  assert.ok(await his2.store.get(`accepted-list:${id}`), 'consent record survives startup sweep');
+
+  // Pat comes online and issues the grant.
+  clock += 61_000;
+  for (let count = 0; count < 10 && server.tables.noticas_list_invites.length > 0; count++) await hers.round(1);
+  assert.deepEqual(server.tables.noticas_list_invites, [], 'Pat issued the grant');
+
+  // Sam's restarted device auto-joins the list without re-prompting.
+  clock += 61_000;
+  await his2.round();
+  assert.deepEqual(await his2.shared.invites(his2.board.categories[0].id), []);
+  await his2.round();
+  assert.deepEqual(his2.titles('Groceries'), ['milk']);
+});

@@ -100,6 +100,44 @@ export async function clearTransientCaches() {
   await Promise.all(transientCaches.map(name => caches.delete(name).catch(() => {})));
 }
 
+/**
+ * Stops the open workspace before clearing local account data and transient caches, then leaves the workspace.
+ * Stopping first prevents in-flight sync/record/edit callbacks from resurrecting cleared keys or IDB records,
+ * and clearing transient caches here ensures sign-outs with unsynced work or from another tab don't reload
+ * before caches are wiped.
+ * @param {{
+ *   id: string,
+ *   account: { id: string | null, hasUnsyncedWork: (() => boolean) | null, closeWorkspace: (() => void) | null },
+ *   resettingPassword: boolean,
+ *   forgetAccount: (id: string) => void,
+ *   removeDeviceKey: (id: string) => Promise<unknown>,
+ *   clearAccountData: (id: string) => Promise<unknown>,
+ *   clearCaches?: () => Promise<unknown>,
+ *   leaveWorkspace: () => void,
+ * }} options
+ */
+export async function endAccountSession({
+  id, account: current, resettingPassword, forgetAccount, removeDeviceKey, clearAccountData,
+  clearCaches = clearTransientCaches, leaveWorkspace,
+}) {
+  const unsynced = Boolean(current.hasUnsyncedWork?.());
+  current.closeWorkspace?.();
+  current.closeWorkspace = null;
+  current.id = null;
+  forgetAccount(id);
+  if (!resettingPassword) {
+    if (unsynced) {
+      await removeDeviceKey(id).catch(() => {});
+      await clearCaches().catch(() => {});
+    } else {
+      await clearAccountData(id).catch(() => {});
+    }
+  } else {
+    await clearCaches().catch(() => {});
+  }
+  leaveWorkspace();
+}
+
 // `beforeSignOut` can stop server-side work for this device while the session still works.
 /**
  * @param {Pick<SupabaseClient['auth'], 'signOut'>} auth @param {(() => boolean) | null} prepareToLeave Null until the board is up.

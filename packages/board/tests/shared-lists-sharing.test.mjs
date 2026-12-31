@@ -778,3 +778,21 @@ test('a copy kept of a shared list on the device of someone it was shared with g
   assert.deepEqual([his.sync.recoveries(), his.shared.recoveries()], [[], []]);
   assert.deepEqual(server.tables.noticas_shared_lists, []);
 });
+
+test('inviting a new member immediately after removing another uses the rotated epoch key', async t => {
+  const { server, hers, sam, id } = await sharedWithSam(t);
+  const alex = await server.account('alex@example.com');
+  const bob = await server.account('bob@example.com');
+  await hers.shared.invite(id, 'alex@example.com');
+  const alexDev = await device(t, server, alex);
+  await alexDev.shared.accept((await alexDev.shared.invites())[0], alexDev.board.categories[0].id);
+  await alexDev.round();
+  await hers.round();
+
+  // Remove Sam (rotates list epoch 1 -> 2), then immediately invite Bob without an intervening sync round.
+  await hers.shared.remove(id, sam.id);
+  await hers.shared.invite(id, 'bob@example.com');
+
+  const bobGrant = server.tables.noticas_list_members.find(r => r.list_id === id && r.user_id === bob.id);
+  assert.equal(bobGrant?.epoch, 2, 'Bob receives a grant for the newly rotated epoch 2');
+});

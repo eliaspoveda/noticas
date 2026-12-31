@@ -241,7 +241,8 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
      * @returns {Promise<{ epoch: number, key: CryptoKey, role: string } | null>}
      */
     async grant(context) {
-      if (!granted) await remote.head(context);
+      const floor = pins()?.epoch ?? 0;
+      if (!granted || granted.epoch < floor) await remote.head(context);
       return granted;
     },
   };

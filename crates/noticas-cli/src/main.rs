@@ -133,10 +133,10 @@ fn prompt_tty(label: &str, hidden: bool) -> Result<String, String> {
             let handle = GetStdHandle(STD_INPUT_HANDLE);
             if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
                 let mut mode: u32 = 0;
-                if GetConsoleMode(handle, &mut mode) != 0 {
-                    if SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT) != 0 {
-                        saved_mode = Some((handle, mode));
-                    }
+                if GetConsoleMode(handle, &mut mode) != 0
+                    && SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT) != 0
+                {
+                    saved_mode = Some((handle, mode));
                 }
             }
         }

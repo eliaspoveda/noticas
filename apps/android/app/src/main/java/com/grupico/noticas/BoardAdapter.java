@@ -3468,8 +3468,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         HeaderEdgeDecoration(Context ctx) {
             gap = UiStyle.dp(ctx, 32);
             cardGap = UiStyle.dp(ctx, 8);
-            blur = UiStyle.dp(ctx, 5);
-            drop = UiStyle.dp(ctx, 2);
+            blur = UiStyle.dp(ctx, 4);
+            drop = UiStyle.dp(ctx, 1);
         }
 
         private LinearGradient fadeShader(int top, int surface) {
@@ -3534,7 +3534,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 return;
             }
             if (ThemePalette.isOmarchy(palette.id)) return;
-            int maxAlpha = palette.dark ? 128 : 36;
+            int maxAlpha = palette.dark ? 64 : 18;
             if (offset > 0) {
                 float strength = Math.min(1f, offset / (float) gap);
                 paint.setColor(palette.page);

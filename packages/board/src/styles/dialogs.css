@@ -1495,14 +1495,14 @@ dialog:has(.compact-dialog .category-name-row) { margin-block:clamp(48px,16dvh,1
   main:has(.add-task-fab) .board > .list::before {
     content:''; position:absolute; inset-inline:calc(-1 * var(--space-3)); top:calc(-1 * var(--space-3));
     height:var(--space-3); z-index:2; pointer-events:none;
-    box-shadow:0 2px 5px var(--scroll-shadow-color); opacity:var(--list-head-shadow,0);
+    box-shadow:0 1px 4px color-mix(in srgb,var(--scroll-shadow-color) 50%,transparent); opacity:var(--list-head-shadow,0);
     transition:opacity 100ms ease-out
   }
   main:has(.category-bar) .list-body[data-bottom-fade] { -webkit-mask-image:none; mask-image:none }
   main:has(.category-bar) .board > .list::after {
     content:''; position:absolute; inset-inline:calc(-1 * var(--space-3)); bottom:calc(-1 * var(--space-3));
     height:var(--space-3); z-index:2; pointer-events:none;
-    box-shadow:0 -2px 5px var(--scroll-shadow-color); opacity:var(--list-foot-shadow,0);
+    box-shadow:0 -1px 4px color-mix(in srgb,var(--scroll-shadow-color) 50%,transparent); opacity:var(--list-foot-shadow,0);
     transition:opacity 100ms ease-out
   }
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }

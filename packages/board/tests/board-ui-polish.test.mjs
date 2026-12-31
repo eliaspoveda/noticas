@@ -223,6 +223,15 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     allCss,
     /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),2px 0 5px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,
   );
+  // Phone top bar and bottom category bar scroll shadows stay subtle.
+  assert.match(
+    allCss,
+    /main:has\(\.add-task-fab\) \.board > \.list::before\s*\{[^}]*box-shadow:0 1px 4px color-mix\(in srgb,var\(--scroll-shadow-color\) 50%,transparent\);/s,
+  );
+  assert.match(
+    allCss,
+    /main:has\(\.category-bar\) \.board > \.list::after\s*\{[^}]*box-shadow:0 -1px 4px color-mix\(in srgb,var\(--scroll-shadow-color\) 50%,transparent\);/s,
+  );
   // Desktop sidebar notice offset must appear after base #board-notices in the cascade.
   const baseNoticeIdx = allCss.indexOf('#board-notices {\n  position:fixed;');
   const desktopNoticeIdx = allCss.indexOf('#board-notices { --notice-left:var(--sidebar-width) }');

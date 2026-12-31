@@ -19,7 +19,10 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = { version = "0.10", features = ["asm"] }
+sha2 = "0.10"
 unicode-normalization = "0.1"
 unicode-segmentation = "1.12"
 zeroize.workspace = true
+
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }

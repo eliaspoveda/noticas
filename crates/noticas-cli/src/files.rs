@@ -25,7 +25,7 @@ pub fn home_folder() -> PathBuf {
                 }
             }
         }
-        return PathBuf::from(".").join("noticas-cli");
+        PathBuf::from(".").join("noticas-cli")
     }
     #[cfg(target_os = "macos")]
     {
@@ -35,7 +35,7 @@ pub fn home_folder() -> PathBuf {
             }
         }
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        return PathBuf::from(home).join("Library/Application Support/noticas-cli");
+        PathBuf::from(home).join("Library/Application Support/noticas-cli")
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {

@@ -2271,4 +2271,6 @@ test('corrupted shared category ciphertext transitions status to unavailable and
 
   await hers.round(1);
   assert.equal(hers.shared.categoryStatus(categoryId), 'unavailable', 'permanent crypto error marks category unavailable');
+  const { NewerWorkspaceError, readSharedCategory } = await import('../src/core.js');
+  assert.throws(() => readSharedCategory({ version: 99 }), NewerWorkspaceError);
 });

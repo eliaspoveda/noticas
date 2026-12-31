@@ -52,7 +52,7 @@ export class StaleListEpochError extends Error {
  * asks for an update of Noticas: here another person's device is the likelier cause.
  */
 export class InvalidSharedListError extends Error {
-  constructor() { super('This shared list’s contents can’t be read.'); }
+  constructor(message = 'This shared list’s contents can’t be read.') { super(message); }
 }
 
 /** A grant that the pinned owner didn't sign as it stands, or that isn't a grant at all. */
@@ -481,12 +481,12 @@ export async function encryptSharedCategory(key, { categoryId, revision, generat
 export async function decryptSharedCategory(key, { categoryId, revision, epoch, ciphertext }, epochFloor = 1) {
   if (!isEpoch(epoch) || !isEpoch(epochFloor)) throw new Error('Invalid shared category epoch.');
   if (epoch < epochFloor) throw new StaleListEpochError();
-  if (typeof ciphertext !== 'string' || ciphertext.length > 2 * MAX_SHARED_CATEGORY_BYTES) throw new Error('Unrecognized encrypted shared category.');
+  if (typeof ciphertext !== 'string' || ciphertext.length > 2 * MAX_SHARED_CATEGORY_BYTES) throw new InvalidSharedListError('Unrecognized encrypted shared category.');
   const [version, generationText, iv, payload, extra] = ciphertext.split('.');
   const envelope = /^v([1-9]\d{0,8})$/.exec(version);
   if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
   if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || iv?.length !== 16 || !payload || extra !== undefined) {
-    throw new Error('Unrecognized encrypted shared category.');
+    throw new InvalidSharedListError('Unrecognized encrypted shared category.');
   }
   const generation = Number(generationText);
   const decrypted = new Uint8Array(

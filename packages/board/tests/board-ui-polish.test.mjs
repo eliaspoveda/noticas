@@ -212,8 +212,8 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   // Sidebar keeps its hairline divider and casts a drop shadow while the board scrolls sideways,
   // disabled on Omarchy themes (default transparent) and enabled on Noticas's own themes.
   assert.match(allCss, /--scroll-shadow-color:var\(--theme-scroll-shadow-color,transparent\);/);
-  assert.match(allCss, /\[data-palette="noticas-light"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 14%\)/s);
-  assert.match(allCss, /\[data-palette="noticas-dark"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 50%\)/s);
+  assert.match(allCss, /\[data-palette="noticas-light"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 7%\)/s);
+  assert.match(allCss, /\[data-palette="noticas-dark"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 25%\)/s);
   assert.doesNotMatch(allCss, /\[data-palette="tokyo-night"\][^}]*--theme-scroll-shadow-color:/s);
   // Lists on wider screens keep a fixed gap under Add, and each card fades its own rows there, in every theme.
   assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 0 0 20px var\(--paper\);/s);
@@ -221,16 +221,16 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.match(allCss, /\.list-card:has\(>\.task\.task-drop-placeholder\.task-drop-alone:not\(\.note\),>\.note\.task-drop-placeholder\)::before\s*\{\s*display:none\s*\}/);
   assert.match(
     allCss,
-    /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),2px 0 5px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,
+    /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),1px 0 4px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,
   );
   // Phone top bar and bottom category bar scroll shadows stay subtle.
   assert.match(
     allCss,
-    /main:has\(\.add-task-fab\) \.board > \.list::before\s*\{[^}]*box-shadow:0 1px 4px color-mix\(in srgb,var\(--scroll-shadow-color\) 50%,transparent\);/s,
+    /main:has\(\.add-task-fab\) \.board > \.list::before\s*\{[^}]*box-shadow:0 1px 4px var\(--scroll-shadow-color\);/s,
   );
   assert.match(
     allCss,
-    /main:has\(\.category-bar\) \.board > \.list::after\s*\{[^}]*box-shadow:0 -1px 4px color-mix\(in srgb,var\(--scroll-shadow-color\) 50%,transparent\);/s,
+    /main:has\(\.category-bar\) \.board > \.list::after\s*\{[^}]*box-shadow:0 -1px 4px var\(--scroll-shadow-color\);/s,
   );
   // Desktop sidebar notice offset must appear after base #board-notices in the cascade.
   const baseNoticeIdx = allCss.indexOf('#board-notices {\n  position:fixed;');

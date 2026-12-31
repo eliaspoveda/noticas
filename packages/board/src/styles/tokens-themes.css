@@ -354,7 +354,7 @@
   --theme-accent:light-dark(#2546e8,#2b8aff);
   --theme-accent-text:light-dark(#2546e8,#4da3ff);
   --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-radius-brand:21.667%;
-  --theme-scroll-shadow-color:light-dark(rgb(0 0 0 / 14%),rgb(0 0 0 / 50%));
+  --theme-scroll-shadow-color:light-dark(rgb(0 0 0 / 7%),rgb(0 0 0 / 25%));
   --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 /* @generated:themes:start */
@@ -366,7 +366,7 @@
   --theme-red-text:#b1202c; --theme-green-text:#156844; --theme-quiet-strength:53%; --theme-open-category-strength:7%;
   --theme-primary-fill:#2546e8; --theme-primary-ink:#ffffff; --theme-primary-pressed:#1d3bd1;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 7%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="catppuccin-latte"] {
   --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
@@ -409,7 +409,7 @@
   --theme-foreground:#5b2c4a;
   --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
   --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%; --theme-highlight-strength:12%; --theme-open-category-strength:10%;
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 12px rgb(0 0 0 / 14%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 7%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="violet-light"] {
   --theme-accent:#6d4aff; --theme-selection:#e2dbff; --theme-muted:#c5c9f8;
@@ -421,7 +421,7 @@
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
   --theme-sidebar-background:#221e3e; --theme-sidebar-foreground:#ffffff; --theme-sidebar-text:#bdbcc5; --theme-sidebar-selection:#413e59;
   --theme-sidebar-line:#1b1340; --theme-sidebar-accent-text:#ad9aff; --theme-sidebar-red:#f5385a; --theme-sidebar-highlight:color-mix(in srgb,#ffffff 8%,transparent);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #dee1fb,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #dee1fb,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 7%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="poppy-light"] {
   --theme-accent:#dc4c3e; --theme-selection:#ffd8c6; --theme-muted:#e5e5e5;
@@ -431,7 +431,7 @@
   --theme-accent-text:#a81f00; --theme-red-text:#b03d32; --theme-green-text:#04701f; --theme-quiet-strength:52%; --theme-open-category-strength:5%;
   --theme-primary-fill:#d33322; --theme-primary-ink:#ffffff; --theme-primary-pressed:#c3392c;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
-  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:12px; --theme-panel-shadow:0 0 0 1px #e5e5e5,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:13.333%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 14%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:12px; --theme-panel-shadow:0 0 0 1px #e5e5e5,0 8px 24px rgb(0 0 0 / 16%); --theme-radius-brand:13.333%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 7%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="noticas-dark"] {
   --theme-accent:#2b8aff; --theme-selection:#232b4d; --theme-muted:#2a2e39;
@@ -441,7 +441,7 @@
   --theme-accent-text:#4da3ff; --theme-detail-strength:68%; --theme-quiet-strength:44%; --theme-highlight-strength:8%;
   --theme-primary-fill:#2563eb; --theme-primary-ink:#ffffff; --theme-primary-pressed:#1d4ed8;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 16px rgb(0 0 0 / 50%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 2px var(--accent),0 4px 16px rgb(0 0 0 / 50%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 25%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="violet-dark"] {
   --theme-accent:#8a6eff; --theme-selection:#343140; --theme-muted:#4a4658;
@@ -451,7 +451,7 @@
   --theme-accent-text:#a18bff; --theme-red-text:#f8748c; --theme-green-text:#4bb99d; --theme-quiet-strength:40%; --theme-highlight-strength:7%;
   --theme-primary-fill:#6d4aff; --theme-primary-ink:#ffffff; --theme-primary-pressed:#6243e6;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
-  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:12px; --theme-radius-card:12px; --theme-radius-panel:16px; --theme-radius-chip:6px; --theme-radius-check:4px; --theme-panel-shadow:0 0 0 1px #4a4658,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:21.667%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 25%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="poppy-dark"] {
   --theme-accent:#de4c4a; --theme-selection:#472525; --theme-muted:#3d3d3d;
@@ -461,7 +461,7 @@
   --theme-accent-text:#ff7f74; --theme-red-text:#ff7f74; --theme-green-text:#3cc25e; --theme-quiet-strength:44%; --theme-highlight-strength:8%; --theme-open-category-strength:4%;
   --theme-primary-fill:#d04348; --theme-primary-ink:#ffffff; --theme-primary-pressed:#b03d32;
   --theme-button-fill:var(--primary-fill); --theme-button-fill-hover:var(--primary-fill-pressed); --theme-button-line:transparent; --theme-button-ink:var(--primary-ink);
-  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:12px; --theme-panel-shadow:0 0 0 1px #3d3d3d,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:13.333%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 50%); --theme-font:var(--font-sans); --theme-font-scale:1px
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:12px; --theme-panel-shadow:0 0 0 1px #3d3d3d,0 8px 24px rgb(0 0 0 / 75%); --theme-radius-brand:13.333%; --theme-chosen-line:transparent; --theme-chosen-fill:color-mix(in srgb,var(--theme-accent) 22%,transparent); --theme-scroll-shadow-color:rgb(0 0 0 / 25%); --theme-font:var(--font-sans); --theme-font-scale:1px
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;

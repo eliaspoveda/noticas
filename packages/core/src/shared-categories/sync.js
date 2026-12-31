@@ -215,23 +215,30 @@ export function createCategorySync(ctx) {
     const row = await fetchRow(categoryId);
     if (!row) return false;
     if (!pin) return true;
+    const busyNow = () => useHead && (committing.has(categoryId) || state.rotating.has(categoryId) || state.adding.size > 0 || state.sharingNow.has(categoryId));
+    if (busyNow()) return true;
     if (row.owner_id !== pin.owner || row.epoch < pin.epoch) {
       entry.status = 'unavailable';
       tell();
       return true;
     }
+    if (entry.content && row.epoch < entry.epoch) return true;
     if (entry.epoch !== row.epoch || !entry.key) {
       const opened = await openGrant(categoryId, row.epoch, pin, context);
       if (!opened) return false;
+      if (busyNow() || (entry.content && row.epoch < entry.epoch)) return true;
       Object.assign(entry, { key: opened.key, role: opened.role, epoch: row.epoch });
       if (row.epoch > pin.epoch) edit(workspace => changePins(workspace, categoryId, pins => pins.epoch >= row.epoch ? pins : { ...pins, epoch: row.epoch }));
     }
     if (entry.revision !== row.revision) {
       const { content, generation } = await decryptSharedCategory(/** @type {CryptoKey} */ (entry.key),
         { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, pin.epoch);
+      if (busyNow() || (entry.content && typeof entry.generation === 'number' && generation < entry.generation)) return true;
       Object.assign(entry, { content: readSharedCategory(content), revision: row.revision, generation });
     }
-    entry.rows = useHead ? await listRowsFromRound(categoryId, context) : await fetchRows(categoryId);
+    const nextRows = useHead ? await listRowsFromRound(categoryId, context) : await fetchRows(categoryId);
+    if (busyNow()) return true;
+    entry.rows = nextRows;
     entry.due = Boolean(row.rotation_due);
     entry.status = 'ready';
     persist(categoryId);

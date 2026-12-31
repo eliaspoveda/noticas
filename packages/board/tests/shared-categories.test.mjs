@@ -2198,3 +2198,63 @@ test('deletedLists, gather, and purgeList handle soft-deleted lists still in con
   assert.equal(catRecord.record.content.lists.some(l => l.id === g2.sharedId), false, 'purgeList removes entry from content.lists');
   assert.equal(catRecord.record.content.deleted.some(l => l.id === g2.sharedId), false, 'purgeList removes entry from content.deleted');
 });
+
+test('a stale in-flight shared category fetchRow cannot overwrite a newer local commit', async t => {
+  const { pat, hers, categoryId } = await shared(t);
+  await hers.round();
+
+  // Force the next background sync round to fall through to fetchRow and pause that stale read.
+  const origFrom = pat.client.from.bind(pat.client);
+  let releaseStaleRead = null;
+  let staleReadStarted = null;
+  const staleStarted = new Promise(resolve => { staleReadStarted = resolve; });
+  let interceptOnce = true;
+  pat.client.from = table => {
+    const builder = origFrom(table);
+    if (table !== 'noticas_shared_categories' || !interceptOnce) return builder;
+    const origMaybeSingle = builder.maybeSingle?.bind(builder);
+    if (!origMaybeSingle) return builder;
+    builder.maybeSingle = async () => {
+      if (!interceptOnce) return origMaybeSingle();
+      interceptOnce = false;
+      const staleResult = await origMaybeSingle();
+      staleReadStarted();
+      await new Promise(resolve => { releaseStaleRead = resolve; });
+      return staleResult;
+    };
+    return builder;
+  };
+  // Force full-fetch path by reporting a differing revision from noticas_sync_heads once.
+  const origRpc = pat.client.rpc.bind(pat.client);
+  let forceMissOnce = true;
+  pat.client.rpc = async (name, args) => {
+    const res = await origRpc(name, args);
+    if (name === 'noticas_sync_heads' && forceMissOnce && res.data?.shared_categories) {
+      forceMissOnce = false;
+      return {
+        ...res,
+        data: {
+          ...res.data,
+          shared_categories: res.data.shared_categories.map(c => c.id === categoryId ? { ...c, revision: crypto.randomUUID() } : c),
+        },
+      };
+    }
+    return res;
+  };
+
+  const staleRound = hers.sync.refresh();
+  await staleStarted;
+
+  // While the stale fetchRow is paused, rename the category so generation advances on the server and locally.
+  hers.act({ type: 'category.rename', categoryId: 'home', name: 'Renamed Home' });
+  for (let i = 0; i < 4 && hers.category('Renamed Home') == null; i++) await new Promise(r => setTimeout(r, 10));
+  await new Promise(r => setTimeout(r, 30));
+
+  // Release the stale fetchRow; it must NOT overwrite 'Renamed Home' back to 'Home'.
+  releaseStaleRead();
+  await staleRound;
+  pat.client.from = origFrom;
+  pat.client.rpc = origRpc;
+
+  assert.equal(hers.category('Renamed Home')?.name, 'Renamed Home', 'newer local commit must not be reverted by stale fetchRow');
+});

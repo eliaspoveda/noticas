@@ -185,11 +185,13 @@ pub fn sign_out(folder: &Path, config: &ServerConfig) -> bool {
         return false;
     };
     let store = SecretStore::new(folder, SecretBackend::from_str(&acc.secrets));
-    if let Ok(Some(sess_raw)) = store.get("session") {
-        if let Ok(sess) = serde_json::from_str::<Value>(&sess_raw) {
-            if let Some(tok) = sess.get("access_token").and_then(|v| v.as_str()) {
-                let client = config.client();
-                let _ = client.sign_out(tok);
+    if acc.supabase_url == config.supabase_url {
+        if let Ok(Some(sess_raw)) = store.get("session") {
+            if let Ok(sess) = serde_json::from_str::<Value>(&sess_raw) {
+                if let Some(tok) = sess.get("access_token").and_then(|v| v.as_str()) {
+                    let client = config.client();
+                    let _ = client.sign_out(tok);
+                }
             }
         }
     }
@@ -470,5 +472,35 @@ mod tests {
             !seen.lock().unwrap().iter().any(|r| r.contains("refresh_token")),
             "must adopt peer-refreshed session without replaying consumed refresh_token"
         );
+    }
+
+    #[test]
+    fn sign_out_does_not_send_token_to_mismatched_server() {
+        let (other_cfg, seen) = mock_server(|_method, _path| (204, String::new()));
+        let tmp = std::env::temp_dir().join(format!("noticas-cli-signout-mismatch-{}", now_unix_ms()));
+        ensure_private_dir(&tmp).unwrap();
+        let uid = "11111111-1111-4111-8111-111111111111";
+        let acc = AccountMeta {
+            id: uid.to_string(),
+            email: "a@example.com".to_string(),
+            secrets: "file".to_string(),
+            supabase_url: "http://127.0.0.1:54321".to_string(),
+        };
+        write_private_file(&tmp.join("account.json"), &serde_json::to_string(&acc).unwrap()).unwrap();
+        let store = SecretStore::new(&tmp, SecretBackend::File);
+        store
+            .set(
+                "session",
+                &json!({ "access_token": "tok-local-only", "user": { "id": uid } }).to_string(),
+            )
+            .unwrap();
+
+        assert!(sign_out(&tmp, &other_cfg));
+        assert!(read_account(&tmp).is_none(), "local account state must still be cleared");
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "bearer token must not be sent to a mismatched server URL"
+        );
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

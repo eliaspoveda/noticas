@@ -1,0 +1,168 @@
+name: Release CLI
+
+# Cross-compiles `noticas` for Linux (x64/arm64), macOS (arm64/x64), and Windows (x64),
+# publishes standalone binaries to GitHub Releases, and (when NPM_TOKEN is configured)
+# publishes the multi-platform npm packages (`noticas` + `@noticas/cli-*`).
+on:
+  push:
+    tags:
+      - 'cli-v*'
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: 'Publish packages to npm (requires NPM_TOKEN secret)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cli-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            bin: noticas
+            run_tests: true
+            install_musl: true
+          - key: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            bin: noticas
+            run_tests: true
+            install_musl: true
+          - key: darwin-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            bin: noticas
+            run_tests: true
+            install_musl: false
+          - key: darwin-x64
+            os: macos-15
+            target: x86_64-apple-darwin
+            bin: noticas
+            run_tests: false
+            install_musl: false
+          - key: win32-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: noticas.exe
+            run_tests: true
+            install_musl: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      # Actions are pinned to commits so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install musl tools
+        if: matrix.install_musl
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          shared-key: rust-release-${{ matrix.key }}
+      - name: Test native CLI
+        if: matrix.run_tests
+        run: cargo test --locked -p noticas-cli
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }} -p noticas-cli
+      - name: Smoke-test native binary
+        if: matrix.run_tests
+        shell: bash
+        run: target/${{ matrix.target }}/release/${{ matrix.bin }} help | grep -q "noticas task add"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli-${{ matrix.key }}
+          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+          if-no-files-found: error
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: cli-*
+          path: binaries-raw
+      - name: Stage binaries and assemble npm packages
+        id: stage
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=cli-v$version" >> "$GITHUB_OUTPUT"
+
+          mkdir -p binaries release-assets
+          for key in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64; do
+            mkdir -p "binaries/$key"
+            if [ "$key" = "win32-x64" ]; then
+              cp "binaries-raw/cli-$key/noticas.exe" "binaries/$key/noticas.exe"
+              cp "binaries/$key/noticas.exe" "release-assets/noticas-$key.exe"
+            else
+              cp "binaries-raw/cli-$key/noticas" "binaries/$key/noticas"
+              chmod 755 "binaries/$key/noticas"
+              cp "binaries/$key/noticas" "release-assets/noticas-$key"
+            fi
+          done
+
+          (cd release-assets && sha256sum noticas-* > SHA256SUMS.txt)
+          node apps/cli/scripts/pack.mjs --binaries-dir binaries --out dist
+      - name: Verify assembled Linux package
+        run: |
+          mkdir -p dist/noticas/node_modules/@noticas
+          cp -r dist/platforms/linux-x64 dist/noticas/node_modules/@noticas/cli-linux-x64
+          node dist/noticas/bin/noticas.mjs help | grep -q "noticas task add"
+          rm -rf dist/noticas/node_modules
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.stage.outputs.tag }}
+          VERSION: ${{ steps.stage.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "noticas CLI v$VERSION" \
+              --notes "Standalone \`noticas\` CLI binaries for Linux (x64, arm64), macOS (arm64, x64), and Windows (x64)."
+          fi
+      - name: Publish npm packages
+        if: ${{ inputs.publish_npm != false }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret is not set; skipping npm publish."
+            exit 0
+          fi
+          for dir in dist/platforms/* dist/noticas; do
+            name=$(node -p "JSON.parse(require('fs').readFileSync('$dir/package.json','utf8')).name")
+            ver=$(node -p "JSON.parse(require('fs').readFileSync('$dir/package.json','utf8')).version")
+            if npm view "$name@$ver" version >/dev/null 2>&1; then
+              echo "$name@$ver is already published; skipping."
+            else
+              echo "Publishing $name@$ver..."
+              npm publish "$dir" --access public
+            fi
+          done

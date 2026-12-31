@@ -174,7 +174,7 @@ pub fn sign_in(
             &serde_json::to_string(&account).map_err(|e| e.to_string())?,
         )?;
         let key_kept_in = match store.backend() {
-            SecretBackend::Keyring => "the desktop keyring".to_string(),
+            SecretBackend::Keyring => SecretBackend::keyring_label().to_string(),
             SecretBackend::File => folder.join("secrets.json").to_string_lossy().into_owned(),
         };
         Ok((account, key_kept_in))

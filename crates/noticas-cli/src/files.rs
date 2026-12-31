@@ -2,10 +2,8 @@ use noticas_core::seeded::random_uuid;
 use noticas_remote::{write_atomic_opts, write_atomic_private_bytes, AtomicWriteOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,13 +16,37 @@ pub fn home_folder() -> PathBuf {
             return PathBuf::from(h);
         }
     }
-    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-        if !xdg.is_empty() {
-            return PathBuf::from(xdg).join("noticas-cli");
+    #[cfg(target_os = "windows")]
+    {
+        for var in ["LOCALAPPDATA", "APPDATA", "USERPROFILE"] {
+            if let Ok(dir) = std::env::var(var) {
+                if !dir.is_empty() {
+                    return PathBuf::from(dir).join("noticas-cli");
+                }
+            }
         }
+        return PathBuf::from(".").join("noticas-cli");
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".local/share/noticas-cli")
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            if !xdg.is_empty() {
+                return PathBuf::from(xdg).join("noticas-cli");
+            }
+        }
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        return PathBuf::from(home).join("Library/Application Support/noticas-cli");
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            if !xdg.is_empty() {
+                return PathBuf::from(xdg).join("noticas-cli");
+            }
+        }
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        PathBuf::from(home).join(".local/share/noticas-cli")
+    }
 }
 
 pub fn ensure_private_dir(path: &Path) -> Result<(), String> {
@@ -73,35 +95,36 @@ impl FolderLock {
     pub fn acquire(folder: &Path, patience_ms: u64) -> Result<Self, String> {
         ensure_private_dir(folder)?;
         let path = folder.join("lock");
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts
             .open(&path)
             .map_err(|e| format!("Could not lock folder: {e}"))?;
         let start = Instant::now();
         loop {
-            // SAFETY: file descriptor is valid and owned by `file`.
-            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-            if rc == 0 {
-                let _ = file.set_len(0);
-                let _ = file.write_all(std::process::id().to_string().as_bytes());
-                return Ok(Self { _file: file });
-            }
-            let err = std::io::Error::last_os_error();
-            let raw = err.raw_os_error().unwrap_or(0);
-            if raw == libc::EWOULDBLOCK || raw == libc::EAGAIN {
-                if start.elapsed().as_millis() as u64 >= patience_ms {
-                    return Err(
-                        "Another Noticas command is still running. Try again when it has finished."
-                            .to_string(),
-                    );
+            match file.try_lock() {
+                Ok(()) => {
+                    let _ = file.set_len(0);
+                    let _ = file.write_all(std::process::id().to_string().as_bytes());
+                    return Ok(Self { _file: file });
                 }
-                thread::sleep(Duration::from_millis(50));
-            } else {
-                return Err(format!("Could not lock folder: {err}"));
+                Err(TryLockError::WouldBlock) => {
+                    if start.elapsed().as_millis() as u64 >= patience_ms {
+                        return Err(
+                            "Another Noticas command is still running. Try again when it has finished."
+                                .to_string(),
+                        );
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                Err(TryLockError::Error(err)) => {
+                    return Err(format!("Could not lock folder: {err}"));
+                }
             }
         }
     }

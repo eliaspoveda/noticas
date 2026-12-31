@@ -96,7 +96,7 @@ The Play bundle of the same version uses the same `versionCode`.
 - **Install locally**: `npm run install:cli` (installs to `~/.cargo/bin`). For a static Linux binary: `cargo build --release -p noticas-cli --target x86_64-unknown-linux-musl`.
 - **Dev setup**: run `npm run setup` once to enable `.githooks` (`pre-push` runs ESLint, TypeScript typecheck, and `cargo clippy` for changed files; `post-commit` and `post-merge` reinstall the CLI in the background when Rust code or embedded assets change on `main`).
 - **Local stack**: set `NOTICAS_SUPABASE_URL=http://127.0.0.1:56421` and `NOTICAS_PUBLISHABLE_KEY`.
-- **Package**: `npm run pack` in `apps/cli` builds `apps/cli/dist/noticas` (not yet published to npm).
+- **Package**: `npm run pack` in `apps/cli` builds `apps/cli/dist/` (the `noticas` launcher package and the host's `@noticas/cli-*` binary package). Cross-platform binaries and npm packages are built by [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml).
 
 ## Hosted release
 

@@ -147,7 +147,9 @@ test('what only the apps do with a shared list is refused, and nothing changes',
   assert.equal((await cli.run('task', 'to-note', groceries.tasks[0].id)).code, 0);
   await theirs.round();
   assert.ok(theirs.list('Food'));
-  assert.equal(theirs.list('Food').tasks.find(item => item.title === groceries.tasks[0].title).kind, 'note');
+  const turned = theirs.list('Food').tasks.find(item => item.details === groceries.tasks[0].title);
+  assert.equal(turned.kind, 'note');
+  assert.equal(turned.title, '');
 });
 
 test('someone who can only view a shared list is refused when changing its items, and keeps their own reminders', async t => {

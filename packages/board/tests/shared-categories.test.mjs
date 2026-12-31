@@ -1755,17 +1755,22 @@ test('a list added to an empty shared category is sent at once, and a note added
 test('anyone in a shared category can turn an item of its lists into a note and back', async t => {
   const { hers, his } = await shared(t);
   const groceries = who => sharedCategory(who).lists.find(list => list.name === 'Groceries');
-  const milk = who => groceries(who).tasks.find(item => item.title === 'Milk');
-  his.act({ type: 'task.kind', categoryId: sharedCategory(his).id, listId: groceries(his).id, taskId: milk(his).id, kind: 'note' });
+  const milkId = groceries(his).tasks.find(item => item.title === 'Milk').id;
+  const milk = who => groceries(who).tasks.find(item => item.id === milkId);
+  his.act({ type: 'task.kind', categoryId: sharedCategory(his).id, listId: groceries(his).id, taskId: milkId, kind: 'note' });
   await his.round();
   await hers.round();
   assert.equal(milk(hers).kind, 'note');
+  assert.equal(milk(hers).title, '');
+  assert.equal(milk(hers).details, 'Milk');
   assert.equal(groceries(hers).kind, undefined);
 
-  hers.act({ type: 'task.kind', categoryId: sharedCategory(hers).id, listId: groceries(hers).id, taskId: milk(hers).id, kind: 'task' });
+  hers.act({ type: 'task.kind', categoryId: sharedCategory(hers).id, listId: groceries(hers).id, taskId: milkId, kind: 'task' });
   await hers.round();
   await his.round();
   assert.equal(milk(his).kind, undefined);
+  assert.equal(milk(his).title, 'Milk');
+  assert.equal(milk(his).details, '');
 });
 
 test('moving a list out of a shared category, editing it, and moving it back in within 30 days keeps the list and its edits', async t => {

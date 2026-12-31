@@ -208,8 +208,9 @@ test('a list holds tasks and notes, each marked with its kind', async t => {
   assert.equal((await run('task', 'remind', errand, '2027-01-01')).code, 0);
   assert.equal((await run('task', 'to-note', errand)).code, 0);
   const items = readState().categories.flatMap(c => c.lists).find(l => l.name === 'Journal').tasks;
-  const turned = items.find(item => item.title === 'Post the letter');
+  const turned = items.find(item => item.details === 'Post the letter');
   assert.equal(turned.kind, 'note');
+  assert.equal(turned.title, '');
   assert.equal(turned.reminder.date, '2027-01-01');
   assert.equal(items.find(item => item.title === 'Buy a stamp').parentId, undefined);
   assert.equal((await run('note', 'edit', note, '--title', '', '--details', 'First line\nSecond line')).code, 0);
@@ -220,7 +221,7 @@ test('a list holds tasks and notes, each marked with its kind', async t => {
   assert.equal(back.details, 'Second line');
 
   // Moving into another list keeps an item's kind.
-  const turnedId = (await run('show', journal)).json.tasks.find(item => item.title === 'Post the letter').id;
+  const turnedId = (await run('show', journal)).json.tasks.find(item => item.details === 'Post the letter').id;
   assert.equal((await run('note', 'move', turnedId, '--list', 'today')).code, 0);
   assert.equal((await run('show', turnedId)).json.kind, 'note');
 });

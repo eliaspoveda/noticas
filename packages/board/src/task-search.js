@@ -291,7 +291,7 @@ export function createTaskSearch({
       if (searchScreen.open) {
         searchScreen.close();
         if (formHome?.isConnected) formHome.after(form);
-        else trigger?.after(form);
+        else (document.querySelector('.topbar') ?? trigger)?.after(form);
       }
       formHome = null;
       surface.classList.remove('search-closing');

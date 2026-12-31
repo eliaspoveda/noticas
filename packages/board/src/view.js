@@ -115,29 +115,32 @@ function categoryNavigationHTML(state, cat, loading = false) {
     <div class="category-title-trigger"><h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}</div>${shareButton}
     <div class="category-actions">
       ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchPlaceholder}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
-      <form id="task-search" class="task-search" role="search" inert>
-        <div class="search-field">
-          ${iconButton('search.close', t.back, 'back', '', null)}
-          <span class="search-field-icon" aria-hidden="true">${icon('search')}</span>
-          <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchTasks}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
-          ${iconButton('search.clear', 'Clear search', 'close', '', 'hidden')}
-        </div>
-        <div class="search-panel" hidden>
-          <div class="search-scope" role="group" aria-label="${t.searchScopeLabel}" hidden>
-            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
-            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
-          </div>
-          <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
-          <div class="search-history-head" hidden>
-            <span>${t.recentSearches}</span>
-            ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}"`)}
-          </div>
-          <ul class="search-results" role="list" hidden></ul>
-        </div>
-      </form>
     </div>
     ${iconButton('settings', t.settings, 'gear', dialogAttrs)}
   </div>`;
+}
+
+function taskSearchHTML() {
+  return `<form id="task-search" class="task-search" role="search" inert>
+    <div class="search-field">
+      ${iconButton('search.close', t.back, 'back', '', null)}
+      <span class="search-field-icon" aria-hidden="true">${icon('search')}</span>
+      <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchTasks}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
+      ${iconButton('search.clear', 'Clear search', 'close', '', 'hidden')}
+    </div>
+    <div class="search-panel" hidden>
+      <div class="search-scope" role="group" aria-label="${t.searchScopeLabel}" hidden>
+        <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
+        <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
+      </div>
+      <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
+      <div class="search-history-head" hidden>
+        <span>${t.recentSearches}</span>
+        ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}"`)}
+      </div>
+      <ul class="search-results" role="list" hidden></ul>
+    </div>
+  </form>`;
 }
 
 // Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. Hidden when
@@ -765,6 +768,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
 export function workspaceHTML(state, cat, expandedCompleted, loading = '', openArchivedListId = null) {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
     <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
+    ${taskSearchHTML()}
     ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state), openArchivedListId)}
     ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;

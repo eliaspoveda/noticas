@@ -223,6 +223,13 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     allCss,
     /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),1px 0 4px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,
   );
+  // Desktop top bar and sidebar share one sidebar-colour rule, and #task-search sits outside <header class="topbar">
+  // so the floating search palette always keeps the page's colours.
+  assert.match(html, /<\/header>\s*<form id="task-search"/);
+  assert.match(
+    allCss,
+    /:root:not\(\[data-category-tabs="side"\]\)\s*\.topbar,\s*:root\[data-category-tabs="side"\]\s*\.sidebar\s*\{[^}]*--ink:var\(--sidebar-ink\);[^}]*background:var\(--sidebar-fill\);/s,
+  );
   // Phone top bar and bottom category bar scroll shadows stay subtle.
   assert.match(
     allCss,

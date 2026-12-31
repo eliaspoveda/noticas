@@ -62,12 +62,22 @@
     width:20px; height:20px
   }
 
+  /* Unless the theme gives them their own, the desktop top bar and sidebar take the page's colours. A category
+     dragged out of either floats over the lists, outside these elements, and keeps theirs. */
+  :root:not([data-category-tabs="side"]) .topbar,
+  :root[data-category-tabs="side"] .sidebar {
+    --ink:var(--sidebar-ink); --quiet-text:var(--sidebar-quiet-text); --quiet-icon:var(--sidebar-quiet-icon);
+    --subtle:var(--sidebar-subtle); --open-category:var(--sidebar-open-category); --panel-line:var(--sidebar-line);
+    --accent-text:var(--sidebar-accent-text); --danger:var(--sidebar-danger); --hover-highlight:var(--sidebar-highlight);
+    --focus:var(--sidebar-focus); --focus-ring:2px solid var(--focus); --scroll-thumb:var(--sidebar-scroll-thumb);
+    color:var(--ink); background:var(--sidebar-fill); backdrop-filter:var(--chrome-backdrop-filter); user-select:none
+  }
+
   /* Default desktop layout: horizontal category tabs across the top bar, leaving the board the full window width. */
   :root:not([data-category-tabs="side"]) .topbar {
     position:relative; z-index:4; min-height:0; height:calc(var(--sidebar-padding) + var(--sidebar-control-size));
     padding:0 var(--board-gutter); gap:var(--space-2);
-    background:var(--chrome-fill); backdrop-filter:var(--chrome-backdrop-filter); box-shadow:inset 0 -1px var(--panel-line);
-    user-select:none
+    box-shadow:inset 0 -1px var(--panel-line)
   }
   :root:not([data-category-tabs="side"]) .category-tabs {
     align-self:stretch; align-items:center; min-width:0; margin:0; padding:0; gap:var(--space-1);
@@ -133,9 +143,8 @@
     padding:var(--sidebar-padding); overflow:clip;
     display:grid; align-items:center; gap:0;
     grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto / minmax(0,1fr);
-    background:var(--sidebar-fill); backdrop-filter:var(--chrome-backdrop-filter);
     box-shadow:inset -1px 0 var(--panel-line),1px 0 4px color-mix(in srgb,var(--scroll-shadow-color) calc(100% * var(--sidebar-shadow,0)),transparent);
-    user-select:none; --tooltip-side:end
+    --tooltip-side:end
   }
   :root[data-category-tabs="side"][data-sidebar="collapsed"] .sidebar { width:var(--sidebar-collapsed-width) }
   /* The sidebar's edge, open or collapsed, is a handle flush inside its line. Keeping it inside the sidebar's own box
@@ -273,7 +282,7 @@
      everything under it in one accent frame. */
   .task-search {
     --search-field-height:52px; --search-sidebar:0px;
-    position:absolute; z-index:var(--layer-menu); inset-block-start:var(--space-3); inset-inline-start:50%;
+    position:fixed; z-index:var(--layer-menu); inset-block-start:var(--space-3); inset-inline-start:50%;
     width:min(600px,calc(100vw - var(--search-sidebar) - 2 * var(--board-gutter))); max-height:min(70dvh,600px);
     display:flex; flex-direction:column; overflow:hidden; translate:-50% 0; opacity:0;
     border:2px solid var(--accent); border-radius:var(--radius-panel); background:var(--surface);
@@ -283,7 +292,7 @@
   .task-search:not([inert]) { opacity:1 }
   :root[data-category-tabs="side"] .task-search {
     --search-sidebar:var(--sidebar-width);
-    position:fixed; inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2)
+    inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2)
   }
   :root[data-category-tabs="side"][data-sidebar="collapsed"] .task-search { --search-sidebar:var(--sidebar-collapsed-width) }
   .search-field input[type="search"] { border-radius:0; background:transparent }

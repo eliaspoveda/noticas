@@ -304,8 +304,8 @@
   --button-fill-hover:var(--theme-button-fill-hover,var(--accent-tint-strong));
   --button-line:var(--theme-button-line,var(--accent));
   --button-ink:var(--theme-button-ink,var(--ink));
-  /* The sidebar shares the page's colours unless a theme gives it its own, as Violet Light does. chrome.css hands
-     these to everything drawn in the sidebar. */
+  /* The sidebar and desktop top bar share the page's colours unless a theme gives them their own, as Violet Light does.
+     desktop.css hands these to everything drawn in them. */
   --sidebar-fill:var(--theme-sidebar-background,var(--chrome-fill));
   --sidebar-ink:var(--theme-sidebar-foreground,var(--ink));
   --sidebar-quiet-text:var(--theme-sidebar-text,var(--quiet-text));

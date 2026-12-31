@@ -250,8 +250,10 @@
 /* The desktop board's sidebar: the categories from the top, each its icon and name, the open one on the selection
    colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
 .landing-demo-sidebar {
+  --ink:var(--sidebar-ink); --quiet-text:var(--sidebar-quiet-text); --open-category:var(--sidebar-open-category);
+  --panel-line:var(--sidebar-line); --accent-text:var(--sidebar-accent-text); --hover-highlight:var(--sidebar-highlight);
   display:flex; flex:none; flex-direction:column; gap:var(--space-1); width:150px; padding:var(--space-2-5);
-  background:var(--sidebar-fill); box-shadow:inset -1px 0 var(--panel-line)
+  color:var(--ink); background:var(--sidebar-fill); box-shadow:inset -1px 0 var(--panel-line)
 }
 .landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5) }
 .landing-demo-tab,.landing-demo-tool {

@@ -1156,8 +1156,9 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   inline-size:max-content; max-inline-size:min(560px,calc(100% - 2 * var(--board-gutter)))
 }
 .list-empty-hint { margin:var(--space-1) var(--space-4) var(--space-3); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
-/* After the workspace's first task, an empty list on a wider screen already shows its header with Add. */
-.list-empty-hint:not([data-first-task]) { display:none }
+/* After the workspace's first task, an empty list on a wider screen already shows its header with Add. One
+   that can't be shown still says why. */
+.list-empty-hint:not([data-first-task],[data-unavailable] *) { display:none }
 /* Phones hide that header, so an empty list says so, naming the list, in a card tall enough not to read as a stray line.
    Add floats nearby. */
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {

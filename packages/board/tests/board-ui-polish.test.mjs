@@ -1144,6 +1144,8 @@ test('list scrollbars stay within the vertical bounds of the first and last card
   const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
   const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
 
+  // A list that can't be shown says why on every screen, though an empty one says nothing on a wide one.
+  assert.match(dialogsCss, /\.list-empty-hint:not\(\[data-first-task\],\[data-unavailable\] \*\) \{ display:none \}/);
   assert.match(dialogsCss, /\.list-body\s*\{\s*--list-body-start:var\(--space-2\); margin-block-start:0; scroll-padding-top:var\(--list-body-start\); isolation:isolate/);
   assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list-body\s*\{\s*--list-body-start:var\(--space-4\);\s*margin-block-start:0\s*\}/);
   assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list\[data-overflowing\]\s+\.list-body\s*\{\s*--list-body-end:calc\(max\(var\(--fab-clearance\),var\(--list-bottom-clearance,0px\)\) \+ var\(--list-end-gap,0px\)\);\s*padding-bottom:var\(--list-body-end\);/);

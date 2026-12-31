@@ -291,12 +291,12 @@ export function createImageLibrary({
     try {
       do {
         again = false;
+        const allStored = await store.list();
         const current = workspace();
         const referenced = onBoard();
         const unavailableFolders = new Set(
           current.categories.flatMap(category => category.lists).filter(list => list.sharedId && list.unavailable).map(list => list.sharedId),
         );
-        const allStored = await store.list();
         let remainingPending = 0;
         const due = [];
         for (const entry of allStored) {

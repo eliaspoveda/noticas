@@ -731,3 +731,94 @@ test('createImageAddQueue serializes concurrent adds, deduplicates ids, and caps
   assert.equal(images.length, MAX_IMAGES_PER_ITEM);
   assert.ok(errors.length >= 1);
 });
+
+test('image upload preserves cross-folder copies queued while store.list() is in flight', async () => {
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const pic = newImage(400, 300);
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const encrypted = await encryptImage(pic, bytes);
+  const storageData = new Map();
+  const storage = {
+    getItem: key => storageData.get(key) ?? null,
+    setItem: (key, value) => { storageData.set(key, String(value)); },
+    removeItem: key => { storageData.delete(key); },
+  };
+  let releaseList = null;
+  let listStarted = null;
+  const listPending = new Promise(resolve => { listStarted = resolve; });
+  let pauseOnce = true;
+  const store = {
+    list: async () => {
+      if (pauseOnce) {
+        pauseOnce = false;
+        listStarted();
+        await new Promise(resolve => { releaseList = resolve; });
+      }
+      return [];
+    },
+    get: async () => null,
+    put: async () => {},
+    setPending: async () => {},
+    remove: async () => {},
+    touch: async () => {},
+  };
+  const sharedUploads = [];
+  const ownFiles = {
+    upload: async () => {},
+    download: async id => id === pic.id ? encrypted : null,
+    list: async () => [pic.id],
+    remove: async () => {},
+  };
+  const sharedFiles = {
+    upload: async id => { sharedUploads.push(id); },
+    download: async () => null,
+    list: async () => [],
+    remove: async () => {},
+  };
+
+  let currentWorkspace = {
+    categories: [{
+      id: 'cat-1',
+      name: 'Home',
+      lists: [
+        { id: 'own-1', name: 'Own', tasks: [{ id: 't1', title: 'Item', details: '', done: false, images: [pic] }] },
+        { id: 'shared-list', name: 'Shared', sharedId: 'shared-1', tasks: [] },
+      ],
+    }],
+    trash: [],
+  };
+  const library = createImageLibrary({
+    owner: 'owner-1',
+    files: ownFiles,
+    listFiles: () => sharedFiles,
+    workspace: () => currentWorkspace,
+    online: () => true,
+    storage,
+    store,
+  });
+
+  // Start upload() and wait until it is suspended at await store.list().
+  const firstUpload = library.upload();
+  await listPending;
+
+  // While store.list() is pending, move the task with pic into the shared list and call moved().
+  const previousWorkspace = currentWorkspace;
+  currentWorkspace = {
+    categories: [{
+      id: 'cat-1',
+      name: 'Home',
+      lists: [
+        { id: 'own-1', name: 'Own', tasks: [] },
+        { id: 'shared-list', name: 'Shared', sharedId: 'shared-1', tasks: [{ id: 't1', title: 'Item', details: '', done: false, images: [pic] }] },
+      ],
+    }],
+    trash: [],
+  };
+  library.moved(previousWorkspace, currentWorkspace);
+
+  releaseList();
+  await firstUpload;
+
+  assert.deepEqual(sharedUploads, [pic.id], 'copy queued during store.list() must be uploaded, not pruned');
+  assert.equal(library.ready('shared-1'), true);
+});

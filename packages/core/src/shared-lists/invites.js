@@ -744,6 +744,8 @@ export function createSharedListsInvites(ctx) {
   // Puts a pointer to a list this account was granted on the board. Returns whether it was saved.
   /** @param {ListOffer} offer @param {string} categoryId */
   function putOnBoard(offer, categoryId) {
+    const pinnedSigningKey = offer.shared?.owner ? knownOwnerSigningKey(offer.shared.owner) : null;
+    if (pinnedSigningKey && pinnedSigningKey !== offer.shared?.signingKey) return false;
     const pointer = pointerFor(offer);
     if (!ctx.edit(workspace => pointerOf(workspace, offer.sharedId) ? workspace : ({
       ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, lists: [...each.lists, pointer] } : each),
@@ -781,6 +783,8 @@ export function createSharedListsInvites(ctx) {
     const category = sync.workspace.categories.find(each => each.id === categoryId);
     if (!category) throw new SharedListError('missing');
     if (category.lists.length >= MAX_LISTS_PER_CATEGORY) throw new SharedListError('category-full');
+    const pinnedSigningKey = offer.shared?.owner ? knownOwnerSigningKey(offer.shared.owner) : null;
+    if (pinnedSigningKey && pinnedSigningKey !== offer.shared?.signingKey) throw new SharedListError('key-changed');
     const pointer = pointerFor(offer);
     // The pointer comes first: an accepted list always has a board to be on.
     if (!ctx.edit(workspace => ({

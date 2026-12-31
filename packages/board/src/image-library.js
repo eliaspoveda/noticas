@@ -99,8 +99,17 @@ export function createImageLibrary({
   let index = new Map();
   /** The pictures the last change took off the board, with the folders they were in. @type {Map<string, string[]>} */
   let left = new Map();
-  let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false;
+  let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false, stopped = false;
   let pendingKnown = false, hasPending = true;
+  const rawStore = store;
+  store = {
+    ...rawStore,
+    put: (...args) => stopped ? Promise.resolve() : rawStore.put(...args),
+    ...(rawStore.putMany ? { putMany: (...args) => stopped ? Promise.resolve() : rawStore.putMany(...args) } : {}),
+    setPending: (...args) => stopped ? Promise.resolve() : rawStore.setPending(...args),
+    ...(rawStore.setPendingMany ? { setPendingMany: (...args) => stopped ? Promise.resolve() : rawStore.setPendingMany(...args) } : {}),
+    remove: (...args) => stopped ? Promise.resolve() : rawStore.remove(...args),
+  };
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
   /** @param {number} count */
@@ -121,6 +130,7 @@ export function createImageLibrary({
   const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   /** @param {string} key @param {string | null} value */
   const write = (key, value) => {
+    if (stopped) return;
     try {
       if (value === null) storage?.removeItem(key);
       else storage?.setItem(key, value);
@@ -283,7 +293,7 @@ export function createImageLibrary({
 
   /** Uploads the images added here that the workspace refers to. Safe to call at any time. */
   async function upload() {
-    if (!files) return;
+    if (stopped || !files) return;
     if (pendingKnown && !hasPending && !readCopies().length) return;
     if (uploading) { again = true; return; }
     uploading = true;
@@ -292,6 +302,7 @@ export function createImageLibrary({
       do {
         again = false;
         const allStored = await store.list();
+        if (stopped) return;
         const current = workspace();
         const referenced = onBoard();
         const unavailableFolders = new Set(
@@ -690,6 +701,8 @@ export function createImageLibrary({
 
   return {
     add, url, find, upload, collect, collectList, copy, queue, take, empty, moved, picture, restore,
+    /** Stops further localStorage and IndexedDB writes on sign-out or workspace close. */
+    stop() { stopped = true; },
     /** Whether a folder has every picture this device still owes it: a list's contents wait for them. @param {string} folder */
     ready: folder => !readCopies().some(copy => copy.folder === folder && !copy.refused),
     /** Has the next collect run whatever the day's check, as when images were deleted for good. */

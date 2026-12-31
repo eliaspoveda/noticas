@@ -1020,6 +1020,7 @@ if (sync && shared && account.id) {
     realtime.stop();
     sync.stop();
     shared.stop();
+    images.stop();
     recordStore?.close?.();
     android?.scheduleReminders([]);
     android?.setShareTargets([]);

@@ -822,3 +822,58 @@ test('image upload preserves cross-folder copies queued while store.list() is in
   assert.deepEqual(sharedUploads, [pic.id], 'copy queued during store.list() must be uploaded, not pruned');
   assert.equal(library.ready('shared-1'), true);
 });
+
+test('images.stop() prevents in-flight upload from writing to storage or IndexedDB after teardown', async () => {
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const pic = newImage(400, 300);
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const storageWrites = [];
+  const storeWrites = [];
+  const storage = {
+    getItem: () => null,
+    setItem: (key, value) => { storageWrites.push([key, value]); },
+    removeItem: key => { storageWrites.push([key, null]); },
+  };
+  let releaseUpload = null;
+  let uploadStarted = null;
+  const uploadInFlight = new Promise(resolve => { uploadStarted = resolve; });
+  const store = {
+    list: async () => [{ id: pic.id, pending: true }],
+    get: async () => ({ bytes: bytes.buffer, pending: true }),
+    put: async (...args) => { storeWrites.push(['put', ...args]); },
+    setPending: async (...args) => { storeWrites.push(['setPending', ...args]); },
+    remove: async (...args) => { storeWrites.push(['remove', ...args]); },
+    touch: async () => {},
+  };
+  const ownFiles = {
+    upload: async () => {
+      uploadStarted();
+      await new Promise(resolve => { releaseUpload = resolve; });
+    },
+    download: async () => null,
+    list: async () => [],
+    remove: async () => {},
+    usage: async () => 1234,
+  };
+  const library = createImageLibrary({
+    owner: 'owner-1',
+    files: ownFiles,
+    workspace: () => ({
+      categories: [{ id: 'c1', name: 'Home', lists: [{ id: 'l1', name: 'Own', tasks: [{ id: 't1', title: 'Pic', details: '', done: false, images: [pic] }] }] }],
+      trash: [],
+    }),
+    online: () => true,
+    storage,
+    store,
+  });
+
+  const pendingUpload = library.upload();
+  await uploadInFlight;
+  // Simulate sign-out calling images.stop() while the network upload is still in flight.
+  library.stop();
+  releaseUpload();
+  await pendingUpload;
+
+  assert.deepEqual(storeWrites, [], 'stopped image library must not write back to IndexedDB');
+  assert.deepEqual(storageWrites, [], 'stopped image library must not write back to localStorage');
+});

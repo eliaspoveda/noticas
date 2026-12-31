@@ -3458,27 +3458,50 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     /** Tablets keep the gap under Add as the list scrolls, with a card's top edge below it where rows fade into the cards' colour. Phones get soft scroll-linked chrome shadows: below the list tabs, and above the bottom nav bar. */
     private final class HeaderEdgeDecoration extends RecyclerView.ItemDecoration {
-        private final int gap, blur, drop;
+        private final int gap, cardGap, blur, drop;
         private final Path edge = new Path();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private LinearGradient fadeShader;
+        private int fadeShaderTop = Integer.MIN_VALUE;
+        private int fadeShaderSurface;
 
         HeaderEdgeDecoration(Context ctx) {
             gap = UiStyle.dp(ctx, 32);
+            cardGap = UiStyle.dp(ctx, 8);
             blur = UiStyle.dp(ctx, 5);
             drop = UiStyle.dp(ctx, 2);
+        }
+
+        private LinearGradient fadeShader(int top, int surface) {
+            if (fadeShader == null || fadeShaderTop != top || fadeShaderSurface != surface) {
+                int solid = ColorUtils.setAlphaComponent(surface, 255);
+                fadeShader = new LinearGradient(0f, top, 0f, top + gap, new int[]{solid, solid,
+                        ColorUtils.setAlphaComponent(surface, 0)}, new float[]{0f, .25f, 1f}, Shader.TileMode.CLAMP);
+                fadeShaderTop = top;
+                fadeShaderSurface = surface;
+            }
+            return fadeShader;
         }
 
         /** Draws the fade over each card that starts above {@code end}, leaving the gaps between cards clear. */
         private void fadeCards(Canvas c, RecyclerView rv, int end, float r) {
             if (!(rv.getAdapter() instanceof SingleListAdapter) || rv.getLayoutManager() == null) return;
             List<Row> rows = ((SingleListAdapter) rv.getAdapter()).rows;
-            int cardGap = UiStyle.dp(rv.getContext(), 8);
             int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();
             float cardTop = 0f, cardBottom = 0f;
             for (int pos = Math.max(0, first); first >= 0 && pos < rows.size(); pos++) {
                 View child = rv.getLayoutManager().findViewByPosition(pos);
                 if (child == null) break;
-                boolean starts = rows.get(pos).topGap;
+                Row row = rows.get(pos);
+                if (row.type == ITEM_EMPTY || row.type == ITEM_SLOT) {
+                    if (cardBottom > cardTop) {
+                        c.drawRoundRect(0f, cardTop, rv.getWidth(), cardBottom, r, r, paint);
+                        cardTop = cardBottom = 0f;
+                    }
+                    if (child.getTop() >= end) return;
+                    continue;
+                }
+                boolean starts = row.topGap;
                 if (starts || cardBottom == cardTop) {
                     if (cardBottom > cardTop) c.drawRoundRect(0f, cardTop, rv.getWidth(), cardBottom, r, r, paint);
                     cardTop = child.getTop() + (starts ? cardGap : 0);
@@ -3497,10 +3520,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (offset <= 0) return;
                 int top = rv.getPaddingTop(), width = rv.getWidth();
                 float r = UiStyle.dp(rv.getContext(), palette.surfaceStyle.radiusCardDp);
-                int solid = ColorUtils.setAlphaComponent(palette.surface, Math.round(255 * Math.min(1f, offset / (gap / 2f))));
                 paint.clearShadowLayer();
-                paint.setShader(new LinearGradient(0f, top, 0f, top + gap, new int[]{solid, solid,
-                        ColorUtils.setAlphaComponent(palette.surface, 0)}, new float[]{0f, .25f, 1f}, Shader.TileMode.CLAMP));
+                paint.setShader(fadeShader(top, palette.surface));
+                paint.setAlpha(Math.round(255 * Math.min(1f, offset / (gap / 2f))));
                 fadeCards(c, rv, top + gap, r);
                 paint.setShader(null);
                 edge.reset();

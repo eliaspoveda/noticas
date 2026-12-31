@@ -217,7 +217,8 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.doesNotMatch(allCss, /\[data-palette="tokyo-night"\][^}]*--theme-scroll-shadow-color:/s);
   // Lists on wider screens keep a fixed gap under Add, and each card fades its own rows there, in every theme.
   assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 0 0 20px var\(--paper\);/s);
-  assert.match(allCss, /:is\(\.list-card,\.completed-section-container\)::before\s*\{[^}]*position:sticky;[^}]*background:linear-gradient\(var\(--surface\) 25%,transparent\);/s);
+  assert.match(allCss, /:is\(\.list-card,\.completed-section-container\)::before\s*\{[^}]*position:sticky;[^}]*background:linear-gradient\(var\(--surface-fill\) 25%,transparent\);/s);
+  assert.match(allCss, /\.list-card:has\(>\.task\.task-drop-placeholder\.task-drop-alone:not\(\.note\),>\.note\.task-drop-placeholder\)::before\s*\{\s*display:none\s*\}/);
   assert.match(
     allCss,
     /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),2px 0 5px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,

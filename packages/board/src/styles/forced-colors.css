@@ -30,6 +30,8 @@
     outline-color:Highlight; outline-offset:2px
   }
   .list-tabs,.list-body[data-bottom-fade] { mask-image:none }
+  :is(.list-card,.completed-section-container)::before { display:none }
+  .list-head::after { display:none }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
   .reminder-dial-hand,.reminder-dial::after { forced-color-adjust:none; background:CanvasText }

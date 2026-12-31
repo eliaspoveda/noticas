@@ -1266,15 +1266,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root { --list-inset:17px; --list-menu-overhang:8px }
   .list-head:not(:has(.list-title-input)) { cursor:grab }
   /* The name's row lights under the pointer, as a button does, so it reads as the handle that moves the list. Not
-     over Add or the menu, which light up themselves and don't move it. The title and Add share one header surface,
-     a card apart from the ones below. */
+     over Add or the menu, which light up themselves and don't move it. The title sits straight on the page,
+     and Add is the first card under it. */
   .list-head {
-    isolation:isolate; margin-block-start:var(--space-2-5); padding-block-start:0;
-    background:var(--surface-quiet); border-radius:var(--radius-card)
+    isolation:isolate; margin-block-start:var(--space-2-5); padding-block-start:0; row-gap:var(--space-1);
+    border-radius:var(--radius-card)
   }
   .list-head::before {
     content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
-    border-radius:var(--radius-card) var(--radius-card) 0 0; background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
+    border-radius:var(--radius-card); background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
   }
   :root.mouse-hover
     .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
@@ -1297,40 +1297,42 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board-add-list { display:inline-flex }
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }
-  /* On wider screens, Android tablets included, Add is a compact labelled row under the name,
-     sharing the header's surface. */
+  /* A renamed list's cue marks its name, not Add. */
+  .list-head>.sync-change-cue { grid-row:1 / 2 }
+  /* On wider screens, Android tablets included, Add is a compact labelled card under the name. */
   .list-head>.task-add-button {
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
-    /* A little more room below, inside the button so its highlight still reaches the header's edge. */
-    min-height:calc(var(--list-add-row-height) + var(--space-1)); padding-block:0 var(--space-1);
-    border-radius:0; border-end-start-radius:inherit; border-end-end-radius:inherit;
-    background:transparent; color:var(--subtle)
+    min-height:calc(var(--list-add-row-height) + var(--space-1)); padding-block:0;
+    border-radius:var(--radius-card); background:var(--surface); color:var(--ink)
   }
   .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--accent-text) }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0; border-radius:inherit }
+  /* Close enough to the name that Add doesn't cover the outline's bottom edge. */
+  .list-head h2>:is(.list-title-drag,.list-title-input):focus-visible { outline-offset:1px }
   .new-list-setup,.list-empty-hint { margin-block-start:var(--space-2) }
-  /* The list starts behind the header's rounded corners, so cards scrolled under it show around them uncropped. The gap
-     between the header and the first card is the cards' own, and scrolls with them. */
+  /* Isolated, so the cards' fades stay under the header's frame at the end of the list too, where the bottom mask is off. */
   .list-body {
-    --list-body-start:calc(var(--radius-card) + var(--space-2));
-    margin-block-start:calc(-1 * var(--radius-card)); scroll-padding-top:var(--list-body-start)
+    --list-body-start:var(--space-2); margin-block-start:0; scroll-padding-top:var(--list-body-start); isolation:isolate
   }
-  .list-content { padding-block-start:var(--radius-card) }
   .list:has(>.list-body .list-card>:not([hidden]),>.list-body .completed-section[data-undrawn],>.list-body .completed-drag-source,>.list-body .completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))>.list-body>.list-content {
     padding-block-start:var(--list-body-start)
   }
-  /* The header casts a soft shadow on the cards under it, as strong as the list is scrolled (list-scroll.js). It follows
-     the header's corners and is cut off at its sides. With square corners it starts past them, so it is even from edge
-     to edge. */
+  /* The gap under Add stays as the list scrolls: a page-coloured frame gives the list a card's top edge there. It is a
+     spread shadow, so it fills around rounded corners too. */
   .list-head { z-index:1 }
   .list-head::after {
-    --shadow-overhang:max(0px,calc(var(--space-3) - 12 * var(--radius-card)));
-    content:''; position:absolute; inset:0 calc(-1 * var(--shadow-overhang)); border-radius:inherit; pointer-events:none;
-    clip-path:inset(0 var(--shadow-overhang) calc(-1 * var(--space-3)));
-    box-shadow:0 2px 5px var(--scroll-shadow-color); opacity:var(--list-head-shadow,0);
-    transition:opacity 100ms ease-out
+    content:''; position:absolute; inset:calc(100% + var(--space-2)) 0 auto; height:var(--radius-card); pointer-events:none;
+    border-radius:var(--radius-card) var(--radius-card) 0 0; box-shadow:0 0 0 20px var(--paper); clip-path:inset(calc(-1 * var(--space-2)) 0 0)
   }
+  /* Rows fade into their card's colour as they reach that edge, over the first 16px scrolled (list-scroll.js). Each card
+     holds its own fade, waiting just above it until the card gets there, so the gaps between cards stay clear. */
+  :is(.list-card,.completed-section-container)::before {
+    content:''; position:sticky; inset-block-start:var(--space-2); z-index:2; flex:none; grid-area:1 / 1; align-self:start;
+    width:100%; height:32px; margin-block:-32px 0; pointer-events:none;
+    background:linear-gradient(var(--surface) 25%,transparent); opacity:calc(var(--list-head-shadow,0) * 2)
+  }
+  .list-card-tasks::before { margin-block:calc(-32px - var(--space-2)) var(--space-2) }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {

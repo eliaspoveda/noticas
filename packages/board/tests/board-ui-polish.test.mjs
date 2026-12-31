@@ -209,13 +209,15 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.match(allCss, /\.sidebar\s*\{[^}]*overflow:clip;/s);
   assert.doesNotMatch(allCss, /\.sidebar\s*\{[^}]*container-type:/s);
   assert.match(allCss, /\.sidebar-resize\s*\{[^}]*inset-inline-end:0;/s);
-  // Sidebar keeps its hairline divider and casts the same drop shadow as list headers while the board scrolls sideways,
+  // Sidebar keeps its hairline divider and casts a drop shadow while the board scrolls sideways,
   // disabled on Omarchy themes (default transparent) and enabled on Noticas's own themes.
   assert.match(allCss, /--scroll-shadow-color:var\(--theme-scroll-shadow-color,transparent\);/);
   assert.match(allCss, /\[data-palette="noticas-light"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 14%\)/s);
   assert.match(allCss, /\[data-palette="noticas-dark"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 50%\)/s);
   assert.doesNotMatch(allCss, /\[data-palette="tokyo-night"\][^}]*--theme-scroll-shadow-color:/s);
-  assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 2px 5px var\(--scroll-shadow-color\);/s);
+  // Lists on wider screens keep a fixed gap under Add, and each card fades its own rows there, in every theme.
+  assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 0 0 20px var\(--paper\);/s);
+  assert.match(allCss, /:is\(\.list-card,\.completed-section-container\)::before\s*\{[^}]*position:sticky;[^}]*background:linear-gradient\(var\(--surface\) 25%,transparent\);/s);
   assert.match(
     allCss,
     /\.sidebar\s*\{[^}]*box-shadow:inset -1px 0 var\(--panel-line\),2px 0 5px color-mix\(in srgb,var\(--scroll-shadow-color\) calc\(100% \* var\(--sidebar-shadow,0\)\),transparent\);/s,
@@ -1142,7 +1144,7 @@ test('list scrollbars stay within the vertical bounds of the first and last card
   const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
   const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
 
-  assert.match(dialogsCss, /\.list-body\s*\{\s*--list-body-start:calc\(var\(--radius-card\) \+ var\(--space-2\)\);/);
+  assert.match(dialogsCss, /\.list-body\s*\{\s*--list-body-start:var\(--space-2\); margin-block-start:0; scroll-padding-top:var\(--list-body-start\); isolation:isolate/);
   assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list-body\s*\{\s*--list-body-start:var\(--space-4\);\s*margin-block-start:0\s*\}/);
   assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list\[data-overflowing\]\s+\.list-body\s*\{\s*--list-body-end:calc\(max\(var\(--fab-clearance\),var\(--list-bottom-clearance,0px\)\) \+ var\(--list-end-gap,0px\)\);\s*padding-bottom:var\(--list-body-end\);/);
   assert.match(chromeCss, /\.list-scrollbar-track\s*\{[^}]*inset-block-start:var\(--list-body-start,0px\)/);

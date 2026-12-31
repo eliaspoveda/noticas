@@ -4,8 +4,11 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Shader;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.util.LruCache;
@@ -20,6 +23,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -244,9 +248,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         LinearLayout tabletHead = new LinearLayout(ctx);
         tabletHead.setOrientation(LinearLayout.VERTICAL);
         tabletHead.setVisibility(View.GONE);
-        // Over the list, which starts behind its corners. HeaderShadowDecoration draws its shadow.
-        tabletHead.setOutlineProvider(null);
-        tabletHead.setTranslationZ(UiStyle.dp(ctx, 1));
         page.addView(tabletHead, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -277,7 +278,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 listAdapter.fillCarryCards(c, view);
             }
         });
-        rv.addItemDecoration(new HeaderShadowDecoration(ctx));
+        rv.addItemDecoration(new HeaderEdgeDecoration(ctx));
         FadingScrollbarDecoration scrollbar = new FadingScrollbarDecoration(ctx);
         rv.addItemDecoration(scrollbar);
         rv.addOnScrollListener(scrollbar.scrollListener);
@@ -410,11 +411,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
         h.page.setBackgroundColor(palette.page);
 
-        LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) h.srl.getLayoutParams();
-        if (slp.topMargin != -underHeader(ctx)) {
-            slp.topMargin = -underHeader(ctx);
-            h.srl.setLayoutParams(slp);
-        }
         h.srl.setColorSchemeColors(palette.accent);
         h.srl.setProgressBackgroundColorSchemeColor(palette.surface);
 
@@ -425,8 +421,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             boolean unavailable = !list.optString("unavailable").isEmpty();
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
-            // The gap between the header and the first card is the cards' own 8dp, and scrolls with them.
-            h.rv.setPadding(0, underHeader(ctx) + UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
+            // The gap between Add and the first card, which HeaderEdgeDecoration keeps as the list scrolls.
+            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
@@ -512,7 +508,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             Context ctx, LinearLayout head, String listId, String listName,
             boolean isShared, boolean inSharedCategory, boolean unavailable) {
         head.removeAllViews();
-        head.setBackground(UiStyle.cardSliceBox(ctx, palette, palette.surfaceQuiet, true, true));
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -564,26 +559,28 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
         head.addView(titleRow);
 
-        // Tablet Add button (.task-add-button, 44dp row and 4dp below, sharing the header's --surface-quiet fill)
+        // Tablet Add button (.task-add-button): a 48dp card of its own, 4dp under the title
         LinearLayout addBtn = addButton(ctx, listId);
         if (unavailable) {
             addBtn.setEnabled(false);
             addBtn.setClickable(false);
             addBtn.setAlpha(0.35f);
         }
-        head.addView(addBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48));
+        alp.topMargin = UiStyle.dp(ctx, 4);
+        head.addView(addBtn, alp);
     }
 
     private LinearLayout addButton(Context ctx, String listId) {
         LinearLayout button = new LinearLayout(ctx);
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setBackground(UiStyle.interactiveCardSlice(ctx, palette, 0x00000000, false, true));
-        button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 4));
+        button.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, true, true));
+        button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 48));
         button.setContentDescription("Add task or note");
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 20f, palette.quietIcon);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 20f, palette.foreground);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 18);
         button.addView(plus, ilp);
@@ -598,7 +595,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         addLabel.setText("Add");
         addLabel.setTypeface(fonts.regular);
         addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        addLabel.setTextColor(palette.subtle);
+        addLabel.setTextColor(palette.foreground);
         addLabel.setSingleLine(true);
         addLabel.setEllipsize(TextUtils.TruncateAt.END);
         button.addView(addLabel);
@@ -3459,38 +3456,72 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
     }
 
-    /** How far a tablet's list starts behind its header: the header's corners, so cards show around them uncropped. */
-    private int underHeader(Context ctx) {
-        return tabletMode ? UiStyle.dp(ctx, palette.surfaceStyle.radiusCardDp) : 0;
-    }
-
-    /** Soft scroll-linked chrome shadows: below the list header (tablets) or list tabs (phones), and above the bottom nav bar (phones). */
-    private final class HeaderShadowDecoration extends RecyclerView.ItemDecoration {
+    /** Tablets keep the gap under Add as the list scrolls, with a card's top edge below it where rows fade into the cards' colour. Phones get soft scroll-linked chrome shadows: below the list tabs, and above the bottom nav bar. */
+    private final class HeaderEdgeDecoration extends RecyclerView.ItemDecoration {
         private final int gap, blur, drop;
+        private final Path edge = new Path();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        HeaderShadowDecoration(Context ctx) {
+        HeaderEdgeDecoration(Context ctx) {
             gap = UiStyle.dp(ctx, 32);
             blur = UiStyle.dp(ctx, 5);
             drop = UiStyle.dp(ctx, 2);
         }
 
+        /** Draws the fade over each card that starts above {@code end}, leaving the gaps between cards clear. */
+        private void fadeCards(Canvas c, RecyclerView rv, int end, float r) {
+            if (!(rv.getAdapter() instanceof SingleListAdapter) || rv.getLayoutManager() == null) return;
+            List<Row> rows = ((SingleListAdapter) rv.getAdapter()).rows;
+            int cardGap = UiStyle.dp(rv.getContext(), 8);
+            int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();
+            float cardTop = 0f, cardBottom = 0f;
+            for (int pos = Math.max(0, first); first >= 0 && pos < rows.size(); pos++) {
+                View child = rv.getLayoutManager().findViewByPosition(pos);
+                if (child == null) break;
+                boolean starts = rows.get(pos).topGap;
+                if (starts || cardBottom == cardTop) {
+                    if (cardBottom > cardTop) c.drawRoundRect(0f, cardTop, rv.getWidth(), cardBottom, r, r, paint);
+                    cardTop = child.getTop() + (starts ? cardGap : 0);
+                }
+                cardBottom = child.getBottom();
+                if (cardTop >= end) return;
+                if (cardBottom >= end + r) break;
+            }
+            if (cardBottom > cardTop) c.drawRoundRect(0f, cardTop, rv.getWidth(), cardBottom, r, r, paint);
+        }
+
         @Override
         public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.State state) {
-            if (ThemePalette.isOmarchy(palette.id)) return;
             int offset = rv.computeVerticalScrollOffset();
+            if (tabletMode) {
+                if (offset <= 0) return;
+                int top = rv.getPaddingTop(), width = rv.getWidth();
+                float r = UiStyle.dp(rv.getContext(), palette.surfaceStyle.radiusCardDp);
+                int solid = ColorUtils.setAlphaComponent(palette.surface, Math.round(255 * Math.min(1f, offset / (gap / 2f))));
+                paint.clearShadowLayer();
+                paint.setShader(new LinearGradient(0f, top, 0f, top + gap, new int[]{solid, solid,
+                        ColorUtils.setAlphaComponent(palette.surface, 0)}, new float[]{0f, .25f, 1f}, Shader.TileMode.CLAMP));
+                fadeCards(c, rv, top + gap, r);
+                paint.setShader(null);
+                edge.reset();
+                edge.setFillType(Path.FillType.EVEN_ODD);
+                edge.addRect(0f, 0f, width, top + r, Path.Direction.CW);
+                edge.addRoundRect(0f, top, width, top + r, new float[]{r, r, r, r, 0f, 0f, 0f, 0f}, Path.Direction.CW);
+                paint.setColor(palette.page);
+                c.drawPath(edge, paint);
+                return;
+            }
+            if (ThemePalette.isOmarchy(palette.id)) return;
             int maxAlpha = palette.dark ? 128 : 36;
             if (offset > 0) {
                 float strength = Math.min(1f, offset / (float) gap);
-                paint.setColor(tabletMode ? palette.surfaceQuiet : palette.page);
+                paint.setColor(palette.page);
                 paint.setShadowLayer(blur, 0f, drop, Math.round(maxAlpha * strength) << 24);
-                // The header's own shape, which it covers. With square corners (or phone top bar) it reaches past the
-                // sides, so the shadow is even from edge to edge.
-                float r = underHeader(rv.getContext());
-                float past = r > 0f ? 0f : 2f * blur;
-                c.drawRoundRect(-past, -4f * blur, rv.getWidth() + past, r, r, r, paint);
+                // It reaches past the sides, so the shadow is even from edge to edge.
+                float past = 2f * blur;
+                c.drawRect(-past, -4f * blur, rv.getWidth() + past, 0f, paint);
             }
-            if (!tabletMode && hasBottomBar) {
+            if (hasBottomBar) {
                 int remaining = Math.max(0, rv.computeVerticalScrollRange() - rv.computeVerticalScrollExtent() - offset);
                 if (remaining > 0) {
                     float strength = Math.min(1f, remaining / (float) gap);

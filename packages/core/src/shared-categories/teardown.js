@@ -81,9 +81,10 @@ export function createCategoryTeardown(ctx) {
     const entry = entries.get(categoryId);
     const boardPointers = pointersIn(categoryOf(sync.workspace, categoryId)?.lists ?? []);
     const rows = entry?.rows;
+    const allEntries = entry?.content ? [...entry.content.lists, ...entry.content.deleted] : [];
     const live = entry?.content && rows
       ? [...new Set([
-          ...entry.content.lists.filter(each => isLive(rows.get(each.id))).map(each => each.id),
+          ...allEntries.filter(each => isLive(rows.get(each.id))).map(each => each.id),
           ...boardPointers.filter(list => !rows.get(list.sharedId)?.deleted_at).map(list => list.sharedId),
         ])]
       : boardPointers.map(list => list.sharedId);
@@ -95,7 +96,10 @@ export function createCategoryTeardown(ctx) {
       if (container?.content) contents.set(sharedId, container.content);
     }
     const deleted = [];
-    for (const each of entry?.content?.deleted ?? []) {
+    const seenDeleted = new Set();
+    for (const each of entry?.content ? [...entry.content.deleted, ...entry.content.lists] : []) {
+      if (seenDeleted.has(each.id)) continue;
+      seenDeleted.add(each.id);
       const row = entry?.rows?.get(each.id);
       if (!row?.deleted_at) continue;
       try {

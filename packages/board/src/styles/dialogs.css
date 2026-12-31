@@ -1270,13 +1270,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head:not(:has(.list-title-input)) { cursor:grab }
   /* The name's row lights under the pointer, as a button does, so it reads as the handle that moves the list. Not
      over Add or the menu, which light up themselves and don't move it. The title sits straight on the page,
-     and Add is the first card under it. */
+     and Add is the first card under it, closer to the name than the top bar is, so the name reads as its list's. */
   .list-head {
-    isolation:isolate; margin-block-start:var(--space-2-5); padding-block-start:0; row-gap:var(--space-1);
+    isolation:isolate; margin-block-start:var(--space-2-5); padding-block-start:0; row-gap:0;
     border-radius:var(--radius-card)
   }
   .list-head::before {
-    content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
+    content:''; position:absolute; grid-row:1 / 2; inset:0 0 var(--space-0-5); z-index:-1; pointer-events:none;
     border-radius:var(--radius-card); background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
   }
   :root.mouse-hover

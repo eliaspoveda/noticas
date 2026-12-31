@@ -559,17 +559,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
         head.addView(titleRow);
 
-        // Tablet Add button (.task-add-button): a 48dp card of its own, 4dp under the title
+        // Tablet Add button (.task-add-button): a 48dp card of its own, right under the title's 44dp row
         LinearLayout addBtn = addButton(ctx, listId);
         if (unavailable) {
             addBtn.setEnabled(false);
             addBtn.setClickable(false);
             addBtn.setAlpha(0.35f);
         }
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48));
-        alp.topMargin = UiStyle.dp(ctx, 4);
-        head.addView(addBtn, alp);
+        head.addView(addBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
     }
 
     private LinearLayout addButton(Context ctx, String listId) {

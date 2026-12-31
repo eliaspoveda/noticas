@@ -92,13 +92,29 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
         opening = true;
         waiters = currentWaiters;
       }
-      const open = factory.open(database, version);
+      let open;
+      try {
+        open = factory.open(database, version);
+      } catch (error) {
+        if (keepOpen) {
+          opening = false;
+          const pending = waiters;
+          waiters = [];
+          for (const w of pending) w.reject(error);
+        } else {
+          reject(error);
+        }
+        return;
+      }
+      let settled = false;
       open.onupgradeneeded = event => {
         const db = open.result;
         if (onUpgrade) onUpgrade(db, /** @type {IDBTransaction} */ (open.transaction), event.oldVersion);
         else if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName);
       };
       open.onerror = () => {
+        if (settled) return;
+        settled = true;
         if (keepOpen) {
           opening = false;
           const pending = waiters;
@@ -109,6 +125,8 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
         }
       };
       open.onblocked = () => {
+        if (settled) return;
+        settled = true;
         const err = new Error(busyMessage);
         if (keepOpen) {
           opening = false;
@@ -121,6 +139,11 @@ export function createIdbStore({ database, storeName, busyMessage, keepOpen = tr
       };
       open.onsuccess = () => {
         const db = open.result;
+        if (settled) {
+          db.close();
+          return;
+        }
+        settled = true;
         if (keepOpen) {
           cachedFactory = factory;
           cachedDb = db;

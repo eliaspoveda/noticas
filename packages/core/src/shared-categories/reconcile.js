@@ -251,8 +251,6 @@ export function createCategoryReconcile(ctx) {
       } catch (/** @type {Caught} */ error) {
         const entry = entries.get(categoryId);
         const permanent = Boolean(error?.code) || error?.name === 'OperationError'
-          || error?.message?.includes('issued') || error?.message?.includes('newer Noticas')
-          || error?.message?.includes('Unrecognized encrypted')
           || [ListGrantError, StaleListEpochError, InvalidSharedListError, NewerWorkspaceError].some(kind => error instanceof kind);
         if (entry && permanent && entry.status !== 'unavailable') {
           entry.status = 'unavailable';

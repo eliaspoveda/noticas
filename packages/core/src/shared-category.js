@@ -13,6 +13,8 @@
 // changing that and saving it against the revision it read, and starts over when someone else saved first. The
 // keys, which are other people's input as everything here is, are guarded on each device instead: it keeps the
 // last key that opened each list and puts it back (shared-categories.js).
+import { NewerWorkspaceError } from './workspace-backup.js';
+
 const MAX_LISTS = 30;
 const MAX_DELETED = 30;
 // A list keeps the keys of at most this many epochs: the current one and the one it was last saved under, and one
@@ -88,7 +90,7 @@ function readEntries(value, limit, seen) {
 export function readSharedCategory(value) {
   const content = isObject(value) ? value : {};
   if (Number.isSafeInteger(content.version) && content.version > SHARED_CATEGORY_VERSION) {
-    throw new Error('This shared category was saved by a newer Noticas.');
+    throw new NewerWorkspaceError('This shared category was saved by a newer Noticas.');
   }
   const seen = new Set();
   const at = isObject(content.at) ? content.at : {};

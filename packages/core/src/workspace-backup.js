@@ -40,7 +40,7 @@ export const workspaceSizeError = () => new WorkspaceLimitError(WORKSPACE_SIZE_E
 // number (WORKSPACE_VERSION, BACKUP_VERSION or the snapshot envelope's), so that older versions end up here.
 export const NEWER_WORKSPACE_ERROR = 'This workspace was saved by a newer version of Noticas.';
 export class NewerWorkspaceError extends Error {
-  constructor() { super(NEWER_WORKSPACE_ERROR); }
+  constructor(message = NEWER_WORKSPACE_ERROR) { super(message); }
 }
 // Whether a saved version number is one a later Noticas would write.
 /** @param {unknown} saved @param {number} current */

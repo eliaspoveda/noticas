@@ -580,7 +580,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 48));
         button.setContentDescription("Add task or note");
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 20f, palette.foreground);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 20f, palette.accentText);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 18);
         button.addView(plus, ilp);
@@ -595,7 +595,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         addLabel.setText("Add");
         addLabel.setTypeface(fonts.regular);
         addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        addLabel.setTextColor(palette.foreground);
+        addLabel.setTextColor(palette.accentText);
         addLabel.setSingleLine(true);
         addLabel.setEllipsize(TextUtils.TruncateAt.END);
         button.addView(addLabel);

@@ -1307,9 +1307,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
     min-height:calc(var(--list-add-row-height) + var(--space-1)); padding-block:0;
-    border-radius:var(--radius-card); background:var(--surface-fill); color:var(--ink)
+    border-radius:var(--radius-card); background:var(--surface-fill); color:var(--accent-text)
   }
-  .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--accent-text) }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0; border-radius:inherit }
   /* Close enough to the name that Add doesn't cover the outline's bottom edge. */
   .list-head h2>:is(.list-title-drag,.list-title-input):focus-visible { outline-offset:1px }

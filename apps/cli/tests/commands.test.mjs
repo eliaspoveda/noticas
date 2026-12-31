@@ -289,3 +289,20 @@ test('a category is archived and unarchived, and show marks it while it is archi
   state = readState();
   assert.equal(state.categories[1].archivedAt, undefined);
 });
+
+test('task add and note add reject --before/--after referencing an item in another list', async t => {
+  const { run, readState } = await setupWorkspace(t);
+  const beforeToday = titles(readState(), 'today');
+  const beforeIdeas = titles(readState(), 'ideas');
+
+  const taskRes = await run('task', 'add', 'today', 'Wrong list', '--before', 'sketch');
+  assert.equal(taskRes.code, 1);
+  assert.match(taskRes.err, /--before takes another task or note in the list/);
+
+  const noteRes = await run('note', 'add', 'today', 'Wrong note', '--after', 'sketch');
+  assert.equal(noteRes.code, 1);
+  assert.match(noteRes.err, /--after takes another task or note in the list/);
+
+  assert.deepEqual(titles(readState(), 'today'), beforeToday);
+  assert.deepEqual(titles(readState(), 'ideas'), beforeIdeas);
+});

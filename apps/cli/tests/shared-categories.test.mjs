@@ -254,3 +254,24 @@ test('synthesized shared-category list pointers use epoch floor 1 so un-migrated
   const persistedPtr = afterSnap.workspace.categories.find(c => c.sharedCategoryId === categoryId).lists.find(l => l.sharedId);
   assert.equal(persistedPtr.shared.epoch, 1, 'synthesized shared-category list pointer must have epoch floor 1');
 });
+
+test('revoked shared list and category do not serve stale cached content as live while online', async t => {
+  const { hers, him, sam, categoryId } = await sharedHome(t);
+  // First show caches the shared category and its lists on Sam's CLI.
+  const before = (await him.run('show')).json;
+  const groceries = home(before).lists.find(l => l.name === 'Groceries');
+  assert.deepEqual(groceries.tasks.map(x => x.title), ['Milk']);
+
+  // Pat removes Sam from the shared category (revoking his server access to both category and lists).
+  await hers.shared.removeFromCategory(categoryId, sam.id);
+  await hers.round();
+
+  // While online, Sam's CLI must NOT serve stale cached tasks as live or allow edits to the revoked list.
+  const after = (await him.run('show')).json;
+  const revokedList = home(after).lists.find(l => l.id === groceries.id);
+  assert.ok(revokedList.unavailable, 'revoked shared list must be marked unavailable');
+  assert.equal(revokedList.tasks, undefined, 'stale cached tasks must not be served as live');
+
+  const editAttempt = await him.run('task', 'add', groceries.id, 'Should fail');
+  assert.equal(editAttempt.code, 1, 'adding a task to a revoked shared list must fail');
+});

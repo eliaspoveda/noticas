@@ -794,7 +794,10 @@ fn hydrate_single_shared_category(
                         && has_key;
                     !cache_hit
                 }
-                None => false,
+                None => {
+                    cat_content = None;
+                    false
+                }
             },
             None => true,
         };
@@ -804,6 +807,8 @@ fn hydrate_single_shared_category(
             {
                 cat_epoch = ep;
                 cat_content = Some(content);
+            } else {
+                cat_content = None;
             }
         }
     }
@@ -1324,6 +1329,7 @@ fn hydrate_cloud_shared_list(
             return false;
         };
         let Some(first) = lrows.into_iter().next() else {
+            cached.content = None;
             return false;
         };
         fetched_val = first;
@@ -1347,6 +1353,7 @@ fn hydrate_cloud_shared_list(
     );
 
     let Some(ref k) = cached.key else {
+        cached.content = None;
         return false;
     };
     let short = short_of(env.ids_snapshot, &list_ref.board_list_id);
@@ -1531,6 +1538,7 @@ fn hydrate_shared_lists(
             continue;
         }
         if env.synced && list_heads.is_some_and(|h| !h.contains_key(&list_ref.sid)) {
+            cached.content = None;
             populate_hydrated_list_state(env, list_ref, cached, state);
             continue;
         }

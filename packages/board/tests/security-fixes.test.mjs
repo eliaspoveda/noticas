@@ -148,3 +148,37 @@ test('shared category list rejects epoch rollback below active category key epoc
   const samListKeys = samCatRecord?.record?.content?.lists?.find(l => l.id === listRowBefore.id)?.keys ?? {};
   assert.equal(samListKeys[1], undefined, 'Sam must not re-inject revoked epoch-1 key into category content');
 });
+
+test('accepting a shared list offer enforces TOFU owner signing key check against newly pinned key', async t => {
+  const server = sharedListsServer();
+  const [pat, sam, eve] = await Promise.all(['pat', 'sam', 'eve'].map(name => server.account(`${name}@example.com`)));
+  const patDev = await device(t, server, pat);
+  const samDev = await device(t, server, sam);
+
+  patDev.act({ type: 'list.add', categoryId: patDev.board.categories[0].id, name: 'Real', id: 'l1' });
+  patDev.act({ type: 'list.add', categoryId: patDev.board.categories[0].id, name: 'Second', id: 'l2' });
+  const realId = await patDev.shared.share('l1', { email: 'sam@example.com', role: 'editor' });
+  const secondId = await patDev.shared.share('l2', { email: 'sam@example.com', role: 'editor' });
+  await patDev.round();
+
+  const offers = await samDev.shared.invites(samDev.board.categories[0].id);
+  const realOffer = offers.find(o => o.sharedId === realId);
+  const secondOffer = offers.find(o => o.sharedId === secondId);
+  assert.ok(realOffer && secondOffer);
+
+  // Accept the first offer, pinning Pat's real signing key on Sam's workspace.
+  const catId = samDev.board.categories[0].id;
+  await samDev.shared.accept(realOffer, catId);
+
+  // Tamper the second already-fetched offer to carry a different signing key for the same owner.
+  const spoofedOffer = { ...secondOffer, shared: { ...secondOffer.shared, signingKey: eve.keys.signingPublicKey } };
+  await assert.rejects(
+    samDev.shared.accept(spoofedOffer, catId),
+    error => error instanceof SharedListError && error.code === 'key-changed',
+  );
+  assert.equal(
+    samDev.sync.workspace.categories.flatMap(c => c.lists).some(l => l.sharedId === secondId),
+    false,
+    'spoofed offer must not be added to the board',
+  );
+});

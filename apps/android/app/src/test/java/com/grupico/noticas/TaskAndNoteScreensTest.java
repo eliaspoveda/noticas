@@ -195,6 +195,21 @@ public final class TaskAndNoteScreensTest {
     }
 
     @Test
+    public void normalizeNoteFieldsMovesTitleOnlyIntoDetailsWhenNoImages() {
+        String[] demoted = TaskAndNoteScreens.normalizeNoteFields("  Quick note  ", "   ", 0);
+        assertEquals("", demoted[0]);
+        assertEquals("Quick note", demoted[1]);
+
+        String[] withDetails = TaskAndNoteScreens.normalizeNoteFields("Heading", "Body text", 0);
+        assertEquals("Heading", withDetails[0]);
+        assertEquals("Body text", withDetails[1]);
+
+        String[] withImage = TaskAndNoteScreens.normalizeNoteFields("Caption", "", 1);
+        assertEquals("Caption", withImage[0]);
+        assertEquals("", withImage[1]);
+    }
+
+    @Test
     public void imageEditorWiresPageDialogOnBackToRequestCancel() throws Exception {
         Path editor = Paths.get("src/main/java/com/grupico/noticas/ImageEditor.java");
         if (!Files.exists(editor)) {

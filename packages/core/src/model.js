@@ -888,6 +888,10 @@ function setItemKind(list, item, kind, now) {
     const wasSubtaskOf = item.parentId;
     for (const child of list.tasks) if (child.parentId === item.id) delete child.parentId;
     toNote(item, now);
+    if (item.title.trim() && !item.details.trim() && !item.images?.length) {
+      item.details = item.title.trim();
+      item.title = '';
+    }
     item.created = now;
     item.edited = now;
     if (wasSubtaskOf) {
@@ -1529,6 +1533,21 @@ export function newTaskFields(title, details, imageCount, fileName = '') {
   if (typed) return { title: typed, details: body };
   if (body) return promoteDetailsToTitle(body);
   return { title: newTaskTitle('', imageCount, fileName), details: '' };
+}
+
+/**
+ * Normalizes a note's title and details when saved from the UI: a title-only note with no description or images
+ * moves its title into details so the title field stays open for adding a heading later.
+ * @param {string | undefined} title
+ * @param {string | undefined} details
+ * @param {number | boolean} [imageCount]
+ */
+export function normalizeNoteFields(title, details, imageCount = 0) {
+  const typed = String(title ?? '').trim();
+  const body = String(details ?? '').trim();
+  const hasImages = typeof imageCount === 'number' ? imageCount > 0 : Boolean(imageCount);
+  if (typed && !body && !hasImages) return { title: '', details: typed };
+  return { title: typed, details: body };
 }
 
 // The index describes the position in the destination after removal.

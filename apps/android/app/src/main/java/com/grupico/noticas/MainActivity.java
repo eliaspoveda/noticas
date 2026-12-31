@@ -4150,6 +4150,13 @@ public class MainActivity extends Activity
             }
             return restore;
         }
+        JSONArray imgs = item.optJSONArray("images");
+        if (!item.optString("title", "").trim().isEmpty()
+                && item.optString("details", "").trim().isEmpty()
+                && (imgs == null || imgs.length() == 0)) {
+            restore.add(new JSONObject().put("type", "task.edit").put("id", id)
+                    .put("title", item.optString("title", "")).put("details", ""));
+        }
         JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
         String listId = list != null ? list.optString("id") : "";
         for (int i = 1; tasks != null && i < tasks.length(); i++) {

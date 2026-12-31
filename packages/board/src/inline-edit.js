@@ -1,7 +1,7 @@
 // Editing a saved task or note in place on the board: its title and description become text fields, a shared tool row
 // opens under them via CSS grid-template-rows, and on wider screens a subtask editor opens below the item when it has
 // a checkbox. Leaving the fields saves the edit.
-import { TITLE_LIMIT, groupTasks, isNote, itemName, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, groupTasks, isNote, itemName, normalizeNoteFields, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { cardLinkPillsHTML, copy as t, phrases as p } from './text.js';
 import {
   attachCheckboxTool, inlineEditToolsHTML, noteDetailsHTML, noteTitleRowHTML, showCheckboxTool, syncListCards, taskCheckHTML,
@@ -617,13 +617,17 @@ export function createInlineEditing({
 
       if (startedAsNote) {
         const empty = !rawTitle && !rawDetails && !latest?.images?.length;
-        const changed = !discarded && !empty && (!latest || rawTitle !== latest.title || (rawDetails !== latest.details && rawDetails !== showBullets(latest.details)));
+        const rawChanged = !latest || rawTitle !== latest.title || (rawDetails !== latest.details && rawDetails !== showBullets(latest.details));
+        const { title: noteTitle, details: noteDetails } = noteMode && rawChanged
+          ? normalizeNoteFields(rawTitle, rawDetails, latest?.images?.length ?? 0)
+          : { title: rawTitle, details: rawDetails };
+        const changed = !discarded && !empty && rawChanged && (!latest || noteTitle !== latest.title || (noteDetails !== latest.details && noteDetails !== showBullets(latest.details)));
         if (flush && keepingOpen) {
           if (changed && !refused) {
             if (!latest) {
-              if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id: taskId, title: rawTitle, details: rawDetails },
+              if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id: taskId, title: noteTitle, details: noteDetails },
                 { render: false, message: t.noteAdded })) refused = true;
-            } else if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title: rawTitle, details: rawDetails },
+            } else if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title: noteTitle, details: noteDetails },
               { render: false, message: t.noteSaved })) {
               refused = true;
             }
@@ -645,12 +649,12 @@ export function createInlineEditing({
           return false;
         }
         if (changed && !latest) {
-          if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id: taskId, title: rawTitle, details: rawDetails },
+          if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id: taskId, title: noteTitle, details: noteDetails },
             { render: false, message: t.noteAdded })) { refused = true; return false; }
         } else if (changed && latest) {
           const patch = {
-            ...(rawTitle !== latest.title && { title: rawTitle }),
-            ...(rawDetails !== latest.details && rawDetails !== showBullets(latest.details) && { details: rawDetails }),
+            ...(noteTitle !== latest.title && { title: noteTitle }),
+            ...(noteDetails !== latest.details && noteDetails !== showBullets(latest.details) && { details: noteDetails }),
           };
           if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, ...patch },
             { render: false, message: t.noteSaved })) { refused = true; return false; }

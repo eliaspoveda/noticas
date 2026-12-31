@@ -4,7 +4,7 @@ import starter from '../../core/src/starter.json' with { type: 'json' };
 import sampleContent from './sample-board.json' with { type: 'json' };
 import { blankBoard, exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, taskChildren, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, taskChildren, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, normalizeNoteFields, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify, plainLinkify, cardLinkPillsHTML, linkButtonsHTML, linkLabel, linkDomain } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -1086,4 +1086,26 @@ test('save() validates workspace state before persisting and refuses invalid sta
   const syncRejected = save(storage, { ...syncInitial, workspace: corrupt }, syncSeeded.raw, syncKey);
   assert.equal(syncRejected.ok, false);
   assert.equal(storage.getItem(syncKey), syncSeeded.raw);
+});
+
+test('normalizeNoteFields and task.kind -> note move title-only text without images into details', () => {
+  assert.deepEqual(normalizeNoteFields('  Quick thought  ', '   ', 0), { title: '', details: 'Quick thought' });
+  assert.deepEqual(normalizeNoteFields('Heading', 'Body', 0), { title: 'Heading', details: 'Body' });
+  assert.deepEqual(normalizeNoteFields('Caption', '', 1), { title: 'Caption', details: '' });
+  assert.deepEqual(normalizeNoteFields('', 'Only details', 0), { title: '', details: 'Only details' });
+
+  let state = blankBoard();
+  const listId = state.categories[0].lists[0].id;
+  state = act(state, { type: 'task.add', listId, id: 't1', title: 'Quick thought', details: '' });
+  state = act(state, { type: 'task.add', listId, id: 't2', title: 'With body', details: 'Some details' });
+  state = act(state, { type: 'task.kind', listId, taskId: 't1', kind: 'note' });
+  state = act(state, { type: 'task.kind', listId, taskId: 't2', kind: 'note' });
+  const n1 = state.categories[0].lists[0].tasks.find(item => item.id === 't1');
+  const n2 = state.categories[0].lists[0].tasks.find(item => item.id === 't2');
+  assert.deepEqual([n1.title, n1.details], ['', 'Quick thought']);
+  assert.deepEqual([n2.title, n2.details], ['With body', 'Some details']);
+
+  state = act(state, { type: 'task.kind', listId, taskId: 't1', kind: 'task' });
+  const back = state.categories[0].lists[0].tasks.find(item => item.id === 't1');
+  assert.deepEqual([back.title, back.details], ['Quick thought', '']);
 });

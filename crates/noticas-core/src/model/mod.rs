@@ -789,4 +789,28 @@ mod archived_category_tests {
         assert!(deleted.trash.last().unwrap().entity.get("archivedAt").is_none());
         assert!(deleted.version < 10);
     }
+
+    #[test]
+    fn turning_a_title_only_task_without_images_into_a_note_moves_title_to_details() {
+        let now = 1_800_000_000_000i64;
+        let ws = sample_board(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        let added = transition(
+            &ws,
+            &json!({ "type": "task.add", "id": "tonly", "listId": list_id, "title": "Quick thought", "details": "" }),
+            now,
+        )
+        .unwrap();
+        let noted = transition(&added, &json!({ "type": "task.kind", "id": "tonly", "kind": "note" }), now + 1).unwrap();
+        let note = noted.categories[0].lists[0].tasks.iter().find(|t| t.id == "tonly").unwrap();
+        assert_eq!(note.kind.as_deref(), Some("note"));
+        assert_eq!(note.title, "");
+        assert_eq!(note.details, "Quick thought");
+
+        let back = transition(&noted, &json!({ "type": "task.kind", "id": "tonly", "kind": "task" }), now + 2).unwrap();
+        let task = back.categories[0].lists[0].tasks.iter().find(|t| t.id == "tonly").unwrap();
+        assert_eq!(task.kind, None);
+        assert_eq!(task.title, "Quick thought");
+        assert_eq!(task.details, "");
+    }
 }

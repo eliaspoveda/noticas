@@ -1111,8 +1111,8 @@ test('the next draft starts as the kind last saved to that list, not one only sw
     f.add();
     const again = f.list.firstElementChild;
     assert.equal(f.kindOf(again), 'note', 'remembered for the same list');
-    assert.equal(f.doc.activeElement, again.querySelector('[name="title"]'), 'a note starts at its title, as a task does');
-    f.key(again.querySelector('[name="title"]'), 'Escape');
+    assert.equal(f.doc.activeElement, again.querySelector('[name="details"]'), 'an empty note draft starts at its description');
+    f.key(again.querySelector('[name="details"]'), 'Escape');
     f.add('ideas');
     const other = f.listFor('ideas').firstElementChild;
     assert.equal(f.kindOf(other), 'task', 'another list keeps its own default');
@@ -1128,6 +1128,30 @@ test('the next draft starts as the kind last saved to that list, not one only sw
     f.key(f.list.firstElementChild.querySelector('[name="title"]'), 'Escape');
     f.add('ideas');
     assert.equal(f.kindOf(f.listFor('ideas').firstElementChild), 'note', 'second list still remembers notes');
+  } finally { f.cleanup(); }
+});
+
+test('empty note drafts focus description on toggle, and title-only note drafts save into description', async () => {
+  const f = await fixture();
+  try {
+    f.add();
+    const draft = f.list.firstElementChild;
+    const title = draft.querySelector('[name="title"]');
+    const details = draft.querySelector('[name="details"]');
+    assert.equal(f.doc.activeElement, title, 'new task draft starts at title');
+    f.pickKind(draft, 'note');
+    assert.equal(f.doc.activeElement, details, 'toggling an empty draft to note focuses description');
+    f.pickKind(draft, 'task');
+    assert.equal(f.doc.activeElement, title, 'toggling an empty draft back to task focuses title');
+
+    // Typing into title first and then flipping to note keeps focus on title and moves text to details on save.
+    title.value = 'Long body accidentally typed in title';
+    f.pickKind(draft, 'note');
+    assert.equal(f.doc.activeElement, title, 'toggling with text already typed keeps focus in place');
+    f.key(title, 'Escape');
+    const saved = f.saved().categories[0].lists[0].tasks.find(t => t.kind === 'note');
+    assert.equal(saved.title, '', 'title-only note draft clears title on save');
+    assert.equal(saved.details, 'Long body accidentally typed in title', 'title-only note draft moves title to description on save');
   } finally { f.cleanup(); }
 });
 

@@ -588,6 +588,13 @@ pub fn set_item_kind(tasks: &mut [Item], index: usize, note: bool, now_ms: i64) 
         }
         if let Some(item) = tasks.get_mut(index) {
             to_note(item, now_ms);
+            if !js_trim(&item.title).is_empty()
+                && js_trim(&item.details).is_empty()
+                && item.images.as_ref().is_none_or(|imgs| imgs.is_empty())
+            {
+                item.details = js_trim(&item.title).to_string();
+                item.title.clear();
+            }
             item.created = Some(now_ms);
             item.edited = Some(now_ms);
         }

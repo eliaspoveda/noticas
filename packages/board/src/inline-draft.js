@@ -1,6 +1,6 @@
 // Inline draft editor for creating a new task or note directly in a list on desktop, sharing the same DOM structure,
 // toolbar controller, and keyboard/blur lifecycle primitives as saved-item inline editing in `inline-edit.js`.
-import { MAX_IMAGES_PER_ITEM, isSortedList, newTaskFields, uid } from './core.js';
+import { MAX_IMAGES_PER_ITEM, isSortedList, newTaskFields, normalizeNoteFields, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
   resizeTaskInput, showCheckboxTool, showTaskTitleRequired, syncListCards, taskDraftHTML, taskHTML, watchUntitledDraftUnload,
@@ -150,7 +150,7 @@ export function createInlineDraft({
     /** @returns {DraftFields} */
     const draftFields = () => {
       const details = detailsInput.value.trim();
-      if (noteDraft) return { title: titleInput.value.trim(), details, reminder };
+      if (noteDraft) return { ...normalizeNoteFields(titleInput.value, details, pictures.length), reminder };
       const onlyName = pictures.length === 1 ? pictureNames.get(pictures[0].id) ?? '' : '';
       return { ...newTaskFields(titleInput.value, details, pictures.length, onlyName), reminder };
     };
@@ -219,7 +219,9 @@ export function createInlineDraft({
       taskDraftImages = null;
       events.abort();
       if (noteDraft && (saveDraft || existingSaved)) {
-        const fieldText = captureNoteField(detailsInput.parentElement, detailsInput);
+        const demotedTitle = Boolean(titleInput.value.trim() && !detailsInput.value.trim() && !pictures.length);
+        const textInput = demotedTitle ? titleInput : detailsInput;
+        const fieldText = captureNoteField(textInput.parentElement, textInput);
         const toolsHeight = !reduce.matches && !reminder && draft.getBoundingClientRect().height
           ? tools.getBoundingClientRect().height + parseFloat(getComputedStyle(tools).marginBlockStart)
           : 0;
@@ -334,7 +336,7 @@ export function createInlineDraft({
     });
     taskDraftImages = files => void addPictures(files);
     renderPictures();
-    let lastField = titleInput;
+    let lastField = noteDraft ? detailsInput : titleInput;
     for (const input of inputs) input.addEventListener('focus', () => { lastField = input; }, { signal: events.signal });
     attachInlineEditTools({
       tools, events,
@@ -345,6 +347,9 @@ export function createInlineDraft({
         titleInput.removeAttribute('aria-invalid');
         showKind();
         updateUnloadGuard?.();
+        if (!titleInput.value.trim() && !detailsInput.value.trim()) {
+          lastField = noteDraft ? detailsInput : titleInput;
+        }
         if (!keyboard) lastField.focus({ preventScroll: true });
       },
       canAddImages: () => pictures.length + addPictures.waiting() < MAX_IMAGES_PER_ITEM,
@@ -425,7 +430,7 @@ export function createInlineDraft({
     draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     if (anchor) followOpeningDraft(draft, draftCard, () => activeEdit() === finish);
     // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
-    focusSubtaskInput(titleInput, { preventScroll: true });
+    focusSubtaskInput(noteDraft ? detailsInput : titleInput, { preventScroll: true });
   }
 
   return {

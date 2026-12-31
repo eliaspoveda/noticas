@@ -434,8 +434,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     assert.equal(noteToTaskMotion.checkAnims, 0, 'note->task commit does not replay .task-check fade-in animation');
     await waitFor(`Boolean([...document.querySelectorAll('[data-parent-task="${savedTaskId}"]')].some(el => el.textContent.includes('Converted subtask')))`, 'new subtask committed on close');
 
-    // 5. Title-only note without description or images renders with description styling, and promotes to bold title
-    //    styling once a description is added.
+    // 5. Title-only note without description or images moves its title into description on save so reopening leaves
+    //    Title empty; adding a title later promotes the card to bold heading + description.
     const addBtnClicked = await evaluate(`(() => {
       const btn = document.querySelector('.list-head > .task-add-button');
       if (!btn) return false;
@@ -458,31 +458,37 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     await waitFor(`Boolean([...document.querySelectorAll('.task.note:not(.note-editing)')].find(el => el.textContent.includes('Quick title-only note')))`, 'title-only note saved');
     const titleOnlyStyle = await evaluate(`(() => {
       const card = [...document.querySelectorAll('.task.note:not(.note-editing)')].find(el => el.textContent.includes('Quick title-only note'));
-      const h3 = card.querySelector('.task-title > h3.task-field');
-      const cs = getComputedStyle(h3);
+      const body = card.querySelector('.task-title > p.task-field.note-text');
+      const cs = getComputedStyle(body);
       const cardCs = getComputedStyle(card);
       return {
         id: card.dataset.task,
+        hasH3: Boolean(card.querySelector('.task-title > h3.task-field')),
         fontWeight: cs.fontWeight,
         fontSize: cs.fontSize,
         lineHeight: cs.lineHeight,
-        detailSize: cardCs.getPropertyValue('--task-detail-size').trim(),
         detailLineHeight: cardCs.getPropertyValue('--task-detail-line-height').trim(),
       };
     })()`);
-    assert.equal(titleOnlyStyle.fontWeight, '400', 'title-only note uses regular font weight');
-    assert.equal(titleOnlyStyle.lineHeight, titleOnlyStyle.detailLineHeight, 'title-only note uses description line-height');
+    assert.equal(titleOnlyStyle.hasH3, false, 'title-only note saved into description has no h3 heading');
+    assert.equal(titleOnlyStyle.fontWeight, '400', 'demoted note uses regular font weight');
+    assert.equal(titleOnlyStyle.lineHeight, titleOnlyStyle.detailLineHeight, 'demoted note uses description line-height');
 
-    // Open the title-only note, add a description, and save -> title becomes bold at title line-height.
+    // Reopen the note: Title is empty and the text is in Description; add a Title and save -> bold heading + description.
     await evaluate(`document.querySelector('[data-task="${titleOnlyStyle.id}"] [data-action="note.open"]').click()`);
-    await waitFor(`Boolean(document.querySelector('[data-task="${titleOnlyStyle.id}"].note-editing [name="details"]'))`, 'title-only note opened for edit');
-    await evaluate(`(() => {
+    await waitFor(`Boolean(document.querySelector('[data-task="${titleOnlyStyle.id}"].note-editing [name="title"]'))`, 'demoted note opened for edit');
+    const reopenedFields = await evaluate(`(() => {
+      const title = document.querySelector('[data-task="${titleOnlyStyle.id}"] [name="title"]');
       const details = document.querySelector('[data-task="${titleOnlyStyle.id}"] [name="details"]');
-      details.value = 'Now it has a description';
-      details.dispatchEvent(new Event('input', { bubbles: true }));
+      const before = { title: title.value, details: details.value };
+      title.value = 'Actual heading';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      return before;
     })()`);
+    assert.equal(reopenedFields.title, '', 'reopened note has empty Title field');
+    assert.equal(reopenedFields.details, 'Quick title-only note', 'reopened note has original text in Description');
     await pressEscape();
-    await waitFor(`Boolean(document.querySelector('[data-task="${titleOnlyStyle.id}"].note:not(.note-editing) .note-text'))`, 'note saved with description');
+    await waitFor(`Boolean(document.querySelector('[data-task="${titleOnlyStyle.id}"].note:not(.note-editing) .task-title > h3.task-field'))`, 'note saved with heading');
     const withDetailsStyle = await evaluate(`(() => {
       const card = document.querySelector('[data-task="${titleOnlyStyle.id}"]');
       const h3 = card.querySelector('.task-title > h3.task-field');
@@ -495,9 +501,9 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         titleLineHeight: cardCs.getPropertyValue('--task-title-line-height').trim(),
       };
     })()`);
-    assert.equal(withDetailsStyle.fontWeight, '700', 'note with description uses bold title weight');
-    assert.equal(withDetailsStyle.lineHeight, withDetailsStyle.titleLineHeight, 'note with description uses title line-height');
-    assert.equal(titleOnlyStyle.fontSize, withDetailsStyle.fontSize, 'title-only note and titled note share task-title font-size');
+    assert.equal(withDetailsStyle.fontWeight, '700', 'note with heading and description uses bold title weight');
+    assert.equal(withDetailsStyle.lineHeight, withDetailsStyle.titleLineHeight, 'note with heading uses title line-height');
+    assert.equal(titleOnlyStyle.fontSize, withDetailsStyle.fontSize, 'untitled note and titled note share task-title font-size');
 
     // Another tab deletes the task being edited while the reminder picker is open, and then the page is hidden, which
     // saves the open edit. The edit says the item is gone rather than failing on the missing task.

@@ -150,6 +150,16 @@ final class TaskAndNoteScreens {
         return new String[]{first, detailsOut.toString().trim()};
     }
 
+    /** Matches model.js normalizeNoteFields: moves a title-only note's title into details when there are no images. */
+    static String[] normalizeNoteFields(String rawTitle, String rawDetails, int imageCount) {
+        String t = rawTitle != null ? rawTitle.trim() : "";
+        String d = rawDetails != null ? rawDetails.trim() : "";
+        if (!t.isEmpty() && d.isEmpty() && imageCount <= 0) {
+            return new String[]{"", t};
+        }
+        return new String[]{t, rawDetails != null ? rawDetails : ""};
+    }
+
     // =========================================================================
     // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
     // =========================================================================
@@ -410,6 +420,10 @@ final class TaskAndNoteScreens {
             kindPicked[0] = true;
             if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             syncMode.run();
+            if (titleInput.getText().toString().trim().isEmpty()
+                    && detailsInput.getText().toString().trim().isEmpty()) {
+                (noteDraft[0] ? detailsInput : titleInput).requestFocus();
+            }
         });
         syncMode.run();
 
@@ -451,8 +465,13 @@ final class TaskAndNoteScreens {
             refused[0] = false;
             String t = titleInput.getText().toString().trim();
             String d = detailsInput.getText().toString();
-            // model.js newTaskFields: an untitled task promotes the first line of details, or falls back to image name.
-            if (!noteDraft[0] && t.isEmpty()) {
+            // model.js newTaskFields / normalizeNoteFields: an untitled task promotes the first line of details,
+            // while a title-only note without images moves its title into details.
+            if (noteDraft[0]) {
+                String[] normalized = normalizeNoteFields(t, d, stagedImages.size() + preparing[0]);
+                t = normalized[0];
+                d = normalized[1];
+            } else if (t.isEmpty()) {
                 if (!d.trim().isEmpty()) {
                     String[] promoted = promoteDetailsToTitle(d);
                     t = promoted[0];
@@ -550,13 +569,17 @@ final class TaskAndNoteScreens {
         }
         syncSaveEnabled.run();
         host.registerOpenDialog(dialog, null);
+        EditText initialFocus = (noteDraft[0]
+                && titleInput.getText().toString().trim().isEmpty()
+                && detailsInput.getText().toString().trim().isEmpty())
+                ? detailsInput : titleInput;
         kbs.setOnCloseRequest(requestClose)
                 .onKeyboardOverlay(host::setKeyboardOverlay)
                 .onDismiss(() -> {
                     host.unregisterOpenDialog(dialog);
                     if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null, noteDraft[0]);
                 })
-                .show(titleInput);
+                .show(initialFocus);
     }
 
     // =========================================================================
@@ -1113,10 +1136,20 @@ final class TaskAndNoteScreens {
         // Auto-save helper (flushes active subtasks, draft subtask, title, and details)
         Runnable saveFields = () -> {
             if (deletedOrClosed[0]) return;
-            String nt = asNote[0]
-                    ? titleInput.getText().toString().trim()
-                    : flushTaskEditTitle(titleInput.getText().toString(), savedTitle[0]);
-            String nd = detailsInput.getText().toString();
+            String nt;
+            String nd;
+            if (asNote[0]) {
+                String rawTitle = titleInput.getText().toString().trim();
+                String rawDetails = detailsInput.getText().toString();
+                if (rawTitle.equals(savedTitle[0]) && rawDetails.equals(savedDetails[0])) return;
+                String[] normalized = normalizeNoteFields(
+                        rawTitle, rawDetails, curImages[0].length() + preparing[0]);
+                nt = normalized[0];
+                nd = normalized[1];
+            } else {
+                nt = flushTaskEditTitle(titleInput.getText().toString(), savedTitle[0]);
+                nd = detailsInput.getText().toString();
+            }
             boolean titleChanged = !nt.equals(savedTitle[0]);
             boolean detailsChanged = !nd.equals(savedDetails[0]);
             if (titleChanged || detailsChanged) {

@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, isSortedList, newTaskFields, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, isSortedList, newTaskFields, normalizeNoteFields, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -113,10 +113,10 @@ export function showTaskScreen({
     : ''}
         <div class="task-screen-title">
           ${isDraft ? taskCheckHTML() : taskCheckHTML(task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'} placeholder="${t.titlePlaceholder}"${isDraft ? ' autofocus' : ''}></textarea>
+          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'} placeholder="${t.titlePlaceholder}"${isDraft && !asNote ? ' autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"></textarea>
+          <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${isDraft && asNote ? ' autofocus' : ''}></textarea>
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
@@ -238,7 +238,12 @@ export function showTaskScreen({
   }
 
   function commitTask() {
-    const next = { title: asNote ? title.value.trim() : title.value.trim() || saved.title, details: details.value.trim() };
+    const rawTitle = title.value.trim();
+    const rawDetails = details.value.trim();
+    if (asNote && rawTitle === saved.title && rawDetails === saved.details) return true;
+    const next = asNote
+      ? normalizeNoteFields(rawTitle, rawDetails, imageField.images().length)
+      : { title: rawTitle || saved.title, details: rawDetails };
     if (asNote && !next.title && !next.details && !imageField.images().length) return true;
     const patch = {
       ...(next.title !== saved.title && { title: next.title }),
@@ -473,7 +478,7 @@ export function showTaskScreen({
     const currentImages = imageField.images();
     const images = currentImages.length ? { images: currentImages } : {};
     const at = reminder ? { reminder } : {};
-    if (asNote) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), ...at, ...images };
+    if (asNote) return { kind: 'note', ...normalizeNoteFields(title.value, details.value, currentImages.length), ...at, ...images };
     const onlyName = currentImages.length === 1 ? imageField.nameOf(currentImages[0].id) : '';
     return {
       ...newTaskFields(title.value, details.value, currentImages.length, onlyName),
@@ -672,6 +677,9 @@ export function showTaskScreen({
     showKind();
     updateSaveButton();
     updateUnloadGuard?.();
+    if (!title.value.trim() && !details.value.trim()) {
+      (asNote ? details : title).focus({ preventScroll: true });
+    }
   }, signal);
   parentLink?.addEventListener('click', () => { close('parent'); }, { signal });
   reminderButton.addEventListener('click', () => {

@@ -169,7 +169,8 @@ function buildHistoryEntry(before, action, after) {
       const nextKind = isNote(next.task) ? 'note' : 'task';
       if (prevKind === nextKind) return null;
       const children = prevKind === 'task' ? taskChildren(prev.list.tasks, prev.task.id) : [];
-      const needsFullRestore = prevKind === 'task' && (Boolean(prev.task.done) || Boolean(prev.task.parentId) || children.length > 0);
+      const textChanged = prev.task.title !== next.task.title || prev.task.details !== next.task.details;
+      const needsFullRestore = prevKind === 'task' && (Boolean(prev.task.done) || Boolean(prev.task.parentId) || children.length > 0 || textChanged);
       return {
         label: nextKind === 'note' ? 'Convert to note' : 'Convert to task',
         undo: needsFullRestore

@@ -2258,3 +2258,17 @@ test('a stale in-flight shared category fetchRow cannot overwrite a newer local 
 
   assert.equal(hers.category('Renamed Home')?.name, 'Renamed Home', 'newer local commit must not be reverted by stale fetchRow');
 });
+
+test('corrupted shared category ciphertext transitions status to unavailable and notifies UI', async t => {
+  const { server, hers, categoryId } = await shared(t);
+  await hers.round();
+  assert.equal(hers.shared.categoryStatus(categoryId), 'ready');
+
+  // Corrupt the category row's ciphertext with a new revision so decryptSharedCategory throws InvalidSharedListError.
+  const row = server.tables.noticas_shared_categories.find(r => r.id === categoryId);
+  row.revision = crypto.randomUUID();
+  row.ciphertext = 'not-a-valid-ciphertext';
+
+  await hers.round(1);
+  assert.equal(hers.shared.categoryStatus(categoryId), 'unavailable', 'permanent crypto error marks category unavailable');
+});

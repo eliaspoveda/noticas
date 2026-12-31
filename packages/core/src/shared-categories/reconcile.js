@@ -1,6 +1,9 @@
 import { CATEGORY_NAME_LIMIT, isSharedCategory, isSharedList, uid } from '../model.js';
 import { readSharedCategory } from '../shared-category.js';
-import { decryptSharedCategory, openCategoryGrant } from '../shared-list-crypto.js';
+import {
+  decryptSharedCategory, InvalidSharedListError, ListGrantError, openCategoryGrant, StaleListEpochError,
+} from '../shared-list-crypto.js';
+import { NewerWorkspaceError } from '../workspace-backup.js';
 import {
   ABANDONED, accountedFor, ASK_AGAIN, beingShared, categoryOf, changeCategory, inTheirPlaces, isCategoryIcon,
   MAX_CATEGORIES, MAX_LISTS_PER_CATEGORY, isLive, offBoard, pointersIn, RECORD, RECORD_AGAIN, RETRY, same, setAsideIn,
@@ -247,7 +250,14 @@ export function createCategoryReconcile(ctx) {
         else afterRefresh(categoryId);
       } catch (/** @type {Caught} */ error) {
         const entry = entries.get(categoryId);
-        if (entry && (error?.code || error?.name === 'OperationError' || error?.message?.includes('issued'))) entry.status = 'unavailable';
+        const permanent = Boolean(error?.code) || error?.name === 'OperationError'
+          || error?.message?.includes('issued') || error?.message?.includes('newer Noticas')
+          || error?.message?.includes('Unrecognized encrypted')
+          || [ListGrantError, StaleListEpochError, InvalidSharedListError, NewerWorkspaceError].some(kind => error instanceof kind);
+        if (entry && permanent && entry.status !== 'unavailable') {
+          entry.status = 'unavailable';
+          tell();
+        }
       }
     }
     // A shared category its owner took back or deleted for everyone that is still on the server is deleted there,

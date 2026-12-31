@@ -1551,6 +1551,8 @@ impl OpenWorkspace {
                             content,
                             revision,
                             generation,
+                            epoch: saved_epoch,
+                            key: saved_key,
                             overflow,
                             clashes,
                             ..
@@ -1558,9 +1560,9 @@ impl OpenWorkspace {
                             self.shared_list_contents
                                 .insert(sid.clone(), content.clone());
                             self.shared_list_keys
-                                .insert(sid.clone(), (ps.save_key.clone(), ps.save_epoch));
+                                .insert(sid.clone(), (saved_key.clone(), saved_epoch));
                             self.shared_list_save_keys
-                                .insert(sid.clone(), (ps.save_key.clone(), ps.save_epoch));
+                                .insert(sid.clone(), (saved_key.clone(), saved_epoch));
                             let entry = self
                                 .shared_list_rows
                                 .entry(sid.clone())
@@ -1568,14 +1570,14 @@ impl OpenWorkspace {
                             if let Some(o) = entry.as_object_mut() {
                                 o.insert("revision".to_string(), Value::String(revision.clone()));
                                 o.insert("generation".to_string(), Value::from(generation));
-                                o.insert("epoch".to_string(), Value::from(ps.save_epoch));
+                                o.insert("epoch".to_string(), Value::from(saved_epoch));
                             }
                             let meta = SharedRecordMeta {
                                 revision: &revision,
                                 generation,
-                                epoch: ps.save_epoch,
+                                epoch: saved_epoch,
                                 role: &role,
-                                key: &ps.save_key,
+                                key: &saved_key,
                             };
                             put_clean_shared_record(&store, &sid, &content, &meta);
                             if clashes > 0 {

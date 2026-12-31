@@ -81,6 +81,8 @@ pub(super) enum SharedSaveOutcome {
         content: Value,
         revision: String,
         generation: u64,
+        epoch: i64,
+        key: Zeroizing<[u8; 32]>,
         overflow: Vec<Item>,
         clashes: usize,
         retried: bool,
@@ -414,6 +416,8 @@ pub(super) fn save_shared_list_with_retry(
             content: req.to_upload.clone(),
             revision: new_rev,
             generation: req.expected_gen + 1,
+            epoch: req.save_epoch,
+            key: Zeroizing::new(*req.save_key),
             overflow: Vec::new(),
             clashes: 0,
             retried: false,
@@ -476,6 +480,8 @@ pub(super) fn save_shared_list_with_retry(
                     content: clean_cloud,
                     revision: crev,
                     generation: cgen,
+                    epoch: cep,
+                    key: ck.clone(),
                     overflow: merged.overflow,
                     clashes,
                     retried: true,
@@ -504,6 +510,8 @@ pub(super) fn save_shared_list_with_retry(
                     content: mc,
                     revision: rrev,
                     generation: cgen + 1,
+                    epoch: req.save_epoch,
+                    key: Zeroizing::new(*req.save_key),
                     overflow: merged.overflow,
                     clashes,
                     retried: true,
@@ -1200,6 +1208,8 @@ fn flush_pending_shared_list(
             content: saved_c,
             revision: saved_rev,
             generation: saved_gen,
+            epoch: saved_epoch,
+            key: saved_key,
             overflow,
             clashes,
             retried,
@@ -1223,20 +1233,20 @@ fn flush_pending_shared_list(
             }
             state.out.rows.insert(
                 sid.clone(),
-                with_updated_row_meta(flush.lrow_val, &saved_rev, saved_gen, flush.save_epoch),
+                with_updated_row_meta(flush.lrow_val, &saved_rev, saved_gen, saved_epoch),
             );
             let meta = SharedRecordMeta {
                 revision: &saved_rev,
                 generation: saved_gen,
-                epoch: flush.save_epoch,
+                epoch: saved_epoch,
                 role: flush.role,
-                key: &flush.save_key,
+                key: &saved_key,
             };
             commit_clean_shared_list(env.store, sid, saved_c, &meta, state.out);
             state
                 .out
                 .save_keys
-                .insert(sid.clone(), (flush.save_key.clone(), flush.save_epoch));
+                .insert(sid.clone(), (saved_key, saved_epoch));
             PendingFlushOutcome::Done
         }
         SharedSaveOutcome::LostAdoptCloud {
@@ -1735,4 +1745,97 @@ pub fn with_shared_lists(edited: &Workspace, full: &Workspace) -> Result<Workspa
         return Err("The workspace is not valid. Nothing was changed.".to_string());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use noticas_core::crypto::base64url;
+    use noticas_core::shared_crypto::encrypt_shared_list;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    #[test]
+    fn conflict_merge_matching_higher_epoch_cloud_returns_cloud_epoch_and_key() {
+        let sid = "11111111-1111-4111-8111-111111111111";
+        let old_rev = "22222222-2222-4222-8222-222222222222";
+        let cloud_rev = "33333333-3333-4333-8333-333333333333";
+        let key_ep1 = [1u8; 32];
+        let key_ep2 = [2u8; 32];
+        let raw_content = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [{ "id": "t1", "title": "Milk", "details": "", "done": false }],
+            "trash": []
+        });
+        let content =
+            noticas_core::shared_list::read_shared_list(&raw_content, 1_800_000_000_000).unwrap();
+        let cloud_ct = encrypt_shared_list(&key_ep2, sid, cloud_rev, 2, 2, &content).unwrap();
+        let conflict_body = json!([{
+            "id": sid,
+            "owner_id": "44444444-4444-4444-8444-444444444444",
+            "epoch": 2,
+            "revision": cloud_rev,
+            "generation": 2,
+            "ciphertext": cloud_ct,
+        }])
+        .to_string();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body_clone = conflict_body.clone();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body_clone.len(),
+                    body_clone
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let client = SupabaseClient::new(&format!("http://{addr}"), "test-key");
+        let mut cat_keys = HashMap::new();
+        cat_keys.insert("1".to_string(), base64url(&key_ep1));
+        cat_keys.insert("2".to_string(), base64url(&key_ep2));
+        let req = SharedListSaveRequest {
+            sid,
+            short_lid: "groc",
+            expected_rev: old_rev,
+            expected_gen: 1,
+            row_epoch: 1,
+            save_epoch: 1,
+            floor: 1,
+            row_key: &key_ep1,
+            save_key: &key_ep1,
+            cat_list_keys: Some(&cat_keys),
+            base_for_merge: Some(&content),
+            to_upload: &content,
+            orig_pending: &content,
+            now: 1_800_000_000_000,
+        };
+
+        let tmp = std::env::temp_dir().join("noticas-cli-epoch-merge-test");
+        match save_shared_list_with_retry(&client, "tok", &tmp, &req) {
+            SharedSaveOutcome::Saved {
+                revision,
+                generation,
+                epoch,
+                key,
+                retried,
+                ..
+            } => {
+                assert_eq!(revision, cloud_rev);
+                assert_eq!(generation, 2);
+                assert_eq!(epoch, 2, "must return the higher cloud epoch");
+                assert_eq!(*key, key_ep2, "must return the higher cloud epoch key");
+                assert!(retried);
+            }
+            _ => panic!("expected SharedSaveOutcome::Saved"),
+        }
+    }
 }

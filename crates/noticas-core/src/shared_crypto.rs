@@ -234,9 +234,7 @@ pub fn decrypt_shared_category(
         return Err(CoreError::StaleListEpoch);
     }
     if ciphertext.len() > 2 * MAX_SHARED_CATEGORY_BYTES {
-        return Err(CoreError::InvalidInput(
-            "Unrecognized encrypted shared category.".to_string(),
-        ));
+        return Err(CoreError::InvalidSharedList);
     }
     let parts: Vec<&str> = ciphertext.split('.').collect();
     if let Some(v) = parts.first().and_then(|p| parse_envelope_version(p)) {
@@ -245,24 +243,18 @@ pub fn decrypt_shared_category(
         }
     }
     if parts.len() != 4 || parts[0] != "v2" {
-        return Err(CoreError::InvalidInput(
-            "Unrecognized encrypted shared category.".to_string(),
-        ));
+        return Err(CoreError::InvalidSharedList);
     }
     let Some(generation) = parse_generation(parts[1]) else {
-        return Err(CoreError::InvalidInput(
-            "Unrecognized encrypted shared category.".to_string(),
-        ));
+        return Err(CoreError::InvalidSharedList);
     };
     if parts[2].len() != 16 || !is_b64url_chars(parts[2]) || !is_b64url_chars(parts[3]) {
-        return Err(CoreError::InvalidInput(
-            "Unrecognized encrypted shared category.".to_string(),
-        ));
+        return Err(CoreError::InvalidSharedList);
     }
     let iv_vec = from_base64url(parts[2])?;
     let iv: [u8; 12] = iv_vec
         .try_into()
-        .map_err(|_| CoreError::InvalidInput("Unrecognized encrypted shared category.".to_string()))?;
+        .map_err(|_| CoreError::InvalidSharedList)?;
     let payload = from_base64url(parts[3])?;
     let aad = shared_aad(GrantKind::Category, category_id, revision, generation, epoch)?;
     let raw = aes_gcm_decrypt(key, &iv, aad.as_bytes(), &payload)?;
@@ -559,10 +551,12 @@ fn is_valid_handover_member(m: &HandoverMember) -> bool {
 }
 
 fn is_valid_handover(h: &HandoverPayload) -> bool {
+    const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
     let version_ok = match h.v {
         1 => true,
         2 => {
-            h.expires_at.is_some_and(|e| e > 0)
+            h.expires_at
+                .is_some_and(|e| (1..=MAX_SAFE_INT).contains(&e))
                 && h.challenge_hash.as_deref().is_some_and(is_challenge_b64)
         }
         _ => false,
@@ -687,8 +681,20 @@ pub fn open_list_handover_request(
     if !verify_p256_sha256(&key, signed_bytes.as_bytes(), signature) {
         return Err(CoreError::list_grant_default());
     }
-    let handover: HandoverPayload =
+    let raw_val: serde_json::Value =
         serde_json::from_str(payload).map_err(|_| CoreError::list_grant_default())?;
+    if raw_val
+        .get("members")
+        .and_then(|m| m.as_array())
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|m| m.get("pending").is_some_and(|p| p.is_null()))
+        })
+    {
+        return Err(CoreError::list_grant_default());
+    }
+    let handover: HandoverPayload =
+        serde_json::from_value(raw_val).map_err(|_| CoreError::list_grant_default())?;
     if !is_valid_handover(&handover) || handover.list != list_id || handover.from != from_owner {
         return Err(CoreError::list_grant_default());
     }

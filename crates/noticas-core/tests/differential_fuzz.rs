@@ -1664,6 +1664,8 @@ fn differential_shared_list_overflow_shedding_category_reminders_and_search() {
             }
             Err(e) => {
                 assert_eq!(j_res["ok"], Value::Bool(false), "sc case {idx} ({inp}): Rust Err({e}), JS {j_res}");
+                assert_eq!(e, CoreError::NewerWorkspace, "sc case {idx} must return NewerWorkspace");
+                assert_eq!(j_res["errorName"].as_str(), Some("NewerWorkspaceError"));
                 assert_eq!(
                     j_res["errorMessage"].as_str(),
                     Some("This shared category was saved by a newer Noticas.")
@@ -2317,7 +2319,11 @@ fn differential_strict_base64url_envelope_validation() {
         format!("v2.1.{iv11_padded}.{}", c_parts[3]),
         format!("v2.1.{}.{}", c_parts[2], pad(c_parts[3])),
     ] {
-        assert!(decrypt_shared_category(&ws_key, list_id, rev, 1, &bad_ct, 1).is_err());
+        assert_eq!(
+            decrypt_shared_category(&ws_key, list_id, rev, 1, &bad_ct, 1),
+            Err(CoreError::InvalidSharedList),
+            "Rust decrypt_shared_category must return InvalidSharedList for malformed envelope"
+        );
         let js_res = js.call(json!({
             "op": "decrypt_shared_category",
             "keyB64": ws_key_b64,
@@ -2325,6 +2331,73 @@ fn differential_strict_base64url_envelope_validation() {
             "epochFloor": 1,
         }));
         assert_eq!(js_res["ok"], Value::Bool(false));
+        assert_eq!(js_res["errorName"].as_str(), Some("InvalidSharedListError"));
         assert_eq!(js_res["errorMessage"].as_str(), Some("Unrecognized encrypted shared category."));
+    }
+
+    // Handover parity: reject `"pending": null` on a member and unsafe-integer `expiresAt`.
+    let from_sign = new_signing_key_pair(&ws_key).unwrap();
+    let from_sign_sk = open_signing_private_key(&ws_key, &from_sign.public_key, &from_sign.private_key).unwrap();
+    let to_exch = new_account_key_pair(&ws_key).unwrap();
+    let to_sign = new_signing_key_pair(&ws_key).unwrap();
+    let from_owner = owner;
+    let to_owner = "44444444-4444-4444-8444-444444444444";
+    for bad_payload in [
+        serde_json::to_string(&json!({
+            "v": 1,
+            "list": list_id,
+            "epoch": 1,
+            "from": from_owner,
+            "to": to_owner,
+            "signingKey": to_sign.public_key,
+            "members": [{
+                "id": to_owner,
+                "email": "heir@example.com",
+                "role": "editor",
+                "publicKey": to_exch.public_key,
+                "pending": null
+            }]
+        })).unwrap(),
+        serde_json::to_string(&json!({
+            "v": 2,
+            "list": list_id,
+            "epoch": 1,
+            "from": from_owner,
+            "to": to_owner,
+            "signingKey": to_sign.public_key,
+            "expiresAt": 9_007_199_254_740_992i64,
+            "challengeHash": "A".repeat(43),
+            "members": [{
+                "id": to_owner,
+                "email": "heir@example.com",
+                "role": "editor",
+                "publicKey": to_exch.public_key
+            }]
+        })).unwrap(),
+    ] {
+        let sig = noticas_core::shared_crypto::sign_p256_sha256(
+            &from_sign_sk,
+            format!("noticas.list-handover.signature.v1\n{bad_payload}").as_bytes(),
+        );
+        assert!(
+            matches!(
+                noticas_core::shared_crypto::open_list_handover_request(
+                    &bad_payload, &sig, list_id, from_owner, &from_sign.public_key
+                ),
+                Err(CoreError::ListGrant(_))
+            ),
+            "Rust must reject malformed handover payload: {bad_payload}"
+        );
+        let js_res = js.call(json!({
+            "op": "open_handover",
+            "payload": bad_payload,
+            "signature": sig,
+            "listId": list_id,
+            "fromOwner": from_owner,
+            "fromSigningKey": from_sign.public_key,
+            "requireAcceptance": false,
+        }));
+        assert_eq!(js_res["ok"], Value::Bool(false), "JS must reject malformed handover payload: {bad_payload}");
+        assert_eq!(js_res["errorName"].as_str(), Some("ListGrantError"));
     }
 }

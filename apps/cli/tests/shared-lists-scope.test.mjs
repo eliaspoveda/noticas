@@ -242,6 +242,38 @@ test('the MCP tools show and change a shared list as the commands do, and say wh
   for (const tool of tools.tools) assert.match(tool.description, /shared/, tool.name);
 });
 
+test('show --outline respects scope shared and preserves shared and unavailable markers without task text', async t => {
+  const { server, cli } = await sharedWithSam(t);
+  const offOutline = (await cli.run('show', '--outline')).json;
+  assert.equal(lists(offOutline).some(each => each.shared), false, 'shared list excluded when scope shared is off');
+  assert.equal('note' in offOutline, false);
+
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const onRes = await cli.run('show', '--outline');
+  assert.equal(onRes.code, 0);
+  assert.equal(onRes.out.includes('milk'), false);
+  assert.equal(onRes.out.includes('eggs'), false);
+  const onOutline = onRes.json;
+  assert.ok(onOutline.note);
+  const sharedOutline = lists(onOutline).find(each => each.shared);
+  assert.deepEqual(sharedOutline.shared, { owner: 'pat@example.com' });
+  assert.equal(sharedOutline.taskCount, 2);
+  assert.equal('tasks' in sharedOutline, false);
+
+  // Unavailable shared list keeps unavailable marker and no taskCount
+  const [mcpOutline] = await cli.mcp(['show', { outline: true }]);
+  assert.equal(mcpOutline.isError, false);
+  assert.equal(mcpOutline.content[0].text.includes('milk'), false);
+
+  rmSync(join(cli.folder, 'lists'), { recursive: true, force: true });
+  server.failure = call => call.table === 'noticas_shared_lists' || call.rpc === 'noticas_list_grants' ? { message: 'Failed to fetch' } : undefined;
+  const unavailOutline = (await cli.run('show', '--outline')).json;
+  const unavailList = lists(unavailOutline).find(each => each.shared);
+  assert.match(unavailList.unavailable, /isn’t available on this computer right now/);
+  assert.equal('taskCount' in unavailList, false);
+  assert.equal('tasks' in unavailList, false);
+});
+
 test('the pictures of an item in a shared list come from the list’s folder', async t => {
   const picture = newImage(2, 2);
   const bytes = new Uint8Array(64).fill(7);

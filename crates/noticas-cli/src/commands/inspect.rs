@@ -4,7 +4,7 @@ use super::{
 };
 use crate::format::{
     describe_category, describe_list, describe_shared_list, describe_single_item,
-    describe_trash_entry, describe_workspace, pick, short_of, SHARED_NOTE,
+    describe_trash_entry, describe_workspace, pick, short_of, ShowOptions, SHARED_NOTE,
 };
 use noticas_core::model::{
     is_note, is_shared_category, is_shared_list, search_tasks, Workspace,
@@ -15,14 +15,17 @@ pub(super) fn run(env: CmdEnv<'_>) -> Result<ExecResult, String> {
     let CmdEnv { state, ctx, cmd, rest, usage, now, ids, vis_cats, all_cats, all_lists, all_items } = env;
     match cmd {
         "show" => {
-            let p = parse_args(rest, &["completed", "brief"], &[], usage)?;
+            let p = parse_args(rest, &["completed", "brief", "outline"], &[], usage)?;
             if p.positionals.len() > 1 {
                 return Err(format!("Usage: noticas {usage}"));
             }
-            let completed = *p.flags.get("completed").unwrap_or(&false);
-            let brief = *p.flags.get("brief").unwrap_or(&false);
+            let opts = ShowOptions {
+                completed: *p.flags.get("completed").unwrap_or(&false),
+                brief: *p.flags.get("brief").unwrap_or(&false),
+                outline: *p.flags.get("outline").unwrap_or(&false),
+            };
             if p.positionals.is_empty() {
-                let out = describe_workspace(vis_cats, ids, completed, brief, &ctx.about);
+                let out = describe_workspace(vis_cats, ids, opts, &ctx.about);
                 return Ok(ExecResult {
                     state: state.clone(),
                     output: out,
@@ -47,7 +50,7 @@ pub(super) fn run(env: CmdEnv<'_>) -> Result<ExecResult, String> {
                         .iter()
                         .find(|(id, _)| id == full_id)
                         .ok_or_else(|| "Category not found.".to_string())?;
-                    let mut v = describe_category(cat, ids, completed, brief, &ctx.about);
+                    let mut v = describe_category(cat, ids, opts, &ctx.about);
                     if is_shared_category(cat) || cat.lists.iter().any(is_shared_list) {
                         if let Some(obj) = v.as_object_mut() {
                             obj.insert("note".to_string(), Value::String(SHARED_NOTE.to_string()));
@@ -60,7 +63,7 @@ pub(super) fn run(env: CmdEnv<'_>) -> Result<ExecResult, String> {
                         .iter()
                         .find(|(id, _)| id == full_id)
                         .ok_or_else(|| "List not found.".to_string())?;
-                    let mut v = describe_list(list, ids, completed, brief, &ctx.about);
+                    let mut v = describe_list(list, ids, opts, &ctx.about);
                     if let Some(obj) = v.as_object_mut() {
                         if is_shared_list(list) {
                             obj.insert("note".to_string(), Value::String(SHARED_NOTE.to_string()));
@@ -73,6 +76,12 @@ pub(super) fn run(env: CmdEnv<'_>) -> Result<ExecResult, String> {
                     v
                 }
                 _ => {
+                    if opts.outline {
+                        return Err(
+                            "--outline applies to the workspace, a category, or a list, not a single task or note."
+                                .to_string(),
+                        );
+                    }
                     let (_, (cat, list, item)) = all_items
                         .iter()
                         .find(|(id, _)| id == full_id)

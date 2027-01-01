@@ -24,6 +24,7 @@ cargo build --release --target x86_64-unknown-linux-musl -p noticas-cli # static
 
 ```sh
 noticas show                  # every category, list, task and note, with their IDs
+noticas show --outline        # categories, lists, and counts only (no tasks or notes)
 noticas task add <list> "Call the bank" --date 2027-01-15 --time 09:00
 noticas task move <id> --before <id>
 noticas task done <id>

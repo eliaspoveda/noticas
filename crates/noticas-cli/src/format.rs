@@ -20,8 +20,15 @@ pub struct FormatAbout {
     pub roles: HashMap<String, String>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct ShowOptions {
+    pub completed: bool,
+    pub brief: bool,
+    pub outline: bool,
+}
+
 pub const USAGES: &[&str] = &[
-    "show [<id>] [--completed] [--brief]",
+    "show [<id>] [--completed] [--brief] [--outline]",
     "search <words>",
     "trash",
     "restore [<id>]",
@@ -84,7 +91,7 @@ Workspace\n",
                                       each an array of words: [[\"task\",\"done\",\"1a2b3c4d\"],[\"task\",\"delete\",\"5e6f7a8b\"]].\n\
                                       \"--as <name>\" on an add names the new ID, and later commands use it as \"@name\".\n\n\
   noticas mcp                         Serve these commands to an AI app over the Model Context Protocol.\n\n\
-Everything is named by its ID, shown by `noticas show`; the first characters are enough. Results are printed as JSON.\n\
+Everything is named by its ID, shown by `noticas show` (or `noticas show --outline` for categories and lists only); the first characters are enough. Results are printed as JSON.\n\
 A backup of the workspace is kept on this computer before every change (the last 20).\n",
     );
     s
@@ -483,8 +490,7 @@ pub fn describe_single_item(
 pub fn describe_list(
     list: &List,
     ids: &HashMap<String, String>,
-    completed: bool,
-    brief: bool,
+    opts: ShowOptions,
     about: &FormatAbout,
 ) -> Value {
     let mut obj = Map::new();
@@ -510,11 +516,21 @@ pub fn describe_list(
 
     // A list's open tasks and its notes, in the order the list shows them, each marked with its kind.
     let groups = sorted_task_groups(&list.tasks, sort);
-    let active_out = nest_tasks(&groups.active, &groups.parents, ids, brief);
+    if opts.outline {
+        obj.insert("taskCount".to_string(), Value::from(groups.active.len()));
+        if !groups.completed.is_empty() {
+            obj.insert(
+                "completedCount".to_string(),
+                Value::from(groups.completed.len()),
+            );
+        }
+        return Value::Object(obj);
+    }
+    let active_out = nest_tasks(&groups.active, &groups.parents, ids, opts.brief);
     obj.insert("tasks".to_string(), Value::Array(active_out));
     if !groups.completed.is_empty() {
-        if completed {
-            let comp_out = nest_tasks(&groups.completed, &groups.parents, ids, brief);
+        if opts.completed {
+            let comp_out = nest_tasks(&groups.completed, &groups.parents, ids, opts.brief);
             obj.insert("completed".to_string(), Value::Array(comp_out));
         } else {
             obj.insert(
@@ -529,8 +545,7 @@ pub fn describe_list(
 pub fn describe_category(
     cat: &Category,
     ids: &HashMap<String, String>,
-    completed: bool,
-    brief: bool,
+    opts: ShowOptions,
     about: &FormatAbout,
 ) -> Value {
     let mut obj = Map::new();
@@ -560,7 +575,7 @@ pub fn describe_category(
     let lists: Vec<Value> = cat
         .lists
         .iter()
-        .map(|l| describe_list(l, ids, completed, brief, about))
+        .map(|l| describe_list(l, ids, opts, about))
         .collect();
     obj.insert("lists".to_string(), Value::Array(lists));
     Value::Object(obj)
@@ -569,8 +584,7 @@ pub fn describe_category(
 pub fn describe_workspace(
     categories: &[&Category],
     ids: &HashMap<String, String>,
-    completed: bool,
-    brief: bool,
+    opts: ShowOptions,
     about: &FormatAbout,
 ) -> Value {
     let has_shared = categories
@@ -582,7 +596,7 @@ pub fn describe_workspace(
     }
     let cats: Vec<Value> = categories
         .iter()
-        .map(|c| describe_category(c, ids, completed, brief, about))
+        .map(|c| describe_category(c, ids, opts, about))
         .collect();
     obj.insert("categories".to_string(), Value::Array(cats));
     Value::Object(obj)

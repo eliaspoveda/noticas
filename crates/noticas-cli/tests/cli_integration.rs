@@ -258,12 +258,56 @@ fn end_to_end_cli_and_mcp_workflow() {
     );
     assert_eq!(code, 0, "stderr: {err}");
 
-    // 6. MCP stdio JSON-RPC
+    // 6. Outline mode (workspace, category, list, task error, scoped)
+    let cat_id = ws["categories"][0]["id"].as_str().unwrap().to_string();
+    let (code, out, err) = run_cli(&tmp, &url, &["show", "--outline"], "");
+    assert_eq!(code, 0, "stderr: {err}");
+    assert!(!out.contains("Parent"), "outline must omit task titles");
+    assert!(!out.contains("Child"), "outline must omit subtask titles");
+    let outline_ws: Value = serde_json::from_str(&out).unwrap();
+    let outline_list = &outline_ws["categories"][0]["lists"][1];
+    assert!(outline_list.get("tasks").is_none());
+    assert!(outline_list.get("completed").is_none());
+    assert!(outline_list["taskCount"].as_u64().unwrap() >= 2);
+
+    let (code, out, err) = run_cli(&tmp, &url, &["show", &cat_id, "--outline"], "");
+    assert_eq!(code, 0, "stderr: {err}");
+    assert!(!out.contains("Parent"));
+    let outline_cat: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(outline_cat["id"], cat_id);
+    assert!(outline_cat["lists"][1].get("tasks").is_none());
+
+    let (code, out, err) = run_cli(&tmp, &url, &["show", &list_id, "--outline"], "");
+    assert_eq!(code, 0, "stderr: {err}");
+    assert!(!out.contains("Parent"));
+    let outline_single_list: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(outline_single_list["id"], list_id);
+    assert_eq!(outline_single_list["category"]["id"], cat_id);
+    assert!(outline_single_list.get("tasks").is_none());
+    assert!(outline_single_list["taskCount"].as_u64().unwrap() >= 2);
+
+    let (_, list_full_out, _) = run_cli(&tmp, &url, &["show", &list_id], "");
+    let list_full: Value = serde_json::from_str(&list_full_out).unwrap();
+    let parent_id = list_full["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["title"] == "Parent")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (code, _, err) = run_cli(&tmp, &url, &["show", &parent_id, "--outline"], "");
+    assert_eq!(code, 1);
+    assert!(err.contains("--outline"), "stderr: {err}");
+
+    // 7. MCP stdio JSON-RPC
     let mcp_input = format!(
-        "{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n",
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search", "arguments": {"query": "Child"}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "show", "arguments": {"outline": true}}}),
     );
     let (code, out, err) = run_cli(&tmp, &url, &["mcp"], &mcp_input);
     assert_eq!(code, 0, "stderr: {err}");
@@ -272,10 +316,19 @@ fn end_to_end_cli_and_mcp_workflow() {
         .filter(|l| !l.trim().is_empty())
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(responses.len(), 3);
+    assert_eq!(responses.len(), 4);
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "noticas");
-    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 4);
+    let tools = responses[1]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 4);
+    assert_eq!(tools[0]["inputSchema"]["properties"]["outline"]["type"], "boolean");
+    assert!(tools[0]["description"].as_str().unwrap().contains("outline: true"));
     assert_eq!(responses[2]["result"]["isError"], false);
+    assert_eq!(responses[3]["result"]["isError"], false);
+    let mcp_outline_text = responses[3]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(!mcp_outline_text.contains("Parent"));
+    let mcp_outline: Value = serde_json::from_str(mcp_outline_text).unwrap();
+    assert!(mcp_outline["categories"][0]["lists"][1].get("tasks").is_none());
+    assert!(mcp_outline["categories"][0]["lists"][1]["taskCount"].as_u64().unwrap() >= 2);
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

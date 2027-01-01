@@ -307,3 +307,64 @@ test('task add and note add reject --before/--after referencing an item in anoth
   assert.deepEqual(titles(readState(), 'today'), beforeToday);
   assert.deepEqual(titles(readState(), 'ideas'), beforeIdeas);
 });
+
+test('show --outline returns categories, lists, and counts without tasks or notes', async t => {
+  const { run } = await setupWorkspace(t);
+  assert.equal((await run('category', 'edit', 'work', '--icon', 'briefcase')).code, 0);
+  assert.equal((await run('task', 'add', '--subtask-of', 'draft', 'Secret subtask')).code, 0);
+  assert.equal((await run('note', 'add', 'ideas', 'Secret note', '--details', 'Private note body')).code, 0);
+
+  const wsRes = await run('show', '--outline');
+  assert.equal(wsRes.code, 0);
+  assert.equal(wsRes.out.includes('Draft the brief'), false);
+  assert.equal(wsRes.out.includes('Start with the outline'), false);
+  assert.equal(wsRes.out.includes('Secret subtask'), false);
+  assert.equal(wsRes.out.includes('Secret note'), false);
+  assert.equal(wsRes.out.includes('Private note body'), false);
+
+  const [work] = wsRes.json.categories;
+  assert.equal(work.id, 'work');
+  assert.equal(work.name, 'Work');
+  assert.equal(work.icon, 'briefcase');
+  const today = work.lists.find(l => l.id === 'today');
+  assert.equal('tasks' in today, false);
+  assert.equal('completed' in today, false);
+  assert.equal(today.taskCount, 2); // draft + subtask
+  assert.equal(today.completedCount, 1); // review
+
+  const ideas = work.lists.find(l => l.id === 'ideas');
+  assert.equal('tasks' in ideas, false);
+  assert.equal(ideas.taskCount, 2); // sketch + note
+  assert.equal('completedCount' in ideas, false);
+
+  // Single category outline
+  const catRes = await run('show', 'work', '--outline');
+  assert.equal(catRes.code, 0);
+  assert.equal(catRes.out.includes('Draft the brief'), false);
+  assert.equal(catRes.json.id, 'work');
+  assert.equal(catRes.json.lists[0].taskCount, 2);
+  assert.equal('tasks' in catRes.json.lists[0], false);
+
+  // Single list outline
+  const listRes = await run('show', 'today', '--outline');
+  assert.equal(listRes.code, 0);
+  assert.equal(listRes.out.includes('Draft the brief'), false);
+  assert.equal(listRes.json.id, 'today');
+  assert.deepEqual(listRes.json.category, { id: 'work', name: 'Work' });
+  assert.equal(listRes.json.taskCount, 2);
+  assert.equal(listRes.json.completedCount, 1);
+  assert.equal('tasks' in listRes.json, false);
+
+  // Combined with --brief and --completed stays outline-only
+  const combined = await run('show', 'today', '--outline', '--brief', '--completed');
+  assert.equal(combined.code, 0);
+  assert.equal('tasks' in combined.json, false);
+  assert.equal('completed' in combined.json, false);
+  assert.equal(combined.json.taskCount, 2);
+  assert.equal(combined.json.completedCount, 1);
+
+  // Rejects a single task or note ID
+  const itemRes = await run('show', 'draft', '--outline');
+  assert.equal(itemRes.code, 1);
+  assert.match(itemRes.err, /--outline applies to the workspace, a category, or a list/);
+});

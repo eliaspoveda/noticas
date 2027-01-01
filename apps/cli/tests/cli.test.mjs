@@ -410,6 +410,58 @@ test('an AI app’s show keeps brief and completed when given a category or list
   assert.equal(listInCategory.completedCount, 1);
 });
 
+test('an AI app’s show supports outline: true on workspace, category, and scoped views', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const [personal, work] = (await computer.run(['show'])).json.categories;
+  const list = personal.lists[1].id;
+  await computer.run(['task', 'add', list, 'Top secret task', '--details', 'Hidden details']);
+  const finished = (await computer.run(['task', 'add', list, 'Done secret'])).json.id;
+  await computer.run(['task', 'done', finished]);
+
+  const [listed, wsOutline, catOutline, listOutline, taskOutline] = await mcp(computer, [
+    { id: 1, method: 'tools/list' },
+    call(2, 'show', { outline: true }),
+    call(3, 'show', { id: personal.id, outline: true }),
+    call(4, 'show', { id: list, outline: true }),
+    call(5, 'show', { id: finished, outline: true }),
+  ]);
+
+  const showTool = listed.result.tools.find(tool => tool.name === 'show');
+  assert.equal(showTool.inputSchema.properties.outline.type, 'boolean');
+  assert.match(showTool.description, /outline: true/);
+
+  assert.equal(wsOutline.result.isError, false);
+  assert.equal(wsOutline.result.content[0].text.includes('Top secret task'), false);
+  assert.equal(wsOutline.result.content[0].text.includes('Hidden details'), false);
+  const wsData = told(wsOutline);
+  assert.deepEqual(wsData.categories.map(c => c.name), starterNames);
+  assert.equal('tasks' in wsData.categories[0].lists[1], false);
+  assert.equal(wsData.categories[0].lists[1].completedCount, 1);
+  assert.ok(wsData.categories[0].lists[1].taskCount >= 1);
+
+  assert.equal(catOutline.result.isError, false);
+  assert.equal(catOutline.result.content[0].text.includes('Top secret task'), false);
+  assert.equal(told(catOutline).id, personal.id);
+  assert.equal('tasks' in told(catOutline).lists[1], false);
+
+  assert.equal(listOutline.result.isError, false);
+  assert.equal(told(listOutline).id, list);
+  assert.equal('tasks' in told(listOutline), false);
+  assert.equal(told(listOutline).completedCount, 1);
+
+  assert.equal(taskOutline.result.isError, true);
+  assert.match(taskOutline.result.content[0].text, /--outline/);
+
+  // Scope is respected by both CLI and MCP outline
+  assert.equal((await computer.run(['scope', 'set', work.id])).code, 0);
+  const scopedCli = (await computer.run(['show', '--outline'])).json;
+  assert.deepEqual(scopedCli.categories.map(c => c.id), [work.id]);
+  const [scopedMcp] = await mcp(computer, [call(6, 'show', { outline: true })]);
+  assert.deepEqual(told(scopedMcp).categories.map(c => c.id), [work.id]);
+});
+
 test('an AI app sees the images of a task or note it shows on its own', async t => {
   const cloud = await startSimpleServer(t, email, password);
   const computer = device(t, cloud);

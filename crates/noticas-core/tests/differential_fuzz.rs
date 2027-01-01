@@ -2401,3 +2401,32 @@ fn differential_strict_base64url_envelope_validation() {
         assert_eq!(js_res["errorName"].as_str(), Some("ListGrantError"));
     }
 }
+
+#[test]
+fn differential_shared_list_merge_non_ascii_clash_id_does_not_panic() {
+    let mut js = JsOracle::spawn();
+    let now = 1_800_000_000_000i64;
+    // Leading ASCII byte + 25 3-byte UTF-8 chars (76 bytes) so byte index 60 lands mid-codepoint.
+    let multibyte_id = format!("a{}", "あ".repeat(25));
+    assert!(multibyte_id.len() > 60 && !multibyte_id.is_char_boundary(60));
+    let base = json!({
+        "version": 1, "name": "Shared", "trash": [],
+        "tasks": [{ "id": multibyte_id, "title": "Base", "details": "", "done": false, "at": { "_": 100 } }]
+    });
+    let device = json!({
+        "version": 1, "name": "Shared", "trash": [],
+        "tasks": [{ "id": multibyte_id, "title": "Mine", "details": "", "done": false, "at": { "_": 100, "title": 200 } }]
+    });
+    let cloud = json!({
+        "version": 1, "name": "Shared", "trash": [],
+        "tasks": [{ "id": multibyte_id, "title": "Theirs", "details": "", "done": false, "at": { "_": 100, "title": 300 } }]
+    });
+    let rs = merge_shared_list(Some(&base), &device, &cloud, now);
+    let js_res = js.call(json!({
+        "op": "merge_shared_list_batch",
+        "cases": [{ "base": base, "device": device, "cloud": cloud, "nowMs": now }],
+    }));
+    // Both reject the non-ASCII ID at validateList without panicking.
+    assert!(rs.content.is_none());
+    assert!(js_res["results"][0]["content"].is_null());
+}

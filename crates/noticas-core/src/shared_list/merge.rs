@@ -2,7 +2,7 @@ use super::{
     item_to_field_map, json_newer, shared_list_fits, shared_list_version, time_of_field,
     to_radix36, validate_list_standalone,
 };
-use crate::model::{fit_items, trash_expired, Item, TrashEntry, MAX_IMAGES_PER_ITEM, TRASH_LIMIT};
+use crate::model::{fit_items, slice_utf16, trash_expired, Item, TrashEntry, MAX_IMAGES_PER_ITEM, TRASH_LIMIT};
 use crate::unicode_tables::js_trim;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -468,7 +468,7 @@ pub fn merge_shared_list(
         } else {
             clash.mine.clone()
         };
-        let prefix = &clash.id[..clash.id.len().min(60)];
+        let prefix = slice_utf16(&clash.id, 0, 60);
         clash.entry = format!(
             "{prefix}-{}{}",
             &clash.field[..1],

@@ -182,4 +182,38 @@ public final class AndroidUiAuditTest {
                 "WelcomeScreen must track and dismiss nested Google import dialogs",
                 welcome.contains("if (activeImportDialog != null && activeImportDialog.isShowing())"));
     }
+
+    @Test
+    public void optNonEmptyTreatsJsonNullAndFalseAsEmpty() throws Exception {
+        org.json.JSONObject obj = new org.json.JSONObject()
+                .put("nullField", org.json.JSONObject.NULL)
+                .put("falseField", false)
+                .put("trueField", true)
+                .put("strField", "loading");
+        assertEquals("", BoardAdapter.optNonEmpty(obj, "nullField"));
+        assertEquals("", BoardAdapter.optNonEmpty(obj, "falseField"));
+        assertEquals("", BoardAdapter.optNonEmpty(obj, "missing"));
+        assertEquals("", BoardAdapter.optNonEmpty(null, "strField"));
+        assertEquals("true", BoardAdapter.optNonEmpty(obj, "trueField"));
+        assertEquals("loading", BoardAdapter.optNonEmpty(obj, "strField"));
+    }
+
+    @Test
+    public void boardAdapterAndListTabBarGuardRecycleDragAndJumpPending() throws Exception {
+        String board = readJavaSource("BoardAdapter.java");
+        org.junit.Assert.assertTrue(
+                "BoardAdapter must defer rebuild() while an ItemTouchHelper drag is active",
+                board.contains("if (dragging) {\n                pendingRebuild = true;"));
+        org.junit.Assert.assertTrue(
+                "BoardAdapter posted highlight runnables must verify boundTaskId and attachment",
+                board.contains("if (!row.taskId.equals(h.boundTaskId) || !slice.isAttachedToWindow()) return;"));
+        org.junit.Assert.assertTrue(
+                "BoardAdapter must track and cancel sync-cue overlays and checkbox pop animators on recycle",
+                board.contains("cancelSyncCue(h.boundRowView);") && board.contains("cancelPop(((TaskRowHolder) h).cb);"));
+
+        String tabs = readJavaSource("ListTabBarView.java");
+        org.junit.Assert.assertTrue(
+                "ListTabBarView.jumpTo must clear jumpPending even if tabs were emptied before onPreDraw",
+                tabs.contains("if (!jumpPending) return;\n            jumpPending = false;\n            if (activeIndex >= tabViews.size()) return;"));
+    }
 }

@@ -128,6 +128,8 @@ public final class ListTabBarView extends LinearLayout {
         }
         builtKey = built;
 
+        String prevDrop = dropTargetId;
+        dropTargetId = null;
         strip.removeAllViews();
         tabViews.clear();
         tabLabels.clear();
@@ -135,6 +137,7 @@ public final class ListTabBarView extends LinearLayout {
 
         int count = lists != null ? lists.length() : 0;
         if (count == 0) {
+            jumpPending = false;
             setVisibility(GONE);
             return;
         }
@@ -214,6 +217,7 @@ public final class ListTabBarView extends LinearLayout {
         strip.addView(addBtn, new LayoutParams(UiStyle.dp(ctx, 48), tabH));
 
         strip.setIndicatorState(activeIndex, 0f, palette.accent);
+        if (prevDrop != null) setDropTarget(prevDrop);
         invalidate();
         post(() -> {
             if (!jumpPending && !betweenLists) glideTo(activeIndex, 250);
@@ -240,8 +244,9 @@ public final class ListTabBarView extends LinearLayout {
         stripProgress = index;
         jumpPending = true;
         Runnable place = () -> {
-            if (!jumpPending || activeIndex >= tabViews.size()) return;
+            if (!jumpPending) return;
             jumpPending = false;
+            if (activeIndex >= tabViews.size()) return;
             scrollView.scrollTo(centeredScroll(activeIndex), 0);
         };
         // Before the first frame draws: the new tabs have their places once laid out.
@@ -277,7 +282,9 @@ public final class ListTabBarView extends LinearLayout {
         dropTargetId = listId;
         for (int i = 0; i < tabViews.size(); i++) {
             boolean on = tabIds.get(i).equals(listId);
-            tabViews.get(i).setBackground(on ? UiStyle.controlBox(getContext(), palette, palette.hoverHighlight, 0, 0f) : null);
+            tabViews.get(i).setBackground(on
+                    ? UiStyle.controlBox(getContext(), palette, palette.hoverHighlight, 0, 0f)
+                    : UiStyle.pressedControl(getContext(), palette));
             tabLabels.get(i).setTextColor(on || i == activeIndex ? palette.foreground : palette.muted);
         }
     }

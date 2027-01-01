@@ -171,15 +171,22 @@ final class PopoverMenus {
             @Override
             public void dismiss() {
                 unlight.run();
-                if (closing || !content.isAttachedToWindow()) {
-                    super.dismiss();
+                Runnable finishDismiss = () -> {
+                    try { super.dismiss(); } catch (IllegalArgumentException ignored) {}
+                };
+                if (closing || !content.isAttachedToWindow() || SettingsAndScreens.isActivityEnding(ctx)) {
+                    finishDismiss.run();
                     return;
                 }
                 closing = true;
                 content.animate().cancel();
                 content.animate().alpha(0f).scaleX(.97f).scaleY(.97f).translationY(collapsedY)
                         .setDuration(105L).setInterpolator(new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f))
-                        .withEndAction(super::dismiss).start();
+                        .setListener(new android.animation.AnimatorListenerAdapter() {
+                            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                                finishDismiss.run();
+                            }
+                        }).start();
             }
         };
         pwRef[0] = pw;
@@ -329,8 +336,12 @@ final class PopoverMenus {
             return new MenuBuilder(ctx, p, fonts, col, col);
         }
 
+        private boolean acted;
+
         LinearLayout makeItem(String iconName, float iconSizeDp, String label, int textColor, boolean enabled, boolean bold, Runnable onClick) {
             return menuRow(ctx, p, fonts, iconName, iconSizeDp, label, textColor, enabled, bold, false, v -> {
+                if (acted) return;
+                acted = true;
                 dismiss.run();
                 if (onClick != null) onClick.run();
             });
@@ -360,6 +371,8 @@ final class PopoverMenus {
 
         void radio(String label, boolean selected, Runnable onClick) {
             col.addView(sortRadioRow(ctx, p, fonts, label, selected, v -> {
+                if (acted) return;
+                acted = true;
                 dismiss.run();
                 if (onClick != null) onClick.run();
             }));
@@ -387,11 +400,11 @@ final class PopoverMenus {
             Runnable onDeleteList, Runnable onLeaveSharedList, Runnable onArchiveToggle) {
         if (list == null) return;
         Context ctx = anchor.getContext();
-        boolean unavailable = !list.optString("unavailable").isEmpty();
-        String sharedId = list.optString("sharedId", "");
+        boolean unavailable = !BoardAdapter.optNonEmpty(list, "unavailable").isEmpty();
+        String sharedId = BoardAdapter.optNonEmpty(list, "sharedId");
         boolean isShared = !sharedId.isEmpty();
         JSONObject sh = list.optJSONObject("shared");
-        boolean inSharedCategory = sh != null && !sh.optString("category").isEmpty();
+        boolean inSharedCategory = sh != null && !BoardAdapter.optNonEmpty(sh, "category").isEmpty();
         boolean isOwner = !isShared || (sh != null && accountId != null && accountId.equals(sh.optString("owner")));
         String sortOrder = list.optString("sortOrder", "manual");
         if (sortOrder.isEmpty()) sortOrder = "manual";
@@ -478,7 +491,7 @@ final class PopoverMenus {
         if (category == null) return;
         Context ctx = anchor.getContext();
         boolean archived = ArchivedCategories.isArchived(category);
-        boolean isShared = !category.optString("sharedCategoryId").isEmpty();
+        boolean isShared = !BoardAdapter.optNonEmpty(category, "sharedCategoryId").isEmpty();
         JSONObject sc = category.optJSONObject("sharedCategory");
         boolean isOwner = !isShared || (sc != null && accountId != null && accountId.equals(sc.optString("owner")));
 
@@ -639,7 +652,8 @@ final class PopoverMenus {
             JSONObject c = all.optJSONObject(i);
             JSONArray ls = c != null ? c.optJSONArray("lists") : null;
             for (int j = 0; ls != null && j < ls.length(); j++) {
-                if (currentListId.equals(ls.optJSONObject(j).optString("id"))) { keepId = c.optString("id"); break; }
+                JSONObject l = ls.optJSONObject(j);
+                if (l != null && currentListId.equals(l.optString("id"))) { keepId = c.optString("id"); break; }
             }
         }
         JSONArray cats = ArchivedCategories.destinations(all, keepId);

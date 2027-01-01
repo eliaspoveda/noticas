@@ -139,4 +139,22 @@ public final class AndroidUiAuditTest {
                 "applyImport must null-check obj before obj.optBoolean(\"ok\")",
                 main.contains("if (obj != null && obj.optBoolean(\"ok\") && confirmation != null && toasts != null)"));
     }
+
+    @Test
+    public void imageEditorCropBoundsStayWithinSmallBitmapEdges() {
+        // Previously width=10, left=0.95f rounded x to 10 == width and w to 1, crashing Bitmap.createBitmap.
+        int[] edge = ImageEditor.computeCropBounds(10, 10, 0.95f, 0.95f, 1.0f, 1.0f);
+        assertEquals(9, edge[0]);
+        assertEquals(9, edge[1]);
+        assertEquals(1, edge[2]);
+        assertEquals(1, edge[3]);
+        org.junit.Assert.assertTrue(edge[0] + edge[2] <= 10);
+        org.junit.Assert.assertTrue(edge[1] + edge[3] <= 10);
+
+        int[] tiny = ImageEditor.computeCropBounds(1, 1, 0.99f, 0.99f, 1.0f, 1.0f);
+        assertEquals(0, tiny[0]);
+        assertEquals(0, tiny[1]);
+        assertEquals(1, tiny[2]);
+        assertEquals(1, tiny[3]);
+    }
 }

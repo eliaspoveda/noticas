@@ -39,6 +39,17 @@ final class ImageEditor {
     // A crop smaller than this share of the picture's side is too small to be meant.
     private static final float MIN_CROP = 0.05f;
 
+    /** Clamps normalized crop coordinates into valid pixel bounds {@code {x, y, w, h}} for {@code Bitmap.createBitmap}. */
+    static int[] computeCropBounds(int bitmapW, int bitmapH, float left, float top, float right, float bottom) {
+        int bw = Math.max(1, bitmapW);
+        int bh = Math.max(1, bitmapH);
+        int x = Math.max(0, Math.min(bw - 1, Math.round(left * bw)));
+        int y = Math.max(0, Math.min(bh - 1, Math.round(top * bh)));
+        int w = Math.max(1, Math.min(bw - x, Math.round((right - left) * bw)));
+        int h = Math.max(1, Math.min(bh - y, Math.round((bottom - top) * bh)));
+        return new int[]{x, y, w, h};
+    }
+
     private ImageEditor() {}
 
     static void show(Context ctx, Bitmap source, UiStyle.Fonts fonts, Consumer<Bitmap> onSaved) {
@@ -59,12 +70,14 @@ final class ImageEditor {
         hdr.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
         NoticasIcons.IconView cancel = new NoticasIcons.IconView(ctx, "close", 22f, 0xFFFFFFFF);
         cancel.setContentDescription("Cancel");
+        final Dialog[] confirmDlg = {null};
         Runnable requestCancel = () -> {
             if (!editor.changed()) {
                 d.dismiss();
                 return;
             }
-            UiStyle.showConfirmDialog(ctx, ThemePalette.byId(ThemePalette.DARK_IDS[0]), fonts,
+            if (confirmDlg[0] != null && confirmDlg[0].isShowing()) return;
+            confirmDlg[0] = UiStyle.showConfirmDialog(ctx, ThemePalette.byId(ThemePalette.DARK_IDS[0]), fonts,
                     "Discard these changes?", "Your unsaved edits will be lost.",
                     "Keep editing", "Discard", true, d::dismiss);
         };
@@ -251,20 +264,31 @@ final class ImageEditor {
         crop.setOnClickListener(v -> editor.setCropping(true));
         draw.setOnClickListener(v -> editor.setCropping(false));
         applyCrop.setOnClickListener(v -> editor.setCropping(false));
+        final boolean[] saved = {false};
         save.setOnClickListener(v -> {
+            if (saved[0] || editor.bitmap == null || editor.bitmap.isRecycled()) return;
             dismissColorPopup.run();
             editor.applyCrop();
             if (!editor.changed()) {
+                saved[0] = true;
                 d.dismiss();
                 return;
             }
             Bitmap result = editor.bitmap;
+            if (result == null || result.isRecycled()) {
+                d.dismiss();
+                return;
+            }
+            saved[0] = true;
             editor.bitmap = null;
             d.dismiss();
             onSaved.accept(result);
         });
 
         d.setOnDismissListener(dlg -> {
+            if (confirmDlg[0] != null && confirmDlg[0].isShowing()) {
+                try { confirmDlg[0].dismiss(); } catch (Exception ignored) {}
+            }
             dismissColorPopup.run();
             editor.release();
         });
@@ -374,15 +398,27 @@ final class ImageEditor {
         }
 
         void rotateLeft() {
+            if (bitmap == null || bitmap.isRecycled()) return;
             applyCrop();
+            if (bitmap == null || bitmap.isRecycled()) return;
+            int prevHistory = history.size();
             remember();
-            Matrix m = new Matrix();
-            m.postRotate(-90);
-            Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
-            Bitmap mutable = rotated.isMutable() && rotated.getConfig() == Bitmap.Config.ARGB_8888
-                    ? rotated : rotated.copy(Bitmap.Config.ARGB_8888, true);
-            if (mutable != rotated) rotated.recycle();
-            replace(mutable);
+            try {
+                Matrix m = new Matrix();
+                m.postRotate(-90);
+                Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
+                Bitmap mutable = rotated.isMutable() && rotated.getConfig() == Bitmap.Config.ARGB_8888
+                        ? rotated : rotated.copy(Bitmap.Config.ARGB_8888, true);
+                if (mutable != rotated) rotated.recycle();
+                if (mutable != null) {
+                    replace(mutable);
+                    return;
+                }
+            } catch (OutOfMemoryError ignored) {}
+            if (history.size() > prevHistory) {
+                Bitmap b = history.pop();
+                if (b != null && !b.isRecycled()) b.recycle();
+            }
         }
 
         void setCropping(boolean on) {
@@ -394,17 +430,26 @@ final class ImageEditor {
 
         /** Cuts the picture to the crop, as leaving the crop tool, turning it or saving does. */
         void applyCrop() {
-            if (!isCropped()) return;
+            if (bitmap == null || bitmap.isRecycled() || !isCropped()) return;
+            int prevHistory = history.size();
             remember();
-            int x = Math.round(crop.left * bitmap.getWidth()), y = Math.round(crop.top * bitmap.getHeight());
-            int w = Math.max(1, Math.min(bitmap.getWidth() - x, Math.round(crop.width() * bitmap.getWidth())));
-            int h = Math.max(1, Math.min(bitmap.getHeight() - y, Math.round(crop.height() * bitmap.getHeight())));
+            int[] bounds = computeCropBounds(bitmap.getWidth(), bitmap.getHeight(),
+                    crop.left, crop.top, crop.right, crop.bottom);
             crop.set(0, 0, 1, 1);
-            Bitmap cropped = Bitmap.createBitmap(bitmap, x, y, w, h);
-            Bitmap mutable = cropped.isMutable() && cropped.getConfig() == Bitmap.Config.ARGB_8888
-                    ? cropped : cropped.copy(Bitmap.Config.ARGB_8888, true);
-            if (mutable != cropped) cropped.recycle();
-            replace(mutable);
+            try {
+                Bitmap cropped = Bitmap.createBitmap(bitmap, bounds[0], bounds[1], bounds[2], bounds[3]);
+                Bitmap mutable = cropped.isMutable() && cropped.getConfig() == Bitmap.Config.ARGB_8888
+                        ? cropped : cropped.copy(Bitmap.Config.ARGB_8888, true);
+                if (mutable != cropped) cropped.recycle();
+                if (mutable != null) {
+                    replace(mutable);
+                    return;
+                }
+            } catch (OutOfMemoryError ignored) {}
+            if (history.size() > prevHistory) {
+                Bitmap b = history.pop();
+                if (b != null && !b.isRecycled()) b.recycle();
+            }
         }
 
         @Override

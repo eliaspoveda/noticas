@@ -13,6 +13,7 @@ use crate::reminders::now_unix_ms;
 use crate::seeded::{random_uuid, ImageRef};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use unicode_normalization::UnicodeNormalization;
 
 pub const MAX_GOOGLE_KEEP_FILE_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_GOOGLE_KEEP_JSON_BYTES: usize = 4 * 1024 * 1024;
@@ -290,6 +291,25 @@ struct KeepGroup {
     pinned: bool,
     sort_time: i64,
     items: Vec<ParsedKeepItem>,
+}
+
+fn fold_label_key(s: &str) -> String {
+    s.nfd()
+        .filter(|c| {
+            !matches!(
+                *c as u32,
+                0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+            )
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn compare_label_names(a: &str, b: &str) -> std::cmp::Ordering {
+    fold_label_key(a)
+        .cmp(&fold_label_key(b))
+        .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
+        .then_with(|| a.cmp(b))
 }
 
 /// Reads and parses a Google Keep Takeout `.zip` or single Keep `.json` file.
@@ -657,7 +677,11 @@ pub fn parse_google_keep_bytes(bytes: &[u8]) -> CoreResult<ParsedGoogleKeep> {
         .into_values()
         .filter(|b| !b.groups.is_empty())
         .collect();
-    bucket_vec.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.name.cmp(&b.name)));
+    bucket_vec.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| compare_label_names(&a.name, &b.name))
+    });
 
     let lists: Vec<ParsedKeepList> = bucket_vec
         .into_iter()
@@ -1197,5 +1221,30 @@ mod tests {
         assert_eq!(parsed.lists[0].groups.len(), 2);
         assert_eq!(parsed.lists[1].name, "Archive from Keep");
         assert_eq!(parsed.lists[1].groups.len(), 2);
+    }
+
+    #[test]
+    fn sorts_mixed_case_and_accented_labels_like_web() {
+        let make = |label: &str| {
+            serde_json::json!({
+                "title": label,
+                "textContent": "body",
+                "labels": [{ "name": label }],
+                "isArchived": false,
+                "isTrashed": false
+            })
+            .to_string()
+        };
+        let work = make("Work");
+        let groceries = make("groceries");
+        let arbol = make("Árbol");
+        let zip_bytes = make_zip(&[
+            ("Takeout/Keep/1.json", work.as_bytes()),
+            ("Takeout/Keep/2.json", groceries.as_bytes()),
+            ("Takeout/Keep/3.json", arbol.as_bytes()),
+        ]);
+        let parsed = parse_google_keep_bytes(&zip_bytes).unwrap();
+        let names: Vec<&str> = parsed.lists.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, vec!["Árbol", "groceries", "Work"]);
     }
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_REMINDER_TIME, localDate, pendingReminders } from './core.js';
+import { DEFAULT_REMINDER_TIME, localDate, pendingReminders, reminderMoment } from './core.js';
 
 export { pendingReminders };
 
@@ -18,6 +18,7 @@ let pushDelivers = () => false;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 let checkedAt = Date.now();
+let lastOffset = new Date(checkedAt).getTimezoneOffset();
 /** @type {PendingReminder[]} */
 let latest = [];
 /** @type {((reminders: { id: string, title: string, details: string, date: string, time: string }[]) => void) | null} */
@@ -82,15 +83,24 @@ function nextMidnightMs(now) {
 function check() {
   clearTimeout(timer);
   const now = Date.now();
+  const offset = new Date(now).getTimezoneOffset();
+  const tzChanged = offset !== lastOffset;
+  if (tzChanged) {
+    lastOffset = offset;
+    for (const reminder of latest) {
+      reminder.at = reminderMoment(reminder.time ? { date: reminder.date, time: reminder.time } : { date: reminder.date }).getTime();
+    }
+    latest.sort((a, b) => a.at - b.at);
+  }
   const dayChanged = localDate(new Date(now)) !== localDate(new Date(checkedAt));
   if (!latest.length) {
     checkedAt = now;
-    if (dayChanged) onDue();
+    if (dayChanged || tzChanged) onDue();
     return;
   }
   const due = latest.filter(reminder => reminder.at <= now && reminder.at > checkedAt);
   checkedAt = now;
-  if (due.length || dayChanged) {
+  if (due.length || dayChanged || tzChanged) {
     onDue();
     if (due.length) {
       const shown = readShown();
@@ -125,6 +135,7 @@ let lastSent = '';
 /** @param {Workspace} state */
 export function updateReminderAlerts(state) {
   latest = pendingReminders(state);
+  lastOffset = new Date().getTimezoneOffset();
   if (nativeSchedule) {
     const reminders = latest.map(({ id, title, details, date, time }) => ({ id, title, details: details.slice(0, 200), date, time }));
     const payload = JSON.stringify(reminders);

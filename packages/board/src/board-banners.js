@@ -27,7 +27,7 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
  *   getSync: () => import('./board-store.js').Sync | null,
  *   getLoaded: () => ReturnType<typeof import('./core.js').load> | null,
  *   getShared: () => import('./board-store.js').SharedLists | null,
- *   getDragController: () => ReturnType<typeof import('./drag.js').attachListDrag> | null,
+ *   getDragController: () => Pick<import('./board-dispatch.js').BoardDragController, 'cancel'> | null,
  *   hasContextMenu?: (target: Element) => boolean,
  *   hasShareInvite: () => boolean,
  *   refreshShareInvite: () => void,

@@ -302,7 +302,7 @@ const overlayHistory = createOverlayHistory({
   handleAndroidBack() {
     if (closeImageSourceMenu() || closeImageEditor() || closeImageViewer()) return true;
     if (reminderPickerOpen()) closeReminderPicker();
-    else if (dispatcher.getDragController()?.isDragging()) dispatcher.getDragController().cancel();
+    else if (dispatcher.getDragController()?.isDragging()) dispatcher.getDragController()?.cancel();
     else if (categoryManagerController.cancelActiveManagerDrag()) return true;
     else if (dialog.open) { if (!settingsController.goBackInDialog()) settingsController.dismissDialog(); }
     else if (categoryManager.open) {

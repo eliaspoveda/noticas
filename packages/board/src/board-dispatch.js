@@ -37,9 +37,61 @@ const LIST_ACTIONS = new Set([
  *
  * Applies an action to the board. Returns false when it was refused or something kept it from happening.
  * @typedef {(action: WorkspaceAction, options?: DispatchOptions) => boolean} Dispatch
+ *
+ * @typedef {{
+ *   cancel: () => void,
+ *   resumeTask: (carried: Parameters<ReturnType<typeof import('./task-drag.js').attachTaskDrag>['resume']>[0]) => boolean,
+ *   resumeList: (carried: Parameters<ReturnType<typeof import('./drag.js').attachListDrag>['resume']>[0]) => boolean,
+ *   isDragging: () => boolean,
+ *   isTracking: () => boolean,
+ * }} BoardDragController
  */
 
-/** @param {Record<string, any>} deps */
+/**
+ * @param {{
+ *   doc?: Document,
+ *   app: HTMLElement,
+ *   categoryManager: HTMLDialogElement,
+ *   account: import('./account.js').Account,
+ *   storage: Storage,
+ *   store: import('./board-store.js').BoardStore,
+ *   undoHistory: ReturnType<typeof import('./undo-history.js').createUndoHistory>,
+ *   images: ReturnType<typeof import('./image-library.js').createImageLibrary>,
+ *   toasts: import('./toasts.js').Toasts,
+ *   selection: ReturnType<typeof import('./board-selection.js').createBoardSelection>,
+ *   topDialog: () => HTMLDialogElement | null,
+ *   getTaskSearch: () => ReturnType<typeof import('./task-search.js').createTaskSearch>,
+ *   getSync: () => import('./board-store.js').Sync | null,
+ *   getShared: () => import('./board-store.js').SharedLists | null,
+ *   getShareInvites: () => ReturnType<typeof import('./share-invites-controller.js').createShareInvitesController>,
+ *   getRemindersBridge: () => ReturnType<typeof import('./reminders-and-shares-bridge.js').createRemindersAndSharesBridge>,
+ *   getCategoryManager: () => ReturnType<typeof import('./category-manager-controller.js').createCategoryManagerController>,
+ *   getBoardNavigation: () => ReturnType<typeof import('./list-navigation.js').attachBoardNavigation> | null,
+ *   getListNavigation: () => ReturnType<typeof import('./list-navigation.js').attachListNavigation> | null,
+ *   getCloseMenu: () => ReturnType<typeof import('./board-menus.js').createBoardMenus>['closeMenu'],
+ *   getCategoryListOps: () => ReturnType<typeof import('./category-and-list-ops.js').createCategoryAndListOps>,
+ *   getTaskNoteOps: () => ReturnType<typeof import('./task-and-note-ops.js').createTaskAndNoteOps>,
+ *   behindOtherTab: () => boolean,
+ *   takeOtherTabWorkspace: () => boolean,
+ *   persist: (preferenceOnly?: boolean) => void,
+ *   scheduleCatchUp: (delay?: number) => void,
+ *   undoStillApplies: (toast: Toast) => boolean,
+ *   nudgeStaleWarning: () => void,
+ *   renderApp: import('./board-store.js').RenderApp,
+ *   selectCategory: import('./board-store.js').SelectCategory,
+ *   focusCategory: import('./board-store.js').FocusCategory,
+ *   listTab: (id: string | null | undefined, scope?: HTMLElement) => HTMLElement | null,
+ *   showList: import('./board-store.js').ShowList,
+ *   listMenuSelector: (id: string) => string,
+ *   compactCategories: () => boolean,
+ *   dragFeedback: import('./drag.js').DragFeedback,
+ *   announce: (text: string) => void,
+ *   pulse: import('./board-store.js').Pulse,
+ *   attachListDrag: typeof import('./drag.js').attachListDrag,
+ *   attachTabDrag: typeof import('./drag.js').attachTabDrag,
+ *   attachTaskDrag: typeof import('./task-drag.js').attachTaskDrag,
+ * }} deps
+ */
 export function createBoardDispatcher(deps) {
   const {
     doc = document, app, categoryManager, account, storage, store, undoHistory, images, toasts, selection, topDialog,
@@ -52,9 +104,9 @@ export function createBoardDispatcher(deps) {
 
   /** @type {(() => void) | null} */
   let settleBoardExit = null;
-  /** @type {any} */
+  /** @type {BoardDragController | null} */
   let dragController = null;
-  /** @type {any} */
+  /** @type {ReturnType<typeof import('./drag.js').attachTabDrag> | null} */
   let categoryDrag = null;
   const nearlyFullKey = `noticas.account.${account.id || 'local'}.nearly-full`;
   let nearlyFullWarned = false;
@@ -86,7 +138,11 @@ export function createBoardDispatcher(deps) {
     restoreListScroll(outgoing, listScroll);
   }
 
-  /** @param {HTMLElement} outgoing @param {HTMLElement} target @param {Record<string, any>} options */
+  /**
+   * @param {HTMLElement} outgoing
+   * @param {HTMLElement} target
+   * @param {{ duration: number, hold?: number, onFinish?: () => Promise<Animation>[] | void, tabStrip?: HTMLElement | null, tabToFade?: HTMLElement | null, coveredBoard?: HTMLElement | null }} options
+   */
   function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabStrip, tabToFade, coveredBoard }) {
     const keyframes = { opacity: [1, 0] };
     /** @type {KeyframeAnimationOptions} */
@@ -124,12 +180,14 @@ export function createBoardDispatcher(deps) {
     announce(message);
   }
 
-  /** @param {{ type: string, listId?: string, toListId?: string }} action */
+  /** @param {WorkspaceAction} action */
   function deleteCompletedOffer(action) {
     const lists = store.current()?.lists ?? [];
-    const list = [action.toListId, action.listId].map(id => lists.find((/** @type {any} */ each) => each.id === id)).find(hasCompleted)
-      ?? lists.filter(hasCompleted).sort((/** @type {any} */ a, /** @type {any} */ b) =>
-        b.tasks.filter((/** @type {any} */ task) => task.done).length - a.tasks.filter((/** @type {any} */ task) => task.done).length)[0];
+    const toListId = action.type === 'task.move' ? action.toListId : undefined;
+    const listId = 'listId' in action ? action.listId : undefined;
+    const list = [toListId, listId].map(id => lists.find(each => each.id === id)).find(hasCompleted)
+      ?? lists.filter(hasCompleted).sort((a, b) =>
+        b.tasks.filter(task => task.done).length - a.tasks.filter(task => task.done).length)[0];
     return list && !topDialog() ? { name: 'list.delete-completed', label: t.deleteCompleted, id: list.id } : undefined;
   }
 
@@ -155,7 +213,7 @@ export function createBoardDispatcher(deps) {
     showActionError(limitMessage(error, action, store.state), error.code === 'size' ? deleteCompletedOffer(action) : undefined);
   }
 
-  /** @param {{ type: string, categoryId?: string, toCategoryId?: string, listId?: string, toListId?: string }} action */
+  /** @param {WorkspaceAction} action */
   function changedLists(action) {
     const { selectedId } = store.state;
     if (action.type === 'task.move' && action.toCategoryId) {
@@ -165,12 +223,11 @@ export function createBoardDispatcher(deps) {
         ? [action.listId, action.toListId]
         : [action.toListId];
     }
-    if (!LIST_ACTIONS.has(action.type) || (action.categoryId && action.categoryId !== selectedId)) return undefined;
+    if (!LIST_ACTIONS.has(action.type) || !('listId' in action) || (action.categoryId && action.categoryId !== selectedId)) return undefined;
     return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];
   }
 
-  // `action` is read across its many shapes here; callers get the precise type through `Dispatch`.
-  /** @param {any} action @param {DispatchOptions} [options] */
+  /** @param {WorkspaceAction} action @param {DispatchOptions} [options] */
   function dispatch(action, {
     render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender, refused = undefined, recordHistory = true,
   } = {}) {
@@ -182,10 +239,11 @@ export function createBoardDispatcher(deps) {
     if (shareInvites.takeSharedLists()) caughtUp = true;
 
     const preState = store.state, shared = getShared();
-    const undone = action.type === 'undo' ? preState.trash.find((/** @type {any} */ entry) => entry.entity.id === action.deletedId) : null;
+    const undone = action.type === 'undo' ? preState.trash.find(entry => entry.entity.id === action.deletedId) : null;
     const undoKind = undone?.kind;
     const addingList = action.type === 'list.add';
-    const deletingList = action.type === 'list.delete' || action.type === 'list.discard';
+    const deletingListId = action.type === 'list.delete' || action.type === 'list.discard' ? action.listId : null;
+    const deletingList = deletingListId !== null;
     const compact = compactCategories();
     const transferringList = (action.type === 'list.move' && action.toCategoryId && !action.selectDestination) || action.type === 'list.archive';
     const layoutSelector = action.type === 'list.sort' ? `[data-list="${CSS.escape(action.listId)}"] [data-task]`
@@ -199,9 +257,9 @@ export function createBoardDispatcher(deps) {
         : el.matches('.board-end-actions') ? 'board-end-actions' : undefined);
     const animateLayout = Boolean(render && layoutSelector && !reduce.matches);
     const restoringList = undoKind === 'list' && compact;
-    const animateListSlide = deletingList || (restoringList && undone.categoryId === preState.selectedId);
-    const restoringId = restoringList ? undone.entity.id : null;
-    const fadingList = restoringList ? doc.querySelector(`.board-outgoing .list-deleting[data-list="${CSS.escape(restoringId)}"]`) : null;
+    const animateListSlide = deletingList || (restoringList && undone?.categoryId === preState.selectedId);
+    const restoringId = restoringList && undone ? undone.entity.id : null;
+    const fadingList = restoringId ? doc.querySelector(`.board-outgoing .list-deleting[data-list="${CSS.escape(restoringId)}"]`) : null;
     const fadeStart = fadingList ? Number(getComputedStyle(fadingList).opacity) : 0;
     const previousLayout = fadingList?.parentElement ?? app;
     const before = animateLayout && layoutSelector
@@ -210,16 +268,17 @@ export function createBoardDispatcher(deps) {
     const previousTabs = animateLayout && animateListSlide && compact
       ? /** @type {HTMLElement | null} */ (fadingList ? doc.querySelector('.list-tabs-outgoing') : app.querySelector('.list-tabs')) : null;
     const tabsBefore = previousTabs ? captureListTabs(previousTabs) : null;
-    const leavingList = (deletingList || action.type === 'list.archive') && compact;
+    const leavingListId = deletingListId ?? (action.type === 'list.archive' ? action.listId : null);
+    const leavingList = leavingListId !== null && compact;
     const activeCat = store.current();
     const lists = leavingList && activeCat
-      ? (isArchivedCategory(activeCat) ? activeCat.lists : activeCat.lists.filter((/** @type {any} */ list) => !isArchivedList(list) || list.id === store.openArchivedListId))
+      ? (isArchivedCategory(activeCat) ? activeCat.lists : activeCat.lists.filter(list => !isArchivedList(list) || list.id === store.openArchivedListId))
       : null;
-    const deletedIndex = lists?.findIndex((/** @type {any} */ list) => list.id === action.listId) ?? -1;
-    const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id
-      : action.type === 'list.move' && action.selectDestination ? action.listId : restoringId;
+    const deletedIndex = lists && leavingListId ? lists.findIndex(list => list.id === leavingListId) : -1;
+    const nextListId = deletedIndex >= 0 && lists ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id
+      : action.type === 'list.move' && action.selectDestination ? action.listId : restoringId ?? undefined;
     const outgoing = animateLayout && deletingList ? /** @type {HTMLElement | null} */ (app.querySelector('#board')) : null;
-    const deletedBounds = outgoing && before ? before.get(action.listId) : undefined;
+    const deletedBounds = outgoing && before && deletingListId ? before.get(deletingListId) : undefined;
     const boardBounds = deletedBounds && outgoing ? outgoing.getBoundingClientRect() : null;
     const showExit = Boolean(boardBounds && deletedBounds && deletedBounds.right > boardBounds.left && deletedBounds.left < boardBounds.right);
     const boardScroll = showExit && outgoing ? outgoing.scrollLeft : 0;
@@ -227,7 +286,7 @@ export function createBoardDispatcher(deps) {
     const boardPadding = showExit && outgoing ? getComputedStyle(outgoing).paddingBlockEnd : '';
 
     let crossing = '';
-    /** @type {{ trashDropped: any[], workspaceFill?: number }} */
+    /** @type {{ trashDropped: import('./core.js').TrashEntry[], workspaceFill?: number }} */
     const report = { trashDropped: [] };
     let rollback = store.state;
     try {
@@ -240,11 +299,11 @@ export function createBoardDispatcher(deps) {
         caughtUp = true;
         rollback = store.state;
         if (action.type === 'list.delete-completed' && banner?.completedRestore) {
-          const latest = rollback.categories.find((/** @type {any} */ c) => c.id === action.categoryId)
-            ?.lists.find((/** @type {any} */ l) => l.id === action.listId);
-          const items = latest?.tasks.flatMap((/** @type {any} */ task, /** @type {number} */ index) =>
+          const latest = rollback.categories.find(c => c.id === action.categoryId)
+            ?.lists.find(l => l.id === action.listId);
+          const items = latest?.tasks.flatMap((task, index) =>
             task.done ? [{ index, task: structuredClone(task) }] : []) ?? [];
-          banner.completedRestore = { categoryId: action.categoryId, listId: action.listId, items };
+          banner.completedRestore = { categoryId: action.categoryId ?? rollback.selectedId ?? '', listId: action.listId, items };
           banner.message = message = p.deletedCompleted(items.length);
         }
         report.trashDropped = [];
@@ -260,7 +319,7 @@ export function createBoardDispatcher(deps) {
         return false;
       }
       const finalState = store.state;
-      if (shared && rollback !== finalState && rollback.categories.some((/** @type {any} */ category) => category.lists.some(isSharedList))) {
+      if (shared && rollback !== finalState && rollback.categories.some(category => category.lists.some(isSharedList))) {
         images.moved(rollback, finalState);
         crossing = shareInvites.sharedMoveNotice(rollback, finalState, action);
       }
@@ -278,7 +337,7 @@ export function createBoardDispatcher(deps) {
     }
     const switchedCategory = store.state.selectedId !== preState.selectedId;
     if (switchedCategory && store.openArchivedListId
-        && !store.state.categories.find((/** @type {any} */ c) => c.id === store.state.selectedId)?.lists.some((/** @type {any} */ l) => l.id === store.openArchivedListId && isArchivedList(l))) {
+        && !store.state.categories.find(c => c.id === store.state.selectedId)?.lists.some(l => l.id === store.openArchivedListId && isArchivedList(l))) {
       store.openArchivedListId = null;
     }
     const limitAlert = workspaceLimitAlert();
@@ -306,13 +365,13 @@ export function createBoardDispatcher(deps) {
     if (render) {
       renderApp(banner ? null : focus, {
         addingList,
-        switchingCategory: action.type === 'category.select' || Boolean(action.selectDestination && switchedCategory),
+        switchingCategory: action.type === 'category.select' || Boolean(action.type === 'list.move' && action.selectDestination && switchedCategory),
         nextListId,
         listIds: caughtUp ? undefined : changedLists(action),
       });
     } else toasts.render();
 
-    /** @type {Array<Promise<any>>} */
+    /** @type {Array<Promise<unknown>>} */
     const motion = [];
     if (banner && store.menuExit) motion.push(store.menuExit.finished);
     if (!reduce.matches && banner?.inCategoryManager && categoryManager.open) {
@@ -344,11 +403,11 @@ export function createBoardDispatcher(deps) {
               : { duration: 200, easing: ease }));
         }
         const currentTabs = animateListSlide ? /** @type {HTMLElement | null} */ (app.querySelector('.list-tabs')) : null;
-        const tabs = tabsBefore && currentTabs ? slideListTabs(currentTabs, tabsBefore, restoringId, showExit ? action.listId : null) : null;
+        const tabs = tabsBefore && currentTabs ? slideListTabs(currentTabs, tabsBefore, restoringId, showExit ? deletingListId : null) : null;
         const boardMoved = animations.length > 0;
         if (board) void Promise.allSettled(animations.map(a => a.finished)).then(() => board.classList.remove('list-layout-moving'));
         if (tabs) animations.push(...tabs.animations);
-        if (restored) {
+        if (restored && restoringId) {
           const delay = animateListSlide && (boardMoved || tabs?.moved) ? listSlideTiming.duration + LIST_GAP_DURATION : 0;
           restored.inert = true;
           /** @type {KeyframeAnimationOptions} */
@@ -366,12 +425,12 @@ export function createBoardDispatcher(deps) {
         return animations.map(animation => animation.finished);
       };
 
-      if (outgoing && boardBounds && listScroll) {
+      if (outgoing && boardBounds && listScroll && deletingListId) {
         outgoing.style.paddingBlockEnd = boardPadding;
         placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
-        const list = /** @type {HTMLElement} */ (outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`));
+        const list = /** @type {HTMLElement} */ (outgoing.querySelector(`[data-list="${CSS.escape(deletingListId)}"]`));
         list.classList.add('list-deleting');
-        const tab = previousTabs ? listTab(action.listId, previousTabs) : null;
+        const tab = previousTabs ? listTab(deletingListId, previousTabs) : null;
         if (tab && previousTabs && tabsBefore) {
           placeOutgoingSurface(previousTabs, tabsBefore.bounds, 'list-tabs-outgoing');
           previousTabs.scrollLeft = tabsBefore.scrollLeft;
@@ -429,7 +488,7 @@ export function createBoardDispatcher(deps) {
       }
       if (actions.length > 1) renderApp();
       if (!redo && entry.token) {
-        const staleBanner = toasts.findUndo((/** @type {any} */ item) => item.historyToken === entry.token);
+        const staleBanner = toasts.findUndo(item => item.historyToken === entry.token);
         if (staleBanner) toasts.dismiss(staleBanner);
       }
       if (undoStillApplies) toasts.clear(undoStillApplies, { keepTimed: true });
@@ -448,7 +507,7 @@ export function createBoardDispatcher(deps) {
       let restored = 0;
       undoHistory.withoutRecording(() => {
         for (const deletedId of [...deletedIds].reverse()) {
-          if (store.state.trash.some((/** @type {any} */ entry) => entry.entity.id === deletedId)
+          if (store.state.trash.some(entry => entry.entity.id === deletedId)
             && dispatch({ type: 'undo', deletedId }, { render: false, dismissBanner: banner, recordHistory: false })) restored++;
         }
       });
@@ -460,7 +519,7 @@ export function createBoardDispatcher(deps) {
       playSound('undo');
       return;
     }
-    const deleted = store.state.trash.find((/** @type {any} */ entry) => entry.entity.id === banner.deletedId);
+    const deleted = store.state.trash.find(entry => entry.entity.id === banner.deletedId);
     if (!deleted) return;
     const restoredOk = undoHistory.withoutRecording(() => {
       const hasArchiveRestore = Boolean(banner.archivedList || banner.archivedListIds?.length || banner.archivedCategory);
@@ -491,7 +550,7 @@ export function createBoardDispatcher(deps) {
     }
     const restored = deleted.kind === 'task' ? doc.querySelector(`[data-task="${CSS.escape(deleted.entity.id)}"]`) : null;
     const containingList = deleted.kind === 'task' && !restored
-      ? store.current()?.lists.find((/** @type {any} */ item) => item.tasks.some((/** @type {any} */ task) => task.id === deleted.entity.id)) : null;
+      ? store.current()?.lists.find(item => item.tasks.some(task => task.id === deleted.entity.id)) : null;
     const closed = deleted.kind === 'task'
       ? (restored ? restored.closest('.completed-section:not([open])')
         : containingList ? app.querySelector(`[data-list="${CSS.escape(containingList.id)}"] .completed-section[data-undrawn]`) : null) : null;
@@ -529,11 +588,13 @@ export function createBoardDispatcher(deps) {
     else group.innerHTML = cards.html;
     markUndrawn(section, cards.undrawn);
     const arriving = getTaskNoteOps()?.getArrivingDestinations();
-    for (const held of arriving ? /** @type {NodeListOf<HTMLElement>} */ (listElement.querySelectorAll('.task-list [data-held-task]')) : []) {
-      const card = /** @type {HTMLElement | null} */ (group.querySelector(`[data-task="${CSS.escape(held.dataset.heldTask ?? '')}"]`));
-      if (!card || arriving.includes(card)) continue;
-      card.hidden = true;
-      arriving.push(card);
+    if (arriving) {
+      for (const held of /** @type {NodeListOf<HTMLElement>} */ (listElement.querySelectorAll('.task-list [data-held-task]'))) {
+        const card = /** @type {HTMLElement | null} */ (group.querySelector(`[data-task="${CSS.escape(held.dataset.heldTask ?? '')}"]`));
+        if (!card || arriving.includes(card)) continue;
+        card.hidden = true;
+        arriving.push(card);
+      }
     }
     selection.paintSelection();
   }
@@ -551,7 +612,7 @@ export function createBoardDispatcher(deps) {
 
   /** @param {List} list */
   function settleCompleted(list) {
-    const listElement = app.querySelector(`[data-list="${CSS.escape(list.id)}"]`);
+    const listElement = /** @type {HTMLElement | null} */ (app.querySelector(`[data-list="${CSS.escape(list.id)}"]`));
     const section = /** @type {HTMLDetailsElement | null} */ (listElement?.querySelector('.completed-section') ?? null);
     if (!section) return;
     const drawn = section.querySelectorAll('.completed-task-list > [data-task]').length;
@@ -568,10 +629,10 @@ export function createBoardDispatcher(deps) {
     const find = () => /** @type {HTMLElement | null} */ (app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
     const card = find();
     if (card) return card;
-    const list = store.current()?.lists.find((/** @type {any} */ item) => item.tasks.some((/** @type {any} */ task) => task.id === taskId));
+    const list = store.current()?.lists.find(item => item.tasks.some(task => task.id === taskId));
     if (!list) return null;
-    const index = sortedTaskGroups(list.tasks, sortOrderOf(list)).completed.findIndex((/** @type {any} */ task) => task.id === taskId);
-    if (index >= 0) drawCompleted(app.querySelector(`[data-list="${CSS.escape(list.id)}"]`), index + 1);
+    const index = sortedTaskGroups(list.tasks, sortOrderOf(list)).completed.findIndex(task => task.id === taskId);
+    if (index >= 0) drawCompleted(/** @type {HTMLElement | null} */ (app.querySelector(`[data-list="${CSS.escape(list.id)}"]`)), index + 1);
     return find();
   }
 
@@ -579,7 +640,7 @@ export function createBoardDispatcher(deps) {
   function revealTask(card, block = 'nearest') {
     const completed = /** @type {HTMLDetailsElement | null} */ (card.closest('.completed-section'));
     if (completed) completed.open = true;
-    showList(card.dataset.listId);
+    if (card.dataset.listId) showList(card.dataset.listId);
     const listBody = /** @type {HTMLElement | null} */ (card.closest('.list-body'));
     const alignment = block === 'center' && listBody && card.offsetHeight > listBody.clientHeight ? 'start' : block;
     card.scrollIntoView({ block: alignment, inline: 'nearest', behavior: 'instant' });
@@ -644,39 +705,35 @@ export function createBoardDispatcher(deps) {
       },
     };
     if (!keepNavigation) {
-      categoryDrag = attachTabDrag({ ...options, tabs, onDrop: (/** @type {string} */ id, /** @type {number} */ index) => catListOps.moveCategory(id, index, { render: false }) });
+      categoryDrag = tabs ? attachTabDrag({ ...options, tabs, onDrop: (id, index) => catListOps.moveCategory(id, index, { render: false }) }) : null;
     }
     const onFinish = () => getListNavigation()?.finishDrag();
-    const taskDrag = attachTaskDrag({
+    const taskDrag = board ? attachTaskDrag({
       ...options, board, onDrop: taskOps.moveTask, previewChildren: taskOps.previewTaskChildren,
-      getBatch: (/** @type {string} */ id) => selection.selectionBatch('task', id), onBatchDrop: taskOps.dropTaskBatch,
+      getBatch: id => selection.selectionBatch('task', id), onBatchDrop: taskOps.dropTaskBatch,
       categoryStrip: tabs, onCategoryOpen: taskOps.carryTaskToCategory, onCategoryDrop: taskOps.dropTaskFromCategory,
-      categoryBar: doc.querySelector('.category-bar'), listStrip: listTabs, onListOpen: (/** @type {string} */ id) => showList(id, { animate: true }),
-      onSettle: taskOps.finishConversion, onListPreview: (/** @type {string} */ id, /** @type {number} */ dist) => getListNavigation()?.previewTask(id, dist), onFinish,
+      categoryBar: doc.querySelector('.category-bar'), listStrip: listTabs, onListOpen: id => showList(id, { animate: true }),
+      onSettle: taskOps.finishConversion, onListPreview: (id, dist) => getListNavigation()?.previewTask(id, dist), onFinish,
       isListCleared: taskOps.isListCleared, onListCleared: taskOps.celebrateClearedList, drawCompleted,
       /** @param {string} listId @param {string} taskId */
       getChildIds(listId, taskId) {
-        const list = store.current()?.lists.find((/** @type {any} */ entry) => entry.id === listId);
-        return list ? taskChildren(list.tasks, taskId).map((/** @type {any} */ child) => child.id) : [];
+        const list = store.current()?.lists.find(entry => entry.id === listId);
+        return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
       },
-    });
-    let listDrag;
-    const drags = [
-      listDrag = attachListDrag({
-        ...options, board, onDrop: catListOps.moveList, categoryStrip: tabs, onCategoryDrop: catListOps.moveListToCategory,
-        archiveTarget: isArchivedCategory(store.current()) ? null : app.querySelector('#desktop-category-archived'),
-        onArchiveDrop: catListOps.archiveLists,
-        onCategoryOpen: catListOps.carryListToCategory, onCarriedDrop: catListOps.dropListFromCategory,
-        getBatch: (/** @type {string} */ id) => selection.selectionBatch('list', id), onBatchDrop: catListOps.dropListBatch,
-        onPreview: (/** @type {string} */ id, /** @type {number} */ index) => getListNavigation()?.previewOrder(id, index), onFinish,
-      }),
-      taskDrag,
-      categoryDrag,
-    ];
+    }) : null;
+    const listDrag = board ? attachListDrag({
+      ...options, board, onDrop: catListOps.moveList, categoryStrip: tabs, onCategoryDrop: catListOps.moveListToCategory,
+      archiveTarget: isArchivedCategory(store.current()) ? null : app.querySelector('#desktop-category-archived'),
+      onArchiveDrop: catListOps.archiveLists,
+      onCategoryOpen: catListOps.carryListToCategory, onCarriedDrop: catListOps.dropListFromCategory,
+      getBatch: id => selection.selectionBatch('list', id), onBatchDrop: catListOps.dropListBatch,
+      onPreview: (id, index) => getListNavigation()?.previewOrder(id, index), onFinish,
+    }) : null;
+    const drags = [listDrag, taskDrag, categoryDrag];
     dragController = {
       cancel() { for (const drag of drags) drag?.cancel(); },
-      resumeTask: (/** @type {any} */ carried) => taskDrag.resume(carried),
-      resumeList: (/** @type {any} */ carried) => listDrag.resume(carried),
+      resumeTask: carried => Boolean(taskDrag?.resume(carried)),
+      resumeList: carried => Boolean(listDrag?.resume(carried)),
       isDragging: () => drags.some(drag => drag?.isDragging()),
       isTracking: () => drags.some(drag => drag?.isTracking()),
     };

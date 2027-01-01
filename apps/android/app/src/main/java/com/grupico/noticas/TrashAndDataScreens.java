@@ -86,6 +86,7 @@ final class TrashAndDataScreens {
         java.util.Set<String> owned = ownedSharedLists(host);
         JSONArray trash = shownTrash(board, owned);
         java.util.function.Consumer<String> redraw = msg -> afterBoardChange(host, () -> {
+            if (!dlg.isShowing()) return;
             renderSettingsTop(ctx, host, container, stack, dlg, 0);
             if (msg != null) AccountSettingsScreens.showDialogToast(ctx, host, container, msg);
         });
@@ -210,6 +211,7 @@ final class TrashAndDataScreens {
                     restore.setAlpha(0.4f);
                 }
                 restore.setOnClickListener(v -> {
+                    restore.setEnabled(false);
                     try {
                         Sounds.play("undo");
                         redraw.accept("“" + name + "” restored.");
@@ -303,10 +305,12 @@ final class TrashAndDataScreens {
 
     // What a trash entry shows (trash.js trashEntryDetails): kind, name, where it was, why it can't come back, icon.
     static String[] trashEntryDetails(JSONObject board, JSONObject entry) {
+        if (entry == null) return new String[]{"Task", "", "", "", "check"};
         JSONObject entity = entry.optJSONObject("entity");
+        if (entity == null) entity = new JSONObject();
         String kind = entry.optString("kind", "task");
-        JSONArray cats = board.optJSONArray("categories");
-        JSONArray trash = board.optJSONArray("trash");
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        JSONArray trash = board != null ? board.optJSONArray("trash") : null;
         java.util.List<JSONObject> allCats = new java.util.ArrayList<>();
         java.util.List<JSONObject> allLists = new java.util.ArrayList<>();
         if (cats != null) for (int i = 0; i < cats.length(); i++) if (cats.optJSONObject(i) != null) allCats.add(cats.optJSONObject(i));
@@ -657,6 +661,7 @@ final class TrashAndDataScreens {
                     "This permanently deletes " + delCount + " completed " + (delCount == 1 ? "task" : "tasks") + ".",
                     "Cancel", "Delete", () -> {
                         afterBoardChange(host, () -> {
+                            if (!dlg.isShowing()) return;
                             renderSettingsTop(ctx, host, container, stack, dlg, 0);
                             AccountSettingsScreens.showDialogToast(ctx, host, container,
                                     "Deleted " + delCount + " completed " + (delCount == 1 ? "task." : "tasks."));
@@ -684,6 +689,7 @@ final class TrashAndDataScreens {
                     "Cancel", "Delete forever", () -> {
                         try {
                             afterBoardChange(host, () -> {
+                                if (!dlg.isShowing()) return;
                                 renderSettingsTop(ctx, host, container, stack, dlg, 0);
                                 AccountSettingsScreens.showDialogToast(ctx, host, container, emptyMsg);
                             });
@@ -962,15 +968,21 @@ final class TrashAndDataScreens {
         Button restore = new Button(ctx);
         restore.setText("Restore recovery copy");
         UiStyle.styleDangerButton(restore, ctx, p, fonts);
-        restore.setOnClickListener(v -> host.recoveryAction(req("type", "recovery.restore", "id", copy.optString("id")), res -> {
-            if (!res.optBoolean("ok")) {
-                error.setText(res.optString("error", "This backup couldn’t be read."));
-                error.setVisibility(View.VISIBLE);
-                return;
-            }
-            dlg.dismiss();
-            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
-        }));
+        restore.setOnClickListener(v -> {
+            restore.setEnabled(false);
+            error.setVisibility(View.GONE);
+            host.recoveryAction(req("type", "recovery.restore", "id", copy.optString("id")), res -> {
+                if (!dlg.isShowing() || !shell.isAttachedToWindow()) return;
+                if (!res.optBoolean("ok")) {
+                    restore.setEnabled(true);
+                    error.setText(res.optString("error", "This backup couldn’t be read."));
+                    error.setVisibility(View.VISIBLE);
+                    return;
+                }
+                dlg.dismiss();
+                if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
+            });
+        });
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.END;
@@ -997,15 +1009,21 @@ final class TrashAndDataScreens {
         Button remove = new Button(ctx);
         remove.setText("Remove");
         UiStyle.styleDangerButton(remove, ctx, p, fonts);
-        remove.setOnClickListener(v -> host.recoveryAction(req("type", "recovery.remove", "id", copy.optString("id")), res -> {
-            if (!res.optBoolean("ok")) {
-                error.setText("Couldn’t remove the recovery copy. Try again.");
-                error.setVisibility(View.VISIBLE);
-                return;
-            }
-            popPage(ctx, host, container, stack, dlg);
-            AccountSettingsScreens.showDialogToast(ctx, host, container, "Recovery copy removed.");
-        }));
+        remove.setOnClickListener(v -> {
+            remove.setEnabled(false);
+            error.setVisibility(View.GONE);
+            host.recoveryAction(req("type", "recovery.remove", "id", copy.optString("id")), res -> {
+                if (!dlg.isShowing() || !shell.isAttachedToWindow()) return;
+                if (!res.optBoolean("ok")) {
+                    remove.setEnabled(true);
+                    error.setText("Couldn’t remove the recovery copy. Try again.");
+                    error.setVisibility(View.VISIBLE);
+                    return;
+                }
+                popPage(ctx, host, container, stack, dlg);
+                AccountSettingsScreens.showDialogToast(ctx, host, container, "Recovery copy removed.");
+            });
+        });
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.END;
@@ -1054,16 +1072,20 @@ final class TrashAndDataScreens {
         return day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()));
     }
 
-    private static int countCompleted(JSONObject board) {
+    static int countCompleted(JSONObject board) {
         int n = 0;
         JSONArray cats = board != null ? board.optJSONArray("categories") : null;
         for (int i = 0; cats != null && i < cats.length(); i++) {
-            JSONArray lists = cats.optJSONObject(i).optJSONArray("lists");
+            JSONObject cat = cats.optJSONObject(i);
+            JSONArray lists = cat != null ? cat.optJSONArray("lists") : null;
             for (int j = 0; lists != null && j < lists.length(); j++) {
                 JSONObject l = lists.optJSONObject(j);
-                if (l.optJSONObject("shared") != null || !l.optString("sharedId").isEmpty()) continue;
+                if (l == null || l.optJSONObject("shared") != null || !l.optString("sharedId").isEmpty()) continue;
                 JSONArray ts = l.optJSONArray("tasks");
-                for (int k = 0; ts != null && k < ts.length(); k++) if (ts.optJSONObject(k).optBoolean("done")) n++;
+                for (int k = 0; ts != null && k < ts.length(); k++) {
+                    JSONObject t = ts.optJSONObject(k);
+                    if (t != null && t.optBoolean("done")) n++;
+                }
             }
         }
         return n;

@@ -86,13 +86,15 @@ final class SyncConflictDialog {
             JSONObject rep = entry.optJSONObject("replaced");
             JSONObject live = null;
             for (int c = 0; cats != null && c < cats.length() && live == null; c++) {
-                JSONArray lists = cats.optJSONObject(c).optJSONArray("lists");
+                JSONObject cat = cats.optJSONObject(c);
+                JSONArray lists = cat != null ? cat.optJSONArray("lists") : null;
                 for (int l = 0; lists != null && l < lists.length() && live == null; l++) {
                     JSONObject list = lists.optJSONObject(l);
-                    if (!entry.optString("listId").equals(list.optString("id"))) continue;
+                    if (list == null || !entry.optString("listId").equals(list.optString("id"))) continue;
                     JSONArray tasks = list.optJSONArray("tasks");
                     for (int k = 0; tasks != null && k < tasks.length(); k++) {
-                        if (rep.optString("id").equals(tasks.optJSONObject(k).optString("id"))) live = tasks.optJSONObject(k);
+                        JSONObject task = tasks.optJSONObject(k);
+                        if (task != null && rep.optString("id").equals(task.optString("id"))) live = task;
                     }
                 }
             }
@@ -159,15 +161,25 @@ final class SyncConflictDialog {
         Button apply = new Button(ctx);
         apply.setText("Apply");
         UiStyle.stylePrimaryButton(apply, ctx, p, fonts);
-        apply.setOnClickListener(v -> applyClashes(choices, 0, false));
+        apply.setOnClickListener(v -> {
+            if (busy) return;
+            busy = true;
+            applyClashes(choices, 0, false);
+        });
         List<Button> buttons = new ArrayList<>();
         buttons.add(cancel);
         buttons.add(apply);
         flow(buttons);
     }
 
+    private boolean busy;
+
     // Each choice that isn't the text already in the list brings the other text back, one after another.
     private void applyClashes(List<Choice> choices, int from, boolean changed) {
+        if (!dialog.isShowing()) {
+            busy = false;
+            return;
+        }
         for (int i = from; i < choices.size(); i++) {
             Choice c = choices.get(i);
             String choice = c.device.isChecked() ? "mine" : c.cloud.isChecked() ? "theirs"
@@ -183,7 +195,12 @@ final class SyncConflictDialog {
             } catch (JSONException ignored) { }
             final int next = i + 1;
             host.coreAction(action, res -> {
+                if (!dialog.isShowing()) {
+                    busy = false;
+                    return;
+                }
                 if (!res.optBoolean("ok")) {
+                    busy = false;
                     showError("Something went wrong. Try again.");
                     return;
                 }
@@ -191,6 +208,7 @@ final class SyncConflictDialog {
             });
             return;
         }
+        busy = false;
         dialog.dismiss();
     }
 
@@ -628,7 +646,10 @@ final class SyncConflictDialog {
     }
 
     private void run(JSONObject action) {
+        if (busy) return;
+        busy = true;
         host.coreAction(action, res -> {
+            busy = false;
             if (!dialog.isShowing()) return;
             if (!res.optBoolean("ok")) {
                 showError(res.optString("error", "The workspace changed. Close this dialog and review the changes again."));

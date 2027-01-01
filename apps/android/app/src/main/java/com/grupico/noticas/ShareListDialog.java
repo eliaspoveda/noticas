@@ -559,7 +559,13 @@ final class ShareListDialog {
         };
         if (!name.isEmpty()) {
             try {
-                host.runShareAction(new JSONObject().put("type", "account_set_name").put("name", name), r -> invite.run());
+                host.runShareAction(new JSONObject().put("type", "account_set_name").put("name", name), r -> {
+                    if (!dialog.isShowing()) {
+                        busy = false;
+                        return;
+                    }
+                    invite.run();
+                });
             } catch (JSONException e) { invite.run(); }
         } else {
             invite.run();
@@ -568,6 +574,7 @@ final class ShareListDialog {
     }
 
     private void confirmRemove(JSONObject person) {
+        if (removing) return;
         String who = person(person.optString("name"), person.optString("email"));
         String state = person.optString("state");
         String bodyText;
@@ -581,6 +588,7 @@ final class ShareListDialog {
                     : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.";
         }
         UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?", bodyText, "Cancel", "Remove", true, () -> {
+            if (removing || !dialog.isShowing()) return;
             try {
                 removing = true;
                 render();

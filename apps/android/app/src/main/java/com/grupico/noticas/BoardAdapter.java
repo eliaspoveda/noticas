@@ -396,7 +396,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         JSONObject list = lists.get(position);
         String listId = list.optString("id");
         String listName = list.optString("name", "List");
-        boolean isShared = !list.optString("sharedId").isEmpty();
+        boolean isShared = !optNonEmpty(list, "sharedId").isEmpty();
 
         ViewGroup.LayoutParams lp = h.page.getLayoutParams();
         int targetWidth = tabletMode ? UiStyle.dp(ctx, wideColumns ? 438 : 334) : ViewGroup.LayoutParams.MATCH_PARENT;
@@ -417,8 +417,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         if (tabletMode) {
             h.tabletHead.setVisibility(View.VISIBLE);
             JSONObject sharedObj = list.optJSONObject("shared");
-            boolean inSharedCategory = sharedObj != null && !sharedObj.optString("category").isEmpty();
-            boolean unavailable = !list.optString("unavailable").isEmpty();
+            boolean inSharedCategory = sharedObj != null && !optNonEmpty(sharedObj, "category").isEmpty();
+            boolean unavailable = !optNonEmpty(list, "unavailable").isEmpty();
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
             // The gap between Add and the first card, which HeaderEdgeDecoration keeps as the list scrolls.
@@ -684,11 +684,19 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         return true;
     }
 
+    /** Returns a non-empty string value, treating JSON null and boolean false as empty (org.json optString returns "null"/"false"). */
+    static String optNonEmpty(JSONObject o, String key) {
+        if (o == null || key == null || o.isNull(key)) return "";
+        Object val = o.opt(key);
+        if (val == null || val == JSONObject.NULL || Boolean.FALSE.equals(val)) return "";
+        return String.valueOf(val);
+    }
+
     /** Opens the slot in the list shown by this page where the finger is; true when it moved. */
     boolean moveCarrySlot(RecyclerView.ViewHolder page, float rawY) {
         if (carryTaskId == null || !(page instanceof PageHolder)) return clearCarrySlot();
         SingleListAdapter a = ((PageHolder) page).listAdapter;
-        if (a.currentList == null || !a.currentList.optString("unavailable", "").isEmpty()
+        if (a.currentList == null || !optNonEmpty(a.currentList, "unavailable").isEmpty()
                 || (a.currentList.optJSONObject("shared") != null
                     && a.currentList.optJSONObject("shared").optBoolean("viewer", false))) return clearCarrySlot();
         String listId = a.currentList.optString("id");
@@ -955,6 +963,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private boolean freshRebuild;
+        private boolean dragging;
+        private boolean pendingRebuild;
+        private Runnable pendingCloseCompleted;
+        private String closingCompletedListId;
         // The theme the rows on screen were drawn with.
         private ThemePalette drawnPalette;
 
@@ -969,6 +981,26 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         // Opening eases in and settles (300ms cubic(.2,0,0,1)); closing fades the rows first, then folds (240ms).
         private void toggleCompleted(String listId) {
+            if (listId.equals(closingCompletedListId) && pendingCloseCompleted != null) {
+                if (recycler != null) recycler.removeCallbacks(pendingCloseCompleted);
+                pendingCloseCompleted = null;
+                closingCompletedListId = null;
+                togglingList = listId;
+                togglingOpen = true;
+                toggleAt = android.os.SystemClock.uptimeMillis();
+                if (recycler != null) {
+                    for (int i = 0; i < recycler.getChildCount(); i++) {
+                        View child = recycler.getChildAt(i);
+                        int pos = recycler.getChildAdapterPosition(child);
+                        if (pos < 0 || pos >= rows.size() || !rows.get(pos).listId.equals(listId) || !inCompletedSection(pos)) continue;
+                        RecyclerView.ViewHolder vh = recycler.getChildViewHolder(child);
+                        if (vh instanceof RowHolder) {
+                            startFade((RowHolder) vh, 1f, 0f, 0, 150, COMPLETED_OPEN);
+                        }
+                    }
+                }
+                return;
+            }
             boolean opening = !expandedCompleted.contains(listId);
             togglingList = listId;
             togglingOpen = opening;
@@ -990,11 +1022,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f));
                 }
             }
-            recyclerPost(() -> {
+            closingCompletedListId = listId;
+            Runnable closeTask = () -> {
+                pendingCloseCompleted = null;
+                closingCompletedListId = null;
                 expandedCompleted.remove(listId);
                 completedShown.remove(listId);
                 rebuild();
-            }, 150);
+            };
+            pendingCloseCompleted = closeTask;
+            recyclerPost(closeTask, 150);
         }
 
         // Scrolls the list down when Completed expands so the newly revealed tasks come into view
@@ -1055,15 +1092,19 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private void rebuild() {
+            if (dragging) {
+                pendingRebuild = true;
+                return;
+            }
             List<Row> next = new ArrayList<>();
             if (currentList != null) {
                 long nowMs = System.currentTimeMillis();
                 String listId = currentList.optString("id");
                 String listName = currentList.optString("name", "List");
-                String listSharedId = currentList.optString("sharedId", "");
+                String listSharedId = optNonEmpty(currentList, "sharedId");
                 JSONObject sh = currentList.optJSONObject("shared");
                 boolean isViewer = sh != null && sh.optBoolean("viewer", false);
-                String unavailable = currentList.optString("unavailable", "");
+                String unavailable = optNonEmpty(currentList, "unavailable");
 
                 if (!unavailable.isEmpty()) {
                     String msg;
@@ -1616,8 +1657,24 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
         }
 
+        private final java.util.WeakHashMap<View, Runnable> activeSyncCues = new java.util.WeakHashMap<>();
+        private final java.util.WeakHashMap<View, android.animation.ValueAnimator> activePops = new java.util.WeakHashMap<>();
+
+        private void cancelSyncCue(View host) {
+            Runnable cleanup = activeSyncCues.remove(host);
+            if (cleanup != null) cleanup.run();
+        }
+
+        private void cancelPop(View box) {
+            android.animation.ValueAnimator pop = activePops.remove(box);
+            if (pop != null) pop.cancel();
+            box.setScaleX(1f);
+            box.setScaleY(1f);
+        }
+
         /** Matches web `.sync-change-cue`: 22% accent fill + 3dp start bar, held 1400ms then faded over 700ms. */
         private void playSyncCue(View host) {
+            cancelSyncCue(host);
             int accent = palette.accent;
             int fillColor = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * 0.22f));
             int barPx = UiStyle.dp(host.getContext(), 3);
@@ -1654,7 +1711,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             cue.setBounds(0, 0, host.getWidth(), host.getHeight());
             host.getOverlay().add(cue);
             if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                host.postDelayed(() -> host.getOverlay().remove(cue), SYNC_CUE_HOLD_MS);
+                Runnable remove = () -> {
+                    activeSyncCues.remove(host);
+                    host.getOverlay().remove(cue);
+                };
+                activeSyncCues.put(host, () -> {
+                    host.removeCallbacks(remove);
+                    host.getOverlay().remove(cue);
+                });
+                host.postDelayed(remove, SYNC_CUE_HOLD_MS);
                 return;
             }
             android.animation.ValueAnimator fade = android.animation.ValueAnimator.ofInt(255, 0);
@@ -1665,9 +1730,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 cue.setBounds(0, 0, host.getWidth(), host.getHeight());
                 cue.setAlpha((int) a.getAnimatedValue());
             });
+            Runnable cleanup = () -> {
+                fade.cancel();
+                host.getOverlay().remove(cue);
+            };
+            activeSyncCues.put(host, cleanup);
             fade.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator a) { host.getOverlay().remove(cue); }
-                @Override public void onAnimationCancel(android.animation.Animator a) { host.getOverlay().remove(cue); }
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    host.getOverlay().remove(cue);
+                    if (activeSyncCues.get(host) == cleanup) activeSyncCues.remove(host);
+                }
+                @Override public void onAnimationCancel(android.animation.Animator a) {
+                    host.getOverlay().remove(cue);
+                    if (activeSyncCues.get(host) == cleanup) activeSyncCues.remove(host);
+                }
             });
             fade.start();
         }
@@ -1735,6 +1811,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         // A note has no box to pop: its card only glows.
         private void popAdded(TaskCheckboxView box) {
+            cancelPop(box);
             android.animation.ValueAnimator pop = android.animation.ValueAnimator.ofFloat(0f, 1f);
             pop.setDuration(260);
             pop.setStartDelay(120);
@@ -1746,6 +1823,19 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 box.setScaleX(sc);
                 box.setScaleY(sc);
             });
+            pop.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    box.setScaleX(1f);
+                    box.setScaleY(1f);
+                    if (activePops.get(box) == a) activePops.remove(box);
+                }
+                @Override public void onAnimationCancel(android.animation.Animator a) {
+                    box.setScaleX(1f);
+                    box.setScaleY(1f);
+                    if (activePops.get(box) == a) activePops.remove(box);
+                }
+            });
+            activePops.put(box, pop);
             pop.start();
         }
 
@@ -1835,6 +1925,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         public void onViewRecycled(@NonNull RowHolder h) {
             super.onViewRecycled(h);
             cancelFade(h);
+            if (h.boundRowView != null) {
+                cancelGlow(h.boundRowView);
+                cancelSyncCue(h.boundRowView);
+            }
+            if (h instanceof TaskRowHolder) {
+                cancelPop(((TaskRowHolder) h).cb);
+            }
             h.root.setClipBounds(null);
             if (h.boundTaskId != null) {
                 if (rowViews.get(h.boundTaskId) == h.boundRowView) {
@@ -1947,18 +2044,22 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             TaskCheckboxView cb = h.cb;
             cb.setSubtask(row.isSubtask);
+            cancelSyncCue(slice);
+            cancelPop(cb);
             cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
             boxes.put(row.taskId, cb);
             rowViews.put(row.taskId, slice);
             h.boundRowView = slice;
             if (addedTasks.contains(row.taskId)) {
                 slice.post(() -> {
+                    if (!row.taskId.equals(h.boundTaskId) || !slice.isAttachedToWindow()) return;
                     if (addedTasks.remove(row.taskId)) playAdded(row.taskId, slice, cb);
                 });
             } else {
                 resumeAdded(row.taskId, slice);
                 if (syncedTasks.contains(row.taskId)) {
                     slice.post(() -> {
+                        if (!row.taskId.equals(h.boundTaskId) || !slice.isAttachedToWindow()) return;
                         if (syncedTasks.remove(row.taskId)) playSyncCue(slice);
                     });
                 }
@@ -2056,6 +2157,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private void bindNoteCard(Context ctx, NoteRowHolder h, Row row) {
             LinearLayout card = h.card;
             cancelGlow(card);
+            cancelSyncCue(card);
             card.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surface, true, true));
             card.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.cardElevationDp));
             int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
@@ -2068,12 +2170,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.boundRowView = card;
             if (addedTasks.contains(row.taskId)) {
                 card.post(() -> {
+                    if (!row.taskId.equals(h.boundTaskId) || !card.isAttachedToWindow()) return;
                     if (addedTasks.remove(row.taskId)) playAdded(row.taskId, card, null);
                 });
             } else {
                 resumeAdded(row.taskId, card);
                 if (syncedTasks.contains(row.taskId)) {
                     card.post(() -> {
+                        if (!row.taskId.equals(h.boundTaskId) || !card.isAttachedToWindow()) return;
                         if (syncedTasks.remove(row.taskId)) playSyncCue(card);
                     });
                 }
@@ -2545,6 +2649,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                     super.onSelectedChanged(viewHolder, actionState);
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                        dragging = true;
                         // The held row lifts like the web's drag ghost: a 2px accent outline at its own size, over the others.
                         View v = viewHolder.itemView;
                         if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));
@@ -3107,6 +3212,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
 
                 private void resetDrag(RecyclerView rv) {
+                    if (dragCompact && draggedView != null && draggedView.getLayoutParams() != null) {
+                        draggedView.getLayoutParams().height = origHeight;
+                        draggedView.requestLayout();
+                    }
                     syncCardCorners(rv, null, false);
                     arrowStart = -1;
                     landStart = -1;
@@ -3131,6 +3240,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     compactStart = -1;
                     landFromOffsetY = 0f;
                     carried.clear();
+                    dragging = false;
+                    if (pendingRebuild) {
+                        pendingRebuild = false;
+                        rebuild();
+                    }
                 }
             });
         }

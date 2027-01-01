@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { sampleBoard } from './fixtures.mjs';
 import { test } from 'node:test';
 import { initialState, reminderMoment, transition as act } from '../src/core.js';
@@ -180,4 +181,15 @@ test('the what’s new list groups changes by day, escapes them and marks the ne
   assert.equal(html.match(/<h3>/g).length, 2);
   assert.match(html, /Tasks &lt;b&gt;move&lt;\/b&gt;/);
   assert.equal(html.match(/whats-new-tag/g).length, 1);
+});
+
+test('board shortcuts and welcome display stay mutually exclusive in app.js', () => {
+  const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const welcomeSection = src.slice(src.indexOf('welcomeFlow = createWelcomeFlow('), src.indexOf('const tabIsStale'));
+  assert.match(welcomeSection, /!taskSearch\.active\(\)/, 'welcomeFlow.canShow blocks while desktop search is active');
+  const arrowSection = src.slice(src.indexOf('const canUseBoardArrowKeys ='), src.indexOf('function renderApp('));
+  assert.match(arrowSection, /!welcomeFlow\?\.isOpen\(\)/, 'board arrow keys blocked while welcome dialog is open');
+  const keydownSection = src.slice(src.indexOf("document.addEventListener('keydown'"), src.indexOf("if (event.key === 'Escape'"));
+  assert.match(keydownSection, /!welcomeFlow\?\.isOpen\(\)[\s\S]*runKeyboardUndo/, 'undo/redo blocked while welcome dialog is open');
+  assert.match(keydownSection, /key\.toLowerCase\(\) === 'k'[\s\S]*!welcomeFlow\?\.isOpen\(\)/, 'Ctrl+K search blocked while welcome dialog is open');
 });

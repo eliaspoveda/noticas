@@ -799,3 +799,96 @@ test('deleting a non-empty list in a shared category names the list instead of i
   assert.equal(confirmed[0].id, 'category-list-delete');
   assert.match(confirmed[0].body, /“Groceries” will be deleted for everyone in “Work”/);
 });
+
+test('settingsController cleans up #editor and restores focus on non-cancelable cancel (CloseWatcher) and native close', async () => {
+  const { createSettingsController } = await import('../src/settings-controller.js');
+  const classes = new Set();
+  const listeners = new Map();
+  let settingsFocusCount = 0;
+  let openerFocusCount = 0;
+  let releasedHistory = 0;
+
+  const makeEl = (onFocus) => ({
+    isConnected: true,
+    closest: () => null,
+    focus: () => { onFocus(); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 40, height: 40, right: 40, bottom: 40 }),
+  });
+  const settingsBtn = makeEl(() => { settingsFocusCount += 1; });
+  const openerBtn = makeEl(() => { openerFocusCount += 1; });
+
+  const dialog = {
+    open: false,
+    dataset: {},
+    innerHTML: '',
+    style: { setProperty() {}, removeProperty() {} },
+    classList: {
+      add: (...names) => names.forEach(name => classes.add(name)),
+      remove: (...names) => names.forEach(name => classes.delete(name)),
+      toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+      contains: name => classes.has(name),
+    },
+    addEventListener(type, fn) {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    removeAttribute() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    contains: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 480 }),
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+  };
+  const fire = (type, event = {}) => {
+    for (const fn of listeners.get(type) ?? []) fn(event);
+  };
+  const node = extra => ({
+    open: false, dataset: {}, style: { setProperty() {}, removeProperty() {} }, addEventListener() {}, removeAttribute() {},
+    querySelector: () => null, querySelectorAll: () => [], contains: () => false,
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, ...extra,
+  });
+  const app = node({
+    querySelector: selector => (selector === '.category-navigation > [data-action="settings"]' ? settingsBtn : null),
+  });
+  const settings = createSettingsController({
+    doc: { documentElement: { dataset: {} }, activeElement: openerBtn, querySelector: () => null },
+    app, dialog, categoryManager: node(), taskScreen: node(), searchScreen: node(),
+    isAndroid: false, android: null, narrow: { matches: false }, account: { id: 'me' },
+    store: { menu: null, accountActionPending: false, state: { categories: [], trash: [] } },
+    getTaskSearch: () => ({ close() {} }), getCloseMenu: () => () => {},
+    getTrackOverlayHistory: () => () => {}, getReleaseOverlayHistory: () => () => { releasedHistory += 1; },
+    getCategoryManager: () => ({}), getToasts: () => ({ render() {} }), getSync: () => null, getShared: () => null,
+  });
+
+  // 1. Non-cancelable cancel event (e.g. Chromium CloseWatcher on 2nd Escape) cleans up and restores focus to Settings trigger.
+  settings.openDialog('<div>Settings</div>', settingsBtn, undefined, { accountPanel: true });
+  classes.add('dialog-navigating', 'page-moving');
+  dialog.dataset.shareEntity = 'stale';
+  fire('cancel', { cancelable: false, preventDefault() {} });
+  assert.equal(dialog.open, false);
+  assert.equal(classes.size, 0);
+  assert.equal(dialog.dataset.shareEntity, undefined);
+  assert.equal(settingsFocusCount, 1);
+  // Subsequent queued close event releases history without double-focusing.
+  fire('close');
+  assert.equal(settingsFocusCount, 1);
+  assert.equal(releasedHistory, 1);
+
+  // 2. Direct native close (bypassing closeDialog) cleans up and restores focus to dialogReturn for non-settings dialogs.
+  settings.openDialog('<div>Dialog</div>', openerBtn);
+  dialog.open = false;
+  fire('close');
+  assert.equal(openerFocusCount, 1);
+  assert.equal(releasedHistory, 2);
+
+  // 3. Normal closeDialog finalizes once and subsequent close event does not double-focus.
+  settings.openDialog('<div>Dialog 2</div>', openerBtn);
+  settings.closeDialog(true);
+  assert.equal(dialog.open, false);
+  assert.equal(openerFocusCount, 2);
+  fire('close');
+  assert.equal(openerFocusCount, 2);
+  assert.equal(releasedHistory, 3);
+});

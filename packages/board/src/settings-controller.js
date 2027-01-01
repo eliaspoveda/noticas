@@ -107,6 +107,7 @@ export function createSettingsController(deps) {
 
   /** @type {Element | null} */
   let dialogReturn = null;
+  let dialogSessionOpen = false;
   /** @type {() => DialogDirt} */
   let dialogDirty = () => false;
   let settingsScrollTop = 0;
@@ -201,6 +202,7 @@ export function createSettingsController(deps) {
     if (typeof content === 'string') dialog.innerHTML = content;
     else dialog.replaceChildren(content);
     dialogDirty = () => false;
+    dialogSessionOpen = true;
     dialog.showModal();
     syncDialogViewport();
     if (slides && direction) dialogMotion.start(direction, outgoing);
@@ -224,16 +226,11 @@ export function createSettingsController(deps) {
     });
   }
 
-  function closeDialog(force = false, { silent = false } = {}) {
-    if (store.accountActionPending) return;
-    if (!force && dialogDirty()) {
-      confirmDiscard();
-      return;
-    }
+  function finalizeDialogClose() {
+    if (!dialogSessionOpen) return;
+    dialogSessionOpen = false;
     /** @type {HTMLDialogElement | null} */ (dialog.querySelector(':scope > .discard-confirmation'))?.close();
     cancelDialogMotion();
-    if (!silent && isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
-    dialog.close();
     const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
     dialogReturn = null;
     dialog.classList.remove('dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
@@ -246,6 +243,19 @@ export function createSettingsController(deps) {
     if (categoryManager.contains(returnTo)) getToasts().render();
     if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) /** @type {HTMLElement} */ (returnTo).focus({ preventScroll: true });
     else find(doc, '#main')?.focus({ preventScroll: true });
+  }
+
+  function closeDialog(force = false, { silent = false } = {}) {
+    if (store.accountActionPending) return;
+    if (!force && dialogDirty()) {
+      confirmDiscard();
+      return;
+    }
+    /** @type {HTMLDialogElement | null} */ (dialog.querySelector(':scope > .discard-confirmation'))?.close();
+    cancelDialogMotion();
+    if (!silent && isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
+    dialog.close();
+    finalizeDialogClose();
   }
 
   function dismissDialog(force = false) {
@@ -963,9 +973,18 @@ export function createSettingsController(deps) {
   dismissOnBackdrop(dialog, () => dismissDialog(), () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder,.new-list-page)'));
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
+    if (!event.cancelable) {
+      if (isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
+      if (dialog.open) dialog.close();
+      finalizeDialogClose();
+      return;
+    }
     if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) dismissDialog();
   });
-  dialog.addEventListener('close', () => getReleaseOverlayHistory()());
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) finalizeDialogClose();
+    getReleaseOverlayHistory()();
+  });
 
   /**
    * Runs what a button in Settings, or one that opens a part of it, asks for. Returns false for any other action.

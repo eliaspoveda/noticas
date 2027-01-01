@@ -281,36 +281,6 @@ function sweep(ac, { curve, length, from, to, gain, q }) {
   };
 }
 
-// Two quiet ticks, `gap` seconds apart, as something opens or closes: rising from a lower to a brighter one as it
-// opens, falling and a little softer as it closes.
-/**
- * @param {AudioContext} ac
- * @param {boolean} opening
- * @param {number} gap
- */
-function ticks(ac, opening, gap) {
-  const [first, second] = opening ? [1900, 2500] : [2500, 1900];
-  const softer = opening ? 0 : 0.02;
-  tone(ac, { from: first, length: 0.014, gain: 0.16 - softer, attack: 0.001 });
-  tone(ac, { at: gap, from: second, length: 0.018, gain: 0.18 - softer, attack: 0.001 });
-}
-
-// Two distinct clicks, each a short knock with a crisp edge of noise, like a latch, rather than two soft pitched blips
-// that run together. The second is the brighter one when opening and the duller one when closing.
-/**
- * @param {AudioContext} ac
- * @param {boolean} opening
- * @param {number} gap
- */
-function clicks(ac, opening, gap) {
-  const [first, second] = opening ? [1500, 2300] : [2300, 1500];
-  const softer = opening ? 0 : 0.03;
-  for (const [at, from] of [[0, first], [gap, second]]) {
-    tone(ac, { at, from, to: from * 0.85, length: 0.012, gain: 0.24 - softer, attack: 0.001 });
-    whoosh(ac, { at, from: from * 2.4, to: from * 2, length: 0.01, gain: 0.2 - softer, q: 1.6, attack: 0.001 });
-  }
-}
-
 /** @param {AudioContext} ac */
 function tap(ac) {
   tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
@@ -392,11 +362,12 @@ const sounds = {
     tone(ac, { from: 260, to: 620, glide: 0.12, length: 0.18, gain: 0.5, attack: 0.005 });
     tone(ac, { from: 520, to: 1240, glide: 0.12, length: 0.14, gain: 0.14, attack: 0.005 });
   },
-  // A deleted list: the same pop falling, with a breath of air, over the 180ms the list fades and shrinks.
+  // A deleted list: a fuller mid-low falling whoosh with a gentle low settle over ~190ms, scaled up from a task's
+  // swipe without any musical pitch glide.
   listDelete(ac) {
-    tone(ac, { from: 620, to: 260, glide: 0.16, length: 0.18, gain: 0.45, attack: 0.005 });
-    tone(ac, { from: 1240, to: 520, glide: 0.16, length: 0.12, gain: 0.12, attack: 0.005 });
-    whoosh(ac, { from: 1800, to: 400, length: 0.18, gain: 0.22 });
+    whoosh(ac, { from: 1800, to: 380, length: 0.19, gain: 0.46, q: 0.95, attack: 0.02 });
+    whoosh(ac, { from: 900, to: 220, length: 0.18, gain: 0.24, q: 0.8, attack: 0.03 });
+    tone(ac, { at: 0.14, from: 220, to: 150, glide: 0.035, length: 0.05, gain: 0.22, attack: 0.004 });
   },
   // A new category: the list's rising pop as a chord, with a fifth and an octave, for a larger space opening.
   categoryAdd(ac) {
@@ -404,11 +375,18 @@ const sounds = {
     tone(ac, { from: 294, to: 698, glide: 0.14, length: 0.22, gain: 0.22, attack: 0.005 });
     tone(ac, { from: 392, to: 932, glide: 0.14, length: 0.16, gain: 0.1, attack: 0.005 });
   },
-  // A deleted category: the chord falling, with a breath of air, while the other tabs close the gap.
+  // A deleted category: a deeper, warmer falling whoosh with a soft low resonant settle over ~220ms, while the other
+  // tabs close the gap.
   categoryDelete(ac) {
-    tone(ac, { from: 466, to: 196, glide: 0.18, length: 0.22, gain: 0.4, attack: 0.005 });
-    tone(ac, { from: 698, to: 294, glide: 0.18, length: 0.2, gain: 0.2, attack: 0.005 });
-    whoosh(ac, { from: 1600, to: 300, length: 0.2, gain: 0.22 });
+    whoosh(ac, { from: 1300, to: 260, length: 0.22, gain: 0.48, q: 0.85, attack: 0.025 });
+    whoosh(ac, { from: 650, to: 160, length: 0.22, gain: 0.3, q: 0.75, attack: 0.035 });
+    tone(ac, { at: 0.15, from: 170, to: 115, glide: 0.045, length: 0.07, gain: 0.26, attack: 0.005 });
+  },
+  // Switching to another category: a light, quiet, crisp tactile tap with a soft brush (~36ms), snappy during rapid
+  // tab switching and non-musical so it never clashes with completion rings.
+  categorySelect(ac) {
+    tone(ac, { from: 1350, to: 980, length: 0.022, gain: 0.16, attack: 0.001 });
+    whoosh(ac, { from: 2600, to: 1800, length: 0.036, gain: 0.16, q: 1.3, attack: 0.003 });
   },
   // A picture added to a note or task: a quick brush of air as it slides in, landing on two bright notes a fifth
   // apart, lighter than the pop of a new task.
@@ -444,16 +422,29 @@ const sounds = {
   bladeClose(ac) {
     whoosh(ac, { from: 1900, to: 600, length: 0.18, gain: 0.24, q: 0.9, attack: 0.12 });
   },
-  // A list's Completed section opening: a click as it starts and a brighter one as it settles, which its 300ms
-  // ease-out reaches by about 220ms (--completed-open in styles.css).
-  completedOpen(ac) { clicks(ac, true, 0.22); },
-  // Closing: the same clicks falling, a little softer, over its quicker 240ms fold (--completed-close).
-  completedClose(ac) { clicks(ac, false, 0.19); },
-  // Search opening: the same two ticks rising as its field opens out of the lens, which takes 120ms beside the
-  // category tabs (--duration-quick) and a little longer as the phone's search screen fades in.
-  searchOpen(ac) { ticks(ac, true, 0.13); },
-  // Search closing: falling, over the 150ms its field folds back (--duration-fast).
-  searchClose(ac) { ticks(ac, false, 0.14); },
+  // A list's Completed section opening: a soft unfolding brush of air ending in a single quiet tactile settle click,
+  // matching its ~220ms unfold (--completed-open in styles.css).
+  completedOpen(ac) {
+    whoosh(ac, { from: 1100, to: 2300, length: 0.2, gain: 0.16, q: 0.75, attack: 0.04 });
+    tone(ac, { at: 0.2, from: 1800, to: 1500, length: 0.016, gain: 0.16, attack: 0.001 });
+    whoosh(ac, { at: 0.2, from: 3600, to: 3000, length: 0.012, gain: 0.12, q: 1.5, attack: 0.001 });
+  },
+  // Closing: a soft folding brush darkening into a quieter, lower settle click over ~190ms (--completed-close).
+  completedClose(ac) {
+    whoosh(ac, { from: 2200, to: 950, length: 0.17, gain: 0.15, q: 0.75, attack: 0.035 });
+    tone(ac, { at: 0.175, from: 1350, to: 1100, length: 0.016, gain: 0.14, attack: 0.001 });
+    whoosh(ac, { at: 0.175, from: 2700, to: 2200, length: 0.012, gain: 0.1, q: 1.5, attack: 0.001 });
+  },
+  // Search opening: an instant, crisp, light airy focus-in tick, distinct from Completed's unfold and Settings' blade.
+  searchOpen(ac) {
+    tone(ac, { from: 2200, to: 2900, glide: 0.018, length: 0.028, gain: 0.16, attack: 0.001 });
+    whoosh(ac, { from: 3800, to: 5600, length: 0.022, gain: 0.14, q: 1.8, attack: 0.002 });
+  },
+  // Search closing: an instant, lighter airy focus-out tick.
+  searchClose(ac) {
+    tone(ac, { from: 2600, to: 1850, glide: 0.018, length: 0.026, gain: 0.14, attack: 0.001 });
+    whoosh(ac, { from: 5000, to: 3200, length: 0.022, gain: 0.11, q: 1.8, attack: 0.002 });
+  },
   // A switch in Settings turned on: the quick double click of a toggle latching, its two edges 18ms apart,
   // the second brighter, with a crisp edge of noise. Its knob jumps at once, so the sound is all at the press.
   switchOn(ac) {

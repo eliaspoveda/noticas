@@ -1515,3 +1515,90 @@ test('deleteCompletedTasks catches up concurrent completions before snapshotting
     f1.cleanup();
   }
 });
+
+test('categorySelect sound plays only when switching to a different category', async () => {
+  const ws = exampleWorkspace();
+  const otherCategoryId = ws.categories.find(c => c.id !== ws.selectedId).id;
+  const oscillators = [];
+  const whooshes = [];
+  const fakeAc = {
+    state: 'running',
+    sampleRate: 48000,
+    currentTime: 10,
+    outputLatency: 0,
+    baseLatency: 0,
+    destination: {},
+    resume: () => Promise.resolve(),
+    suspend: () => Promise.resolve(),
+    createBuffer: (_c, length) => ({ getChannelData: () => new Float32Array(length) }),
+    createBufferSource() {
+      const src = { buffer: null, loop: false, connect: dest => dest, start() {}, stop() {} };
+      whooshes.push(src);
+      return src;
+    },
+    createBiquadFilter: () => ({
+      type: 'lowpass',
+      Q: { value: 1 },
+      frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setValueCurveAtTime() {} },
+      connect: dest => dest,
+    }),
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} },
+      connect: dest => dest,
+    }),
+    createOscillator() {
+      const osc = {
+        type: 'sine',
+        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect: dest => dest,
+        start() {},
+        stop() {},
+      };
+      oscillators.push(osc);
+      return osc;
+    },
+  };
+  const f = await fixture(ws, {
+    storageEntries: [[STORAGE_KEY, JSON.stringify(ws)], ['noticas.sounds.v1', 'on']],
+  });
+  const prevMessageChannel = globalThis.MessageChannel;
+  globalThis.MessageChannel = class {
+    constructor() {
+      const port1 = { onmessage: null };
+      const port2 = { postMessage: data => queueMicrotask(() => port1.onmessage?.({ data })) };
+      this.port1 = port1;
+      this.port2 = port2;
+    }
+  };
+  f.win.AudioContext = function AudioContext() { return fakeAc; };
+  f.doc.visibilityState = 'visible';
+  try {
+    // Initial load does not play categorySelect.
+    await delay(20);
+    assert.equal(oscillators.length, 0);
+    assert.equal(whooshes.length, 0);
+
+    // Re-selecting the already-active category does not play categorySelect.
+    f.selectCategory(ws.selectedId);
+    await delay(20);
+    assert.equal(oscillators.length, 0);
+    assert.equal(whooshes.length, 0);
+
+    // Switching to a different category plays categorySelect.
+    f.selectCategory(otherCategoryId);
+    await delay(20);
+    assert.equal(oscillators.length, 1);
+    assert.equal(whooshes.length, 1);
+
+    // Re-selecting the now-active category does not play again.
+    f.selectCategory(otherCategoryId);
+    await delay(20);
+    assert.equal(oscillators.length, 1);
+    assert.equal(whooshes.length, 1);
+  } finally {
+    f.doc.visibilityState = 'hidden';
+    f.doc.emit('visibilitychange');
+    globalThis.MessageChannel = prevMessageChannel;
+    f.cleanup();
+  }
+});

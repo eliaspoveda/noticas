@@ -474,8 +474,8 @@ function pulseSidebarTab(id) {
   pulseElement(app.querySelector(`.topbar .category-tab[data-category="${CSS.escape(id)}"] .category-icon`));
 }
 
-/** @param {string} id @param {() => void} [onSelected] @param {{ keepArchivedList?: boolean }} [options] */
-function selectCategory(id, onSelected = () => focusCategory(id), { keepArchivedList = false } = {}) {
+/** @param {string} id @param {() => void} [onSelected] @param {{ keepArchivedList?: boolean, sound?: boolean }} [options] */
+function selectCategory(id, onSelected = () => focusCategory(id), { keepArchivedList = false, sound = false } = {}) {
   boardMenus.closeMenu(false);
   const { state, openArchivedListId } = store;
   if (!keepArchivedList && openArchivedListId) {
@@ -505,6 +505,7 @@ function selectCategory(id, onSelected = () => focusCategory(id), { keepArchived
   dispatcher.getDragController()?.cancel();
   toasts.clear(entry => entry.listMove || entry.taskMoves);
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) return;
+  if (sound) playSound('categorySelect');
   onSelected();
   pulseSidebarTab(id);
 }
@@ -822,7 +823,7 @@ document.addEventListener('click', event => {
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':
     case 'search.clear-recent': taskSearch.deleteRecent(target); break;
-    case 'category.select': selectCategory(id); break;
+    case 'category.select': selectCategory(id, undefined, { sound: true }); break;
     case 'category.set-list-width': {
       const saved = selectListWidth(id, target.dataset.listWidth, { apply: id === store.state.selectedId });
       boardMenus.closeMenu(true);
@@ -902,7 +903,7 @@ document.addEventListener('keydown', event => {
       const index = tabs.indexOf(target);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
         : (index + (event.key === nextKey ? 1 : -1) + tabs.length) % tabs.length;
-      selectCategory(/** @type {string} */ (tabs[next].dataset.id));
+      selectCategory(/** @type {string} */ (tabs[next].dataset.id), undefined, { sound: true });
     }
   } else if (canUseBoardArrowKeys()) {
     boardNavigation?.handleKey(event);

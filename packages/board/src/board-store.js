@@ -68,7 +68,7 @@ const OTHER_TAB_RETRY_MS = 400;
  * @typedef {{ addingList?: boolean, switchingCategory?: boolean, nextListId?: string, listIds?: string[] }} RenderOptions
  * @typedef {(focus?: string | null, options?: RenderOptions) => void} RenderApp Draws the board, or only the lists in `listIds`.
  * @typedef {(listId: string, options?: { animate?: boolean, reveal?: boolean, remember?: boolean, scroll?: boolean, step?: boolean }) => void} ShowList
- * @typedef {(id: string, onSelected?: () => void, options?: { keepArchivedList?: boolean }) => void} SelectCategory
+ * @typedef {(id: string, onSelected?: () => void, options?: { keepArchivedList?: boolean, sound?: boolean }) => void} SelectCategory
  * @typedef {(id?: string | null, options?: { quietly?: boolean }) => void} FocusCategory
  * @typedef {(kind?: string, sound?: string) => void} Pulse
  *

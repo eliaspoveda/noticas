@@ -1061,7 +1061,7 @@ export function createCategoryManagerController(deps) {
       case 'category.manage': manageCategories({ trigger: activeMenu?.trigger || target }); return true;
       case 'category.archived': manageCategories({ archived: true, trigger: activeMenu?.trigger || target }); return true;
       case 'category.archived-view': switchCategoryManagerView(true); return true;
-      case 'category.open-archived': closeCategoryManager(); selectCategory(id); return true;
+      case 'category.open-archived': closeCategoryManager(); selectCategory(id, undefined, { sound: true }); return true;
       case 'category.manage-close': closeCategoryManager(); return true;
       case 'category.rename': categoryNameDialog(id, target); return true;
       case 'list.manage': openListReorder({ haptic: false }); return true;

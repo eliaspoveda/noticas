@@ -998,3 +998,44 @@ test('boardMenus category-bar context menu toggles compact tabs on horizontal de
     globalThis.getComputedStyle = prevGetComputedStyle;
   }
 });
+
+test('category manager open-archived selects category with sound enabled', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.document = /** @type {any} */ ({ activeElement: null, addEventListener() {}, removeEventListener() {} });
+  globalThis.window = /** @type {any} */ ({ localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, removeEventListener() {} });
+  const selectedCalls = [];
+  const stubEl = () => ({ classList: { add() {}, remove() {}, contains: () => false }, querySelector: () => null, addEventListener() {}, removeEventListener() {} });
+  try {
+    const { createCategoryManagerController } = await import('../src/category-manager-controller.js');
+    const manager = createCategoryManagerController({
+      app: /** @type {any} */ (stubEl()),
+      dialog: /** @type {any} */ ({ ...stubEl(), open: false, close() { this.open = false; } }),
+      categoryManager: /** @type {any} */ ({ ...stubEl(), open: false, close() { this.open = false; }, contains: () => false }),
+      narrow: /** @type {any} */ ({ matches: false }),
+      reduce: /** @type {any} */ ({ matches: true }),
+      store: /** @type {any} */ ({ state: { categories: [], selectedId: 'home' }, menu: null }),
+      overlayHistory: /** @type {any} */ ({ trackOverlayHistory() {}, releaseOverlayHistory() {} }),
+      pulse() {},
+      dispatch: () => true,
+      selectCategory: (...args) => { selectedCalls.push(args); },
+      focusCategory() {},
+      categoryPickerTrigger: () => null,
+      listTab: () => null,
+      listMenuSelector: () => '',
+      showList() {},
+      getCloseMenu: () => () => {},
+      getToasts: () => /** @type {any} */ ({ dismissUndo() {}, show() {} }),
+      getDialogClose: () => () => {},
+      getDialogOpen: () => () => {},
+      getClearSelection: () => () => {},
+      getRenderApp: () => () => {},
+      getDragController: () => null,
+    });
+    assert.equal(manager.handleAction('category.open-archived', 'arch-1', /** @type {any} */ (stubEl())), true);
+    assert.deepEqual(selectedCalls, [['arch-1', undefined, { sound: true }]]);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});

@@ -1289,7 +1289,7 @@ public class MainActivity extends Activity
                 if (board != null && categoryId.equals(board.optString("selectedId"))) {
                     renderBoard();
                 } else {
-                    onSelectCategory(categoryId);
+                    selectCategory(categoryId, false);
                 }
             }
             @Override public void actionError(String message) { if (toasts != null) toasts.showError(message); }
@@ -2604,7 +2604,7 @@ public class MainActivity extends Activity
             delay = 500;
             action = () -> {
                 if (!startCarry()) return;
-                onSelectCategory(id);
+                selectCategory(id, false);
             };
         } else if (tab == null) {
             int[] at = new int[2];
@@ -2821,6 +2821,10 @@ public class MainActivity extends Activity
 
     @Override
     public void onSelectCategory(String categoryId) {
+        selectCategory(categoryId, true);
+    }
+
+    private void selectCategory(String categoryId, boolean playSound) {
         JSONObject action;
         try {
             action = new JSONObject().put("type", "category.select").put("id", categoryId);
@@ -2843,6 +2847,7 @@ public class MainActivity extends Activity
             }
             return;
         }
+        if (playSound) Sounds.play("categorySelect");
         // The category shows at once, drawn from the board in hand, and the choice is saved behind it. It is a
         // preference, so it starts no sync (app.js persist(preferenceOnly)): the next sync carries it.
         selectingCategoryId = categoryId;
@@ -3124,7 +3129,7 @@ public class MainActivity extends Activity
             return;
         }
         String categoryId = categoryIdOfList(listId);
-        if (categoryId != null && board != null && !categoryId.equals(board.optString("selectedId"))) onSelectCategory(categoryId);
+        if (categoryId != null && board != null && !categoryId.equals(board.optString("selectedId"))) selectCategory(categoryId, false);
         TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list,
                 SharedTask.lastKindIsNote(this, SharedTask.SHARED_KIND), this,
                 SharedTask.fromText(text), images, (added, asNote) -> {
@@ -5604,7 +5609,7 @@ public class MainActivity extends Activity
             if (board != null && categoryId.equals(board.optString("selectedId"))) {
                 renderBoard();
             } else {
-                onSelectCategory(categoryId);
+                selectCategory(categoryId, false);
             }
         }
         openTaskById(taskId);

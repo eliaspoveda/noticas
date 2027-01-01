@@ -389,24 +389,6 @@ final class Sounds {
         }
     }
 
-    private static void ticks(Synth s, boolean opening, float gap) {
-        float first = opening ? 1900 : 2500, second = opening ? 2500 : 1900;
-        float softer = opening ? 0 : 0.02f;
-        s.tone(0, "sine", first, first, 0.014f, 0.16f - softer, 0.001f);
-        s.tone(gap, "sine", second, second, 0.018f, 0.18f - softer, 0.001f);
-    }
-
-    private static void clicks(Synth s, boolean opening, float gap) {
-        float first = opening ? 1500 : 2300, second = opening ? 2300 : 1500;
-        float softer = opening ? 0 : 0.03f;
-        float[][] pairs = {{0, first}, {gap, second}};
-        for (float[] pair : pairs) {
-            float at = pair[0], from = pair[1];
-            s.tone(at, "sine", from, from * 0.85f, 0.012f, 0.24f - softer, 0.001f);
-            s.whoosh(at, from * 2.4f, from * 2, 0.01f, 0.2f - softer, 1.6f, 0.001f);
-        }
-    }
-
     private static void tap(Synth s) {
         s.tone(0, "triangle", 1046, 1046, 0.04f, 0.25f, 0.004f);
     }
@@ -426,6 +408,11 @@ final class Sounds {
                     last ? 0.5f : 0.12f, last ? 0.42f : 0.32f, 0.003f);
         }
         s.tone(CHECK_RELEASE + (CLEARED_NOTES.length - 1) * CLEARED_STEP, "sine", 4186, 4186, 0.3f, 0.06f, 0.003f);
+    }
+
+    static float[] renderSamples(String name, String detail) {
+        Synth synth = new Synth(0f);
+        return render(synth, name, detail) ? synth.finish(VOLUME) : null;
     }
 
     private static boolean render(Synth s, String name, String detail) {
@@ -460,9 +447,9 @@ final class Sounds {
                 s.tone(0, "sine", 520, 1240, 0.14f, 0.12f, 0.14f, 0.005f);
                 return true;
             case "listDelete":
-                s.tone(0, "sine", 620, 260, 0.18f, 0.16f, 0.45f, 0.005f);
-                s.tone(0, "sine", 1240, 520, 0.12f, 0.16f, 0.12f, 0.005f);
-                s.whoosh(0, 1800, 400, 0.18f, 0.22f, 1.2f);
+                s.whoosh(0, 1800, 380, 0.19f, 0.46f, 0.95f, 0.02f);
+                s.whoosh(0, 900, 220, 0.18f, 0.24f, 0.8f, 0.03f);
+                s.tone(0.14f, "sine", 220, 150, 0.05f, 0.035f, 0.22f, 0.004f);
                 return true;
             case "categoryAdd":
                 s.tone(0, "sine", 196, 466, 0.24f, 0.14f, 0.45f, 0.005f);
@@ -470,9 +457,13 @@ final class Sounds {
                 s.tone(0, "sine", 392, 932, 0.16f, 0.14f, 0.1f, 0.005f);
                 return true;
             case "categoryDelete":
-                s.tone(0, "sine", 466, 196, 0.22f, 0.18f, 0.4f, 0.005f);
-                s.tone(0, "sine", 698, 294, 0.2f, 0.18f, 0.2f, 0.005f);
-                s.whoosh(0, 1600, 300, 0.2f, 0.22f, 1.2f);
+                s.whoosh(0, 1300, 260, 0.22f, 0.48f, 0.85f, 0.025f);
+                s.whoosh(0, 650, 160, 0.22f, 0.3f, 0.75f, 0.035f);
+                s.tone(0.15f, "sine", 170, 115, 0.07f, 0.045f, 0.26f, 0.005f);
+                return true;
+            case "categorySelect":
+                s.tone(0, "sine", 1350, 980, 0.022f, 0.16f, 0.001f);
+                s.whoosh(0, 2600, 1800, 0.036f, 0.16f, 1.3f, 0.003f);
                 return true;
             case "image":
                 s.whoosh(0, 1400, 3600, 0.07f, 0.28f, 1f, 0.02f);
@@ -481,10 +472,24 @@ final class Sounds {
                 return true;
             case "bladeOpen": s.whoosh(0, 600, 1900, 0.2f, 0.26f, 0.9f, 0.025f); return true;
             case "bladeClose": s.whoosh(0, 1900, 600, 0.18f, 0.24f, 0.9f, 0.12f); return true;
-            case "completedOpen": clicks(s, true, 0.22f); return true;
-            case "completedClose": clicks(s, false, 0.19f); return true;
-            case "searchOpen": ticks(s, true, 0.13f); return true;
-            case "searchClose": ticks(s, false, 0.14f); return true;
+            case "completedOpen":
+                s.whoosh(0, 1100, 2300, 0.2f, 0.16f, 0.75f, 0.04f);
+                s.tone(0.2f, "sine", 1800, 1500, 0.016f, 0.16f, 0.001f);
+                s.whoosh(0.2f, 3600, 3000, 0.012f, 0.12f, 1.5f, 0.001f);
+                return true;
+            case "completedClose":
+                s.whoosh(0, 2200, 950, 0.17f, 0.15f, 0.75f, 0.035f);
+                s.tone(0.175f, "sine", 1350, 1100, 0.016f, 0.14f, 0.001f);
+                s.whoosh(0.175f, 2700, 2200, 0.012f, 0.1f, 1.5f, 0.001f);
+                return true;
+            case "searchOpen":
+                s.tone(0, "sine", 2200, 2900, 0.028f, 0.018f, 0.16f, 0.001f);
+                s.whoosh(0, 3800, 5600, 0.022f, 0.14f, 1.8f, 0.002f);
+                return true;
+            case "searchClose":
+                s.tone(0, "sine", 2600, 1850, 0.026f, 0.018f, 0.14f, 0.001f);
+                s.whoosh(0, 5000, 3200, 0.022f, 0.11f, 1.8f, 0.002f);
+                return true;
             case "switchOn":
                 s.tone(0, "sine", 1700, 1700, 0.008f, 0.16f, 0.001f);
                 s.tone(0.018f, "sine", 2700, 2400, 0.022f, 0.22f, 0.001f);

@@ -495,6 +495,10 @@ final class CategoryAndListManagerScreens {
         label.setTextColor(p.foreground);
         open.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         open.setOnClickListener(v -> {
+            JSONObject cur = host.currentBoard();
+            if (cur != null && !id.equals(cur.optString("selectedId"))) {
+                Sounds.play("categorySelect");
+            }
             try {
                 host.dispatch(new JSONObject().put("type", "category.select").put("id", id));
             } catch (JSONException ignored) {}

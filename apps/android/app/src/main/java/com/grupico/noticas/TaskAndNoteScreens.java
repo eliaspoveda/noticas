@@ -438,9 +438,14 @@ final class TaskAndNoteScreens {
                     syncMode.run();
                 }));
 
-        // Pictures still being prepared when the draft is saved join the saved item once they are ready.
+        // Pictures still being prepared when the draft is saved join the saved item once addItem succeeds.
+        final List<ImageShrinker.Shrunk> lateImages = new ArrayList<>();
+        final boolean[] saved = new boolean[1];
+        final boolean[] saving = new boolean[1];
+        final boolean[] refused = new boolean[1];
         final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> addStaged = (picked, done) -> {
             if (savedId[0] != null) host.attachStagedImages(savedId[0], picked, null);
+            else if (saving[0]) lateImages.addAll(picked);
             else stagedImages.addAll(picked);
             done.run();
         };
@@ -456,9 +461,6 @@ final class TaskAndNoteScreens {
         titleInput.addTextChangedListener(watcher);
         detailsInput.addTextChangedListener(watcher);
 
-        final boolean[] saved = new boolean[1];
-        final boolean[] saving = new boolean[1];
-        final boolean[] refused = new boolean[1];
         Runnable doSave = () -> {
             // The draft is saved once: a hardware Enter, or Save tapped while the page slides away, adds nothing more.
             if (saved[0] || saving[0]) return;
@@ -491,7 +493,6 @@ final class TaskAndNoteScreens {
 
             saving[0] = true;
             String newId = UUID.randomUUID().toString();
-            savedId[0] = newId;
             String listId = destList[0].optString("id");
             try {
                 JSONObject addAct = new JSONObject()
@@ -508,9 +509,20 @@ final class TaskAndNoteScreens {
                     saving[0] = false;
                     if (Boolean.TRUE.equals(ok)) {
                         saved[0] = true;
+                        savedId[0] = newId;
+                        if (!lateImages.isEmpty()) {
+                            List<ImageShrinker.Shrunk> toAttach = new ArrayList<>(lateImages);
+                            lateImages.clear();
+                            host.attachStagedImages(newId, toAttach, null);
+                        }
                         if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                         kbs.slideAway();
                     } else {
+                        if (!lateImages.isEmpty()) {
+                            stagedImages.addAll(lateImages);
+                            lateImages.clear();
+                            if (dialog.isShowing()) renderStagedImages[0].run();
+                        }
                         savedId[0] = null;
                         refused[0] = true;
                     }
@@ -534,10 +546,12 @@ final class TaskAndNoteScreens {
             return false;
         });
 
+        final Dialog[] discardDlg = {null};
         Runnable requestClose = () -> {
             if (saving[0]) return;
+            if (discardDlg[0] != null && discardDlg[0].isShowing()) return;
             if (refused[0]) {
-                UiStyle.showConfirmDialog(ctx, p, fonts,
+                discardDlg[0] = UiStyle.showConfirmDialog(ctx, p, fonts,
                         noteDraft[0] ? "Discard current note?" : "Discard current task?",
                         "It couldn’t be saved, so discarding it loses what you typed.",
                         "Keep editing", "Discard", true, kbs::slideAway);
@@ -549,7 +563,7 @@ final class TaskAndNoteScreens {
                 return;
             }
             if (draftReminder[0] != null) {
-                UiStyle.showConfirmDialog(ctx, p, fonts,
+                discardDlg[0] = UiStyle.showConfirmDialog(ctx, p, fonts,
                         noteDraft[0] ? "Discard current note?" : "Discard current task?",
                         "Are you sure that you want to discard the current draft?",
                         "Keep editing", "Discard", true, kbs::slideAway);
@@ -576,6 +590,9 @@ final class TaskAndNoteScreens {
         kbs.setOnCloseRequest(requestClose)
                 .onKeyboardOverlay(host::setKeyboardOverlay)
                 .onDismiss(() -> {
+                    if (discardDlg[0] != null && discardDlg[0].isShowing()) {
+                        try { discardDlg[0].dismiss(); } catch (Exception ignored) {}
+                    }
                     host.unregisterOpenDialog(dialog);
                     if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null, noteDraft[0]);
                 })
@@ -800,6 +817,7 @@ final class TaskAndNoteScreens {
                 }
                 refreshImages[0].run();
             }, (idx, edited) -> {
+                if (deletedOrClosed[0]) return;
                 curImages[0] = replaceAtIndex(curImages[0], idx, edited);
                 try {
                     host.dispatch(new JSONObject()
@@ -807,7 +825,7 @@ final class TaskAndNoteScreens {
                             .put("id", taskId)
                             .put("images", curImages[0]));
                 } catch (JSONException ignored) {}
-                refreshImages[0].run();
+                if (dialog.isShowing()) refreshImages[0].run();
             });
             addImgBtn.setVisibility(curImages[0].length() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
         };
@@ -880,11 +898,13 @@ final class TaskAndNoteScreens {
             panel.addView(subtasksCol, sclp);
 
             final boolean[] refocusAddSubtask = {false};
+            final Runnable scheduleSubtasksRender = () -> {
+                if (!deletedOrClosed[0] && dialog.isShowing()) renderSubtasks[0].run();
+            };
             renderSubtasks[0] = () -> {
-                if (!deletedOrClosed[0]) {
-                    for (Runnable flushSub : new ArrayList<>(activeSubtaskFlushes)) {
-                        flushSub.run();
-                    }
+                if (deletedOrClosed[0]) return;
+                for (Runnable flushSub : new ArrayList<>(activeSubtaskFlushes)) {
+                    flushSub.run();
                 }
                 activeSubtaskFlushes.clear();
                 subtasksCol.removeAllViews();
@@ -926,7 +946,7 @@ final class TaskAndNoteScreens {
                             try {
                                 host.dispatch(new JSONObject().put("type", "task.toggle").put("id", subId));
                             } catch (JSONException ignored) {}
-                            sRow.postDelayed(renderSubtasks[0], 180L);
+                            autoSaveHandler.postDelayed(scheduleSubtasksRender, 180L);
                         });
                         LinearLayout.LayoutParams scblp = new LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1009,7 +1029,7 @@ final class TaskAndNoteScreens {
                                     else act.put("after", order.get(to - 1));
                                     host.dispatch(act);
                                 } catch (JSONException ignored) {}
-                                subtasksCol.postDelayed(renderSubtasks[0], 60);
+                                autoSaveHandler.postDelayed(scheduleSubtasksRender, 60L);
                             };
                             NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
                             gripHolder[0] = grip;
@@ -1064,7 +1084,7 @@ final class TaskAndNoteScreens {
                     } catch (JSONException ignored) {}
                     newSub.setText("");
                     refocusAddSubtask[0] = keepOpen;
-                    subtasksCol.postDelayed(renderSubtasks[0], 120L);
+                    autoSaveHandler.postDelayed(scheduleSubtasksRender, 120L);
                 };
                 commitSubDraft[0] = () -> commit.accept(false);
                 newSub.setOnEditorActionListener((v, actionId, ev) -> {
@@ -1141,7 +1161,6 @@ final class TaskAndNoteScreens {
             if (asNote[0]) {
                 String rawTitle = titleInput.getText().toString().trim();
                 String rawDetails = detailsInput.getText().toString();
-                if (rawTitle.equals(savedTitle[0]) && rawDetails.equals(savedDetails[0])) return;
                 String[] normalized = normalizeNoteFields(
                         rawTitle, rawDetails, curImages[0].length() + preparing[0]);
                 nt = normalized[0];
@@ -1254,6 +1273,7 @@ final class TaskAndNoteScreens {
         };
 
         cb.setOnClickListener(v -> {
+            if (deletedOrClosed[0]) return;
             flushEdits.run();
             deletedOrClosed[0] = true;
             if (!cb.isChecked() && host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
@@ -1270,12 +1290,19 @@ final class TaskAndNoteScreens {
                     if (!asNote[0] && renderSubtasks[0] != null) renderSubtasks[0].run();
                 });
 
-        final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
-                host.attachStagedImages(taskId, picked, () -> {
+        final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) -> {
+            if (deletedOrClosed[0]) {
+                done.run();
+                return;
+            }
+            host.attachStagedImages(taskId, picked, () -> {
+                if (!deletedOrClosed[0]) {
                     JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
                     if (fresh != null) curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
-                    done.run();
-                });
+                }
+                if (dialog.isShowing()) done.run();
+            });
+        };
         addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
                 () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
                 () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
@@ -1283,6 +1310,7 @@ final class TaskAndNoteScreens {
         // A due reminder on a note is marked done here, or from its notification. The page closes into its card,
         // where the change shows.
         Runnable reminderDone = () -> {
+            if (deletedOrClosed[0]) return;
             flushEdits.run();
             boolean deleted = deletedOrClosed[0];
             deletedOrClosed[0] = true;
@@ -1303,6 +1331,7 @@ final class TaskAndNoteScreens {
 
         Runnable turnItem = () -> {
             // Toggles the checkbox in place without closing or swapping dialogs.
+            if (deletedOrClosed[0]) return;
             flushEdits.run();
             if (deletedOrClosed[0]) {
                 dialog.dismiss();
@@ -1400,6 +1429,7 @@ final class TaskAndNoteScreens {
                 });
             }
             @Override public void removeAt(int i, java.util.function.IntConsumer onUpdated) {
+                if (i < 0 || i >= curArr[0].length()) return;
                 JSONObject ref = curArr[0].optJSONObject(i);
                 String removedId = ref != null ? ref.optString("id", "") : "";
                 curArr[0] = removeAtIndex(curArr[0], i);
@@ -1635,7 +1665,7 @@ final class TaskAndNoteScreens {
             }));
         });
         trashBtn.setOnClickListener(v -> {
-            if (!source.canRemove()) return;
+            if (!source.canRemove() || !d.isShowing()) return;
             source.removeAt(curIdx[0], nextIdx -> {
                 if (!d.isShowing()) return;
                 curIdx[0] = nextIdx;
@@ -1833,6 +1863,7 @@ final class TaskAndNoteScreens {
 
     private static void deleteAndSinkAway(
             Host host, Dialog dialog, Handler autoSaveHandler, boolean[] deletedOrClosed, String itemId) {
+        if (deletedOrClosed[0]) return;
         autoSaveHandler.removeCallbacksAndMessages(null);
         deletedOrClosed[0] = true;
         UiStyle.sinkAway(dialog, dialog::dismiss);
@@ -2495,6 +2526,9 @@ final class TaskAndNoteScreens {
         String nd = liveDetails != null ? liveDetails : "";
         if (remainingImages == 0 && nt.isEmpty() && nd.trim().isEmpty()) {
             return ImageRemoveAction.DELETE_NOTE;
+        }
+        if (remainingImages == 0 && !nt.isEmpty() && nd.trim().isEmpty()) {
+            return ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES;
         }
         String st = savedTitle != null ? savedTitle : "";
         String sd = savedDetails != null ? savedDetails : "";

@@ -53,7 +53,13 @@ final class WelcomeScreen {
             if (step == IMPORT) go(THEMES);
             else finish();
         };
-        dlg.setOnDismissListener(d -> SettingsAndScreens.endRunningReveal());
+        dlg.setOnDismissListener(d -> {
+            if (activeImportDialog != null && activeImportDialog.isShowing()) {
+                try { activeImportDialog.dismiss(); } catch (Exception ignored) {}
+            }
+            activeImportDialog = null;
+            SettingsAndScreens.endRunningReveal();
+        });
         render(1);
         UiStyle.show(dlg);
     }
@@ -65,7 +71,10 @@ final class WelcomeScreen {
         dlg.dismiss();
     }
 
+    private Dialog activeImportDialog;
+
     private void go(int next) {
+        SettingsAndScreens.endRunningReveal();
         int direction = next > step ? 1 : -1;
         step = next;
         render(direction);
@@ -153,13 +162,13 @@ final class WelcomeScreen {
             setPadding(side, top, side, 0);
             copy.measure(inner, free);
             actions.measure(inner, free);
-            int room = height - top - actions.getMeasuredHeight();
+            int room = Math.max(0, height - top - actions.getMeasuredHeight());
             int choices = Math.min(copy.getMeasuredHeight(), room);
             int left = room - choices - dp(24);
             boolean shown = board != null && left >= dp(MIN_BOARD_DP);
             if (board != null) {
                 board.setVisibility(shown ? VISIBLE : GONE);
-                board.getLayoutParams().height = Math.min(left, dp(MAX_BOARD_DP));
+                board.getLayoutParams().height = shown ? Math.min(left, dp(MAX_BOARD_DP)) : 0;
             }
             // Without the board the buttons stay at the bottom of a phone, and close under the choices on a tablet.
             scroll.getLayoutParams().height = shown || width > dp(MAX_WIDTH_DP) ? choices : room;
@@ -238,16 +247,22 @@ final class WelcomeScreen {
 
     private void addImport(LinearLayout copy, ThemePalette p, UiStyle.Fonts fonts) {
         addHeading(copy, p, fonts, "Coming from another app?");
-        copy.addView(source(p, fonts, "checkbox", "Import from Google Tasks", "Bring your lists and tasks.",
-                () -> TrashAndDataScreens.showGoogleTasksImportDialog(ctx, p, fonts, null, () -> {
-                    finish();
-                    host.requestImportGoogleTasks();
-                })), fullWidth(dp(20)));
-        copy.addView(source(p, fonts, "file", "Import from Google Keep", "Bring your notes, checklists and images.",
-                () -> TrashAndDataScreens.showGoogleKeepImportDialog(ctx, p, fonts, null, () -> {
-                    finish();
-                    host.requestImportGoogleKeep();
-                })), fullWidth(dp(12)));
+        copy.addView(source(p, fonts, "checkbox", "Import from Google Tasks", "Bring your lists and tasks.", () -> {
+            if (activeImportDialog != null && activeImportDialog.isShowing()) return;
+            activeImportDialog = TrashAndDataScreens.showGoogleTasksImportDialog(ctx, p, fonts, null, () -> {
+                if (!dlg.isShowing()) return;
+                finish();
+                host.requestImportGoogleTasks();
+            });
+        }), fullWidth(dp(20)));
+        copy.addView(source(p, fonts, "file", "Import from Google Keep", "Bring your notes, checklists and images.", () -> {
+            if (activeImportDialog != null && activeImportDialog.isShowing()) return;
+            activeImportDialog = TrashAndDataScreens.showGoogleKeepImportDialog(ctx, p, fonts, null, () -> {
+                if (!dlg.isShowing()) return;
+                finish();
+                host.requestImportGoogleKeep();
+            });
+        }), fullWidth(dp(12)));
         copy.addView(text("You can also import anytime later in Settings.", fonts.regular, 14, p.muted), fullWidth(dp(20)));
     }
 

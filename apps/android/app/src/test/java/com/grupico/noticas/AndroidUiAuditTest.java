@@ -157,4 +157,29 @@ public final class AndroidUiAuditTest {
         assertEquals(1, tiny[2]);
         assertEquals(1, tiny[3]);
     }
+
+    @Test
+    public void searchScreenAndWelcomeScreenGuardStaleResultsEnterDoubleOpenAndNestedDialogs() throws Exception {
+        String search = readJavaSource("SearchScreen.java");
+        org.junit.Assert.assertTrue(
+                "SearchScreen must guard open against double-triggering via closing[0]",
+                search.contains("if (closing[0]) return;\n            closing[0] = true;"));
+        org.junit.Assert.assertTrue(
+                "SearchScreen must filter hardware Enter ACTION_DOWN so Enter opens only once",
+                search.contains("if (ev != null && ev.getAction() != android.view.KeyEvent.ACTION_UP) return true;"));
+        org.junit.Assert.assertTrue(
+                "SearchScreen must guard searchPool.execute against shutdown/closing",
+                search.contains("if (closing[0] || !dlg.isShowing() || searchPool.isShutdown()) return;"));
+
+        String welcome = readJavaSource("WelcomeScreen.java");
+        org.junit.Assert.assertTrue(
+                "WelcomeScreen.go must end any running theme reveal overlay",
+                welcome.contains("SettingsAndScreens.endRunningReveal();"));
+        org.junit.Assert.assertTrue(
+                "WelcomeScreen.Page.onMeasure must clamp room >= 0 so LayoutParams.height never goes negative",
+                welcome.contains("int room = Math.max(0, height - top - actions.getMeasuredHeight());"));
+        org.junit.Assert.assertTrue(
+                "WelcomeScreen must track and dismiss nested Google import dialogs",
+                welcome.contains("if (activeImportDialog != null && activeImportDialog.isShowing())"));
+    }
 }

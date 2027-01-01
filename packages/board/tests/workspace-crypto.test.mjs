@@ -5,7 +5,8 @@ import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
   newWorkspaceKey, encryptWorkspace, decryptWorkspaceSnapshot,
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,
-  prepareDeviceKey, unwrapDeviceKey, WorkspaceLimitError,
+  prepareDeviceKey, unwrapDeviceKey, WorkspaceLimitError, fromBase64url,
+  newListKey, encryptSharedList, decryptSharedList, encryptSharedCategory, decryptSharedCategory,
 } from '../src/core.js';
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup } from '../../core/src/workspace-backup.js';
 import { GZIP_DECOMPRESS_HEADROOM } from '../../core/src/workspace-crypto.js';
@@ -127,4 +128,45 @@ test('workspace reader opens gzipped snapshots and rejects zip bombs while write
   const bombEnc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, bombBytes);
   const bombCt = `v2.3.${Buffer.from(iv).toString('base64url')}.${Buffer.from(bombEnc).toString('base64url')}`;
   await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: bombCt }), WorkspaceLimitError);
+});
+
+test('fromBase64url rejects whitespace and encrypted envelopes reject padded or non-base64url IVs and payloads', async () => {
+  assert.throws(() => fromBase64url('AAAA AAAA'), SyntaxError);
+  assert.throws(() => fromBase64url('AAAA\nAAAA'), SyntaxError);
+
+  const key = await newWorkspaceKey();
+  const owner = crypto.randomUUID();
+  const revision = crypto.randomUUID();
+  const workspace = sampleBoard();
+  const wsCt = await encryptWorkspace(key, owner, revision, workspace, 1);
+  const [, , wsIv, wsPayload] = wsCt.split('.');
+  const paddedWsPayload = wsPayload.length % 4 === 0 ? `${wsPayload}==` : `${wsPayload}${'='.repeat(4 - (wsPayload.length % 4))}`;
+
+  // Even a legitimately encrypted 11-byte IV encoded in 16 chars with `=` padding must be rejected.
+  const iv11 = new Uint8Array(11);
+  const iv11Padded = `${Buffer.from(iv11).toString('base64url')}=`;
+  assert.equal(iv11Padded.length, 16);
+  const ct11 = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: iv11, additionalData: new TextEncoder().encode(`noticas.v2:${owner}:${revision}:1`) },
+    key,
+    encodeWorkspaceData(serializeBackup(workspace)),
+  ));
+  const env11 = `v2.1.${iv11Padded}.${Buffer.from(ct11).toString('base64url')}`;
+  await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: env11 }), /Unrecognized encrypted workspace/);
+  await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: `v2.1.${wsIv}.${paddedWsPayload}` }), /Unrecognized encrypted workspace/);
+  await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: `v2.1.${wsIv.slice(0, 15)} .${wsPayload}` }), /Unrecognized encrypted workspace/);
+
+  const { key: listKey } = await newListKey(1);
+  const listId = crypto.randomUUID();
+  const listCt = await encryptSharedList(listKey, { listId, revision, generation: 1, epoch: 1 }, { version: 1, name: 'L', tasks: [], trash: [] });
+  const [, , lIv, lPayload] = listCt.split('.');
+  const paddedLPayload = lPayload.length % 4 === 0 ? `${lPayload}==` : `${lPayload}${'='.repeat(4 - (lPayload.length % 4))}`;
+  await assert.rejects(decryptSharedList(listKey, { listId, revision, epoch: 1, ciphertext: `v2.1.${iv11Padded}.${lPayload}` }), /Unrecognized encrypted shared list/);
+  await assert.rejects(decryptSharedList(listKey, { listId, revision, epoch: 1, ciphertext: `v2.1.${lIv}.${paddedLPayload}` }), /Unrecognized encrypted shared list/);
+
+  const catCt = await encryptSharedCategory(listKey, { categoryId: listId, revision, generation: 1, epoch: 1 }, { version: 1, name: 'C', icon: null, at: { name: 1, icon: 1 }, lists: [], deleted: [] });
+  const [, , cIv, cPayload] = catCt.split('.');
+  const paddedCPayload = cPayload.length % 4 === 0 ? `${cPayload}==` : `${cPayload}${'='.repeat(4 - (cPayload.length % 4))}`;
+  await assert.rejects(decryptSharedCategory(listKey, { categoryId: listId, revision, epoch: 1, ciphertext: `v2.1.${iv11Padded}.${cPayload}` }), /Unrecognized encrypted shared category/);
+  await assert.rejects(decryptSharedCategory(listKey, { categoryId: listId, revision, epoch: 1, ciphertext: `v2.1.${cIv}.${paddedCPayload}` }), /Unrecognized encrypted shared category/);
 });

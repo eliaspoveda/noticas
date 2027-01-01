@@ -130,7 +130,7 @@ export async function decryptSharedList(key, { listId, revision, epoch, cipherte
   // way a wrong key does.
   const envelope = /^v([1-9]\d{0,8})$/.exec(version);
   if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
-  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || iv?.length !== 16 || !payload || extra !== undefined) {
+  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || !/^[\w-]{16}$/.test(iv ?? '') || !/^[\w-]+$/.test(payload ?? '') || extra !== undefined) {
     throw new Error('Unrecognized encrypted shared list.');
   }
   const generation = Number(generationText);
@@ -485,7 +485,7 @@ export async function decryptSharedCategory(key, { categoryId, revision, epoch, 
   const [version, generationText, iv, payload, extra] = ciphertext.split('.');
   const envelope = /^v([1-9]\d{0,8})$/.exec(version);
   if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
-  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || iv?.length !== 16 || !payload || extra !== undefined) {
+  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || !/^[\w-]{16}$/.test(iv ?? '') || !/^[\w-]+$/.test(payload ?? '') || extra !== undefined) {
     throw new InvalidSharedListError('Unrecognized encrypted shared category.');
   }
   const generation = Number(generationText);

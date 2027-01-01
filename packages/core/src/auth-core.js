@@ -104,9 +104,14 @@ export function base64url(bytes) {
     : encodeBase64urlFallback(bytes);
 }
 /** @param {string} value */
-export const fromBase64url = value => hasNativeFromBase64
-  ? /** @type {NativeFromBase64} */ (/** @type {unknown} */ (Uint8Array)).fromBase64(value, { alphabet: 'base64url' })
-  : decodeBase64urlFallback(value);
+export function fromBase64url(value) {
+  if (hasNativeFromBase64) {
+    if (typeof value !== 'string') throw new TypeError('Expected a base64url string.');
+    if (/\s/.test(value)) throw new SyntaxError('Invalid base64url character.');
+    return /** @type {NativeFromBase64} */ (/** @type {unknown} */ (Uint8Array)).fromBase64(value, { alphabet: 'base64url' });
+  }
+  return decodeBase64urlFallback(value);
+}
 
 const encoder = new TextEncoder();
 

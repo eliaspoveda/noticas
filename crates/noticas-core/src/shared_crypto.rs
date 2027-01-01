@@ -167,7 +167,7 @@ pub fn decrypt_shared_list(
             "Unrecognized encrypted shared list.".to_string(),
         ));
     };
-    if parts[2].len() != 16 || parts[3].is_empty() {
+    if parts[2].len() != 16 || !is_b64url_chars(parts[2]) || !is_b64url_chars(parts[3]) {
         return Err(CoreError::InvalidInput(
             "Unrecognized encrypted shared list.".to_string(),
         ));
@@ -254,7 +254,7 @@ pub fn decrypt_shared_category(
             "Unrecognized encrypted shared category.".to_string(),
         ));
     };
-    if parts[2].len() != 16 || parts[3].is_empty() {
+    if parts[2].len() != 16 || !is_b64url_chars(parts[2]) || !is_b64url_chars(parts[3]) {
         return Err(CoreError::InvalidInput(
             "Unrecognized encrypted shared category.".to_string(),
         ));

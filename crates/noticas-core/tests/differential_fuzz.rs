@@ -2234,3 +2234,97 @@ fn differential_edge_cases_shared_reminders_trash_undo_imports() {
         "edge-case parse_google_keep diverged between Rust and JS"
     );
 }
+
+#[test]
+fn differential_strict_base64url_envelope_validation() {
+    let mut js = JsOracle::spawn();
+    let ws_key = new_workspace_key();
+    let ws_key_b64 = base64url(&*ws_key);
+    let owner = "11111111-1111-4111-8111-111111111111";
+    let rev = "22222222-2222-4222-8222-222222222222";
+    let list_id = "33333333-3333-4333-8333-333333333333";
+
+    let ws = initial_state(Some(owner));
+    let ws_ct = encrypt_workspace(&ws_key, owner, rev, &ws, 1).unwrap();
+    let ws_parts: Vec<&str> = ws_ct.split('.').collect();
+    let pad = |s: &str| {
+        if s.len().is_multiple_of(4) {
+            format!("{s}==")
+        } else {
+            format!("{s}{}", "=".repeat(4 - (s.len() % 4)))
+        }
+    };
+    let iv11_padded = "AAAAAAAAAAAAAAA=";
+    let iv_ws = format!("{} ", &ws_parts[2][..15]);
+
+    for bad_ct in [
+        format!("v2.1.{iv11_padded}.{}", ws_parts[3]),
+        format!("v2.1.{iv_ws}.{}", ws_parts[3]),
+        format!("v2.1.{}.{}", ws_parts[2], pad(ws_parts[3])),
+        format!("v2.1.{}.{} {}", ws_parts[2], &ws_parts[3][..4], &ws_parts[3][4..]),
+    ] {
+        assert!(
+            decrypt_workspace_snapshot(&ws_key, owner, rev, &bad_ct).is_err(),
+            "Rust should reject malformed workspace envelope: {bad_ct}"
+        );
+        let js_res = js.call(json!({
+            "op": "decrypt_workspace",
+            "wsKeyB64": ws_key_b64,
+            "owner": owner,
+            "revision": rev,
+            "ciphertext": bad_ct,
+        }));
+        assert_eq!(js_res["ok"], Value::Bool(false), "JS should reject malformed workspace envelope: {bad_ct}");
+        assert_eq!(js_res["errorMessage"].as_str(), Some("Unrecognized encrypted workspace."));
+    }
+
+    let list_ct = encrypt_shared_list(
+        &ws_key,
+        list_id,
+        rev,
+        1,
+        1,
+        &json!({ "version": 1, "name": "L", "tasks": [], "trash": [] }),
+    )
+    .unwrap();
+    let l_parts: Vec<&str> = list_ct.split('.').collect();
+    for bad_ct in [
+        format!("v2.1.{iv11_padded}.{}", l_parts[3]),
+        format!("v2.1.{}.{}", l_parts[2], pad(l_parts[3])),
+    ] {
+        assert!(decrypt_shared_list(&ws_key, list_id, rev, 1, &bad_ct, 1).is_err());
+        let js_res = js.call(json!({
+            "op": "decrypt_shared_list",
+            "keyB64": ws_key_b64,
+            "row": { "listId": list_id, "revision": rev, "epoch": 1, "ciphertext": bad_ct },
+            "epochFloor": 1,
+        }));
+        assert_eq!(js_res["ok"], Value::Bool(false));
+        assert_eq!(js_res["errorMessage"].as_str(), Some("Unrecognized encrypted shared list."));
+    }
+
+    let cat_ct = encrypt_shared_category(
+        &ws_key,
+        list_id,
+        rev,
+        1,
+        1,
+        &json!({ "version": 1, "name": "C", "icon": null, "at": { "name": 1, "icon": 1 }, "lists": [], "deleted": [] }),
+    )
+    .unwrap();
+    let c_parts: Vec<&str> = cat_ct.split('.').collect();
+    for bad_ct in [
+        format!("v2.1.{iv11_padded}.{}", c_parts[3]),
+        format!("v2.1.{}.{}", c_parts[2], pad(c_parts[3])),
+    ] {
+        assert!(decrypt_shared_category(&ws_key, list_id, rev, 1, &bad_ct, 1).is_err());
+        let js_res = js.call(json!({
+            "op": "decrypt_shared_category",
+            "keyB64": ws_key_b64,
+            "row": { "categoryId": list_id, "revision": rev, "epoch": 1, "ciphertext": bad_ct },
+            "epochFloor": 1,
+        }));
+        assert_eq!(js_res["ok"], Value::Bool(false));
+        assert_eq!(js_res["errorMessage"].as_str(), Some("Unrecognized encrypted shared category."));
+    }
+}

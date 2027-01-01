@@ -9,46 +9,61 @@ import { button, compactDialogHTML } from './view.js';
 
 const SHARE_ANSWER_TIME = 6000;
 
+/** @param {unknown} error */
+const errorCode = error => (error && typeof error === 'object' && 'code' in error ? error.code : undefined);
+
+/**
+ * @typedef {import('./core.js').Workspace} Workspace
+ * @typedef {import('./core.js').WorkspaceAction} WorkspaceAction
+ * @typedef {import('./board-store.js').SharedLists} SharedLists
+ * @typedef {Awaited<ReturnType<SharedLists['invites']>>[number]} ListOffer
+ * @typedef {Awaited<ReturnType<SharedLists['categoryOffers']>>[number]} CategoryOffer
+ * @typedef {{ sharedId: string, category: CategoryOffer, fromId?: string, from: string, fromName?: string, name: string, handover?: undefined, unnamed?: undefined }} CategoryShareOffer
+ * @typedef {(ListOffer & { category?: undefined }) | CategoryShareOffer} ShareOffer
+ * @typedef {Parameters<NonNullable<Parameters<typeof import('./core.js').createSharedLists>[0]['notice']>>[0]} SharedListNotice
+ * @typedef {ReturnType<import('./board-store.js').Sync['recoveries']>[number]} RecoveryCopy
+ */
+
 /**
  * @param {{
  *   doc?: Document,
- *   accountKeys: () => Promise<any>,
+ *   accountKeys: () => Promise<unknown>,
  *   animateArrival: (element: HTMLElement | null) => void,
  *   announce: (text: string) => void,
  *   app: HTMLElement,
- *   getBackups: () => any,
+ *   getBackups: () => ReturnType<typeof import('./settings-controller.js').createSettingsController>['backups'],
  *   categoryManager: HTMLDialogElement,
  *   closeDialog: (force?: boolean) => void,
  *   confirmChange: (message: string) => void,
- *   current: () => any,
+ *   current: () => import('./board-store.js').Category | undefined,
  *   dialog: HTMLDialogElement,
- *   dispatch: (action: any, options?: any) => boolean,
- *   images: any,
+ *   dispatch: import('./board-dispatch.js').Dispatch,
+ *   images: ReturnType<typeof import('./image-library.js').createImageLibrary>,
  *   narrow: MediaQueryList,
  *   noticesChanged: () => void,
  *   openAccountDetails: (action: string, content: string, direction?: import('./dialogs.js').PanelDirection | 'none') => void,
  *   openBackupsPanel: (action: string, content: string) => void,
- *   openDialog: (content: string | Node, returnTo?: any) => void,
+ *   openDialog: (content: string | Node, returnTo?: HTMLElement | null) => void,
  *   openSettingsSurface: (content: string | Node, direction?: import('./dialogs.js').PanelDirection | 'none', options?: { onBack?: (() => void) | null, focus?: string | null }) => void,
  *   refreshNotificationPrompt: () => void,
  *   refreshWhatsNewNotice: () => void,
- *   renderApp: (focus?: string | null, options?: any) => void,
- *   restoreWorkspace: (workspace: any, pictures?: any, shared?: any[]) => string | undefined,
+ *   renderApp: import('./board-store.js').RenderApp,
+ *   restoreWorkspace: ReturnType<typeof import('./settings-controller.js').createSettingsController>['restoreWorkspace'],
  *   scheduleCatchUp: (delay?: number) => void,
- *   selectCategory: (id: string, onSelected?: () => void) => void,
- *   shared: any,
- *   showActionError: (message: string, action?: any) => void,
- *   showList: (listId: string, options?: any) => void,
- *   showMenu: (kind: string, id: string | null, trigger: HTMLElement, point?: any) => void,
+ *   selectCategory: import('./board-store.js').SelectCategory,
+ *   shared: SharedLists | null,
+ *   showActionError: (message: string, action?: import('./toasts.js').Toast['action']) => void,
+ *   showList: import('./board-store.js').ShowList,
+ *   showMenu: ReturnType<typeof import('./board-menus.js').createBoardMenus>['showMenu'],
  *   showTrash: () => void,
  *   showingShareInvite: () => boolean,
  *   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
- *   toasts: any,
- *   getBoardNavigation: () => any,
- *   store: any,
- *   getSync: () => any,
- *   getAccount: () => any,
- *   getReminderPush: () => any,
+ *   toasts: import('./toasts.js').Toasts,
+ *   getBoardNavigation: () => ReturnType<typeof import('./list-navigation.js').attachBoardNavigation> | null,
+ *   store: import('./board-store.js').BoardStore,
+ *   getSync: () => import('./board-store.js').Sync | null,
+ *   getAccount: () => import('./account.js').Account,
+ *   getReminderPush: () => ReturnType<typeof import('./reminder-push.js').createReminderPush> | null,
  * }} deps
  */
 export function createShareInvitesController(deps) {
@@ -93,7 +108,7 @@ export function createShareInvitesController(deps) {
     getReminderPush,
   } = deps;
 
-  /** @type {any[]} */
+  /** @type {ShareOffer[]} */
   let shareOffers = [];
   let shareOffersChecked = -Infinity;
   let shareOfferBusy = false;
@@ -120,36 +135,35 @@ export function createShareInvitesController(deps) {
     store.sharedBehind = true;
     scheduleCatchUp();
     const sync = getSync();
-    if (sync) getReminderPush()?.changed(sync.syncedRevision, shared.peek(sync.workspace));
+    if (sync && shared) getReminderPush()?.changed(sync.syncedRevision, shared.peek(sync.workspace));
   }
 
   /**
-   * @param {any} previous
-   * @param {any} next
-   * @param {any} action
+   * @param {Workspace} previous
+   * @param {Workspace} next
+   * @param {WorkspaceAction} action
    */
   function sharedMoveNotice(previous, next, action) {
     if (action.type !== 'task.move' || !action.toListId || action.toListId === action.listId) return '';
-    const find = (/** @type {any} */ board, /** @type {string} */ id) =>
-      board.categories.flatMap((/** @type {any} */ category) => category.lists).find((/** @type {any} */ list) => list.id === id);
+    const find = (/** @type {Workspace} */ board, /** @type {string} */ id) =>
+      board.categories.flatMap(category => category.lists).find(list => list.id === id);
     const from = find(previous, action.listId);
     const to = find(next, action.toListId);
     if (!from || !to || from.sharedId === to.sharedId) return '';
-    const repeats = Boolean(to.sharedId && from.tasks.find((/** @type {any} */ task) => task.id === action.taskId)?.reminder?.repeat);
+    const repeats = Boolean(to.sharedId && from.tasks.find(task => task.id === action.taskId)?.reminder?.repeat);
     return to.sharedId ? p.movedIntoShared(to.name, repeats) : p.movedOutOfShared(from.name);
   }
 
-  const ownedSharedLists = () => store.state.categories.flatMap((/** @type {any} */ category) => category.lists)
-    .filter((/** @type {any} */ list) => isSharedList(list) && list.shared.owner === getAccount().id)
-    .map((/** @type {any} */ list) => list.sharedId);
+  const ownedSharedLists = () => store.state.categories.flatMap(category => category.lists)
+    .flatMap(list => (isSharedList(list) && list.sharedId && list.shared?.owner === getAccount().id ? [list.sharedId] : []));
 
   async function collectSharedImages() {
     const force = clearSharedImagesSoon;
     clearSharedImagesSoon = false;
     const sync = getSync();
     if (!sync || !shared) return;
-    for (const list of sync.workspace.categories.flatMap((/** @type {any} */ category) => category.lists)) {
-      if (!isSharedList(list)) continue;
+    for (const list of sync.workspace.categories.flatMap(category => category.lists)) {
+      if (!isSharedList(list) || !list.sharedId) continue;
       const container = shared.list(list.sharedId);
       const role = shared.role(list.sharedId);
       if (container?.syncedRevision && container.content && (role === 'owner' || role === 'editor')) {
@@ -163,19 +177,21 @@ export function createShareInvitesController(deps) {
     store.sharedBehind = false;
     const board = shared.board();
     const { state } = store;
-    store.state = board.selectedId !== state.selectedId && board.categories.some((/** @type {any} */ category) => category.id === state.selectedId)
+    store.state = board.selectedId !== state.selectedId && board.categories.some(category => category.id === state.selectedId)
       ? { ...board, selectedId: state.selectedId } : board;
     return true;
   }
 
-  /** @param {any} notice */
+  /** @param {SharedListNotice} notice */
   function sharedListNotice(notice) {
     let action;
     if (notice.kind === 'clash') {
-      const found = new Set(notice.clashes.map((/** @type {any} */ clash) => clash.entry));
+      /** @type {Array<{ entry: string, kept: 'mine' | 'theirs' }>} */
+      const clashes = notice.clashes;
+      const found = new Set(clashes.map(clash => clash.entry));
       clashesToReview = [
         ...clashesToReview.filter(clash => !found.has(clash.entry)),
-        ...notice.clashes.map((/** @type {any} */ { entry, kept }) => ({ entry, kept })),
+        ...clashes.map(({ entry, kept }) => ({ entry, kept })),
       ];
       action = { name: 'shared.review', label: t.clashReview };
     } else if (notice.kind === 'replaced') {
@@ -231,12 +247,15 @@ export function createShareInvitesController(deps) {
     if (takeSharedLists()) renderApp();
     const { state } = store;
     const items = clashesToReview.flatMap(({ entry: id, kept }) => {
-      const entry = state.trash.find((/** @type {any} */ each) => each.entity.id === id && each.replaced);
-      const live = entry && state.categories.flatMap((/** @type {any} */ category) => category.lists)
-        .find((/** @type {any} */ list) => list.id === entry.listId)
-        ?.tasks.find((/** @type {any} */ task) => task.id === entry.replaced.id);
+      const entry = state.trash.find(each => each.kind === 'task' && each.entity.id === id && each.replaced);
+      if (!entry || entry.kind !== 'task' || !entry.replaced) return [];
+      const replaced = entry.replaced;
+      const live = state.categories.flatMap(category => category.lists)
+        .find(list => list.id === entry.listId)
+        ?.tasks.find(task => task.id === replaced.id);
       if (!live) return [];
-      const { field } = entry.replaced;
+      const { field } = replaced;
+      if (field !== 'title' && field !== 'details') return [];
       const shown = live[field], other = entry.entity[field];
       const both = field === 'details' ? `${shown}\n\n${other}`.trim() : `${other}\n\n${live.details}`.trim();
       return [{ id, name: itemName(live), field, kept, mine: kept === 'mine' ? shown : other, theirs: kept === 'mine' ? other : shown, ...(both.length <= 10000 && { both }) }];
@@ -264,7 +283,7 @@ export function createShareInvitesController(deps) {
       let changed = false;
       for (const [i, item] of items.entries()) {
         const choice = fields.get(`clash-${i}`);
-        if (choice === item.kept || !store.state.trash.some((/** @type {any} */ entry) => entry.entity.id === item.id)) continue;
+        if (choice === item.kept || !store.state.trash.some(entry => entry.entity.id === item.id)) continue;
         const values = choice === 'both' ? { details: item.field === 'details' ? String(fields.get(`clash-${i}-text`) ?? item.both) : item.both } : undefined;
         if (!dispatch({ type: 'undo', deletedId: item.id, ...(values && { values }) }, { render: false })) {
           const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('[role="alert"]'));
@@ -295,10 +314,10 @@ export function createShareInvitesController(deps) {
 
   const recoveryCopies = {
     recoveries: () => [...(getSync()?.recoveries() ?? []), ...(shared?.recoveries() ?? [])].sort((a, b) => b.savedAt - a.savedAt),
-    removeRecovery: (/** @type {string} */ id) => id.startsWith('recovery.') ? shared.removeRecovery(id) : getSync().removeRecovery(id),
+    removeRecovery: (/** @type {string} */ id) => (id.startsWith('recovery.') ? shared?.removeRecovery(id) : getSync()?.removeRecovery(id)) ?? Promise.resolve(),
   };
 
-  /** @param {any} recovery */
+  /** @param {RecoveryCopy} recovery */
   function restoreRecoveryCopy(recovery) {
     let workspace;
     try { workspace = parseBackup(recovery.backup); }
@@ -306,7 +325,7 @@ export function createShareInvitesController(deps) {
     return restoreWorkspace(workspace);
   }
 
-  /** @param {any} recovery */
+  /** @param {RecoveryCopy} recovery */
   async function addRecoveredList(recovery) {
     if (!current()) return t.recoveryNoCategory;
     let list;
@@ -342,7 +361,7 @@ export function createShareInvitesController(deps) {
     });
   }
 
-  /** @param {any} board */
+  /** @param {Workspace} board */
   const ownLists = board => ownWorkspace(board);
 
   const shareInviteCategoriesKey = () => `noticas.account.${getAccount().id}.share-invite-categories`;
@@ -374,20 +393,20 @@ export function createShareInvitesController(deps) {
     shareOffersChecked = performance.now();
     const chosen = shareInviteCategories();
     try {
-      shareOffers = (await shared.invites(store.state.selectedId, (/** @type {string} */ sharedId) => chosen[sharedId]?.categoryId))
-        .filter((/** @type {any} */ offer) => !offer.waiting);
+      shareOffers = (await shared.invites(store.state.selectedId ?? store.state.categories[0]?.id ?? '', sharedId => chosen[sharedId]?.categoryId))
+        .filter(offer => !offer.waiting);
     } catch { return; }
     try {
-      const categories = (await shared.categoryOffers({ allowCached: !force })).filter((/** @type {any} */ offer) => !offer.waiting);
+      const categories = (await shared.categoryOffers({ allowCached: !force })).filter(offer => !offer.waiting);
       shareOffers = [
         ...shareOffers,
-        ...categories.map((/** @type {any} */ offer) => ({
-          sharedId: `category:${offer.categoryId}`, category: offer, fromId: offer.fromId, from: offer.from, name: '',
+        ...categories.map(offer => ({
+          sharedId: `category:${offer.categoryId}`, category: offer, fromId: offer.fromId, from: offer.from, fromName: offer.fromName, name: '',
         })),
       ];
     } catch { /* Asked again with the next look. */ }
     const onBoard = new Set(
-      store.state.categories.flatMap((/** @type {any} */ cat) => cat.lists.map((/** @type {any} */ list) => list.sharedId)).filter(Boolean),
+      store.state.categories.flatMap(cat => cat.lists.map(list => list.sharedId)).filter(Boolean),
     );
     const kept = Object.fromEntries(
       Object.entries(chosen).filter(([sharedId, { at }]) => !onBoard.has(sharedId) && Date.now() - at < 60 * 86400000),
@@ -400,7 +419,7 @@ export function createShareInvitesController(deps) {
     const sharedId = shareAnswer?.sharedId;
     if (!sharedId) return null;
     for (const cat of store.state.categories) {
-      const list = cat.lists.find((/** @type {any} */ each) => each.sharedId === sharedId);
+      const list = cat.lists.find(each => each.sharedId === sharedId);
       if (list) return { cat, list };
     }
     return null;
@@ -409,7 +428,7 @@ export function createShareInvitesController(deps) {
   function shareAnswerCategory() {
     const categoryId = shareAnswer?.categoryId;
     if (!categoryId) return null;
-    return store.state.categories.find((/** @type {any} */ cat) => cat.id === categoryId) ?? null;
+    return store.state.categories.find(cat => cat.id === categoryId) ?? null;
   }
 
   function refreshShareInvite() {
@@ -437,8 +456,8 @@ export function createShareInvitesController(deps) {
       banner.dataset.mode = `offer:${offer.sharedId}`;
       const from = p.person(offer.fromName, offer.from);
       const text = offer.category ? p.invitedCategory(from, offer.category.name, offer.category.lists)
-        : offer.handover ? p.invitedTakeOver(from, offer.name)
-        : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
+        : offer.handover ? p.invitedTakeOver(from, offer.name ?? '')
+        : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name ?? '');
       if (textEl) textEl.textContent = shareOffers.length > 1 ? `${text} ${p.invitesWaiting(shareOffers.length - 1)}` : text;
       acceptButton.hidden = false;
       declineButton.hidden = false;
@@ -481,8 +500,10 @@ export function createShareInvitesController(deps) {
       event.preventDefault();
       if (submit.disabled) return;
       if (!input.value.trim()) return closeDialog(true);
+      const setName = getAccount().setName;
+      if (!setName) return;
       submit.disabled = true;
-      const error = await getAccount().setName(input.value);
+      const error = await setName(input.value);
       if (!form.isConnected) return;
       submit.disabled = false;
       if (error) {
@@ -559,7 +580,7 @@ export function createShareInvitesController(deps) {
    */
   async function answerShareInvite(accept, categoryId = store.state.selectedId ?? store.state.categories[0]?.id) {
     const [offer] = shareOffers;
-    if (!offer || shareOfferBusy) return;
+    if (!offer || shareOfferBusy || !shared) return;
     shareOfferBusy = true;
     if (offer.category) {
       try {
@@ -567,14 +588,14 @@ export function createShareInvitesController(deps) {
         shareOffers = shareOffers.filter(each => each !== offer);
         store.sharedBehind = true;
         if (takeSharedLists()) renderApp();
-        const added = store.state.categories.find((/** @type {any} */ cat) => cat.sharedCategoryId === offer.category.categoryId);
-        const message = categoryInviteAnswer(accept, answer, added?.name ?? offer.category.name);
+        const added = store.state.categories.find(cat => cat.sharedCategoryId === offer.category.categoryId);
+        const message = categoryInviteAnswer(accept, answer || undefined, added?.name ?? offer.category.name ?? '');
         shareAnswer = { message, sharedId: null, categoryId: accept && added ? added.id : null, accepted: accept };
         holdShareAnswer();
         announce(message);
       } catch (error) {
         showActionError(sharingError(error));
-        if (/** @type {any} */ (error)?.code === 'closed') shareOffers = shareOffers.filter(each => each !== offer);
+        if (errorCode(error) === 'closed') shareOffers = shareOffers.filter(each => each !== offer);
       } finally {
         shareOfferBusy = false;
         refreshShareInvite();
@@ -588,17 +609,17 @@ export function createShareInvitesController(deps) {
         saveShareInviteCategories({ ...shareInviteCategories(), [offer.sharedId]: { categoryId, at: Date.now() } });
       }
       const { state } = store;
-      const into = categoryId !== state.selectedId ? state.categories.find((/** @type {any} */ cat) => cat.id === categoryId) : null;
+      const into = categoryId !== state.selectedId ? state.categories.find(cat => cat.id === categoryId) : null;
       shareOffers = shareOffers.filter(each => each !== offer);
-      const message = offer.handover ? (!accept ? t.takeOverDeclined : answer === 'waiting' ? t.takeOverWaiting : p.takenOver(offer.name))
+      const message = offer.handover ? (!accept ? t.takeOverDeclined : answer === 'waiting' ? t.takeOverWaiting : p.takenOver(offer.name ?? ''))
         : !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from)
-        : into ? p.inviteAcceptedIn(offer.name, into.name) : p.inviteAccepted(offer.name);
+        : into ? p.inviteAcceptedIn(offer.name ?? '', into.name) : p.inviteAccepted(offer.name ?? '');
       shareAnswer = { message, sharedId: accept ? offer.sharedId : null, accepted: accept && !offer.handover };
       holdShareAnswer();
       announce(message);
     } catch (error) {
       showActionError(sharingError(error));
-      if (/** @type {any} */ (error)?.code === 'closed') shareOffers = shareOffers.filter(each => each !== offer);
+      if (errorCode(error) === 'closed') shareOffers = shareOffers.filter(each => each !== offer);
     } finally {
       shareOfferBusy = false;
       refreshShareInvite();
@@ -627,7 +648,7 @@ export function createShareInvitesController(deps) {
 
   async function openBlockedPeoplePage() {
     if (!shared) return;
-    /** @type {any[] | null} */
+    /** @type {Awaited<ReturnType<SharedLists['blockedSenders']>> | null} */
     let people = null;
     let loadError = '';
     let busy = false;

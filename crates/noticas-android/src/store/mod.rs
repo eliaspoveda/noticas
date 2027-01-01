@@ -13,7 +13,7 @@ pub(crate) use actions::{
     apply_reminder_action_impl, attach_image_impl, ingest_share_impl, load_image_impl,
     open_local_impl, search_impl, store_image_impl, transition_impl,
 };
-pub(crate) use board_response::{err_json, ok_board_response};
+pub(crate) use board_response::{err_json, ok_board_response, ok_board_response_with_local_images};
 #[cfg(test)]
 pub(crate) use cache::clear_store_cache;
 pub(crate) use cache::{
@@ -85,6 +85,10 @@ pub(crate) struct LocalStore {
     pub(crate) revision: Option<String>,
     pub(crate) generation: u64,
     pub(crate) pending: bool,
+    /// True when this store was seeded from a migrated local-mode workspace: the first sync with
+    /// an existing cloud account 3-way merges using `empty_state()` as base instead of `initial_state(acc.id)`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) started_blank: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) base: Option<SyncBase>,
     #[serde(default)]

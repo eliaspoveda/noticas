@@ -95,6 +95,7 @@ pub(crate) fn try_handle_account_action(
             revision: None,
             generation: 0,
             pending: false,
+            started_blank: false,
             base: None,
             shared_lists: HashMap::new(),
             shared_categories: HashMap::new(),

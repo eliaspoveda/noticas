@@ -1,8 +1,11 @@
+use super::board::workspace_images;
 use super::types::{Category, Item, List, Workspace};
+use super::validation::normalize_workspace;
 use super::version::stamp_version;
 use crate::error::{CoreError, CoreResult};
-use crate::seeded::{random_uuid, starter_image, SeededWords};
+use crate::seeded::{is_starter_image, random_uuid, starter_image, SeededWords};
 use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
 
 /// The board a new account starts with, shared with the web app.
 const STARTER_CONTENT: &str = include_str!("../../../../packages/core/src/starter.json");
@@ -137,6 +140,145 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
     board_from_content(STARTER_CONTENT, owner)
 }
 
+/// An empty workspace with no categories or trash, used as the 3-way merge base when combining
+/// a local-mode workspace into an existing account (`packages/core/src/core.js:emptyState`).
+pub fn empty_state() -> Workspace {
+    let mut ws = Workspace {
+        version: 2,
+        selected_id: None,
+        categories: Vec::new(),
+        haptics: true,
+        trash: Vec::new(),
+        ..Default::default()
+    };
+    stamp_version(&mut ws);
+    ws
+}
+
+/// Whether two workspaces hold the same user-visible content (categories, trash, haptics),
+/// ignoring transient selection and `updatedAt` timestamps.
+pub fn same_workspace_contents(a: &Workspace, b: &Workspace) -> bool {
+    a.categories == b.categories && a.trash == b.trash && a.haptics == b.haptics
+}
+
+/// Whether a local workspace has anything worth carrying into an account (differs from the
+/// untouched `"local"` starter board). Mirrors `packages/board/src/local-mode.js:hasLocalUserContent`.
+pub fn has_local_user_content(ws: &Workspace) -> bool {
+    if !ws.trash.is_empty() {
+        return true;
+    }
+    if workspace_images(ws)
+        .values()
+        .any(|image| !is_starter_image(image))
+    {
+        return true;
+    }
+    !same_workspace_contents(ws, &initial_state(Some("local")))
+}
+
+/// Drops untouched starter items, lists, and categories from a local workspace before combining it
+/// with an existing account, so signing into an existing account never duplicates the starter board.
+/// Any starter item/list/category the person edited, or any item they added, is kept (along with
+/// any parent task referenced by a kept subtask). Returns `None` when nothing user-authored remains.
+/// Mirrors `packages/board/src/local-mode.js:pruneUntouchedStarter`.
+pub fn prune_untouched_starter(ws: &Workspace) -> Option<Workspace> {
+    let starter = initial_state(Some("local"));
+    let mut starter_cats: HashMap<&str, &Category> = HashMap::new();
+    let mut starter_lists: HashMap<&str, &List> = HashMap::new();
+    let mut starter_tasks: HashMap<&str, &Item> = HashMap::new();
+    for cat in &starter.categories {
+        starter_cats.insert(cat.id.as_str(), cat);
+        for list in &cat.lists {
+            starter_lists.insert(list.id.as_str(), list);
+            for task in &list.tasks {
+                starter_tasks.insert(task.id.as_str(), task);
+            }
+        }
+    }
+
+    let is_untouched_task = |task: &Item| -> bool {
+        starter_tasks
+            .get(task.id.as_str())
+            .is_some_and(|base| *base == task)
+    };
+    let list_meta_unchanged = |list: &List| -> bool {
+        starter_lists.get(list.id.as_str()).is_some_and(|base| {
+            base.name == list.name
+                && base.sort_order == list.sort_order
+                && base.archived_at == list.archived_at
+        })
+    };
+    let cat_meta_unchanged = |cat: &Category| -> bool {
+        starter_cats.get(cat.id.as_str()).is_some_and(|base| {
+            base.name == cat.name
+                && base.icon == cat.icon
+                && base.archived_at == cat.archived_at
+        })
+    };
+
+    let mut categories: Vec<Category> = Vec::new();
+    for cat in &ws.categories {
+        let mut lists: Vec<List> = Vec::new();
+        for list in &cat.lists {
+            let mut kept_ids: HashSet<&str> = HashSet::new();
+            for task in &list.tasks {
+                if !is_untouched_task(task) {
+                    kept_ids.insert(task.id.as_str());
+                }
+            }
+            for task in &list.tasks {
+                if let Some(ref pid) = task.parent_id {
+                    if kept_ids.contains(task.id.as_str()) {
+                        kept_ids.insert(pid.as_str());
+                    }
+                }
+            }
+            let tasks: Vec<Item> = list
+                .tasks
+                .iter()
+                .filter(|task| kept_ids.contains(task.id.as_str()))
+                .cloned()
+                .collect();
+            if !tasks.is_empty() || !list_meta_unchanged(list) {
+                let mut kept_list = list.clone();
+                kept_list.tasks = tasks;
+                lists.push(kept_list);
+            }
+        }
+        if !lists.is_empty() || !cat_meta_unchanged(cat) {
+            let mut kept_cat = cat.clone();
+            kept_cat.lists = lists;
+            categories.push(kept_cat);
+        }
+    }
+
+    let trash = ws.trash.clone();
+    if categories.is_empty() && trash.is_empty() {
+        return None;
+    }
+
+    let selected_id = ws
+        .selected_id
+        .as_ref()
+        .filter(|sel| categories.iter().any(|c| &c.id == *sel))
+        .cloned()
+        .or_else(|| categories.first().map(|c| c.id.clone()));
+
+    let mut pruned = Workspace {
+        version: ws.version,
+        selected_id,
+        categories,
+        haptics: ws.haptics,
+        trash,
+        extra: ws.extra.clone(),
+    };
+    if let Ok(normalized) = normalize_workspace(pruned.clone()) {
+        pruned = normalized;
+    }
+    stamp_version(&mut pruned);
+    Some(pruned)
+}
+
 /// How many own (non-starter) tasks or notes an account can have before the first-board welcome
 /// steps aside. Mirrors `packages/board/src/welcome.js`.
 pub const IMPORT_PROMPT_MAX_OWN_ITEMS: usize = 3;
@@ -234,5 +376,57 @@ mod tests {
         let mut with_shared_cat = initial_state(Some(owner));
         with_shared_cat.categories[0].shared_category_id = Some("shared-cat-1".to_string());
         assert!(!import_prompt_eligible(&with_shared_cat, owner));
+    }
+
+    #[test]
+    fn has_local_user_content_and_prune_untouched_starter() {
+        let mut ws = initial_state(Some("local"));
+        assert!(!has_local_user_content(&ws));
+        assert!(prune_untouched_starter(&ws).is_none());
+
+        // Changing only selected_id does not count as user content.
+        ws.selected_id = Some(ws.categories[1].id.clone());
+        assert!(!has_local_user_content(&ws));
+        assert!(prune_untouched_starter(&ws).is_none());
+
+        // Adding a custom task keeps only that task, its list, and its category.
+        let mut added = initial_state(Some("local"));
+        added.categories[0].lists[0].tasks.push(Item {
+            id: "user-task-1".to_string(),
+            title: "Buy milk".to_string(),
+            ..Default::default()
+        });
+        assert!(has_local_user_content(&added));
+        let pruned = prune_untouched_starter(&added).expect("should keep user task");
+        assert_eq!(pruned.categories.len(), 1);
+        assert_eq!(pruned.categories[0].lists.len(), 1);
+        assert_eq!(pruned.categories[0].lists[0].tasks.len(), 1);
+        assert_eq!(pruned.categories[0].lists[0].tasks[0].id, "user-task-1");
+
+        // Adding a subtask under an untouched starter parent keeps the parent too.
+        let mut with_sub = initial_state(Some("local"));
+        let parent_id = with_sub.categories[0].lists[0].tasks[0].id.clone();
+        with_sub.categories[0].lists[0].tasks.push(Item {
+            id: "user-sub-1".to_string(),
+            title: "Subtask".to_string(),
+            parent_id: Some(parent_id.clone()),
+            ..Default::default()
+        });
+        let pruned_sub = prune_untouched_starter(&with_sub).expect("should keep subtask + parent");
+        let kept_ids: Vec<&str> = pruned_sub.categories[0].lists[0]
+            .tasks
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect();
+        assert!(kept_ids.contains(&parent_id.as_str()));
+        assert!(kept_ids.contains(&"user-sub-1"));
+
+        // Renaming a starter category keeps it even with no edited tasks.
+        let mut renamed = initial_state(Some("local"));
+        renamed.categories[0].name = "My Home".to_string();
+        let pruned_cat = prune_untouched_starter(&renamed).expect("should keep renamed category");
+        assert_eq!(pruned_cat.categories.len(), 1);
+        assert_eq!(pruned_cat.categories[0].name, "My Home");
+        assert!(pruned_cat.categories[0].lists.is_empty());
     }
 }

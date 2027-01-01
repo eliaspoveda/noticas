@@ -36,6 +36,8 @@ final class AuthViews {
         void call(String kind, org.json.JSONObject args, java.util.function.Consumer<org.json.JSONObject> result);
         void onOpenAppearance();
         default void onOpenAbout() {}
+        default void onUseWithoutAccount() {}
+        default void onBackToLocalBoard() {}
         /** What Back does on these screens: true when it stepped back, false on the landing page. */
         default void setBack(java.util.function.BooleanSupplier back) {}
     }
@@ -51,10 +53,22 @@ final class AuthViews {
     private AuthViews() {}
 
     static View build(Context ctx, ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
-        return build(ctx, palette, fonts, listener, false);
+        return build(ctx, palette, fonts, listener, "landing", false, false, false);
     }
 
     static View build(Context ctx, ThemePalette palette, UiStyle.Fonts fonts, Listener listener, boolean accountDeleted) {
+        return build(ctx, palette, fonts, listener, "landing", false, false, accountDeleted);
+    }
+
+    static View build(
+            Context ctx,
+            ThemePalette palette,
+            UiStyle.Fonts fonts,
+            Listener listener,
+            String initialView,
+            boolean fromLocalMode,
+            boolean hasLocalUserContent,
+            boolean accountDeleted) {
         FrameLayout host = new FrameLayout(ctx);
         host.setBackgroundColor(palette.surface);
         final java.util.function.BooleanSupplier[] back = new java.util.function.BooleanSupplier[1];
@@ -66,11 +80,12 @@ final class AuthViews {
             host.addView(buildLanding(ctx, palette, fonts,
                     () -> page[0].createAccount(""),
                     () -> page[0].signIn("", null),
+                    listener::onUseWithoutAccount,
                     listener::onOpenAppearance, listener::onOpenAbout),
                     new FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         };
-        page[0] = new AuthPage(ctx, palette, fonts, listener, host, showLanding[0], back);
+        page[0] = new AuthPage(ctx, palette, fonts, listener, host, showLanding[0], back, fromLocalMode, hasLocalUserContent);
         listener.setBack(() -> back[0] != null && back[0].getAsBoolean());
         if (accountDeleted) {
             forgetPendingCode(ctx);
@@ -83,8 +98,18 @@ final class AuthViews {
             long sentAt = 0L;
             try { sentAt = Long.parseLong(pending[2]); } catch (NumberFormatException ignored) {}
             page[0].enterCode(pending[0], "recovery".equals(pending[1]), null, true, false, sentAt);
-        } else showLanding[0].run();
+        } else if ("create".equals(initialView)) {
+            page[0].createAccount("");
+        } else if ("sign-in".equals(initialView)) {
+            page[0].signIn("", null);
+        } else {
+            showLanding[0].run();
+        }
         return host;
+    }
+
+    static boolean hasPendingCode(Context ctx) {
+        return pendingCode(ctx) != null;
     }
 
     private static final String PENDING_CODE = "pending_email_code";
@@ -121,7 +146,8 @@ final class AuthViews {
 
     private static View buildLanding(
             Context ctx, ThemePalette palette, UiStyle.Fonts fonts,
-            Runnable onCreateAccount, Runnable onSignIn, Runnable onAppearance, Runnable onAbout) {
+            Runnable onCreateAccount, Runnable onSignIn, Runnable onUseWithoutAccount,
+            Runnable onAppearance, Runnable onAbout) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -217,6 +243,25 @@ final class AuthViews {
         actions.addView(signInBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 52)));
 
+        TextView localBtn = new TextView(ctx);
+        localBtn.setText("Use without an account");
+        localBtn.setTypeface(fonts.regular);
+        localBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        localBtn.setTextColor(palette.muted);
+        localBtn.setPaintFlags(localBtn.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        localBtn.setGravity(Gravity.CENTER);
+        localBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
+        localBtn.setBackground(UiStyle.pressedControl(ctx, palette));
+        localBtn.setClickable(true);
+        localBtn.setFocusable(true);
+        localBtn.setAccessibilityDelegate(BUTTON_ROLE);
+        localBtn.setOnClickListener(v -> onUseWithoutAccount.run());
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        llp.topMargin = UiStyle.dp(ctx, 8);
+        actions.addView(localBtn, llp);
+
         root.addView(actions, actionsLp(maxW, UiStyle.dp(ctx, 40)));
 
         View footer = pageFooter(ctx, palette, fonts, onAppearance, onAbout);
@@ -293,6 +338,8 @@ final class AuthViews {
         final FrameLayout host;
         final Runnable showLanding;
         final java.util.function.BooleanSupplier[] back;
+        final boolean fromLocalMode;
+        final boolean hasLocalUserContent;
         // The current screen's form, as the builders add to it.
         LinearLayout form;
         LinearLayout fields;
@@ -310,9 +357,20 @@ final class AuthViews {
         boolean busy;
 
         AuthPage(Context ctx, ThemePalette p, UiStyle.Fonts fonts, Listener listener, FrameLayout host,
-                Runnable showLanding, java.util.function.BooleanSupplier[] back) {
+                Runnable showLanding, java.util.function.BooleanSupplier[] back,
+                boolean fromLocalMode, boolean hasLocalUserContent) {
             this.ctx = ctx; this.p = p; this.fonts = fonts; this.listener = listener; this.host = host;
             this.showLanding = showLanding; this.back = back;
+            this.fromLocalMode = fromLocalMode; this.hasLocalUserContent = hasLocalUserContent;
+        }
+
+        void goHome() {
+            if (fromLocalMode) {
+                forgetPendingCode(ctx);
+                listener.onBackToLocalBoard();
+            } else {
+                showLanding.run();
+            }
         }
 
         int dp(float v) { return Math.round(v * ctx.getResources().getDisplayMetrics().density); }
@@ -346,12 +404,15 @@ final class AuthViews {
             col.setOrientation(LinearLayout.VERTICAL);
             outer.addView(col, new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            // .signin-home: 44px tall, 8px padded, pulled 8px left so the mark lines up with the column.
+            // .signin-header / .signin-home: 44px tall, 8px padded, pulled 8px left so the mark lines up with the column.
+            LinearLayout header = new LinearLayout(ctx);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout home = new LinearLayout(ctx);
             home.setOrientation(LinearLayout.HORIZONTAL);
             home.setGravity(Gravity.CENTER_VERTICAL);
             home.setPadding(dp(8), 0, dp(8), 0);
-            home.setContentDescription("Noticas home");
+            home.setContentDescription(fromLocalMode ? "Back to your board" : "Noticas home");
             View mark = NoticasIcons.brandMarkView(ctx, 24, p);
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(24), dp(24));
             mlp.rightMargin = dp(8);
@@ -364,12 +425,20 @@ final class AuthViews {
             brand.setTextColor(p.foreground);
             brand.setIncludeFontPadding(false);
             home.addView(brand);
-            home.setOnClickListener(v -> { if (!busy) showLanding.run(); });
+            home.setOnClickListener(v -> { if (!busy) goHome(); });
             buttons.add(brand);
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-            hlp.leftMargin = -dp(8);
+            LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+            homeLp.leftMargin = -dp(8);
+            header.addView(home, homeLp);
+            if (fromLocalMode) {
+                header.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+                TextView backToBoard = textButton("Back to your board", p.muted, false, false, dp(6));
+                backToBoard.setOnClickListener(v -> { if (!busy) goHome(); });
+                header.addView(backToBoard, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+            }
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
             hlp.bottomMargin = dp(32);
-            col.addView(home, hlp);
+            col.addView(header, hlp);
 
             form = new LinearLayout(ctx);
             form.setOrientation(LinearLayout.VERTICAL);
@@ -823,9 +892,14 @@ final class AuthViews {
 
         /** Sign in, with the address carried over and a notice from the screen before. */
         void signIn(String email, String notice) {
-            begin(() -> { showLanding.run(); return true; });
+            begin(() -> { goHome(); return true; });
             heading("Sign in");
-            if (notice != null && !notice.isEmpty()) description(notice);
+            String effectiveNotice = (notice != null && !notice.isEmpty())
+                    ? notice
+                    : (fromLocalMode && hasLocalUserContent
+                            ? "Your local board will be combined with your account."
+                            : null);
+            if (effectiveNotice != null) description(effectiveNotice);
             EditText em = email(email);
             TextView forgot = textButton("Forgot password?", p.muted, false, true, 0);
             forgot.setOnClickListener(v -> { if (!busy) forgotPassword(em.getText().toString().trim()); });
@@ -852,7 +926,7 @@ final class AuthViews {
         }
 
         void createAccount(String email) {
-            begin(() -> { showLanding.run(); return true; });
+            begin(() -> { goHome(); return true; });
             stepLabel("Step 1 of 3");
             heading("Create account");
             EditText em = email(email);

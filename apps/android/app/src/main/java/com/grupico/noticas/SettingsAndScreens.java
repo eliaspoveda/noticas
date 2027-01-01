@@ -72,6 +72,9 @@ final class SettingsAndScreens {
         void unwatchBoard(Runnable r);
         boolean isAuthenticated();
         boolean isSignedIn();
+        default boolean isLocalMode() { return false; }
+        default void openAuthFromLocal(String view) {}
+        default void requestDeleteLocalData() {}
         String accountEmail();
         String accountName();
         boolean hasPendingSync();
@@ -396,6 +399,9 @@ final class SettingsAndScreens {
         buildingModal = modal;
         try {
         switch (page) {
+            case "local":
+                view = buildLocalAccountPage(ctx, host, container, stack, dlg);
+                break;
             case "account":
                 view = buildAccountPage(ctx, host, container, stack, dlg);
                 break;
@@ -695,7 +701,7 @@ final class SettingsAndScreens {
         LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // The account, showing its name (or email) on the right, when signed in.
+        // The account, showing its name (or email) on the right, when signed in; or "Not signed in" in local mode.
         if (host.isAuthenticated() && host.isSignedIn()) {
             String name = host.accountName();
             String email = host.accountEmail();
@@ -708,6 +714,11 @@ final class SettingsAndScreens {
             }
             body.addView(settingsRow(ctx, p, fonts, "Account", accountValue, true,
                     () -> pushPage(ctx, host, container, stack, dlg, "account")));
+            settingsBreak(ctx, p, body);
+        } else if (host.isAuthenticated() && host.isLocalMode()) {
+            TextView notSignedIn = settingsValue(ctx, p, fonts, "Not signed in");
+            body.addView(settingsRow(ctx, p, fonts, "Account", notSignedIn, true,
+                    () -> pushPage(ctx, host, container, stack, dlg, "local")));
             settingsBreak(ctx, p, body);
         }
 
@@ -754,7 +765,7 @@ final class SettingsAndScreens {
                 trashCount > 0 ? settingsValue(ctx, p, fonts, String.valueOf(trashCount)) : null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "trash")));
         double wsShare = measureBoardStorage(host.currentBoard()).total / (double) (1024 * 1024);
-        long imgBytes = (BuildConfig.AUTHENTICATED && host.isSignedIn()) ? host.lastImageUsage() : -1;
+        long imgBytes = (BuildConfig.AUTHENTICATED && (host.isSignedIn() || host.isLocalMode())) ? host.lastImageUsage() : -1;
         double imgShare = imgBytes >= 0 ? imgBytes / (double) IMAGE_QUOTA_BYTES : 0;
         double maxShare = Math.max(wsShare, imgShare);
         TextView dataBadge = null;

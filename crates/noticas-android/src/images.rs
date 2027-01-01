@@ -20,8 +20,10 @@ use std::sync::atomic::Ordering;
 /// The account's image storage (images.js IMAGE_QUOTA_BYTES), the mark past which it is nearly full, and the most
 /// files it may hold.
 pub(crate) const IMAGE_QUOTA_BYTES: u64 = 100 * 1024 * 1024;
-const IMAGE_NEARLY_FULL_BYTES: u64 = IMAGE_QUOTA_BYTES * 9 / 10;
-const MAX_IMAGE_FILES: u64 = 2000;
+pub(crate) const IMAGE_NEARLY_FULL_BYTES: u64 = IMAGE_QUOTA_BYTES * 9 / 10;
+pub(crate) const MAX_IMAGE_FILES: u64 = 2000;
+pub(crate) const LOCAL_IMAGES_FULL_ERROR: &str =
+    "Image storage is full. Remove images you no longer need from your notes and tasks. A removed image frees its space once it leaves Recently deleted.";
 
 const QUEUE_FILE: &str = "image_uploads.json";
 const COLLECTED_FILE: &str = "images_collected";
@@ -292,6 +294,113 @@ fn send_one(
             }) || files.is_some_and(|n| n >= MAX_IMAGE_FILES);
             Sent::Refused { full }
         }
+    }
+}
+
+/// Total encrypted image bytes and file count stored on this device in `dir/images/`.
+pub(crate) fn local_stats(dir: &Path) -> (u64, u64) {
+    let Ok(entries) = fs::read_dir(dir.join("images")) else {
+        return (0, 0);
+    };
+    let mut bytes = 0u64;
+    let mut count = 0u64;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(id) = name.strip_suffix(".bin") else {
+            continue;
+        };
+        if !is_image_name(id) {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                bytes = bytes.saturating_add(meta.len());
+                count = count.saturating_add(1);
+            }
+        }
+    }
+    (bytes, count)
+}
+
+/// Total encrypted image bytes stored on this device, clearing the nearly-full warning marker
+/// when usage drops below 90% of `IMAGE_QUOTA_BYTES`.
+pub(crate) fn local_usage(dir: &Path) -> u64 {
+    let (used, _) = local_stats(dir);
+    if used < IMAGE_NEARLY_FULL_BYTES {
+        let _ = fs::remove_file(dir.join(WARNED_FILE));
+    }
+    used
+}
+
+/// Checks whether adding an image of `incoming_bytes` fits within the local-mode image quota
+/// (matching synced accounts: 100 MiB and 2,000 files).
+pub(crate) fn check_local_quota(dir: &Path, incoming_bytes: u64) -> Result<(u64, u64), String> {
+    check_local_quota_with_limits(dir, incoming_bytes, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES)
+}
+
+fn check_local_quota_with_limits(
+    dir: &Path,
+    incoming_bytes: u64,
+    quota_bytes: u64,
+    max_files: u64,
+) -> Result<(u64, u64), String> {
+    let (bytes, count) = local_stats(dir);
+    if count >= max_files
+        || bytes >= quota_bytes
+        || bytes.saturating_add(incoming_bytes) > quota_bytes
+    {
+        return Err(LOCAL_IMAGES_FULL_ERROR.to_string());
+    }
+    Ok((bytes, count))
+}
+
+/// Updates the nearly-full warning marker for local mode and pushes a board notice once when
+/// local image usage crosses 90% of `IMAGE_QUOTA_BYTES`.
+pub(crate) fn check_local_nearly_full(dir: &Path) {
+    let (used, _) = local_stats(dir);
+    let warned = dir.join(WARNED_FILE);
+    if used < IMAGE_NEARLY_FULL_BYTES {
+        let _ = fs::remove_file(&warned);
+    } else if !warned.exists() {
+        let _ = crate::write_atomic(&warned, b"1");
+        if used < IMAGE_QUOTA_BYTES {
+            crate::sharing::push_notice(json!({ "message": format!(
+                "Image storage is almost full: {} of {} used. Remove images you no longer need to make room.",
+                megabytes(used), megabytes(IMAGE_QUOTA_BYTES)
+            ) }));
+        }
+    }
+}
+
+/// Tidies unreferenced local image files in `dir/images/` against `ws` (including trash).
+/// When `force` is true (trash purge, delete completed, backup restore, Google Keep import),
+/// unreferenced files are removed immediately so the storage meter updates right away.
+/// When `force` is false (startup), only files older than 24 hours are removed.
+pub(crate) fn collect_local(dir: &Path, ws: &Workspace, now: i64, force: bool) {
+    let on_board = placed(ws);
+    if let Ok(entries) = fs::read_dir(dir.join("images")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(id) = name.strip_suffix(".bin") else {
+                continue;
+            };
+            if !is_image_name(id) || on_board.contains_key(id) {
+                continue;
+            }
+            let remove = force
+                || entry
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .is_some_and(|d| (d.as_millis() as i64) <= now - UNREFERENCED_IMAGE_MS);
+            if remove {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    if local_stats(dir).0 < IMAGE_NEARLY_FULL_BYTES {
+        let _ = fs::remove_file(dir.join(WARNED_FILE));
     }
 }
 
@@ -782,6 +891,56 @@ mod tests {
         let folders = BTreeSet::from([String::new()]);
         let sent = send_one(&dir, &client, "tok", &acc, &img, &folders, "", None);
         assert!(matches!(sent, Sent::Refused { full: true }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_quota_enforces_bytes_and_file_count_limits() {
+        let dir = std::env::temp_dir().join(format!("noticas-local-quota-{}", noticas_core::seeded::random_uuid()));
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let id1 = noticas_core::seeded::random_uuid();
+        let id2 = noticas_core::seeded::random_uuid();
+        fs::write(dir.join("images").join(format!("{id1}.bin")), vec![1u8; 60]).unwrap();
+        fs::write(dir.join("images").join(format!("{id2}.bin")), vec![2u8; 40]).unwrap();
+        // Non-UUID files are ignored.
+        fs::write(dir.join("images").join("junk.bin"), vec![3u8; 999]).unwrap();
+
+        assert_eq!(local_stats(&dir), (100, 2));
+        // Fits within 150 bytes / 3 files.
+        assert!(check_local_quota_with_limits(&dir, 50, 150, 3).is_ok());
+        // Exceeds byte cap.
+        let err_bytes = check_local_quota_with_limits(&dir, 51, 150, 10).unwrap_err();
+        assert_eq!(err_bytes, LOCAL_IMAGES_FULL_ERROR);
+        // Exceeds file count cap.
+        let err_count = check_local_quota_with_limits(&dir, 1, 10_000, 2).unwrap_err();
+        assert_eq!(err_count, LOCAL_IMAGES_FULL_ERROR);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collect_local_respects_force_and_preserves_referenced_images() {
+        let dir = std::env::temp_dir().join(format!("noticas-local-collect-{}", noticas_core::seeded::random_uuid()));
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let kept_id = noticas_core::seeded::random_uuid();
+        let orphan_id = noticas_core::seeded::random_uuid();
+        fs::write(dir.join("images").join(format!("{kept_id}.bin")), vec![1u8; 32]).unwrap();
+        fs::write(dir.join("images").join(format!("{orphan_id}.bin")), vec![2u8; 48]).unwrap();
+
+        let mut ws = initial_state(Some("local"));
+        with_image(&mut ws, 0, &kept_id);
+
+        let now = noticas_core::reminders::now_unix_ms();
+        // Non-forced startup cleanup leaves fresh (<24h) unreferenced image intact.
+        collect_local(&dir, &ws, now, false);
+        assert_eq!(local_stats(&dir), (80, 2));
+
+        // Forced cleanup (trash purge / restore) removes unreferenced image immediately while keeping referenced one.
+        collect_local(&dir, &ws, now, true);
+        assert_eq!(local_stats(&dir), (32, 1));
+        assert!(dir.join("images").join(format!("{kept_id}.bin")).exists());
+        assert!(!dir.join("images").join(format!("{orphan_id}.bin")).exists());
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

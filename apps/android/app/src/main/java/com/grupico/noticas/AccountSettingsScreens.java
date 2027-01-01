@@ -69,6 +69,56 @@ final class AccountSettingsScreens {
     // An email change whose codes are confirmed but whose sign-in details weren't saved (emailChangeUnfinished).
     static boolean emailChangeUnfinished;
 
+    static View buildLocalAccountPage(
+            Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Account", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = settingsBody(ctx);
+        scroll.addView(body);
+
+        TextView detail = new TextView(ctx);
+        detail.setText("Your tasks, notes and pictures are saved only on this device. Uninstalling the app or clearing app data will remove them, so export a backup or create an account to keep them safe.");
+        detail.setTypeface(fonts.regular);
+        detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        UiStyle.cssLines(detail, 13 * 1.45f);
+        detail.setTextColor(p.muted);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.bottomMargin = UiStyle.dp(ctx, 12);
+        body.addView(detail, dlp);
+
+        body.addView(settingsRow(ctx, p, fonts, "Create account", null, true, () -> {
+            dlg.dismiss();
+            host.openAuthFromLocal("create");
+        }));
+        body.addView(settingsRow(ctx, p, fonts, "Sign in", null, true, () -> {
+            dlg.dismiss();
+            host.openAuthFromLocal("sign-in");
+        }));
+        settingsBreak(ctx, p, body);
+        LinearLayout deleteRow = settingsRow(ctx, p, fonts, "Delete local data", null, false, () ->
+                UiStyle.showDiscardDialog(
+                        ctx,
+                        p,
+                        fonts,
+                        "Delete local data?",
+                        "Everything saved on this device, including pictures and recently deleted items, will be permanently removed.",
+                        "Cancel",
+                        "Delete local data",
+                        () -> {
+                            dlg.dismiss();
+                            host.requestDeleteLocalData();
+                        }));
+        ((TextView) deleteRow.getChildAt(0)).setTextColor(p.danger);
+        body.addView(deleteRow);
+
+        shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return shell;
+    }
+
     static View buildAccountPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         ThemePalette p = host.palette();

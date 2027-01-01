@@ -13,6 +13,10 @@ public final class NoticasCore {
 
     public static native String nativeOpenLocal(String storageDir, boolean demoMode);
 
+    public static native String nativeEnableLocalMode(String storageDir);
+
+    public static native String nativeClearLocalMode(String storageDir);
+
     public static native String nativeTransition(String storageDir, String actionJson, long nowMs);
 
     public static native String nativeApplyReminderAction(

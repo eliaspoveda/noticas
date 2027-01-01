@@ -72,11 +72,16 @@ pub(crate) fn import_google_keep_impl(
     let _store = hold(&runtime().store_lock);
     invalidate_store_cache(&dir);
     let acc = read_account(&dir);
+    let owner = acc
+        .as_ref()
+        .map(|a| a.id.as_str())
+        .or_else(|| crate::local_mode::is_local_mode(&dir).then_some("local"));
     let mut store = super::read_local_store(&dir).unwrap_or_else(|| LocalStore {
-        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        workspace: initial_state(owner),
         revision: None,
         generation: 0,
         pending: false,
+        started_blank: false,
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
@@ -103,7 +108,25 @@ pub(crate) fn import_google_keep_impl(
     if let Err(e) = write_local_store(&dir, &store) {
         return err_json(&e);
     }
-    let raw = ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    let local_img_bytes = if acc.is_none() && crate::local_mode::is_local_mode(&dir) {
+        crate::images::collect_local(&dir, &store.workspace, noticas_core::reminders::now_unix_ms(), true);
+        crate::images::check_local_nearly_full(&dir);
+        Some(crate::images::local_usage(&dir))
+    } else {
+        None
+    };
+    let raw = if local_img_bytes.is_some() {
+        super::ok_board_response_with_local_images(
+            &dir,
+            &store,
+            acc.as_ref(),
+            "pending",
+            super::read_theme(&dir),
+            local_img_bytes,
+        )
+    } else {
+        ok_board_response(&dir, &store, acc.as_ref(), "pending")
+    };
     if let Ok(mut obj) = serde_json::from_str::<serde_json::Value>(&raw) {
         if let Some(map) = obj.as_object_mut() {
             map.insert(
@@ -182,11 +205,16 @@ fn import_impl(storage_dir: &str, bytes: &[u8], google_tasks: bool, tz_offset_mi
     let _store = hold(&runtime().store_lock);
     invalidate_store_cache(&dir);
     let acc = read_account(&dir);
+    let owner = acc
+        .as_ref()
+        .map(|a| a.id.as_str())
+        .or_else(|| crate::local_mode::is_local_mode(&dir).then_some("local"));
     let mut store = super::read_local_store(&dir).unwrap_or_else(|| LocalStore {
-        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        workspace: initial_state(owner),
         revision: None,
         generation: 0,
         pending: false,
+        started_blank: false,
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
@@ -243,6 +271,18 @@ fn restore_backup(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>
     store.pending = true;
     if let Err(e) = write_local_store(dir, store) {
         return err_json(&e);
+    }
+    if acc.is_none() && crate::local_mode::is_local_mode(dir) {
+        crate::images::collect_local(dir, &store.workspace, noticas_core::reminders::now_unix_ms(), true);
+        crate::images::check_local_nearly_full(dir);
+        return super::ok_board_response_with_local_images(
+            dir,
+            store,
+            acc,
+            "pending",
+            super::read_theme(dir),
+            Some(crate::images::local_usage(dir)),
+        );
     }
     ok_board_response(dir, store, acc, "pending")
 }

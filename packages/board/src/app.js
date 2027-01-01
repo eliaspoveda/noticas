@@ -342,7 +342,8 @@ welcomeFlow = createWelcomeFlow({
   doc: document,
   owner: () => account.id,
   canShow: () => Boolean(sync?.hasWorkspace && !store.showingLoading && !sync.readOnly && !sync.conflict
-    && !dialog.open && !categoryManager.open && !taskScreen?.open && !searchScreen.open),
+    && !dialog.open && !categoryManager.open && !taskScreen?.open && !searchScreen.open
+    && !taskSearch.active() && !taskSearch.closing()),
   state: () => store.state,
   openGoogleTasks: callbacks => settingsController.openImportFromWelcome('googleTasks', callbacks),
   openGoogleKeep: callbacks => settingsController.openImportFromWelcome('googleKeep', callbacks),
@@ -590,7 +591,8 @@ const categoryFade = createCategoryFade({
 const listIdAround = element => /** @type {string} */ (/** @type {HTMLElement} */ (element.closest('[data-list]')).dataset.list);
 
 const canUseBoardArrowKeys = () => !narrow.matches && !store.menu && !dialog.open && !categoryManager.open
-  && !taskScreen.open && !searchScreen.open && !taskSearch.active() && !dispatcher.getDragController()?.isDragging()
+  && !taskScreen.open && !searchScreen.open && !taskSearch.active() && !welcomeFlow?.isOpen()
+  && !dispatcher.getDragController()?.isDragging()
   && !document.activeElement?.matches(`.category-tab:is(${keyboardFocus})`);
 
 /**
@@ -853,6 +855,7 @@ document.addEventListener('keydown', event => {
   const { menu } = store, isDragging = Boolean(dispatcher.getDragController()?.isDragging());
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey)
       && !dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open && !taskSearch.active()
+      && !welcomeFlow?.isOpen()
       && !menu && !isDragging && !isEditableTarget(target) && !isEditableTarget(document.activeElement)) {
     const key = event.key.toLowerCase();
     if (key === 'z') { event.preventDefault(); dispatcher.runKeyboardUndo(event.shiftKey); return; }
@@ -860,7 +863,7 @@ document.addEventListener('keydown', event => {
   }
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
       && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
-      && !dialog.open && !categoryManager.open && !taskScreen.open && !isDragging) {
+      && !dialog.open && !categoryManager.open && !taskScreen.open && !welcomeFlow?.isOpen() && !isDragging) {
     const trigger = settingsController.searchTrigger();
     if (!trigger || trigger.inert) return;
     event.preventDefault();

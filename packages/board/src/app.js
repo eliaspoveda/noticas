@@ -1104,6 +1104,7 @@ if (sync && shared && account.id) {
     haptics.dispose();
     remindersBridge.dispose();
   };
+  void images.collect(store.state).catch(() => {});
 }
 
 remindersBridge.start();

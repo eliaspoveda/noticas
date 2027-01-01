@@ -349,6 +349,8 @@ export function createSettingsController(deps) {
     openSettingsSurface(content, direction, { onBack: () => showAccountMenu(action) });
   }
 
+  const showImageQuota = () => images.synced || account.localMode;
+
   function showImageUsage() {
     void images.usage().then(used => {
       if (used === null) return;
@@ -385,11 +387,11 @@ export function createSettingsController(deps) {
       haptics: state.haptics,
       trashCount: shownTrash(state, new Set(getOwnedSharedLists()())).length,
       archivedCount: archivedCategories(state).length + archivedLists(state).length,
-      imageUsage: images.synced ? images.lastUsage() : undefined,
+      imageUsage: showImageQuota() ? images.lastUsage() : undefined,
       spaceUsed: workspaceFill(state),
     }), returnAction ? 'back' : undefined, { outgoing, navigating: fromManager, beside });
     if (opening && isSettingsPanel()) playSound('bladeOpen');
-    if (images.synced) showImageUsage();
+    if (showImageQuota()) showImageUsage();
     if (returnAction) {
       const body = dialog.querySelector('.compact-dialog-body');
       if (body) body.scrollTop = settingsScrollTop;
@@ -557,12 +559,12 @@ export function createSettingsController(deps) {
     hasRecoveryCopies: Boolean(getRecoveryCopies().recoveries().length),
     lastExport: backups.lastExport(),
     space: workspaceSpace(store.state),
-    imageUsage: images.synced ? images.lastUsage() : undefined,
+    imageUsage: showImageQuota() ? images.lastUsage() : undefined,
   });
 
   const storagePage = () => storagePageHTML({
     space: workspaceSpace(store.state),
-    imageUsage: images.synced ? images.lastUsage() : undefined,
+    imageUsage: showImageQuota() ? images.lastUsage() : undefined,
     completed: ownCompletedCount(),
     purgeable: purgeableTrash().length,
   });
@@ -572,7 +574,7 @@ export function createSettingsController(deps) {
     const next = doc.createElement('div');
     next.innerHTML = storagePage();
     page.replaceWith(part(next, '.storage-page'));
-    if (images.synced) showImageUsage();
+    if (showImageQuota()) showImageUsage();
     find(dialog, '#dialog-title')?.focus({ preventScroll: true });
     confirmChange(message);
   }
@@ -706,12 +708,12 @@ export function createSettingsController(deps) {
       onBack: () => settings('settings.backups'),
       focus: returnAction,
     });
-    if (images.synced) showImageUsage();
+    if (showImageQuota()) showImageUsage();
   }
 
   function showStorage() {
     openBackupsPanel('backup.storage', storagePage());
-    if (images.synced) showImageUsage();
+    if (showImageQuota()) showImageUsage();
     focusSettingsRow();
   }
 

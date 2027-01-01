@@ -4,6 +4,8 @@ import { initialState, transition, validateState } from '../../core/src/model.js
 import { STORAGE_KEY, workspaceStorageKey } from '../../core/src/storage.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { emptyState } from '../../core/src/model.js';
+import { IMAGE_QUOTA_BYTES, ImageQuotaError, MAX_IMAGE_FILES } from '../../core/src/images.js';
+import { createImageLibrary } from '../src/image-library.js';
 import { starterImage } from '../../core/src/starter-image.js';
 import {
   LOCAL_BACKUP_DISMISSED_KEY, LOCAL_EXPORTED_KEY, LOCAL_MODE_KEY,
@@ -248,4 +250,71 @@ test('migrateLocalWorkspaceToAccount merges into an already-cached account SyncR
   const allTitles = updated.workspace.categories.flatMap(c => c.lists.flatMap(l => l.tasks.map(t => t.title)));
   assert.ok(allTitles.includes('Unsynced cloud task'));
   assert.ok(allTitles.includes('Added in local mode'));
+});
+
+test('local image library enforces 100 MiB and 2000-file quotas, tracks usage, and collects unreferenced images', async () => {
+  const storage = memoryStorage();
+  const entries = new Map();
+  let fakeBytes = 0;
+  let fakeCount = 0;
+  const mockStore = {
+    async get(id) { return entries.get(id); },
+    async put(id, bytes, pending) {
+      entries.set(id, { id, bytes, pending, added: Date.now() });
+      fakeBytes += bytes.byteLength;
+      fakeCount += 1;
+    },
+    async putMany(list) {
+      for (const item of list) await this.put(item.id, item.bytes, item.pending);
+    },
+    async setPending() {},
+    async setPendingMany() {},
+    async hasMany(ids) { return new Set(ids.filter(id => entries.has(id))); },
+    async remove(ids) {
+      for (const id of ids) {
+        const entry = entries.get(id);
+        if (entry) {
+          fakeBytes -= entry.bytes.byteLength;
+          fakeCount -= 1;
+          entries.delete(id);
+        }
+      }
+    },
+    async list() { return [...entries.values()].map(({ id, pending, added }) => ({ id, pending, added })); },
+    async usage() { return { bytes: fakeBytes, count: fakeCount }; },
+    async clear() { entries.clear(); fakeBytes = 0; fakeCount = 0; },
+  };
+
+  let currentWorkspace = initialState('local');
+  const library = createImageLibrary({
+    owner: 'local',
+    files: null,
+    workspace: () => currentWorkspace,
+    storage,
+    store: mockStore,
+    shrink: async () => ({ bytes: new Uint8Array(1024).buffer, width: 100, height: 100 }),
+  });
+
+  // Adding an image succeeds when under quota and updates cached usage.
+  const added = await library.add(new Blob([new Uint8Array(10)]));
+  assert.equal(await library.usage(), 1024);
+  assert.equal(library.lastUsage(), 1024);
+
+  // Exceeding IMAGE_QUOTA_BYTES throws ImageQuotaError without storing.
+  fakeBytes = IMAGE_QUOTA_BYTES - 512;
+  await assert.rejects(() => library.add(new Blob([new Uint8Array(10)])), ImageQuotaError);
+  assert.equal(entries.size, 1);
+
+  // Exceeding MAX_IMAGE_FILES throws ImageQuotaError without storing.
+  fakeBytes = 1024;
+  fakeCount = MAX_IMAGE_FILES;
+  await assert.rejects(() => library.add(new Blob([new Uint8Array(10)])), ImageQuotaError);
+  assert.equal(entries.size, 1);
+
+  // Unreferenced local image is cleaned up on forced collect, freeing quota.
+  fakeCount = 1;
+  currentWorkspace = initialState('local'); // does not reference `added`
+  await library.collect(currentWorkspace, { force: true });
+  assert.equal(entries.has(added.id), false);
+  assert.equal(await library.usage(), 0);
 });

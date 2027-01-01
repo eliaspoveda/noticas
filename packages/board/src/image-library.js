@@ -1,8 +1,8 @@
 // The images of the open workspace on this device: adding one, showing one, uploading what was added here and
 // clearing away what nothing refers to any more. The files themselves are described in core's images.js.
 import {
-  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, isStarterImage, newImage, parseBackup,
-  sortImageFiles, STARTER_IMAGE_FILE, UNREFERENCED_IMAGE_MS,
+  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, isStarterImage,
+  MAX_IMAGE_FILES, newImage, parseBackup, sortImageFiles, STARTER_IMAGE_FILE, UNREFERENCED_IMAGE_MS,
 } from './core.js';
 import { createImageStore } from './image-store.js';
 import { shrinkImage } from './image-shrink.js';
@@ -58,6 +58,7 @@ export function recoveryImages(recoveries) {
  *   online?: () => boolean, full?: (shared: boolean) => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
  *   waitingChanged?: () => void, kept?: () => Map<string, { image: ImageRef, folders: string[] }>,
  *   store?: ReturnType<typeof createImageStore>, starterBytes?: () => Promise<ArrayBuffer>,
+ *   shrink?: typeof shrinkImage,
  * }} options
  * `files` is the account's storage on the server; without it images stay on this device. `listFiles` gives the
  * folder of a shared list, where the pictures of its items are kept; `workspace` is the board, shared lists
@@ -71,7 +72,7 @@ export function recoveryImages(recoveries) {
  */
 export function createImageLibrary({
   owner, files = null, listFiles = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
-  waitingChanged = () => {}, kept = () => new Map(), store = createImageStore(owner), starterBytes = bundledStarterImage,
+  waitingChanged = () => {}, kept = () => new Map(), store = createImageStore(owner), starterBytes = bundledStarterImage, shrink = shrinkImage,
 }) {
   /** The folders of shared lists, by list ID. @type {Map<string, ImageFiles>} */
   const folders = new Map();
@@ -100,6 +101,8 @@ export function createImageLibrary({
   /** The pictures the last change took off the board, with the folders they were in. @type {Map<string, string[]>} */
   let left = new Map();
   let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false, stopped = false;
+  /** @type {Promise<void> | null} */
+  let collecting = null;
   let pendingKnown = false, hasPending = true;
   const rawStore = store;
   store = {
@@ -137,9 +140,35 @@ export function createImageLibrary({
     } catch { /* Only a convenience. */ }
   };
 
-  /** The bytes of images the account keeps on the server, or null when unknown. Remembers what it learns. */
+  /** Total bytes and file count stored on this device for local mode. @returns {Promise<{ bytes: number, count: number } | null>} */
+  async function localStats() {
+    try {
+      if (store.usage) return await store.usage();
+      const entries = await store.list();
+      let bytes = 0;
+      for (const entry of entries) {
+        const item = await store.get(entry.id);
+        if (item?.bytes) bytes += item.bytes.byteLength;
+      }
+      return { bytes, count: entries.length };
+    } catch { return null; }
+  }
+
+  async function measureLocalUsage() {
+    const stats = await localStats();
+    if (!stats) return null;
+    write(usageKey, String(stats.bytes));
+    if (stats.bytes < IMAGE_NEARLY_FULL_BYTES) write(warnedKey, null);
+    return stats.bytes;
+  }
+
+  /** The bytes of images kept on the server (or on this device in local mode), or null when unknown. */
   async function usage() {
-    if (!files || !online()) return null;
+    if (!files) {
+      if (collecting) await collecting.catch(() => {});
+      return measureLocalUsage();
+    }
+    if (!online()) return null;
     let used;
     try { used = await files.usage(); } catch { return null; }
     write(usageKey, String(used));
@@ -282,12 +311,19 @@ export function createImageLibrary({
    * @param {Blob} file
    */
   async function add(file) {
-    const { bytes, width, height } = await shrinkImage(file);
+    const { bytes, width, height } = await shrink(file);
+    if (!files) {
+      const stats = await localStats();
+      if (stats && (stats.count >= MAX_IMAGE_FILES || stats.bytes + bytes.byteLength > IMAGE_QUOTA_BYTES)) {
+        throw new ImageQuotaError();
+      }
+    }
     const image = newImage(width, height);
     await store.put(image.id, bytes, true);
     hasPending = true;
     added.set(image.id, image);
     remember(image.id, bytes);
+    if (!files) void checkNearlyFull();
     return image;
   }
 
@@ -400,7 +436,38 @@ export function createImageLibrary({
    * @param {{ force?: boolean, now?: number }} [options]
    */
   async function collect(synced, { force = false, now = Date.now() } = {}) {
-    if (!files || !online()) return;
+    if (!files) {
+      const run = (async () => {
+        try {
+          const last = Number(storage?.getItem(collectedKey));
+          if (!force && !soon && now - last < COLLECT_EVERY_MS) return;
+        } catch { /* Check now. */ }
+        const referenced = new Map([...boardImages(synced)]
+          .filter(([, { image }]) => !isStarterImage(image))
+          .map(([id, { image }]) => [id, image]));
+        const kept = await store.list();
+        const stale = kept.filter(entry => !referenced.has(entry.id)
+          && (force || (!find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS)));
+        if (stale.length) {
+          await store.remove(stale.map(entry => entry.id));
+          for (const entry of stale) {
+            added.delete(entry.id);
+            const url = urls.get(entry.id);
+            if (url) {
+              URL.revokeObjectURL?.(url);
+              urls.delete(entry.id);
+            }
+          }
+        }
+        soon = false;
+        try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
+        await measureLocalUsage();
+      })();
+      collecting = run;
+      try { await run; } finally { if (collecting === run) collecting = null; }
+      return;
+    }
+    if (!online()) return;
     try {
       const last = Number(storage?.getItem(collectedKey));
       if (!force && !soon && now - last < COLLECT_EVERY_MS) return;
@@ -697,6 +764,7 @@ export function createImageLibrary({
     }
     failed.clear();
     await upload();
+    if (!files) await checkNearlyFull();
   }
 
   return {
@@ -706,7 +774,10 @@ export function createImageLibrary({
     /** Whether a folder has every picture this device still owes it: a list's contents wait for them. @param {string} folder */
     ready: folder => !readCopies().some(copy => copy.folder === folder && !copy.refused),
     /** Has the next collect run whatever the day's check, as when images were deleted for good. */
-    collectSoon() { soon = true; },
+    collectSoon() {
+      soon = true;
+      if (!files && !stopped) void collect(workspace(), { force: true }).catch(() => {});
+    },
     /** How many pictures in the workspace are kept here and not yet uploaded, as of the last upload attempt. */
     waiting: () => waiting,
     /** The address of an image already shown in this session. @param {string} id */

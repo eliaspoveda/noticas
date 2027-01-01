@@ -32,11 +32,18 @@ const { transactionOn } = createIdbStore({
   },
 });
 
-/** @param {ArrayBuffer | ArrayBufferView<ArrayBuffer> | { bytes: ArrayBuffer }} value */
+/** @param {ArrayBuffer | ArrayBufferView<ArrayBuffer> | { bytes: ArrayBuffer } | undefined} value */
 function unwrapBytes(value) {
   if (value instanceof ArrayBuffer) return value;
   if (ArrayBuffer.isView(value)) return value.buffer;
   return value?.bytes;
+}
+
+/** @param {ArrayBuffer | ArrayBufferView | undefined} bytes */
+function byteLengthOf(bytes) {
+  if (bytes instanceof ArrayBuffer) return bytes.byteLength;
+  if (ArrayBuffer.isView(bytes)) return bytes.byteLength;
+  return 0;
 }
 
 /**
@@ -77,7 +84,7 @@ export function createImageStore(owner) {
     put: (id, bytes, pending) => transactionOn(BOTH_STORES, 'readwrite', tx => {
       const k = key(id);
       tx.objectStore(IMAGES_STORE).put(bytes, k);
-      tx.objectStore(META_STORE).put({ pending: Boolean(pending), added: Date.now() }, k);
+      tx.objectStore(META_STORE).put({ pending: Boolean(pending), added: Date.now(), size: byteLengthOf(bytes) }, k);
     }),
     /**
      * Stores multiple images and their metadata in a single transaction.
@@ -92,7 +99,7 @@ export function createImageStore(owner) {
         for (const entry of entries) {
           const k = key(entry.id);
           images.put(entry.bytes, k);
-          meta.put({ pending: Boolean(entry.pending), added: entry.added ?? now }, k);
+          meta.put({ pending: Boolean(entry.pending), added: entry.added ?? now, size: byteLengthOf(entry.bytes) }, k);
         }
       });
     },
@@ -168,6 +175,26 @@ export function createImageStore(owner) {
         at.continue();
       };
       return { get result() { return entries; } };
+    }),
+    /** Total bytes and file count kept here. Reads `size` from metadata when present, falling back to bytes. @returns {Promise<{ bytes: number, count: number }>} */
+    usage: () => transactionOn(BOTH_STORES, 'readonly', tx => {
+      const images = tx.objectStore(IMAGES_STORE);
+      const meta = tx.objectStore(META_STORE);
+      let bytes = 0, count = 0;
+      const cursor = meta.openCursor(range());
+      cursor.onsuccess = () => {
+        const at = cursor.result;
+        if (!at) return;
+        count++;
+        if (typeof at.value?.size === 'number') {
+          bytes += at.value.size;
+        } else {
+          const req = images.get(at.key);
+          req.onsuccess = () => { bytes += byteLengthOf(unwrapBytes(req.result)); };
+        }
+        at.continue();
+      };
+      return { get result() { return { bytes, count }; } };
     }),
     clear: () => transactionOn(BOTH_STORES, 'readwrite', tx => {
       const bounds = range();

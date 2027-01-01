@@ -1,6 +1,6 @@
 // How images look and are handled on the board and in the editors: the strip on a card, the tiles in an editor,
 // the full-size viewer and the file picker. image-library.js keeps the images themselves.
-import { MAX_IMAGES_PER_ITEM } from './core.js';
+import { ImageQuotaError, MAX_IMAGES_PER_ITEM } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { UnreadableImageError } from './image-shrink.js';
@@ -327,7 +327,14 @@ export async function addImageFiles(library, files, current = [], progress = () 
       const name = !cameraFiles.has(file) && 'name' in file && typeof file.name === 'string' ? file.name : '';
       if (name) names.set(added.id, name);
     }
-    catch (failure) { error = failure instanceof UnreadableImageError ? t.imageUnreadable : t.imageFailed; }
+    catch (failure) {
+      if (failure instanceof ImageQuotaError) {
+        error = t.imagesFull;
+        progress([...images], 0);
+        break;
+      }
+      error = failure instanceof UnreadableImageError ? t.imageUnreadable : t.imageFailed;
+    }
     progress([...images], waiting = Math.max(0, waiting - 1));
   }
   return { images, names, added: images.length - current.length, error };

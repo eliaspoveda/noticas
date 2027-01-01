@@ -230,6 +230,8 @@ export const copy = {
   categoryTabsPositions: { top: 'Top', side: 'Side' },
   categoryTabsMoved: { top: 'Category tabs moved to the top.', side: 'Category tabs moved to the side.' },
   moveTabsToTop: 'Move tabs to top', moveTabsToSide: 'Move tabs to side',
+  compactTabs: 'Compact tabs', showTabNames: 'Show tab names',
+  categoryTabsCompact: { compact: 'Compact tabs on.', full: 'Compact tabs off.' },
   categoryTabsSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   haptics: 'Haptic feedback',
   back: 'Back', close: 'Close',

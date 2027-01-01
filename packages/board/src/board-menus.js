@@ -9,7 +9,7 @@ import { button } from './view.js';
 import { categoryIcon } from './category-icons.js';
 import { listMoveMenuHTML } from './list-picker.js';
 import { listWidthChoice, listWidthChoices } from './list-width.js';
-import { categoryTabsPosition } from './category-tabs.js';
+import { categoryTabsPosition, compactCategoryTabs } from './category-tabs.js';
 import { sidebarCollapsed } from './sidebar.js';
 import { mountPopoverMenu } from './dialogs.js';
 import { reduce } from './board-motion.js';
@@ -128,12 +128,15 @@ export function createBoardMenus(deps) {
     if (isCategoryBar) {
       const side = categoryTabsPosition() === 'side';
       const collapsed = side && sidebarCollapsed();
+      const compact = !side && compactCategoryTabs();
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML = button('category.add', t.newCategory, 'plus', '', dialogAttrs)
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs)
         + divider
         + button('category-tabs.toggle', side ? t.moveTabsToTop : t.moveTabsToSide, side ? 'tabs-top' : 'tabs-side', '', 'role="menuitem"')
-        + (side ? button('sidebar.toggle', collapsed ? t.expandSidebar : t.collapseSidebar, 'sidebar', '', 'role="menuitem"') : '');
+        + (side
+          ? button('sidebar.toggle', collapsed ? t.expandSidebar : t.collapseSidebar, 'sidebar', '', 'role="menuitem"')
+          : button('category-tabs.compact-toggle', compact ? t.showTabNames : t.compactTabs, compact ? 'tabs-top' : 'tabs-compact', '', 'role="menuitem"'));
     } else if (acceptingShare) {
       el.classList.add('category-picker-menu');
       const rows = store.destinationCategories(null).map(cat => button(

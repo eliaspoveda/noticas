@@ -698,8 +698,95 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
     await pressKey('Home', 'Home', 0, 36);
     await waitFor(`document.querySelector('#category-tabs .category-tab[aria-selected="true"]').dataset.id === '${firstCat}'`, 'Home returned to first category');
 
-    // Right-click empty top bar -> Move tabs to side, verify vertical layout & persistence across reload.
+    // Right-click empty top bar -> Compact tabs, verify inactive tabs shrink to icons with tooltips while active keeps its name.
     const topbarEmpty = await evaluate(`(() => { const r = document.querySelector('.topbar').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const normalWidths = await evaluate(`(() => {
+      const active = document.querySelector('#category-tabs .category-tab[aria-selected="true"]');
+      const inactive = document.querySelector('#category-tabs .category-tab[aria-selected="false"]');
+      return { active: active.getBoundingClientRect().width, inactive: inactive.getBoundingClientRect().width };
+    })()`);
+    await rightClickAt(topbarEmpty.x, topbarEmpty.y);
+    await waitFor('Boolean(document.querySelector(".popover-menu [data-action=\\"category-tabs.compact-toggle\\"]"))', 'topbar compact toggle');
+    assert.equal(await evaluate('Boolean(document.querySelector(".popover-menu [data-action=\\"sidebar.toggle\\"]"))'), false, 'topbar menu hides sidebar toggle');
+    await evaluate(`document.querySelector('.popover-menu [data-action="category-tabs.compact-toggle"]').click()`);
+    await waitFor(`document.documentElement.dataset.categoryTabsCompact === 'compact'`, 'enabled compact horizontal tabs');
+    await settleAnimations();
+    const compactState = await evaluate(`(() => {
+      const active = document.querySelector('#category-tabs .category-tab[aria-selected="true"]');
+      const inactive = document.querySelector('#category-tabs .category-tab[aria-selected="false"]');
+      return {
+        activeWidth: active.getBoundingClientRect().width,
+        inactiveWidth: inactive.getBoundingClientRect().width,
+        activeTooltip: active.dataset.tooltip ?? null,
+        inactiveTooltip: inactive.dataset.tooltip ?? null,
+        inactiveLabel: inactive.querySelector('.category-name').dataset.label,
+      };
+    })()`);
+    assert.ok(compactState.inactiveWidth <= 44, `inactive compact tab should be icon-only (got ${compactState.inactiveWidth})`);
+    assert.ok(compactState.inactiveWidth < normalWidths.inactive, 'inactive compact tab narrows from standard width');
+    assert.ok(compactState.activeWidth > compactState.inactiveWidth, 'active compact tab keeps its name');
+    assert.equal(compactState.activeTooltip, null, 'active compact tab needs no redundant tooltip');
+    assert.equal(compactState.inactiveTooltip, compactState.inactiveLabel, 'inactive compact tab gets tooltip');
+
+    // Switching active category in compact mode runs CSS grid-template-columns transitions in normal flex flow
+    // with zero overlap between adjacent tabs, and rapid back-and-forth switching settles cleanly.
+    const switchAnim = await evaluate(`(() => {
+      const next = document.querySelector('#category-tabs .category-tab[aria-selected="false"]');
+      const prev = document.querySelector('#category-tabs .category-tab[aria-selected="true"]');
+      next.click();
+      const nextProps = next.querySelector('.category-tab-content').getAnimations().map(a => a.transitionProperty);
+      const prevProps = prev.querySelector('.category-tab-content').getAnimations().map(a => a.transitionProperty);
+      const rects = [...document.querySelectorAll('#category-tabs .category-tab')].map(tab => tab.getBoundingClientRect());
+      let overlaps = false;
+      for (let i = 1; i < rects.length; i++) {
+        if (rects[i].left < rects[i - 1].right - 0.5) overlaps = true;
+      }
+      return {
+        nextGrid: nextProps.includes('grid-template-columns'),
+        prevGrid: prevProps.includes('grid-template-columns'),
+        overlaps,
+      };
+    })()`);
+    assert.equal(switchAnim.nextGrid, true, 'newly active compact tab runs CSS grid-template-columns transition');
+    assert.equal(switchAnim.prevGrid, true, 'previously active compact tab runs CSS grid-template-columns transition');
+    assert.equal(switchAnim.overlaps, false, 'adjacent compact tabs never overlap mid-transition');
+
+    // Rapid switch back mid-transition and forward again must settle cleanly with zero overlap.
+    await evaluate(`document.querySelector('#category-tabs .category-tab[aria-selected="false"]').click()`);
+    await evaluate(`document.querySelector('#category-tabs .category-tab[aria-selected="false"]').click()`);
+    await settleAnimations();
+    const switchedCompact = await evaluate(`(() => {
+      const active = document.querySelector('#category-tabs .category-tab[aria-selected="true"]');
+      const inactive = document.querySelector('#category-tabs .category-tab[aria-selected="false"]');
+      const rects = [...document.querySelectorAll('#category-tabs .category-tab')].map(tab => tab.getBoundingClientRect());
+      let overlaps = false;
+      for (let i = 1; i < rects.length; i++) {
+        if (rects[i].left < rects[i - 1].right - 0.5) overlaps = true;
+      }
+      return {
+        activeTooltip: active.dataset.tooltip ?? null,
+        inactiveTooltip: inactive.dataset.tooltip ?? null,
+        inactiveWidth: inactive.getBoundingClientRect().width,
+        inactiveText: inactive.textContent.trim(),
+        overlaps,
+      };
+    })()`);
+    assert.equal(switchedCompact.overlaps, false, 'no tab overlap after settling');
+    assert.equal(switchedCompact.activeTooltip, null);
+    assert.ok(switchedCompact.inactiveTooltip, 'previously active tab gets tooltip once inactive');
+    assert.ok(switchedCompact.inactiveText.length > 0, 'inactive tab keeps accessible text in DOM');
+    assert.ok(switchedCompact.inactiveWidth <= 44, 'previously active tab shrinks once inactive');
+
+    // Reload preserves compact horizontal tabs, and turning off restores full tabs cleanly.
+    await send('Page.reload', { ignoreCache: true });
+    await waitFor(`document.documentElement.dataset.categoryTabsCompact === 'compact' && Boolean(document.querySelector('#category-tabs'))`, 'compact tabs persisted across reload');
+    await rightClickAt(topbarEmpty.x, topbarEmpty.y);
+    await waitFor('Boolean(document.querySelector(".popover-menu [data-action=\\"category-tabs.compact-toggle\\"]"))', 'topbar compact toggle off');
+    await evaluate(`document.querySelector('.popover-menu [data-action="category-tabs.compact-toggle"]').click()`);
+    await waitFor(`!document.documentElement.dataset.categoryTabsCompact`, 'disabled compact horizontal tabs');
+    await settleAnimations();
+
+    // Right-click empty top bar -> Move tabs to side, verify vertical layout & persistence across reload.
     await rightClickAt(topbarEmpty.x, topbarEmpty.y);
     await waitFor('Boolean(document.querySelector(".popover-menu [data-action=\\"category-tabs.toggle\\"]"))', 'topbar context menu');
     await evaluate(`document.querySelector('.popover-menu [data-action="category-tabs.toggle"]').click()`);

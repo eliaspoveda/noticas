@@ -892,3 +892,109 @@ test('settingsController cleans up #editor and restores focus on non-cancelable 
   assert.equal(openerFocusCount, 2);
   assert.equal(releasedHistory, 3);
 });
+
+test('boardMenus category-bar context menu toggles compact tabs on horizontal desktop bar and sidebar collapse in vertical sidebar', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevInnerWidth = globalThis.innerWidth;
+  const prevInnerHeight = globalThis.innerHeight;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  try {
+    const stored = new Map();
+    const dataset = {};
+    globalThis.window = /** @type {any} */ ({
+      localStorage: {
+        getItem: k => stored.get(k) ?? null,
+        setItem: (k, v) => stored.set(k, String(v)),
+        removeItem: k => stored.delete(k),
+      },
+    });
+    const makeEl = tag => {
+      const attrs = new Map();
+      const classes = new Set();
+      return {
+        tagName: tag.toUpperCase(),
+        style: {},
+        dataset: {},
+        innerHTML: '',
+        offsetWidth: 200,
+        offsetHeight: 160,
+        isConnected: true,
+        inert: false,
+        classList: {
+          add: (...names) => names.forEach(n => classes.add(n)),
+          remove: (...names) => names.forEach(n => classes.delete(n)),
+          contains: n => classes.has(n),
+        },
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: k => attrs.get(k) ?? null,
+        addEventListener() {},
+        remove() {},
+        focus() {},
+        matches: () => false,
+        closest: () => null,
+        querySelector: () => null,
+        getAnimations: () => [],
+        animate: () => ({ finished: Promise.resolve(), cancel() {} }),
+      };
+    };
+    const mockDoc = {
+      documentElement: { dataset, style: { getPropertyValue: () => '' } },
+      body: { append() {} },
+      createElement: makeEl,
+    };
+    globalThis.document = /** @type {any} */ (mockDoc);
+    globalThis.innerWidth = 1280;
+    globalThis.innerHeight = 800;
+    globalThis.getComputedStyle = /** @type {any} */ (() => ({ opacity: '1', transform: 'none' }));
+
+    const { selectCategoryTabs, setCompactCategoryTabs } = await import('../src/category-tabs.js');
+    const store = {
+      state: { selectedId: 'cat-1', categories: [{ id: 'cat-1', name: 'Work', lists: [] }] },
+      menu: null,
+      menuExit: null,
+    };
+    const menus = createBoardMenus({
+      doc: /** @type {any} */ (mockDoc),
+      narrow: /** @type {any} */ ({ matches: false }),
+      account: /** @type {any} */ ({}),
+      store: /** @type {any} */ (store),
+      selection: /** @type {any} */ ({ clearSelection() {} }),
+      overlayHistory: /** @type {any} */ ({ trackOverlayHistory() {}, releaseOverlayHistory() {} }),
+      getShared: () => null,
+      getCategoryBar: () => null,
+      markOverdueMenuRows() {},
+      compactCategories: () => false,
+    });
+    const trigger = /** @type {any} */ ({
+      ...makeEl('div'),
+      getBoundingClientRect: () => ({ left: 100, top: 0, right: 400, bottom: 50, width: 300, height: 50 }),
+    });
+
+    // Horizontal desktop bar (compact off): shows Compact tabs and Move tabs to side, hides sidebar.toggle.
+    selectCategoryTabs('top');
+    setCompactCategoryTabs(false);
+    menus.showMenu('category-bar', null, trigger, { x: 200, y: 20 });
+    assert.match(store.menu.element.innerHTML, /data-action="category-tabs\.compact-toggle"[^>]*>.*Compact tabs/);
+    assert.match(store.menu.element.innerHTML, /data-action="category-tabs\.toggle"[^>]*>.*Move tabs to side/);
+    assert.doesNotMatch(store.menu.element.innerHTML, /data-action="sidebar\.toggle"/);
+
+    // Horizontal desktop bar (compact on): shows Show tab names.
+    setCompactCategoryTabs(true);
+    menus.showMenu('category-bar', null, trigger, { x: 200, y: 20 });
+    assert.match(store.menu.element.innerHTML, /data-action="category-tabs\.compact-toggle"[^>]*>.*Show tab names/);
+    assert.doesNotMatch(store.menu.element.innerHTML, /data-action="sidebar\.toggle"/);
+
+    // Vertical sidebar: shows Collapse sidebar and hides category-tabs.compact-toggle.
+    selectCategoryTabs('side');
+    menus.showMenu('category-bar', null, trigger, { x: 20, y: 200 });
+    assert.match(store.menu.element.innerHTML, /data-action="sidebar\.toggle"/);
+    assert.doesNotMatch(store.menu.element.innerHTML, /data-action="category-tabs\.compact-toggle"/);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.innerWidth = prevInnerWidth;
+    globalThis.innerHeight = prevInnerHeight;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+  }
+});

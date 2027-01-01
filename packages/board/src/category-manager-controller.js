@@ -15,7 +15,7 @@ import { createCategoryDialogPosition, syncCategoryManagerActions } from './cate
 import { attachCategoryDrag, attachListReorderDrag } from './drag.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
 import { playSound } from './sounds.js';
-import { categoryTabsPosition, selectCategoryTabs } from './category-tabs.js';
+import { categoryTabsPosition, compactCategoryTabs, selectCategoryTabs, setCompactCategoryTabs } from './category-tabs.js';
 import { stripRunsDown } from './drag-input.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
@@ -953,8 +953,22 @@ export function createCategoryManagerController(deps) {
     return true;
   }
 
+  /** @type {AbortController | null} */
+  let pendingReveal = null;
+
+  /** @param {HTMLElement} tabs @param {Element} tab */
+  function revealHorizontalCategoryTab(tabs, tab) {
+    if (tabs.scrollWidth <= tabs.clientWidth) return;
+    const fade = parseFloat(getComputedStyle(tabs).scrollPaddingInlineEnd) || 0;
+    const strip = tabs.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+    if (rect.right > strip.right - fade) tabs.scrollLeft += rect.right - strip.right + fade;
+    else if (rect.left < strip.left + fade) tabs.scrollLeft -= strip.left + fade - rect.left;
+  }
+
   /** @param {HTMLElement} tabs @param {{ top: number, left: number } | number | null} [scroll] Where the strip was, when that should stay. */
   function revealCategoryTab(tabs, scroll) {
+    pendingReveal?.abort();
+    pendingReveal = null;
     const down = stripRunsDown(tabs);
     if (down) {
       if (tabs.scrollHeight <= tabs.clientHeight) return;
@@ -968,15 +982,27 @@ export function createCategoryManagerController(deps) {
       else if (rect.top < strip.top + fade) tabs.scrollTop -= strip.top + fade - rect.top;
       return;
     }
-    if (tabs.scrollWidth <= tabs.clientWidth) return;
     const scrollLeft = typeof scroll === 'object' && scroll !== null ? scroll.left : null;
-    if (scrollLeft != null) { tabs.scrollLeft = scrollLeft; return; }
+    if (scrollLeft != null) {
+      if (tabs.scrollWidth > tabs.clientWidth) tabs.scrollLeft = scrollLeft;
+      return;
+    }
     const tab = tabs.querySelector('.category-tab[aria-selected="true"]');
     if (!tab) return;
-    const fade = parseFloat(getComputedStyle(tabs).scrollPaddingInlineEnd) || 0;
-    const strip = tabs.getBoundingClientRect(), rect = tab.getBoundingClientRect();
-    if (rect.right > strip.right - fade) tabs.scrollLeft += rect.right - strip.right + fade;
-    else if (rect.left < strip.left + fade) tabs.scrollLeft -= strip.left + fade - rect.left;
+    revealHorizontalCategoryTab(tabs, tab);
+    const content = tab.querySelector('.category-tab-content');
+    if (compactCategoryTabs() && !reduce.matches && content) {
+      const controller = new AbortController();
+      pendingReveal = controller;
+      content.addEventListener('transitionend', event => {
+        if (/** @type {TransitionEvent} */ (event).propertyName !== 'grid-template-columns') return;
+        controller.abort();
+        if (pendingReveal === controller) pendingReveal = null;
+        if (tabs.isConnected && tab.getAttribute('aria-selected') === 'true' && !stripRunsDown(tabs)) {
+          revealHorizontalCategoryTab(tabs, tab);
+        }
+      }, { signal: controller.signal });
+    }
   }
 
   function syncSidebar() {
@@ -984,10 +1010,12 @@ export function createCategoryManagerController(deps) {
     const tabs = find(doc, '#category-tabs');
     if (tabs) tabs.setAttribute('aria-orientation', side ? 'vertical' : 'horizontal');
     const collapsed = side && sidebarCollapsed();
+    const compactTop = !side && compactCategoryTabs();
     if (side) syncSidebarResize(doc);
     for (const tab of findAll(doc, '.category-tab')) {
-      if (collapsed) tab.dataset.tooltip = part(tab, '.category-name').dataset.label;
-      else delete tab.dataset.tooltip;
+      if (collapsed || (compactTop && tab.getAttribute('aria-selected') !== 'true')) {
+        tab.dataset.tooltip = part(tab, '.category-name').dataset.label;
+      } else delete tab.dataset.tooltip;
     }
     for (const [selector, name] of [
       ['#desktop-category-add', t.newCategory], ['#desktop-category-archived', t.archivedCategories],
@@ -1049,6 +1077,17 @@ export function createCategoryManagerController(deps) {
         getCloseMenu()(false);
         dragFeedback.announce(t.categoryTabsMoved[next]);
         playSound('switchOn');
+        return true;
+      }
+      case 'category-tabs.compact-toggle': {
+        const next = !compactCategoryTabs();
+        setCompactCategoryTabs(next);
+        syncSidebar();
+        if (activeMenu) getCloseMenu()(false);
+        const tabs = find(doc, '#category-tabs');
+        if (tabs) revealCategoryTab(tabs, null);
+        dragFeedback.announce(t.categoryTabsCompact[next ? 'compact' : 'full']);
+        playSound(next ? 'sidebarCollapse' : 'sidebarExpand');
         return true;
       }
       default: return false;

@@ -97,7 +97,18 @@
   }
   :root:not([data-category-tabs="side"]) .category-tab { min-width:0; max-width:220px }
   :root:not([data-category-tabs="side"]) .category-tab-content {
-    min-height:var(--control-sm); padding:var(--space-1-5) var(--space-2-5); column-gap:var(--space-1-5)
+    grid-template-columns:auto 1fr; min-height:var(--control-sm); padding:var(--space-1-5) var(--space-2-5); column-gap:var(--space-1-5)
+  }
+  :root:not([data-category-tabs="side"]) .category-tab .category-name { min-width:0; white-space:nowrap }
+  /* Optional compact horizontal tabs: inactive tabs collapse their label column to 0fr in normal flex flow (keeping the
+     label in the accessibility tree and naming the tab in a tooltip) while the open tab keeps its icon and name. Scoped
+     to tabs with an icon so a tab never renders blank. */
+  :root:not([data-category-tabs="side"])[data-category-tabs-compact="compact"] .category-tab[aria-selected="false"]:has(.category-icon) .category-tab-content {
+    grid-template-columns:auto 0fr; column-gap:0;
+    min-width:var(--control-sm); padding:var(--space-1-5) var(--space-2)
+  }
+  :root:not([data-category-tabs="side"])[data-category-tabs-compact="compact"] .category-tab[aria-selected="false"]:has(.category-icon) .category-name {
+    opacity:0; text-overflow:clip
   }
   :root:not([data-category-tabs="side"]) .category-tab-actions { gap:var(--space-1) }
   :root:not([data-category-tabs="side"]) .category-tabs:not(:empty)+.category-tab-actions { padding-inline-start:var(--space-1-5) }
@@ -298,6 +309,20 @@
   }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
+  /* Compact horizontal tabs expand/collapse their label column in normal flex flow so sibling tabs and + glide
+     together with no overlap; text-overflow stays clipped until expansion finishes to avoid mid-transition ellipsis. */
+  :root:not([data-category-tabs="side"]) .category-tab:has(.category-icon) .category-tab-content {
+    transition:background-color var(--hover-highlight-transition),grid-template-columns var(--duration-medium) var(--ease-move),column-gap var(--duration-medium) var(--ease-move),padding-inline var(--duration-medium) var(--ease-move)
+  }
+  :root:not([data-category-tabs="side"]) .category-tab[aria-selected="true"]:has(.category-icon) .category-tab-content {
+    transition:grid-template-columns var(--duration-medium) var(--ease-move),column-gap var(--duration-medium) var(--ease-move),padding-inline var(--duration-medium) var(--ease-move)
+  }
+  :root:not([data-category-tabs="side"]) .category-tab:has(.category-icon) .category-name {
+    transition:opacity var(--duration-fast) ease-out 60ms,text-overflow var(--duration-medium) step-end allow-discrete
+  }
+  :root:not([data-category-tabs="side"])[data-category-tabs-compact="compact"] .category-tab[aria-selected="false"]:has(.category-icon) .category-name {
+    transition:opacity 120ms var(--ease-exit),text-overflow 0s
+  }
   /* Expanding opens the sidebar first and fades names in once room is mostly open; collapsing fades names out while
      the toggle icon responds immediately and the sidebar narrows right behind the fade. */
   :root[data-category-tabs="side"] .sidebar { transition:width var(--duration-medium) var(--ease) }

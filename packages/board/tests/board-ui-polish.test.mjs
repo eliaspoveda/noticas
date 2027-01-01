@@ -235,6 +235,20 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     allCss,
     /:root:not\(\[data-category-tabs="side"\]\)\s*\.topbar,\s*:root\[data-category-tabs="side"\]\s*\.sidebar\s*\{[^}]*--ink:var\(--sidebar-ink\);[^}]*background:var\(--sidebar-fill\);/s,
   );
+  // Compact horizontal desktop tabs collapse inactive label columns to 0fr in normal flex flow (keeping accessible names
+  // intact and avoiding mid-transition ellipsis) and transition grid-template-columns under reduced-motion:no-preference.
+  assert.match(
+    allCss,
+    /:root:not\(\[data-category-tabs="side"\]\)\[data-category-tabs-compact="compact"\]\s*\.category-tab\[aria-selected="false"\]:has\(\.category-icon\)\s*\.category-tab-content\s*\{\s*grid-template-columns:auto 0fr;\s*column-gap:0;\s*min-width:var\(--control-sm\);\s*padding:var\(--space-1-5\) var\(--space-2\)\s*\}/,
+  );
+  assert.match(
+    allCss,
+    /:root:not\(\[data-category-tabs="side"\]\)\[data-category-tabs-compact="compact"\]\s*\.category-tab\[aria-selected="false"\]:has\(\.category-icon\)\s*\.category-name\s*\{\s*opacity:0;\s*text-overflow:clip\s*\}/,
+  );
+  assert.match(
+    allCss,
+    /:root:not\(\[data-category-tabs="side"\]\)\s*\.category-tab\[aria-selected="true"\]:has\(\.category-icon\)\s*\.category-tab-content\s*\{\s*transition:grid-template-columns var\(--duration-medium\) var\(--ease-move\),column-gap var\(--duration-medium\) var\(--ease-move\),padding-inline var\(--duration-medium\) var\(--ease-move\)\s*\}/,
+  );
   // Phone top bar and bottom category bar scroll shadows stay subtle.
   assert.match(
     allCss,

@@ -38,3 +38,37 @@ export function selectCategoryTabs(choice) {
     return false;
   }
 }
+
+// Optional per-device compact horizontal tabs on desktop web: inactive tabs show only their icon while the active tab
+// keeps its icon and name. Ignored in sidebar mode and on phones.
+const compactKey = 'noticas.category-tabs-compact.v1';
+
+/** @type {string | null} */
+let compactSession = null;
+
+export function compactCategoryTabs() {
+  let value = compactSession;
+  try { value = window.localStorage.getItem(compactKey) ?? compactSession; } catch { /* Use this session's choice. */ }
+  return value === 'compact';
+}
+
+export function applyCompactCategoryTabs(compact = compactCategoryTabs()) {
+  if (compact) document.documentElement.dataset.categoryTabsCompact = 'compact';
+  else delete document.documentElement.dataset.categoryTabsCompact;
+}
+
+/**
+ * Turns compact horizontal category tabs on or off for this device and reports whether the choice was saved.
+ * @param {boolean} compact
+ */
+export function setCompactCategoryTabs(compact) {
+  compactSession = compact ? 'compact' : 'full';
+  applyCompactCategoryTabs(compact);
+  try {
+    if (compact) window.localStorage.setItem(compactKey, 'compact');
+    else window.localStorage.removeItem(compactKey);
+    return true;
+  } catch {
+    return false;
+  }
+}

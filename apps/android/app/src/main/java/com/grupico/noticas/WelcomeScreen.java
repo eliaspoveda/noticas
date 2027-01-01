@@ -55,7 +55,7 @@ final class WelcomeScreen {
         };
         dlg.setOnDismissListener(d -> SettingsAndScreens.endRunningReveal());
         render(1);
-        dlg.show();
+        UiStyle.show(dlg);
     }
 
     private void finish() {

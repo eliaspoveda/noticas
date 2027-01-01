@@ -558,6 +558,11 @@ public class MainActivity extends Activity
     @Override
     protected void onDestroy() {
         cancelFabPulse();
+        stopBoardGlide();
+        if (carry != null) finishCarry(true);
+        if (rootContainer != null) rootContainer.removeCallbacks(endKeyboardOverlay);
+        if (noticeBanner != null) noticeBanner.animate().cancel();
+        if (fabView != null) fabView.animate().cancel();
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
         mainHandler.removeCallbacksAndMessages(null);
         // Flush and close open editors before shutting down ioPool so pending disk writes finish cleanly.
@@ -569,6 +574,13 @@ public class MainActivity extends Activity
         }
         openDialogs.clear();
         openPageKindSyncs.clear();
+        if (welcomeDialog != null) {
+            try {
+                if (welcomeDialog.isShowing()) welcomeDialog.dismiss();
+            } catch (Exception ignored) {}
+            welcomeDialog = null;
+        }
+        UiStyle.dismissAllDialogsFor(this);
         drainAndShutdown(ioPool, 1500L);
         netPool.shutdownNow();
         imageRepo.shutdown();
@@ -823,6 +835,12 @@ public class MainActivity extends Activity
         }
 
         if (BuildConfig.AUTHENTICATED && !signedIn) {
+            mainHandler.removeCallbacks(flushToggles);
+            heldToggles.clear();
+            openDialogs.clear();
+            openPageKindSyncs.clear();
+            welcomeDialog = null;
+            UiStyle.dismissAllDialogsFor(this);
             clearSignedOutState();
             boardRenderGen++;
             applyWindowTheme(true);
@@ -2386,7 +2404,10 @@ public class MainActivity extends Activity
                 int from = index > first ? index - 1 : index + 1;
                 listTabBar.glideTo(index, 500);
                 boardLayoutManager.scrollToPositionWithOffset(from, 0);
-                boardRecycler.post(() -> glideBoardBy((index - from) * width, 500));
+                boardRecycler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    glideBoardBy((index - from) * width, 500);
+                });
                 return;
             }
             listTabBar.glideTo(index, duration);
@@ -2539,7 +2560,7 @@ public class MainActivity extends Activity
             hoverKey = null;
             run.run();
             // Still held there, the side of the board turns another page after a pause.
-            if (carry != null) boardRecycler.postDelayed(() -> {
+            if (carry != null) mainHandler.postDelayed(() -> {
                 if (carry != null) carryMove(lastRawX, lastRawY);
             }, 40);
         };
@@ -5133,6 +5154,12 @@ public class MainActivity extends Activity
         mainHandler.removeCallbacks(resumeOfflineRetry);
         mainHandler.removeCallbacks(showSyncBarRunnable);
         mainHandler.removeCallbacks(showHeldSync);
+        mainHandler.removeCallbacks(flushToggles);
+        heldToggles.clear();
+        openDialogs.clear();
+        openPageKindSyncs.clear();
+        welcomeDialog = null;
+        UiStyle.dismissAllDialogsFor(this);
         if (syncBar != null) syncBar.setShowing(false);
         runOnPool(netPool, () -> {
             JSONObject obj = parseCoreJson(NoticasCore.nativeSignOut(

@@ -379,11 +379,40 @@ final class UiStyle {
         t.setLastBaselineToBottomHeight(Math.max(0, Math.round(half + fm.descent)));
     }
 
-    /** Shows a dialog with its text drawn as the web's (exactText). */
+    private static final java.util.WeakHashMap<Dialog, android.app.Activity> activeDialogs = new java.util.WeakHashMap<>();
+
+    static android.app.Activity findActivity(Context ctx) {
+        while (ctx instanceof android.content.ContextWrapper) {
+            if (ctx instanceof android.app.Activity) return (android.app.Activity) ctx;
+            ctx = ((android.content.ContextWrapper) ctx).getBaseContext();
+        }
+        return null;
+    }
+
+    /** Shows a dialog with its text drawn as the web's (exactText), tracking it for Activity teardown. */
     static void show(Dialog d) {
+        if (d == null) return;
+        android.app.Activity host = findActivity(d.getContext());
+        if (host != null && (host.isFinishing() || host.isDestroyed())) return;
+        activeDialogs.put(d, host);
         d.show();
         Window w = d.getWindow();
         if (w != null) exactText(w.getDecorView());
+    }
+
+    /** Dismisses every Dialog shown via {@link #show(Dialog)} for {@code activity} without throwing on detached windows. */
+    static void dismissAllDialogsFor(android.app.Activity activity) {
+        if (activity == null) return;
+        java.util.List<Dialog> toClose = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<Dialog, android.app.Activity> e : new java.util.ArrayList<>(activeDialogs.entrySet())) {
+            if (e.getValue() == activity) toClose.add(e.getKey());
+        }
+        for (Dialog d : toClose) {
+            activeDialogs.remove(d);
+            try {
+                if (d.isShowing()) d.dismiss();
+            } catch (Exception ignored) {}
+        }
     }
 
     /** Thin bordered modal dialog shell (2dp accent frame, 0.44f dim, width clamp, dialogIn). */

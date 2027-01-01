@@ -267,7 +267,7 @@ final class SharingDialogs {
                     .put("unnamed", unnamed);
             host.runShareAction(act, resp -> {
                 if (resp.optBoolean("ok")) {
-                    parentDialog.dismiss();
+                    if (parentDialog.isShowing()) parentDialog.dismiss();
                     host.refreshOffersCount();
                     String answer = resp.optString("answer", "");
                     String msg = "decline_offer".equals(type) ? "Declined."
@@ -292,7 +292,7 @@ final class SharingDialogs {
                     .put("categoryId", categoryId);
             host.runShareAction(act, resp -> {
                 if (resp.optBoolean("ok")) {
-                    parentDialog.dismiss();
+                    if (parentDialog.isShowing()) parentDialog.dismiss();
                     host.refreshOffersCount();
                     String answer = resp.optString("answer", "");
                     String msg = "decline_offer".equals(type) ? "Declined."
@@ -473,8 +473,10 @@ final class SharingDialogs {
                         Button restoreBtn = new Button(ctx);
                         restoreBtn.setText("Restore");
                         UiStyle.styleSecondaryButton(restoreBtn, ctx, p, fonts);
+                        final Button[] purgeRef = {null};
                         restoreBtn.setOnClickListener(v -> {
                             restoreBtn.setEnabled(false);
+                            if (purgeRef[0] != null) purgeRef[0].setEnabled(false);
                             try {
                                 host.runShareAction(new JSONObject()
                                         .put("type", "restore_category_list")
@@ -483,6 +485,7 @@ final class SharingDialogs {
                                     if (!dlg.isShowing()) return;
                                     if (!r.optBoolean("ok")) {
                                         restoreBtn.setEnabled(true);
+                                        if (purgeRef[0] != null) purgeRef[0].setEnabled(true);
                                         errTv.setText(r.optString("error", "Couldn’t restore list."));
                                         errTv.setVisibility(View.VISIBLE);
                                         return;
@@ -496,6 +499,7 @@ final class SharingDialogs {
 
                         if (isOwner) {
                             Button purgeBtn = new Button(ctx);
+                            purgeRef[0] = purgeBtn;
                             purgeBtn.setText("Delete forever");
                             UiStyle.styleTextButton(purgeBtn, ctx, p, p.danger, fonts);
                             purgeBtn.setOnClickListener(v -> UiStyle.showConfirmDialog(
@@ -503,6 +507,9 @@ final class SharingDialogs {
                                     "Delete “" + lname + "” forever?",
                                     "“" + lname + "” and its images will be permanently removed for everyone in “" + catName + "”. This can’t be undone.",
                                     "Cancel", "Delete forever", true, () -> {
+                                        if (!purgeBtn.isEnabled()) return;
+                                        purgeBtn.setEnabled(false);
+                                        restoreBtn.setEnabled(false);
                                         try {
                                             host.runShareAction(new JSONObject()
                                                     .put("type", "purge_category_list")
@@ -510,6 +517,8 @@ final class SharingDialogs {
                                                     .put("sharedId", lid), r -> {
                                                 if (!dlg.isShowing()) return;
                                                 if (!r.optBoolean("ok")) {
+                                                    purgeBtn.setEnabled(true);
+                                                    restoreBtn.setEnabled(true);
                                                     errTv.setText(r.optString("error", "Couldn’t delete list."));
                                                     errTv.setVisibility(View.VISIBLE);
                                                     return;
@@ -678,6 +687,8 @@ final class SharingDialogs {
             final boolean isOwner;
             String action; // "move", "hand-over", "leave", "everyone"
             String targetCategoryId;
+            boolean moved;
+            boolean remoteDone;
             String heirUserId = "";
             String heirDisplay = "";
             RadioButton handoverRb;
@@ -890,28 +901,30 @@ final class SharingDialogs {
 
             confirmBtn.setEnabled(false);
             confirmBtn.setText("Deleting…");
+            cancelBtn.setEnabled(false);
+            dlg.setCancelable(false);
 
-            // 1. Perform all local moves first (for both "move" and "hand-over")
-            for (ListChoice lc : choices) {
-                if ("move".equals(lc.action) || "hand-over".equals(lc.action)) {
-                    try {
-                        dispatchAction.accept(new JSONObject()
-                                .put("type", "list.move")
-                                .put("id", lc.listId)
-                                .put("toCategoryId", lc.targetCategoryId));
-                    } catch (JSONException ignored) {}
-                }
-            }
-
-            // 2. Run remote sharing actions sequentially ("leave", "hand-over", "everyone")
+            // 1. Run remote sharing actions sequentially ("leave", "hand-over", "everyone"), skipping completed ops on retry
             List<ListChoice> remoteOps = new ArrayList<>();
             for (ListChoice lc : choices) {
-                if (!"move".equals(lc.action)) remoteOps.add(lc);
+                if (!"move".equals(lc.action) && !lc.remoteDone) remoteOps.add(lc);
             }
             final Runnable[] step = new Runnable[1];
             final int[] idx = {0};
             step[0] = () -> {
                 if (idx[0] >= remoteOps.size()) {
+                    // 2. Perform local moves once remote ops have succeeded
+                    for (ListChoice lc : choices) {
+                        if (!lc.moved && ("move".equals(lc.action) || "hand-over".equals(lc.action))) {
+                            lc.moved = true;
+                            try {
+                                dispatchAction.accept(new JSONObject()
+                                        .put("type", "list.move")
+                                        .put("id", lc.listId)
+                                        .put("toCategoryId", lc.targetCategoryId));
+                            } catch (JSONException ignored) {}
+                        }
+                    }
                     try {
                         dispatchAction.accept(new JSONObject().put("type", "category.delete").put("id", catId));
                     } catch (JSONException ignored) {}
@@ -935,10 +948,13 @@ final class SharingDialogs {
                         if (!r.optBoolean("ok")) {
                             confirmBtn.setEnabled(true);
                             confirmBtn.setText("Delete category");
+                            cancelBtn.setEnabled(true);
+                            dlg.setCancelable(true);
                             errTv.setText(r.optString("error", "Couldn’t update “" + lc.listName + "”."));
                             errTv.setVisibility(View.VISIBLE);
                             return;
                         }
+                        lc.remoteDone = true;
                         step[0].run();
                     });
                 } catch (JSONException ignored) {

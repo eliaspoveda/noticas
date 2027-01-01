@@ -216,4 +216,39 @@ public final class AndroidUiAuditTest {
                 "ListTabBarView.jumpTo must clear jumpPending even if tabs were emptied before onPreDraw",
                 tabs.contains("if (!jumpPending) return;\n            jumpPending = false;\n            if (activeIndex >= tabViews.size()) return;"));
     }
+
+    @Test
+    public void trashEntryDetailsAndCountCompletedHandleNullAndCorruptJson() throws Exception {
+        String[] nullBoard = TrashAndDataScreens.trashEntryDetails(null, new org.json.JSONObject().put("kind", "task"));
+        assertEquals(5, nullBoard.length);
+        String[] nullEntry = TrashAndDataScreens.trashEntryDetails(new org.json.JSONObject(), null);
+        assertEquals(5, nullEntry.length);
+
+        org.json.JSONObject corruptBoard = new org.json.JSONObject()
+                .put("categories", new org.json.JSONArray()
+                        .put(org.json.JSONObject.NULL)
+                        .put(new org.json.JSONObject().put("lists", new org.json.JSONArray()
+                                .put(org.json.JSONObject.NULL)
+                                .put(new org.json.JSONObject().put("tasks", new org.json.JSONArray()
+                                        .put(org.json.JSONObject.NULL)
+                                        .put(new org.json.JSONObject().put("done", true)))))));
+        assertEquals(1, TrashAndDataScreens.countCompleted(corruptBoard));
+        assertEquals(0, TrashAndDataScreens.countCompleted(null));
+    }
+
+    @Test
+    public void sharingAndConflictDialogsGuardDoubleTapAndDismissedCallbacks() throws Exception {
+        String share = readJavaSource("ShareListDialog.java");
+        org.junit.Assert.assertTrue(
+                "ShareListDialog.confirmRemove must guard against re-entrant removals",
+                share.contains("if (removing) return;"));
+        org.junit.Assert.assertTrue(
+                "ShareListDialog must not dispatch invite if dismissed while account_set_name was in flight",
+                share.contains("if (!dialog.isShowing()) {\n                        busy = false;\n                        return;\n                    }"));
+
+        String conflict = readJavaSource("SyncConflictDialog.java");
+        org.junit.Assert.assertTrue(
+                "SyncConflictDialog must guard action buttons with a busy flag",
+                conflict.contains("private boolean busy;") && conflict.contains("if (busy) return;"));
+    }
 }

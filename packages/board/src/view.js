@@ -723,6 +723,12 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('recoveryReminder.create', t.recoveryReminderAction, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
+        <div id="local-backup-reminder" class="banner" role="note" hidden>
+          <span id="local-backup-reminder-text">${t.localBackupReminder}</span>
+          ${button('localBackup.export', t.localBackupAction, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="local-backup-reminder-text"')}
+          ${button('localBackup.createAccount', t.createAccount, null, 'banner-action', 'aria-describedby="local-backup-reminder-text"')}
+          ${iconButton('localBackup.dismiss', t.dismissLocalBackupReminder, 'close', 'aria-describedby="local-backup-reminder-text"')}
+        </div>
         <div id="whats-new-notice" class="banner" role="note" hidden>
           <span id="whats-new-notice-text">${t.whatsNewNotice}</span>
           ${button('whatsNew.open', t.whatsNew, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}

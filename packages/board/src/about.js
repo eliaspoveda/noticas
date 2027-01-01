@@ -13,7 +13,7 @@ export function aboutHTML(dialogOptions) {
   const update = isAndroid ? androidUpdate() : null;
   // The Android app opens links in the browser itself; on the web they open in a new tab.
   const newTab = isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"';
-  const showDownload = Boolean(account.id);
+  const showDownload = Boolean(account.id || account.localMode);
   const actions = (changes.length ? button('about.whatsNew', t.whatsNew, null, '', 'aria-haspopup="dialog"') : '')
     + (showDownload ? `<button type="button" data-action="settings.download">
       <span>${t.getTheApp}</span><span class="settings-value settings-download">${icon('download')}</span>

@@ -156,7 +156,7 @@ async function discardSession(auth) {
  *   showSignIn: (details?: { email?: string, notice?: string }) => void,
  *   showAccountDeleted: (details?: { localDataRemains?: boolean }) => void,
  *   deleteVerifiedAccount: (client: SupabaseClient, id: string) => Promise<{ error?: string, localDataRemains?: boolean }>,
- *   openSession: (session: Session, wrappingKey: CryptoKey, isCurrent: () => boolean) => Promise<{ saved: boolean, error?: string }>,
+ *   openSession: (session: Session, wrappingKey: CryptoKey, isCurrent: () => boolean, options?: { fromSignUp?: boolean }) => Promise<{ saved: boolean, error?: string }>,
  * }} options
  */
 export function selfServiceForms({ panel, createClient, showSignIn, showAccountDeleted, deleteVerifiedAccount, openSession }) {
@@ -350,7 +350,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, showAccountD
   async function finishSignUp(client, session, email, password, isCurrent, trusted = null) {
     const { user, wrappingKey } = await claimAccount(client.auth, { email, password, trusted });
     if (!isCurrent()) return { saved: false };
-    return openSession({ ...session, user }, wrappingKey, isCurrent);
+    return openSession({ ...session, user }, wrappingKey, isCurrent, { fromSignUp: true });
   }
 
   // Brief confirmation after a sign-up code is accepted, before moving to password creation.

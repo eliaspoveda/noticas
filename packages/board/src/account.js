@@ -36,13 +36,16 @@ import { copy as t } from './text.js';
  * @property {((fields: { password: string }) => Promise<string | null>) | null} finishEmailChange
  * @property {boolean} emailChangeUnfinished
  * @property {((name: string) => Promise<string | null>) | null} setName
+ * @property {boolean} localMode True on the hosted web app when running without an account.
+ * @property {((view: 'sign-in' | 'create') => void) | null} openAuth Opens Sign in or Create account from local mode.
+ * @property {(() => Promise<void>) | null} clearLocalWorkspace Clears local data and returns to the landing page.
  */
 
 /** @type {Account} */
 export const account = {
   id: null, email: '', name: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
   prepareToLeave: null, hasUnsyncedWork: null, changePassword: null, resetPassword: null, canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
-  setName: null,
+  setName: null, localMode: false, openAuth: null, clearLocalWorkspace: null,
 };
 
 /** What the account is called where a name is enough: its name, or its address while it has none. */

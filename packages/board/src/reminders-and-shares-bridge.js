@@ -33,7 +33,7 @@ const REMINDER_ADDED_DURATION = 420;
  *   app: HTMLElement,
  *   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
  *   android: import('./platform.js').AndroidPlatform | null,
- *   account: { id: string | null },
+ *   account: { id: string | null, localMode?: boolean },
  *   toasts: Pick<import('./toasts.js').Toasts, 'show' | 'dismiss'>,
  *   undoHistory: Pick<ReturnType<typeof import('./undo-history.js').createUndoHistory>, 'withoutRecording' | 'reconcileToastUndo'>,
  *   store: import('./board-store.js').BoardStore,
@@ -551,7 +551,7 @@ export function createRemindersAndSharesBridge(deps) {
     updateShareTargets(state);
 
     android?.readyForShares(showSharedTask);
-    if (!android && account.id && 'caches' in win && 'locks' in navigator) {
+    if (!android && (account.id || account.localMode) && 'caches' in win && 'locks' in navigator) {
       const receiveShare = () => receiveWebShare(showSharedTask, () => {
         const message = 'Share unavailable. Share the text or link again to add it to Noticas.';
         toasts.show({ message, wrap: true, timed: true });

@@ -30,6 +30,10 @@ import { checkAndroidRelease } from './android-update.js';
 import { offerInviteEmailStop } from './invite-email-stop.js';
 import { prefersReducedMotion, revealScreen } from './motion.js';
 import { find, findAll, part } from './dom.js';
+import {
+  LOCAL_MODE_KEY, clearLocalWorkspaceData, disableLocalMode, enableLocalMode, hasSavedLocalUserContent, isLocalModeEnabled,
+  migrateLocalWorkspaceToAccount, setAuthHandoff, takeAuthHandoff,
+} from './local-mode.js';
 import './focus.js';
 
 /**
@@ -296,6 +300,7 @@ function credentialUpdateError(error, { expired, failed }) {
 /** @param {Profile} profile @param {SupabaseClient} client @param {{ verifyInBackground?: boolean }} [options] */
 async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinished: unfinished = false, freshToken = false }, client, { verifyInBackground = false } = {}) {
   Object.assign(account, {
+    localMode: false, openAuth: null, clearLocalWorkspace: null,
     // When the cached JWT is still fresh, let the first sync run in parallel with background session verification
     // instead of blocking on a serial getUser() round-trip.
     id, email, name, initial, client, verifySession: verifyInBackground && !freshToken ? verifySession : null, emailChangeUnfinished: unfinished,
@@ -552,6 +557,52 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   }
 }
 
+async function openLocalWorkspace() {
+  Object.assign(account, {
+    id: null, email: '', name: '', initial: '', client: null, verifySession: null,
+    signOut: null, deleteAccount: null, changePassword: null, resetPassword: null,
+    canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null,
+    finishEmailChange: null, emailChangeUnfinished: false, setName: null,
+    localMode: true,
+    openAuth(/** @type {'sign-in' | 'create'} */ view) {
+      if (account.prepareToLeave && !account.prepareToLeave()) return;
+      setAuthHandoff(view);
+      leaveWorkspace();
+    },
+    async clearLocalWorkspace() {
+      account.closeWorkspace?.();
+      account.closeWorkspace = null;
+      account.localMode = false;
+      await clearLocalWorkspaceData({ localImageStore: createImageStore('local') });
+      await clearTransientCaches().catch(() => {});
+      leaveWorkspace();
+    },
+  });
+  void navigator.storage?.persist?.().catch(() => {});
+  try {
+    await import('./app.js');
+    if (account.localMode) find(app, '#main')?.focus({ preventScroll: true });
+    // Close this local-mode tab cleanly if another tab deletes local data or signs into an account.
+    const checkLocalModeActive = () => {
+      if (!account.localMode) return;
+      if (!isLocalModeEnabled() || selectedAccount()) {
+        account.localMode = false;
+        leaveWorkspace();
+      }
+    };
+    window.addEventListener('storage', event => {
+      if (event.key === LOCAL_MODE_KEY || event.key === activeKey || event.key === null) checkLocalModeActive();
+    });
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) checkLocalModeActive();
+    });
+  } catch (error) {
+    account.localMode = false;
+    showRecovery(app, 'workspace');
+    console.error(error);
+  }
+}
+
 // Forgot password sits on the Password label's row, and the way to Create account is a line under the button.
 const signInFields = `
   <div class="signin-fields">
@@ -575,9 +626,10 @@ const fieldsOf = form => /** @type {SignInFields} */ (/** @type {unknown} */ (fo
 // belongs to this device, so the caller must not sign it out; `error` is the message to show otherwise.
 /**
  * @param {Session} session @param {CryptoKey} wrappingKey @param {() => boolean} canContinue
+ * @param {{ fromSignUp?: boolean }} [options]
  * @returns {Promise<{ saved: boolean, error?: string }>}
  */
-async function openConfirmedSession(session, wrappingKey, canContinue) {
+async function openConfirmedSession(session, wrappingKey, canContinue, { fromSignUp = false } = {}) {
   const { user } = session;
   const id = user?.id;
   if (!userIdPattern.test(id) || user.is_anonymous) return { saved: false, error: t.signInUnavailable };
@@ -603,6 +655,18 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   if (!canContinue()) return { saved: true };
   // The session was just confirmed, so the board replaces this page without a reload or a second check.
   if (!isAndroid) setAuthView('landing');
+  if (isLocalModeEnabled()) {
+    try {
+      await migrateLocalWorkspaceToAccount({
+        accountId: id,
+        fromSignUp,
+        localImageStore: createImageStore('local'),
+        accountImageStore: createImageStore(id),
+      });
+    } catch {
+      disableLocalMode();
+    }
+  }
   const email = restored.email?.trim() || '';
   const name = accountNameOf(restored);
   await openWorkspace({ id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(restored) }, await createClient(id, true));
@@ -760,15 +824,17 @@ const landingHTML = () => isAndroid ? androidLandingHTML() : `${landingHeaderHTM
         <button type="button" class="primary-button is-solid" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>
         <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>
       </div>
+      <p class="landing-local"><button type="button" class="text-button" data-landing="local">${t.useWithoutAccount}</button></p>
     </div>${landingDemoHTML()}</div>`;
 
-// One narrow column: the brand, which leads back to the landing page, then the form. Code and reset screens replace
-// the form in the same place.
-/** @param {string | undefined} notice */
-const authPageHTML = notice => `<div class="signin-column">
+// One narrow column: the brand, which leads back to the landing page (or local workspace when opened from it),
+// then the form. Code and reset screens replace the form in the same place.
+/** @param {string | undefined} notice @param {boolean} [fromLocal] */
+const authPageHTML = (notice, fromLocal = false) => `<div class="signin-column">
       <header class="signin-header">
-        <button type="button" class="signin-brand signin-home" data-auth-home aria-label="${t.noticasHome}">
+        <button type="button" class="signin-brand signin-home" data-auth-home aria-label="${fromLocal ? t.backToLocalWorkspace : t.noticasHome}">
           <img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</button>
+        ${fromLocal ? `<button type="button" class="text-button signin-local-back" data-auth-home>${t.backToLocalWorkspace}</button>` : ''}
       </header>
       <div data-auth-panel>
         <form class="signin-form" aria-labelledby="signin-title">
@@ -875,15 +941,18 @@ function showAccountDeleted({ localDataRemains = false } = {}) {
 }
 
 // A sign-in message or notice skips the landing page and shows Sign in.
+let fromLocalAuth = false;
 /** @param {string} [message] @param {SignInDetails} [details] @param {AuthView} [view] */
 function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
   document.title = pageTitle;
   if (!isAndroid && !details?.deleted && authView() !== view) setAuthView(view);
   currentView = view;
   const landing = view === 'landing';
+  const localReturn = !isAndroid && fromLocalAuth && isLocalModeEnabled();
+  const effectiveNotice = details?.notice ?? (localReturn && view === 'sign-in' && hasSavedLocalUserContent() ? t.localMergeHint : undefined);
   const shouldReveal = Boolean(app.querySelector('.startup-screen, .auth-deleted'));
   app.innerHTML = `<main id="main" class="signin-page ${landing ? 'signin-landing' : 'signin-auth'}" tabindex="-1">
-    ${landing ? landingHTML() : authPageHTML(details?.notice)}
+    ${landing ? landingHTML() : authPageHTML(effectiveNotice, localReturn)}
     ${pageFooterHTML()}
   </main>`;
   if (shouldReveal) revealScreen(find(app, '#main'));
@@ -909,15 +978,36 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
   if (landing) {
     const holdHeadline = startLandingHeadline(find(app, '.landing-headline'));
     startLandingDemo(find(app, '.landing-demo'), holdHeadline);
-    for (const button of findAll(app, '[data-landing]')) button.onclick = () => goTo(/** @type {AuthView} */ (button.dataset.landing));
+    for (const button of findAll(app, '[data-landing]')) {
+      button.onclick = () => {
+        if (button.dataset.landing === 'local') {
+          enableLocalMode();
+          setAuthView('landing');
+          void openLocalWorkspace();
+          return;
+        }
+        goTo(/** @type {AuthView} */ (button.dataset.landing));
+      };
+    }
     return;
   }
-  part(app, '[data-auth-home]').onclick = () => goTo('landing');
+  for (const home of findAll(app, '[data-auth-home]')) {
+    home.onclick = () => {
+      if (localReturn) {
+        forgetPendingCode();
+        fromLocalAuth = false;
+        setAuthView('landing');
+        void openLocalWorkspace();
+      } else {
+        goTo('landing');
+      }
+    };
+  }
   if (details?.deleted) return;
   /** @type {HTMLFormElement} */
   const form = part(app, 'form');
   const flows = bindAuthForm(form, {
-    message, ...details,
+    message, ...details, notice: effectiveNotice,
     showSignIn: options => goTo('sign-in', options),
     showCreate: email => goTo('create', { email }),
   });
@@ -929,7 +1019,7 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
 if (!isAndroid) offerInviteEmailStop({ endpoint: `${supabaseUrl}/functions/v1/invite-email` });
 
 const selectedId = selectedAccount();
-if (!isAndroid && isDownloadPage()) showDownload({ signedIn: Boolean(selectedId) });
+if (!isAndroid && isDownloadPage()) showDownload({ signedIn: Boolean(selectedId || isLocalModeEnabled()) });
 else if (selectedId) {
   const cached = cachedWorkspaceProfile(selectedId);
   const client = await createClient(selectedId, true);
@@ -941,6 +1031,15 @@ else if (selectedId) {
       await client.auth.dispose();
       showSignIn(message);
     }
+  }
+} else if (!isAndroid && isLocalModeEnabled()) {
+  const handoff = takeAuthHandoff();
+  const resume = pendingEmailCode();
+  if (handoff || resume) {
+    fromLocalAuth = true;
+    showSignIn('', resume ? { resume } : undefined, handoff ?? 'sign-in');
+  } else {
+    await openLocalWorkspace();
   }
 } else {
   let deletionResult;

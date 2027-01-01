@@ -19,6 +19,20 @@ export function appearanceHTML() {
   return baseAppearanceHTML({ headerBack: true });
 }
 
+export function localWorkspaceMenuHTML() {
+  const content = `<div class="settings-page">
+    <p class="dialog-description">${t.localWorkspaceDetail}</p>
+    <section class="settings-actions">
+      ${button('local.createAccount', t.createAccount, null)}
+      ${button('local.signIn', t.signIn, null)}
+    </section>
+    <section class="settings-actions">
+      ${button('local.deleteData', t.localDeleteData, null, 'danger-text', 'aria-haspopup="dialog"')}
+    </section>
+  </div>`;
+  return compactDialogHTML(t.localWorkspace, content, null, { headerBack: true });
+}
+
 /** @param {{ recoveryCodeSetUp?: boolean | null, syncStatus?: { action: string, label: string, danger?: boolean } | null }} [options] */
 export function accountMenuHTML({ recoveryCodeSetUp = null, syncStatus = null } = {}) {
   const recoveryStatus = recoveryCodeSetUp === false ? t.recoveryCodeNotSetUp : '';
@@ -178,6 +192,10 @@ export function settingsHTML({ haptics, trashCount = 0, archivedCount = 0, image
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" data-action="account.menu" aria-haspopup="dialog">
         <span>${t.accountTitle}</span><span class="settings-value">${e(accountLabel() || '')}</span>
+      </button>
+    </section>` : account.localMode ? `<section class="settings-actions">
+      <button type="button" data-action="local.menu" aria-haspopup="dialog">
+        <span>${t.localWorkspace}</span><span class="settings-value">${t.localWorkspaceValue}</span>
       </button>
     </section>` : '';
   const content = `<div class="settings-page">

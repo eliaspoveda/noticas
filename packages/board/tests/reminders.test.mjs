@@ -290,3 +290,37 @@ test('weekly repeat with a future repeat.start still finds its next occurrence',
     repeat: { every: 1, unit: 'week', start: '2027-01-15', weekdays: [5] },
   });
 });
+
+test('reminder alerts refresh due state when the local timezone offset changes while a tab is open', async t => {
+  const { startReminderAlerts, updateReminderAlerts } = await import('../src/reminder-alerts.js');
+  const listeners = { visibility: null, focus: null };
+  const origDoc = globalThis.document;
+  const origWin = globalThis.window;
+  const origOffset = Date.prototype.getTimezoneOffset;
+  let fakeOffset = origOffset.call(new Date());
+  let dueCalls = 0;
+
+  globalThis.document = /** @type {any} */ ({
+    hidden: false,
+    addEventListener(type, fn) { if (type === 'visibilitychange') listeners.visibility = fn; },
+  });
+  globalThis.window = /** @type {any} */ ({
+    addEventListener(type, fn) { if (type === 'focus') listeners.focus = fn; },
+  });
+  Date.prototype.getTimezoneOffset = () => fakeOffset;
+  t.after(() => {
+    Date.prototype.getTimezoneOffset = origOffset;
+    if (origDoc === undefined) delete globalThis.document; else globalThis.document = origDoc;
+    if (origWin === undefined) delete globalThis.window; else globalThis.window = origWin;
+    updateReminderAlerts({ categories: [] });
+  });
+
+  startReminderAlerts({ due: () => { dueCalls += 1; } });
+  const { state } = workspaceWithTask({ date: '2099-12-08', time: '09:00' });
+  updateReminderAlerts(state);
+  const before = dueCalls;
+
+  fakeOffset += 120;
+  listeners.focus();
+  assert.equal(dueCalls, before + 1);
+});

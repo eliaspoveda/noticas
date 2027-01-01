@@ -2470,3 +2470,79 @@ fn differential_workspace_merge_omits_non_positive_updated_at() {
         "workspace merge with updatedAt: 0 diverged between Rust and JS"
     );
 }
+
+#[test]
+fn differential_search_tasks_folds_special_characters_identically() {
+    let mut js = JsOracle::spawn();
+    let ws = Workspace {
+        version: 1,
+        selected_id: Some("c1".into()),
+        haptics: true,
+        categories: vec![Category {
+            id: "c1".into(),
+            name: "Fold".into(),
+            lists: vec![List {
+                id: "l1".into(),
+                name: "Items".into(),
+                tasks: vec![
+                    Item {
+                        id: "t-german".into(),
+                        title: "Große Straße".into(),
+                        details: "Adresse: Hauptstraße 42, GROẞE".into(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "t-apostrophe".into(),
+                        title: "Don\u{2019}t forget".into(),
+                        details: "It\u{2018}s O\u{02BC}Connor\u{2019}s key".into(),
+                        ..Default::default()
+                    },
+                    Item {
+                        id: "t-nordic".into(),
+                        title: "Søren & Øresund".into(),
+                        details: "Visit Łódź and Đồng Nai".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        trash: vec![],
+        ..Default::default()
+    };
+
+    let queries = [
+        "Straße", "strasse", "grosse", "GROẞE",
+        "don't", "don\u{2019}t", "o'connor", "it's",
+        "soren", "Søren", "oresund", "lodz", "Łódź", "dong", "Đồng",
+    ];
+    let js_res = js.call(json!({
+        "op": "search_tasks_batch",
+        "workspace": ws,
+        "queries": queries,
+    }));
+    let js_arr = js_res["results"].as_array().unwrap();
+    for (q, js_hits) in queries.iter().zip(js_arr.iter()) {
+        let rs_hits: Vec<Value> = search_tasks(&ws, q)
+            .into_iter()
+            .map(|h| {
+                json!({
+                    "categoryId": h.category_id,
+                    "listId": h.list_id,
+                    "taskId": h.task_id,
+                    "title": h.title,
+                    "excerpt": h.excerpt,
+                    "titleMatches": h.title_matches,
+                    "excerptMatches": h.excerpt_matches,
+                })
+            })
+            .collect();
+        assert!(!rs_hits.is_empty(), "expected non-empty hits for query {q:?}");
+        assert_eq!(
+            canonicalize_json(&Value::Array(rs_hits)),
+            canonicalize_json(js_hits),
+            "search_tasks diverged between Rust and JS for query {q:?}"
+        );
+    }
+}

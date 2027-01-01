@@ -176,11 +176,47 @@ fn fold_search_text(nfc: &str) -> FoldedSearchText {
             if is_combining_diacritic(dc) {
                 continue;
             }
-            for lc in dc.to_lowercase() {
-                chars.push(lc);
-                orig_starts.push(start);
-                orig_ends.push(end);
-                emitted = true;
+            match dc {
+                '\u{2019}' | '\u{2018}' | '\u{02BC}' => {
+                    chars.push('\'');
+                    orig_starts.push(start);
+                    orig_ends.push(end);
+                    emitted = true;
+                }
+                '\u{0142}' | '\u{0141}' => {
+                    chars.push('l');
+                    orig_starts.push(start);
+                    orig_ends.push(end);
+                    emitted = true;
+                }
+                '\u{00F8}' | '\u{00D8}' => {
+                    chars.push('o');
+                    orig_starts.push(start);
+                    orig_ends.push(end);
+                    emitted = true;
+                }
+                '\u{0111}' | '\u{0110}' => {
+                    chars.push('d');
+                    orig_starts.push(start);
+                    orig_ends.push(end);
+                    emitted = true;
+                }
+                '\u{00DF}' | '\u{1E9E}' => {
+                    for lc in ['s', 's'] {
+                        chars.push(lc);
+                        orig_starts.push(start);
+                        orig_ends.push(end);
+                    }
+                    emitted = true;
+                }
+                _ => {
+                    for lc in dc.to_lowercase() {
+                        chars.push(lc);
+                        orig_starts.push(start);
+                        orig_ends.push(end);
+                        emitted = true;
+                    }
+                }
             }
         }
         if !emitted {

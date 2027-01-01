@@ -210,6 +210,15 @@ public final class TaskAndNoteScreensTest {
     }
 
     @Test
+    public void removingLastImageFromTitleOnlyNoteFlushesToDemoteTitleIntoDetails() {
+        // Existing note had savedTitle="Receipt", savedDetails="", and 1 image; removing that image leaves 0 images
+        // and unchanged text, so decideNoteAfterImageRemoval must still flush so normalizeNoteFields runs.
+        ImageRemoveAction act = TaskAndNoteScreens.decideNoteAfterImageRemoval(
+                0, "Receipt", "", "Receipt", "");
+        assertEquals(ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES, act);
+    }
+
+    @Test
     public void imageEditorWiresPageDialogOnBackToRequestCancel() throws Exception {
         Path editor = Paths.get("src/main/java/com/grupico/noticas/ImageEditor.java");
         if (!Files.exists(editor)) {

@@ -137,7 +137,7 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
   const envelope = /^v([1-9]\d{0,8})$/.exec(parts[0]);
   if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
   const [version, generationText, iv, payload, extra] = parts;
-  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || iv?.length !== 16 || !payload || extra !== undefined) {
+  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || !/^[\w-]{16}$/.test(iv ?? '') || !/^[\w-]+$/.test(payload ?? '') || extra !== undefined) {
     throw new Error('Unrecognized encrypted workspace.');
   }
   const generation = Number(generationText);

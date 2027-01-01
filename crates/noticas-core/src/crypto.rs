@@ -333,7 +333,7 @@ pub fn decrypt_workspace_snapshot(
             "Unrecognized encrypted workspace.".to_string(),
         ));
     };
-    if parts[2].len() != 16 || parts[3].is_empty() {
+    if parts[2].len() != 16 || !is_b64url_chars(parts[2]) || !is_b64url_chars(parts[3]) {
         return Err(CoreError::InvalidInput(
             "Unrecognized encrypted workspace.".to_string(),
         ));

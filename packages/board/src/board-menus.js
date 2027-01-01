@@ -6,6 +6,8 @@ import {
 import { LISTS_PER_CATEGORY } from './category-delete.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { button } from './view.js';
+import { icon } from './icons.js';
+import { shortIds, shortOf, showIdsEnabled } from './item-ids.js';
 import { categoryIcon } from './category-icons.js';
 import { listMoveMenuHTML } from './list-picker.js';
 import { listWidthChoice, listWidthChoices } from './list-width.js';
@@ -27,6 +29,8 @@ import { isOverdue } from './reminder-format.js';
  *   getCategoryBar: () => ReturnType<typeof import('./category-bar.js').attachCategoryBar> | null,
  *   markOverdueMenuRows: (element: Element) => void,
  *   compactCategories: () => boolean,
+ *   confirmChange?: (message: string) => void,
+ *   showActionError?: (message: string) => void,
  * }} deps
  */
 export function createBoardMenus(deps) {
@@ -41,7 +45,48 @@ export function createBoardMenus(deps) {
     getCategoryBar,
     markOverdueMenuRows,
     compactCategories,
+    confirmChange = () => {},
+    showActionError = () => {},
   } = deps;
+
+  /** @param {string} shortId */
+  function copyIdButton(shortId) {
+    return `<button type="button" data-action="item.copy-id" class="menu-copy-id" role="menuitem" data-copy-id="${e(shortId)}">${icon('copy')}<span>${t.copyId}</span><code class="menu-item-id">${e(shortId)}</code></button>`;
+  }
+
+  /** @param {string[]} shortIdsList */
+  function copyIdsButton(shortIdsList) {
+    if (!shortIdsList.length) return '';
+    if (shortIdsList.length === 1) return copyIdButton(shortIdsList[0]);
+    const joined = shortIdsList.join(', ');
+    return `<button type="button" data-action="item.copy-id" class="menu-copy-id" role="menuitem" data-copy-id="${e(joined)}" data-copy-count="${shortIdsList.length}">${icon('copy')}<span>${t.copyIds}</span></button>`;
+  }
+
+  /** @param {string} text */
+  async function writeClipboardText(text) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch { /* Fall back to execCommand below. */ }
+    }
+    try {
+      const area = doc.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      area.style.pointerEvents = 'none';
+      doc.body.append(area);
+      area.focus?.();
+      area.select?.();
+      const ok = typeof doc.execCommand === 'function' && doc.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
 
   /** @param {import('./board-store.js').List | null | undefined} list */
   const canTurnItems = list => Boolean(list && !list.unavailable && !(isSharedList(list) && list.sharedId && getShared()?.role(list.sharedId) === 'viewer'));
@@ -125,6 +170,7 @@ export function createBoardMenus(deps) {
     el.setAttribute('aria-label', label);
 
     const divider = '<div class="menu-divider" role="separator"></div>';
+    const ids = showIdsEnabled() ? shortIds(state) : null;
     if (isCategoryBar) {
       const side = categoryTabsPosition() === 'side';
       const collapsed = side && sidebarCollapsed();
@@ -198,9 +244,11 @@ export function createBoardMenus(deps) {
       const doneTasks = toggleableTasks.length - openTasks;
       const toggleActions = (openTasks ? button('task.menu-toggle', p.completeTasks(openTasks), 'check', '', 'role="menuitem" data-done="true"') : '')
         + (doneTasks ? button('task.menu-toggle', p.reopenTasks(doneTasks), 'undo', '', 'role="menuitem" data-done="false"') : '');
+      const copyIds = ids ? copyIdsButton(allSelected.map(taskId => shortOf(ids, taskId))) : '';
       const batchActions = toggleActions
         + (movable ? button('task.menu-move', p.moveTasksTo(items.length, notes, tasks), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
-        + checkboxActions;
+        + checkboxActions
+        + copyIds;
       el.setAttribute('aria-label', p.selectedItems(items.length, notes, tasks));
       el.innerHTML = batchActions
         + (batchActions ? divider : '')
@@ -218,7 +266,9 @@ export function createBoardMenus(deps) {
         ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '',
           `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
       const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
-      const itemActions = !item ? '' : reminderDone + moveTo + turn;
+      const taskId = item?.id ?? (trigger.closest('dialog') && store.activeTaskScreen && !store.activeTaskScreen.isDraft ? store.activeTaskScreen.taskId : null);
+      const copyId = ids && taskId ? copyIdButton(shortOf(ids, taskId)) : '';
+      const itemActions = (!item ? '' : reminderDone + moveTo + turn) + copyId;
       el.innerHTML = (itemActions ? itemActions + divider : '')
         + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
     } else if (kind === 'task-move') {
@@ -289,11 +339,13 @@ export function createBoardMenus(deps) {
       const manageListsItem = kind === 'list' && narrow.matches
         ? button('list.manage', t.manageLists, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
         : '';
+      const copyId = ids ? copyIdButton(shortOf(ids, id)) : '';
       el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? t.renameList : t.renameCategory, 'edit', '', attrs))
         + shareCategory + listShareItem + archive + manageCategoriesItem
         + (kind === 'list' && !list?.unavailable && store.destinationCategories(null).filter(cat => cat.id !== state.selectedId).length
           ? button('list.move-picker', t.moveToCategoryMenu, 'move', '', `${attrs} aria-haspopup="menu"`) : '')
         + manageListsItem
+        + copyId
         + sortOptions
         + listWidthOptions
         + (deletes ? divider + deletes : '');
@@ -361,6 +413,17 @@ export function createBoardMenus(deps) {
       case 'task.menu':
       case 'task.screen-menu': showMenu('task', null, target); return true;
       case 'task.menu-move': if (activeMenu) showMenu('task-move', null, activeMenu.trigger, activeMenu.point); return true;
+      case 'item.copy-id': {
+        const text = target.dataset.copyId;
+        if (!text) return true;
+        const count = Number(target.dataset.copyCount) || 1;
+        closeMenu();
+        void writeClipboardText(text).then(ok => {
+          if (ok) confirmChange(count > 1 ? p.copiedIds(count) : p.copiedId(text));
+          else showActionError(t.copyIdFailed);
+        });
+        return true;
+      }
       default: return false;
     }
   }

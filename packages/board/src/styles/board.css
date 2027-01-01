@@ -798,6 +798,8 @@
   display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-6) var(--space-2) var(--space-2); min-height:var(--control-lg); border-radius:var(--radius-control);
   font-size:var(--text-md); gap:var(--space-3); text-align:start; overflow-wrap:anywhere
 }
+.popover-menu button.menu-copy-id { padding-inline-end:var(--space-3) }
+.menu-item-id { margin-inline-start:auto; font-family:var(--font-mono); font-size:var(--text-xs); color:var(--muted); white-space:nowrap }
 /* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps. The tint alone is too faint
    to follow, so the focus ring also frames the row from inside. */
 :where(:root:not(.pointer-focus)) :is(.popover-menu button,.settings-actions>button):focus-visible {

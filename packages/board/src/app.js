@@ -330,7 +330,7 @@ boardMenus = createBoardMenus({
   doc: document, narrow, account, store, selection, overlayHistory,
   getShared: () => shared, getCategoryBar: () => categoryBar,
   markOverdueMenuRows: (...args) => remindersBridge.markOverdueMenuRows(...args),
-  compactCategories,
+  compactCategories, confirmChange, showActionError,
 });
 
 store.addSyncBlocker(() => Boolean(

@@ -15,6 +15,7 @@ import {
   animateDialogClose, confirmOver, createPanelMotionController, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel,
 } from './dialogs.js';
 import { playSound, setSoundsEnabled } from './sounds.js';
+import { setShowIdsEnabled } from './item-ids.js';
 import { reduce } from './board-motion.js';
 import { selectCategoryTabs } from './category-tabs.js';
 import { signOutPrompt } from './account.js';
@@ -431,6 +432,18 @@ export function createSettingsController(deps) {
         getCategoryManager().syncSidebar?.();
         announce(t.categoryTabsMoved[position]);
         playSound('switchOn');
+      };
+    }
+    /** @type {HTMLInputElement | null} */
+    const showIdsToggle = find(dialog, '#show-ids-toggle');
+    if (showIdsToggle) {
+      showIdsToggle.onchange = () => {
+        const { checked } = showIdsToggle;
+        const saved = setShowIdsEnabled(checked);
+        const status = dialog.querySelector('.show-ids-status');
+        if (status) status.textContent = saved ? '' : t.showIdsSaveFailed;
+        announce(checked ? t.showIdsOn : t.showIdsOff);
+        playSound(checked ? 'switchOn' : 'switchOff');
       };
     }
     if (!android) return;

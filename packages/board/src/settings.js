@@ -7,6 +7,7 @@ import { currentAppearance } from './theme.js';
 import { appearanceHTML as baseAppearanceHTML, appearanceSummary, attachThemePicker, updateThemePicker } from './appearance.js';
 import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
+import { showIdsEnabled } from './item-ids.js';
 import { categoryTabsChoices, categoryTabsPosition } from './category-tabs.js';
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { selectTimeFormat, timeFormatChoice, timeFormatChoices } from './time-format.js';
@@ -223,6 +224,15 @@ export function settingsHTML({ haptics, trashCount = 0, archivedCount = 0, image
         </div>
       </div>
       <p class="category-tabs-status theme-status danger-text desktop-only-setting" role="status"></p>` : ''}
+      ${!isAndroid ? `<label class="settings-toggle">
+        <span id="show-ids-label" class="settings-toggle-copy">
+          <span>${t.showIds}</span>
+          <small id="show-ids-description" class="settings-toggle-hint">${t.showIdsHint}</small>
+        </span>
+        <input type="checkbox" role="switch" id="show-ids-toggle" class="sr-only" aria-labelledby="show-ids-label" aria-describedby="show-ids-description" ${showIdsEnabled() ? 'checked' : ''}>
+        <span class="settings-switch" aria-hidden="true"></span>
+      </label>
+      <p class="show-ids-status theme-status danger-text" role="status"></p>` : ''}
       ${isAndroid ? `<label class="settings-toggle">
         <span id="haptics-label">${t.haptics}</span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label" ${haptics ? 'checked' : ''}>

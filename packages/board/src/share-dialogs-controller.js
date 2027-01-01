@@ -9,22 +9,51 @@ import {
 import { copy as t, phrases as p } from './text.js';
 
 /**
+ * @typedef {import('./core.js').Category} Category
+ * @typedef {import('./core.js').List} List
+ * @typedef {import('./core.js').WorkspaceAction} WorkspaceAction
+ * @typedef {import('./board-store.js').SharedLists} SharedLists
+ * @typedef {import('./category-delete.js').SharedList} SharedList
+ * @typedef {import('./category-delete.js').SharedListPick} ClearSharedListPick
+ * @typedef {Awaited<ReturnType<SharedLists['people']>>[number]} ShareMember
+ * @typedef {Awaited<ReturnType<SharedLists['categoryDeletePlan']>>} CategoryDeletePlan
+ * @typedef {Awaited<ReturnType<SharedLists['deletedCategoryLists']>>[number]} DeletedCategoryListItem
+ * @typedef {Awaited<ReturnType<SharedLists['heirs']>>[number]} ListHeir
+ * @typedef {Awaited<ReturnType<SharedLists['handoverRequest']>>} HandoverRequestInfo
+ * @typedef {import('./sharing.js').HeirLookup} HeirEntry
+ * @typedef {ReturnType<typeof sharedListChoices>[number]} SharedListChoiceRow
+ * @typedef {NonNullable<Awaited<ReturnType<typeof clearSharedLists>>['failed']>} ClearSharedFailure
+ * @typedef {{
+ *   shared: boolean,
+ *   owner: boolean,
+ *   people: ShareMember[] | null,
+ *   askName: boolean,
+ *   notice: string,
+ *   highlight: string,
+ *   removing: boolean,
+ * }} ShareEntityViewState
+ */
+
+/** @param {unknown} error */
+const errorCode = error => (error && typeof error === 'object' && 'code' in error ? /** @type {string | undefined} */ (error.code) : undefined);
+
+/**
  * @param {{
  *   announce: (text: string) => void,
  *   closeDialog: (force?: boolean) => void,
- *   confirmAction: (options: any) => void,
+ *   confirmAction: ReturnType<typeof import('./settings-controller.js').createSettingsController>['confirmAction'],
  *   confirmChange: (message: string) => void,
- *   current: () => any,
+ *   current: () => Category | undefined,
  *   dialog: HTMLDialogElement,
- *   dispatch: (action: any, options?: any) => boolean,
- *   openDialog: (content: string | Node, returnTo?: any) => void,
- *   renderApp: (focus?: string | null, options?: any) => void,
- *   shared: any,
- *   showActionError: (message: string, action?: any) => void,
+ *   dispatch: import('./board-dispatch.js').Dispatch,
+ *   openDialog: (content: string | Node, returnTo?: HTMLElement | null) => void,
+ *   renderApp: import('./board-store.js').RenderApp,
+ *   shared: SharedLists | null,
+ *   showActionError: (message: string, action?: import('./toasts.js').Toast['action']) => void,
  *   takeSharedLists: () => boolean,
- *   toasts: any,
- *   store: any,
- *   getAccount: () => any,
+ *   toasts: import('./toasts.js').Toasts,
+ *   store: import('./board-store.js').BoardStore,
+ *   getAccount: () => import('./account.js').Account,
  *   clearPendingListBatch: () => void,
  * }} deps
  */
@@ -53,7 +82,7 @@ export function createShareDialogsController(deps) {
    * entity dialog instance is still open.
    * @param {string} entityKey
    * @param {string | Node} html
-   * @param {any} [returnTo]
+   * @param {HTMLElement | null} [returnTo]
    */
   function openEntityDialog(entityKey, html, returnTo) {
     openDialog(html, returnTo);
@@ -67,21 +96,21 @@ export function createShareDialogsController(deps) {
    * Shared dialog controller for both Share category and Share list pages.
    * @param {{
    *   entityKey: string,
-   *   returnTo: any,
+   *   returnTo: HTMLElement | null | undefined,
    *   idPrefix: string,
-   *   render: (state: any) => string | null,
+   *   render: (state: ShareEntityViewState) => string | null,
    *   getSharedId: () => string | null,
    *   isOwner: () => boolean,
    *   getName: () => string,
-   *   loadMembers: () => Promise<{ loaded: boolean, people?: any[] }>,
-   *   alreadyMessage: (person: any, email: string) => string,
-   *   inviteMember: (address: string) => Promise<{ answer: any, fetchedPeople: any[] | null, reloadIfNull: boolean }>,
-   *   invitedMessage: (person: any, answer: any) => string,
-   *   removeConfirmBody: (person: any, name: string) => string,
+   *   loadMembers: () => Promise<{ loaded: boolean, people?: ShareMember[] }>,
+   *   alreadyMessage: (person: ShareMember | undefined, email: string) => string,
+   *   inviteMember: (address: string) => Promise<{ answer: string | undefined, fetchedPeople: ShareMember[] | null, reloadIfNull: boolean }>,
+   *   invitedMessage: (person: ShareMember | undefined, answer: string | undefined) => string,
+   *   removeConfirmBody: (person: ShareMember, name: string) => string,
    *   stopConfirmBody: (name: string) => string,
    *   onLeave: () => void,
-   *   runRemove: (person: any) => Promise<{ own: boolean, message: string }>,
-   *   runStop: (snapshot: any[]) => Promise<{ own: boolean, message: string }>,
+   *   runRemove: (person: ShareMember) => Promise<{ own: boolean, message: string }>,
+   *   runStop: (snapshot: ShareMember[]) => Promise<{ own: boolean, message: string }>,
    *   afterStart?: (here: () => boolean) => void,
    * }} config
    */
@@ -90,7 +119,7 @@ export function createShareDialogsController(deps) {
     alreadyMessage, inviteMember, invitedMessage, removeConfirmBody, stopConfirmBody,
     onLeave, runRemove, runStop, afterStart,
   }) {
-    /** @type {any[] | null} */
+    /** @type {ShareMember[] | null} */
     let people = null;
     /** @type {{ email: string, message: string } | null} */
     let outcome = null;
@@ -165,8 +194,8 @@ export function createShareDialogsController(deps) {
         if (here()) draw('That’s your own address.', address, ownName);
         return;
       }
-      const already = (/** @type {any} */ person) => person && ['accepted', 'invited', 'pending'].includes(person.state);
-      const toldAlready = (/** @type {any} */ person) => {
+      const already = (/** @type {ShareMember | undefined} */ person) => Boolean(person && ['accepted', 'invited', 'pending'].includes(person.state));
+      const toldAlready = (/** @type {ShareMember | undefined} */ person) => {
         outcome = { email, message: alreadyMessage(person, email) };
         if (here()) draw();
         announce(outcome.message);
@@ -180,8 +209,9 @@ export function createShareDialogsController(deps) {
         }
         if (already(listed)) return toldAlready(listed);
       }
-      if (ownName.trim()) {
-        const problem = await getAccount().setName(ownName);
+      const setName = getAccount().setName;
+      if (ownName.trim() && setName) {
+        const problem = await setName(ownName);
         if (problem) {
           if (here()) draw(problem, address, ownName);
           return;
@@ -207,7 +237,7 @@ export function createShareDialogsController(deps) {
     }
 
     /**
-     * @param {any} person
+     * @param {ShareMember | undefined} person
      * @param {HTMLElement} opener
      */
     function confirmRemove(person, opener) {
@@ -267,7 +297,7 @@ export function createShareDialogsController(deps) {
    * @param {HTMLElement | null} [trigger]
    */
   function showShareCategory(categoryId, trigger = null) {
-    const find = () => store.state.categories.find((/** @type {any} */ each) => each.id === categoryId);
+    const find = () => store.state.categories.find(each => each.id === categoryId);
     if (!find() || !shared) return;
     const returnTo = store.menu?.trigger || trigger;
     let from = '';
@@ -287,14 +317,16 @@ export function createShareDialogsController(deps) {
       render(state) {
         const category = find();
         if (!category) return null;
-        const room = state.shared && state.owner ? shared.categoryRoom(sharedId()) : null;
+        const currentSharedId = sharedId();
+        const room = state.shared && state.owner && currentSharedId ? shared.categoryRoom(currentSharedId) : null;
         const check = state.shared ? null : shared.categoryShareCheck(category.id);
         return shareCategoryDialogHTML({ category, ...state, from, room, check });
       },
       async loadMembers() {
-        if (!sharedId()) return { loaded: false };
+        const currentSharedId = sharedId();
+        if (!currentSharedId) return { loaded: false };
         try {
-          const found = await shared.categoryPeople(sharedId());
+          const found = await shared.categoryPeople(currentSharedId);
           if (owner()) return { loaded: true, people: found };
           from = p.person(found[0]?.name, found[0]?.email);
           return { loaded: true };
@@ -304,11 +336,13 @@ export function createShareDialogsController(deps) {
       },
       alreadyMessage: (person, email) => p.shareAlreadyCategory(p.person(person?.name, email), person?.state ?? 'accepted'),
       async inviteMember(address) {
-        const answer = sharedId()
-          ? await shared.inviteToCategory(sharedId(), address)
+        const currentSharedId = sharedId();
+        const answer = currentSharedId
+          ? await shared.inviteToCategory(currentSharedId, address)
           : (await shared.shareCategory(categoryId, { email: address }), undefined);
         syncBoard();
-        const fetchedPeople = sharedId() ? await shared.categoryPeople(sharedId()).catch(() => null) : null;
+        const nextSharedId = sharedId();
+        const fetchedPeople = nextSharedId ? await shared.categoryPeople(nextSharedId).catch(() => null) : null;
         return { answer, fetchedPeople, reloadIfNull: true };
       },
       invitedMessage: (person, answer) => person?.state === 'pending'
@@ -322,16 +356,18 @@ export function createShareDialogsController(deps) {
       stopConfirmBody: name => p.shareStopSharingCategoryScope(name),
       onLeave: () => confirmLeaveCategory(categoryId, returnTo),
       async runRemove(person) {
-        await shared.removeFromCategory(sharedId(), person.id);
+        const currentSharedId = sharedId();
+        if (currentSharedId) await shared.removeFromCategory(currentSharedId, person.id);
         syncBoard();
         const own = !sharedId();
         return { own, message: own ? t.shareRemovedLastCategory : t.shareRemovedCategory };
       },
       async runStop(snapshot) {
         for (const person of snapshot) {
-          if (!sharedId()) break;
+          const currentSharedId = sharedId();
+          if (!currentSharedId) break;
           if (person.state === 'removing') continue;
-          await shared.removeFromCategory(sharedId(), person.id);
+          await shared.removeFromCategory(currentSharedId, person.id);
         }
         syncBoard();
         const own = !sharedId();
@@ -342,13 +378,17 @@ export function createShareDialogsController(deps) {
 
   /**
    * @param {string} categoryId
-   * @param {any} [returnTo]
+   * @param {HTMLElement | null} [returnTo]
    */
   function confirmLeaveCategory(categoryId, returnTo) {
-    const category = store.state.categories.find((/** @type {any} */ each) => each.id === categoryId);
-    if (!category || !shared) return;
+    const foundCategory = store.state.categories.find(each => each.id === categoryId);
+    const foundSharedCategoryId = foundCategory?.sharedCategoryId;
+    if (!foundCategory || !foundSharedCategoryId || !shared) return;
+    const sharedApi = shared;
+    const category = foundCategory;
+    const sharedCategoryId = foundSharedCategoryId;
     const owner = category.sharedCategory?.owner === getAccount().id;
-    /** @type {{ kept: any[], lost: any[] } | null | undefined} */
+    /** @type {CategoryDeletePlan | null | undefined} */
     let plan = owner ? null : undefined;
     let dropUnsent = false;
     const entityKey = `leave-category:${categoryId}`;
@@ -365,9 +405,9 @@ export function createShareDialogsController(deps) {
         if (owner && !plan?.lost) return;
         confirm.disabled = true;
         try {
-          if (owner) {
-            const currentPlan = /** @type {{ kept: any[], lost: any[] }} */ (plan);
-            await shared.deleteCategoryForEveryone(category.sharedCategoryId, { losing: currentPlan.lost.map(list => list.id) });
+          if (owner && plan) {
+            const currentPlan = plan;
+            await sharedApi.deleteCategoryForEveryone(sharedCategoryId, { losing: currentPlan.lost.map(list => list.id) });
             store.sharedBehind = true;
             takeSharedLists();
             closeDialog(true);
@@ -375,7 +415,7 @@ export function createShareDialogsController(deps) {
             const message = p.categoryDeletedForEveryone(category.name, (currentPlan.kept?.length ?? 0) > 0 || !currentPlan.lost.length);
             confirmChange(message);
           } else {
-            await shared.leaveCategory(category.sharedCategoryId, { dropUnsent });
+            await sharedApi.leaveCategory(sharedCategoryId, { dropUnsent });
             store.sharedBehind = true;
             takeSharedLists();
             closeDialog(true);
@@ -384,32 +424,34 @@ export function createShareDialogsController(deps) {
           }
         } catch (err) {
           if (!here()) return;
-          const failure = /** @type {any} */ (err);
-          if (failure?.code === 'will-lose' && failure.cause?.lost) {
-            plan = { kept: failure.cause.kept ?? [], lost: failure.cause.lost };
+          const code = errorCode(err);
+          const cause = err && typeof err === 'object' && 'cause' in err ? /** @type {{ kept?: CategoryDeletePlan['kept'], lost?: CategoryDeletePlan['lost'] } | undefined} */ (err.cause) : undefined;
+          if (code === 'will-lose' && cause?.lost) {
+            plan = { kept: cause.kept ?? [], lost: cause.lost };
           }
-          if (failure?.code === 'category-unsent-stuck') dropUnsent = true;
-          draw(sharingError(failure));
+          if (code === 'category-unsent-stuck') dropUnsent = true;
+          draw(sharingError(err));
         }
       };
     }
 
     draw();
     if (owner) {
-      void shared.categoryDeletePlan(category.sharedCategoryId)
-        .then((/** @type {any} */ found) => { plan = found; }, () => { plan = { kept: [], lost: [] }; })
+      void sharedApi.categoryDeletePlan(sharedCategoryId)
+        .then(found => { plan = found; }, () => { plan = { kept: [], lost: [] }; })
         .then(() => { if (here()) draw(); });
     }
   }
 
   /** @param {string} categoryId */
   function showCategoryDeleted(categoryId) {
-    const find = () => store.state.categories.find((/** @type {any} */ each) => each.id === categoryId);
+    const find = () => store.state.categories.find(each => each.id === categoryId);
     const category = find();
-    if (!category?.sharedCategoryId || !shared) return;
+    const sharedCategoryId = category?.sharedCategoryId;
+    if (!category || !sharedCategoryId || !shared) return;
     const returnTo = store.menu?.trigger;
-    const owner = category.sharedCategory.owner === getAccount().id;
-    /** @type {any[] | null} */
+    const owner = category.sharedCategory?.owner === getAccount().id;
+    /** @type {DeletedCategoryListItem[] | null} */
     let lists = null;
     const entityKey = `deleted-category:${categoryId}`;
     const here = () => isEntityDialogOpen(entityKey);
@@ -423,8 +465,8 @@ export function createShareDialogsController(deps) {
         const act = async (/** @type {string} */ id, /** @type {string} */ name) => {
           control.disabled = true;
           try {
-            if (control.dataset.restoreList) await shared.restoreCategoryList(category.sharedCategoryId, id);
-            else await shared.purgeCategoryList(category.sharedCategoryId, id);
+            if (control.dataset.restoreList) await shared.restoreCategoryList(sharedCategoryId, id);
+            else await shared.purgeCategoryList(sharedCategoryId, id);
             lists = (lists ?? []).filter(each => each.id !== id);
             if (here()) draw();
             confirmChange(control.dataset.restoreList ? p.categoryRestored(name) : p.categoryPurged(name));
@@ -450,8 +492,8 @@ export function createShareDialogsController(deps) {
     };
 
     draw();
-    void shared.deletedCategoryLists(category.sharedCategoryId)
-      .then((/** @type {any[]} */ found) => { lists = found; }, () => { lists = []; })
+    void shared.deletedCategoryLists(sharedCategoryId)
+      .then(found => { lists = found; }, () => { lists = []; })
       .then(() => { if (here()) draw(); });
   }
 
@@ -461,9 +503,9 @@ export function createShareDialogsController(deps) {
    */
   function showShare(listId, trigger = null) {
     const category = current();
-    const find = () => store.state.categories.flatMap((/** @type {any} */ each) => each.lists)
-      .find((/** @type {any} */ item) => item.id === listId);
-    const list = category?.lists.find((/** @type {any} */ each) => each.id === listId);
+    const find = () => store.state.categories.flatMap(each => each.lists)
+      .find(item => item.id === listId);
+    const list = category?.lists.find(each => each.id === listId);
     if (!list || !shared || list.unavailable) return;
     const returnTo = store.menu?.trigger || trigger;
     let sharedId = list.sharedId ?? null;
@@ -509,7 +551,7 @@ export function createShareDialogsController(deps) {
       stopConfirmBody: name => p.shareStopSharingListScope(name),
       onLeave: () => confirmLeaveList(listId),
       async runRemove(person) {
-        if (sharedId && !shared.pins(sharedId)) {
+        if (!sharedId || !shared.pins(sharedId)) {
           sharedId = null;
           return { own: true, message: t.shareRemovedLast };
         }
@@ -547,11 +589,12 @@ export function createShareDialogsController(deps) {
   }
 
   /**
-   * @param {any} list
+   * @param {List} list
    * @param {string} sharedId
-   * @param {any} returnTo
+   * @param {HTMLElement | null | undefined} returnTo
    */
   function confirmDeleteForEveryone(list, sharedId, returnTo) {
+    if (!shared) return;
     const entityKey = `delete-for-everyone:${list.id}`;
     openEntityDialog(entityKey, shareDeleteHTML(list), returnTo);
     const confirm = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#confirm-share-delete'));
@@ -579,18 +622,21 @@ export function createShareDialogsController(deps) {
   }
 
   /**
-   * @param {any} list
-   * @param {any} [returnTo]
+   * @param {List} list
+   * @param {HTMLElement | null} [returnTo]
    */
   function confirmDeleteOwnedList(list, returnTo = store.menu?.trigger) {
-    const { sharedId } = list;
-    /** @type {any[] | undefined} */
+    const foundSharedId = list.sharedId;
+    if (!foundSharedId || !shared) return;
+    const sharedApi = shared;
+    const sharedId = foundSharedId;
+    /** @type {ListHeir[] | undefined} */
     let heirs;
-    /** @type {any} */
+    /** @type {HandoverRequestInfo} */
     let request = null;
     const entityKey = `delete-owned-list:${list.id}`;
     const here = () => isEntityDialogOpen(entityKey);
-    const fail = (/** @type {any} */ error) => {
+    const fail = (/** @type {unknown} */ error) => {
       const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('[role="alert"]'));
       if (alert) {
         alert.hidden = false;
@@ -610,16 +656,16 @@ export function createShareDialogsController(deps) {
         if (!to) return;
         confirm.disabled = true;
         try {
-          await shared.askToTakeOver(sharedId, to.id);
+          await sharedApi.askToTakeOver(sharedId, to.id);
           const message = p.listHandOverAsked(p.person(to.name, to.email));
           if (here()) closeDialog(true);
           confirmChange(message);
         } catch (err) {
           if (!here()) return;
-          const failure = /** @type {any} */ (err);
-          if (['heir-changed', 'no-heir'].includes(failure?.code)) return void load(sharingError(failure));
+          const code = errorCode(err);
+          if (code && ['heir-changed', 'no-heir'].includes(code)) return void load(sharingError(err));
           confirm.disabled = false;
-          fail(failure);
+          fail(err);
         }
       };
       const cancel = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#list-hand-over-cancel'));
@@ -627,7 +673,7 @@ export function createShareDialogsController(deps) {
         if (cancel.disabled) return;
         cancel.disabled = true;
         try {
-          await shared.withdrawHandover(sharedId);
+          await sharedApi.withdrawHandover(sharedId);
           if (!here()) return;
           request = null;
           confirmChange(t.listHandOverWithdrawn);
@@ -642,7 +688,7 @@ export function createShareDialogsController(deps) {
 
     async function load(error = '') {
       let failure = error;
-      const [found, asked] = await Promise.allSettled([shared.heirs(sharedId), shared.handoverRequest(sharedId)]);
+      const [found, asked] = await Promise.allSettled([sharedApi.heirs(sharedId), sharedApi.handoverRequest(sharedId)]);
       heirs = found.status === 'fulfilled' ? found.value : undefined;
       if (found.status === 'rejected') failure ||= sharingError(found.reason);
       request = asked.status === 'fulfilled' ? asked.value : null;
@@ -655,12 +701,13 @@ export function createShareDialogsController(deps) {
 
   /**
    * @param {string} listId
-   * @param {any} [returnTo]
+   * @param {HTMLElement | null} [returnTo]
    */
   function confirmLeaveList(listId, returnTo = store.menu?.trigger) {
-    const list = store.state.categories.flatMap((/** @type {any} */ category) => category.lists)
-      .find((/** @type {any} */ each) => each.id === listId);
-    if (!list?.sharedId || !shared) return;
+    const list = store.state.categories.flatMap(category => category.lists)
+      .find(each => each.id === listId);
+    const sharedId = list?.sharedId;
+    if (!list || !sharedId || !shared) return;
     if (list.shared?.owner === getAccount().id) return confirmDeleteOwnedList(list, returnTo);
     const entityKey = `leave-list:${listId}`;
     openEntityDialog(entityKey, listLeaveHTML(list), returnTo);
@@ -671,7 +718,7 @@ export function createShareDialogsController(deps) {
       if (confirm.disabled) return;
       confirm.disabled = true;
       try {
-        await shared.leave(list.sharedId, { dropUnsent });
+        await shared.leave(sharedId, { dropUnsent });
         store.sharedBehind = true;
         takeSharedLists();
         if (isEntityDialogOpen(entityKey)) closeDialog(true);
@@ -680,7 +727,7 @@ export function createShareDialogsController(deps) {
       } catch (error) {
         if (!isEntityDialogOpen(entityKey)) return;
         confirm.disabled = false;
-        if (/** @type {any} */ (error)?.code === 'unsent-stuck') dropUnsent = true;
+        if (errorCode(error) === 'unsent-stuck') dropUnsent = true;
         const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('[role="alert"]'));
         if (alert) {
           alert.hidden = false;
@@ -692,33 +739,38 @@ export function createShareDialogsController(deps) {
 
   /**
    * @param {string} categoryId
-   * @param {any} returnTo
+   * @param {HTMLElement | null | undefined} returnTo
    * @param {(message?: string) => void} remove
    */
   function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
+    if (!shared) return;
+    const sharedApi = shared;
     const board = () => { takeSharedLists(); return store.state; };
-    const category = () => board().categories.find((/** @type {any} */ each) => each.id === categoryId);
+    const category = () => board().categories.find(each => each.id === categoryId);
     const entries = () => sharedListChoices(board(), categoryId, getAccount().id);
-    const act = (/** @type {any} */ action) => dispatch(action, { render: false });
-    /** @type {Map<string, any>} */
+    const act = (/** @type {WorkspaceAction} */ action) => dispatch(action, { render: false });
+    /** @type {Map<string, HeirEntry>} */
     const heirs = new Map();
+    /** @type {Set<string>} */
     const dropUnsent = new Set();
-    const stuck = (/** @type {any} */ failed) => { if (failed?.error?.code === 'unsent-stuck') dropUnsent.add(failed.list.sharedId); };
+    const stuck = (/** @type {ClearSharedFailure | null | undefined} */ failed) => {
+      if (errorCode(failed?.error) === 'unsent-stuck' && failed?.list.sharedId) dropUnsent.add(failed.list.sharedId);
+    };
     const loadHeir = (/** @type {string} */ sharedId, /** @type {() => void} */ then) => {
       if (heirs.has(sharedId)) return;
       heirs.set(sharedId, undefined);
-      void shared.heir(sharedId)
-        .then((/** @type {any} */ heir) => heirs.set(sharedId, heir), () => heirs.set(sharedId, { failed: true }))
+      void sharedApi.heir(sharedId)
+        .then(heir => heirs.set(sharedId, heir), () => heirs.set(sharedId, { failed: true }))
         .then(then);
     };
-    const failureMessage = (/** @type {any} */ failed, /** @type {Record<string, any>} */ currentPicks) => failed.error?.code === 'category-full'
-      ? p.categoryDeleteNoRoom(board().categories.find((/** @type {any} */ each) => each.id === currentPicks[failed.list.id]?.to)?.name ?? '')
+    const failureMessage = (/** @type {ClearSharedFailure} */ failed, /** @type {Record<string, import('./sharing.js').SharedListPick>} */ currentPicks) => errorCode(failed.error) === 'category-full'
+      ? p.categoryDeleteNoRoom(board().categories.find(each => each.id === currentPicks[failed.list.id]?.to)?.name ?? '')
       : sharingError(failed.error);
     const start = category();
     if (!start) return;
     if (start.lists.length === 1) return confirmDeleteOnlySharedList();
 
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, import('./sharing.js').SharedListPick>} */
     const picks = {};
     for (const { list, initial, targets } of entries()) {
       if (initial) picks[list.id] = initial === 'move' ? { choice: 'move', to: targets[0].id } : { choice: initial };
@@ -733,7 +785,7 @@ export function createShareDialogsController(deps) {
     function draw() {
       const now = category();
       if (!now) return void (here() && closeDialog(true));
-      const own = now.lists.filter((/** @type {any} */ list) => !isSharedList(list));
+      const own = now.lists.filter(list => !isSharedList(list));
       const scroll = here() ? (dialog.querySelector('.compact-dialog-body')?.scrollTop ?? 0) : 0;
       openEntityDialog(entityKey, categoryDeleteSharedHTML({
         category: now,
@@ -761,18 +813,18 @@ export function createShareDialogsController(deps) {
         form.onsubmit = event => { event.preventDefault(); void confirm(); };
       }
       for (const entry of entries()) {
-        if (entry.choices.includes('hand-over')) loadHeir(entry.list.sharedId, () => showHeir(entry));
+        if (entry.choices.includes('hand-over') && entry.list.sharedId) loadHeir(entry.list.sharedId, () => showHeir(entry));
       }
     }
 
-    /** @param {any} entry */
+    /** @param {SharedListChoiceRow} entry */
     function showHeir({ list, initial, targets }) {
-      const heir = heirs.get(list.sharedId);
+      const heir = list.sharedId ? heirs.get(list.sharedId) : undefined;
       const input = here()
         ? /** @type {HTMLInputElement | null} */ (dialog.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="hand-over"]`))
         : null;
       if (!input) return;
-      const able = Boolean(heir) && !heir.failed;
+      const able = Boolean(heir) && !heir?.failed;
       input.disabled = !able;
       const small = input.closest('label')?.querySelector('small');
       if (small) small.textContent = categoryHandOverScope(heir?.failed ? undefined : heir, heir?.failed, targets[0]);
@@ -789,7 +841,7 @@ export function createShareDialogsController(deps) {
     async function confirm() {
       if (busy) return;
       const now = entries();
-      const unanswered = now.find((/** @type {import('./sharing.js').SharedListChoiceEntry} */ { list }) => {
+      const unanswered = now.find(({ list }) => {
         const pick = picks[list.id];
         if (pick?.choice !== 'hand-over') return !pick;
         const heir = list.sharedId ? heirs.get(list.sharedId) : undefined;
@@ -801,12 +853,26 @@ export function createShareDialogsController(deps) {
         error = t.categoryDeleteChoose;
         return draw();
       }
+      /** @type {Record<string, ClearSharedListPick>} */
+      const resolvedPicks = {};
       for (const { list, targets } of now) {
-        if (picks[list.id].choice === 'hand-over') Object.assign(picks[list.id], { heir: heirs.get(list.sharedId).id, to: targets[0].id });
+        const pick = picks[list.id];
+        if (pick.choice === 'hand-over') {
+          const heir = list.sharedId ? heirs.get(list.sharedId) : undefined;
+          if (!heir || heir.failed) return draw();
+          Object.assign(pick, { heir: heir.id, to: targets[0].id });
+          resolvedPicks[list.id] = { choice: 'hand-over', heir: heir.id, to: targets[0].id };
+        } else if (pick.choice === 'move' && pick.to) {
+          resolvedPicks[list.id] = { choice: 'move', to: pick.to };
+        } else if (pick.choice === 'leave') {
+          resolvedPicks[list.id] = { choice: 'leave' };
+        } else if (pick.choice === 'everyone') {
+          resolvedPicks[list.id] = { choice: 'everyone' };
+        }
       }
-      const full = moveWithoutRoom(board(), categoryId, picks);
+      const full = moveWithoutRoom(board(), categoryId, resolvedPicks);
       if (full) {
-        const matching = now.find((/** @type {import('./sharing.js').SharedListChoiceEntry} */ each) => ['move', 'hand-over'].includes(picks[each.list.id].choice) && picks[each.list.id].to === full.to);
+        const matching = now.find(each => ['move', 'hand-over'].includes(picks[each.list.id].choice ?? '') && picks[each.list.id].to === full.to);
         if (matching) {
           failure = { listId: matching.list.id, message: p.categoryDeleteNoRoom(full.category?.name ?? '') };
           error = `${p.categoryDeleteFailed(matching.list.name, 'move')} ${t.categoryDeleteStillHere}`;
@@ -817,13 +883,14 @@ export function createShareDialogsController(deps) {
       const confirmBtn = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('#confirm-delete'));
       if (confirmBtn) confirmBtn.disabled = true;
       const name = category()?.name ?? '';
-      const result = await clearSharedLists({ board, act, shared, categoryId, picks, dropUnsent });
+      const result = await clearSharedLists({ board, act, shared: sharedApi, categoryId, picks: resolvedPicks, dropUnsent });
       stuck(result.failed);
       busy = false;
       if (result.ready) return remove(p.deletedCategoryShared(name));
       if (result.failed) {
         const { list, choice, error: problem } = result.failed;
-        if (['heir-changed', 'no-heir'].includes(problem?.code)) heirs.delete(list.sharedId);
+        const problemCode = errorCode(problem);
+        if (problemCode && ['heir-changed', 'no-heir'].includes(problemCode)) heirs.delete(list.sharedId);
         failure = { listId: list.id, message: failureMessage(result.failed, picks) };
         error = `${p.categoryDeleteFailed(list.name, choice)} ${t.categoryDeleteStillHere}`;
         announce(error);
@@ -853,30 +920,34 @@ export function createShareDialogsController(deps) {
         }), returnTo);
         for (const node of dialog.querySelectorAll('[data-category-choice]')) {
           const choice = /** @type {HTMLButtonElement} */ (node);
-          choice.onclick = () => choice.dataset.categoryChoice === 'everyone' ? confirmForEveryone()
-            : void run(choice, choice.dataset.categoryChoice === 'move' ? { choice: 'move', to: entry.targets[0].id }
-              : choice.dataset.categoryChoice === 'leave' ? { choice: 'leave' }
-              : { choice: 'hand-over', to: entry.targets[0].id, heir: heirs.get(list.sharedId).id });
+          choice.onclick = () => {
+            if (choice.dataset.categoryChoice === 'everyone') return confirmForEveryone();
+            if (choice.dataset.categoryChoice === 'move') return void run(choice, { choice: 'move', to: entry.targets[0].id });
+            if (choice.dataset.categoryChoice === 'leave') return void run(choice, { choice: 'leave' });
+            const heir = heirs.get(list.sharedId);
+            if (heir && !heir.failed) void run(choice, { choice: 'hand-over', to: entry.targets[0].id, heir: heir.id });
+          };
         }
       }
 
       /**
        * @param {HTMLButtonElement} control
-       * @param {any} pick
+       * @param {ClearSharedListPick} pick
        * @param {(problem: string) => void} [onFailure]
        */
       async function run(control, pick, onFailure = drawOnly) {
-        if (control.disabled) return;
+        if (control.disabled || !shared) return;
         control.disabled = true;
         const name = category()?.name ?? '';
-        const result = await clearSharedLists({ board, act, shared, categoryId, picks: { [list.id]: pick }, dropUnsent });
+        const result = await clearSharedLists({ board, act, shared: sharedApi, categoryId, picks: { [list.id]: pick }, dropUnsent });
         stuck(result.failed);
         if (result.ready) return remove(p.deletedCategoryShared(name));
         control.disabled = false;
         const problem = result.failed
           ? `${p.categoryDeleteFailed(list.name, pick.choice)} ${failureMessage(result.failed, { [list.id]: pick })}`
           : t.categoryDeleteChoose;
-        if (['heir-changed', 'no-heir'].includes(result.failed?.error?.code)) {
+        const failedCode = errorCode(result.failed?.error);
+        if (failedCode && ['heir-changed', 'no-heir'].includes(failedCode)) {
           heirs.delete(list.sharedId);
           loadHeir(list.sharedId, () => { if (ours()) drawOnly(problem); });
           return;
@@ -907,12 +978,13 @@ export function createShareDialogsController(deps) {
   }
 
   /**
-   * @param {any[]} lists
-   * @param {any} source
-   * @param {any} destination
+   * @param {List[]} lists
+   * @param {Category} source
+   * @param {Category} destination
    * @param {number} [index]
    */
   function moveAcrossSharedCategory(lists, source, destination, index) {
+    if (!shared) return;
     const into = isSharedCategory(destination);
     if (into && !isSharedCategory(source) && !lists.some(isSharedList)) {
       let at = Math.min(index ?? destination.lists.length, destination.lists.length);
@@ -935,14 +1007,16 @@ export function createShareDialogsController(deps) {
       for (const list of lists) {
         const outOf = isSharedCategory(source);
         try {
-          if (outOf) await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
-          else if (isSharedList(list)) await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
-          else if (!dispatch({
+          if (outOf && source.sharedCategoryId && list.sharedId) {
+            await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
+          } else if (isSharedList(list) && list.sharedId && destination.sharedCategoryId) {
+            await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
+          } else if (!dispatch({
             type: 'list.move',
             listId: list.id,
             categoryId: source.id,
             toCategoryId: destination.id,
-            index: at ?? store.state.categories.find((/** @type {any} */ cat) => cat.id === destination.id)?.lists.length ?? 0,
+            index: at ?? store.state.categories.find(cat => cat.id === destination.id)?.lists.length ?? 0,
           }, { render: false, recordHistory: false })) break;
           if (at !== undefined) at++;
         } catch (error) {
@@ -963,19 +1037,22 @@ export function createShareDialogsController(deps) {
 
   /**
    * @param {string[]} listIds
-   * @param {any} source
-   * @param {any} destination
+   * @param {Category} source
+   * @param {Category} destination
    * @param {number} [index]
    */
   function sharedCategoryMove(listIds, source, destination, index = undefined) {
     if (!shared || source.id === destination.id || (!isSharedCategory(source) && !isSharedCategory(destination))) return false;
     clearPendingListBatch();
-    const lists = listIds.map(id => source.lists.find((/** @type {any} */ list) => list.id === id)).filter(Boolean);
+    const lists = listIds.flatMap(id => {
+      const found = source.lists.find(list => list.id === id);
+      return found ? [found] : [];
+    });
     if (!lists.length) return true;
     const into = isSharedCategory(destination);
     const outOf = isSharedCategory(source);
-    const alone = into && !outOf ? lists.filter(isSharedList) : [];
-    const theirs = alone.find(list => list.shared.owner !== getAccount().id);
+    const alone = into && !outOf ? lists.filter(/** @returns {list is SharedList} */ list => Boolean(isSharedList(list) && list.sharedId)) : [];
+    const theirs = alone.find(list => list.shared?.owner !== getAccount().id);
     if (theirs) {
       showActionError(p.sharedListNotYours(theirs.name, destination.name));
       return true;
@@ -995,21 +1072,26 @@ export function createShareDialogsController(deps) {
       confirmLabel: into ? t.moveAndShare : t.moveOut,
       onConfirm() {
         const { state } = store;
-        const from = state.categories.find((/** @type {any} */ cat) => cat.id === source.id);
-        const to = state.categories.find((/** @type {any} */ cat) => cat.id === destination.id);
-        const still = from && to ? lists.map(list => from.lists.find((/** @type {any} */ each) => each.id === list.id)).filter(Boolean) : [];
-        if (still.length) moveAcrossSharedCategory(still, from, to, index);
+        const from = state.categories.find(cat => cat.id === source.id);
+        const to = state.categories.find(cat => cat.id === destination.id);
+        const still = from && to ? lists.flatMap(list => {
+          const found = from.lists.find(each => each.id === list.id);
+          return found ? [found] : [];
+        }) : [];
+        if (still.length && from && to) moveAcrossSharedCategory(still, from, to, index);
       },
     });
     if (!alone.length) {
       ask(undefined);
       return true;
     }
+    const destSharedCategoryId = destination.sharedCategoryId;
+    if (!destSharedCategoryId) return true;
     void (async () => {
       try {
-        const found = await Promise.all(alone.map(list => shared.leftOut(list.sharedId, destination.sharedCategoryId)));
+        const found = await Promise.all(alone.map(list => shared.leftOut(list.sharedId, destSharedCategoryId)));
         if (dialog.open) return;
-        const people = new Map(found.flatMap(each => each.people).map((/** @type {any} */ person) => [person.id, p.person(person.name, person.email)]));
+        const people = new Map(found.flatMap(each => each.people).map(person => [person.id, p.person(person.name, person.email)]));
         ask({ people: [...people.values()], sure: found.every(each => each.sure) });
       } catch (error) {
         showActionError(sharingError(error));
@@ -1030,7 +1112,8 @@ export function createShareDialogsController(deps) {
       case 'category.share': {
         const trigger = store.menu?.trigger || target;
         closeMenu();
-        showShareCategory(id || store.state.selectedId, trigger);
+        const catId = id || store.state.selectedId;
+        if (catId) showShareCategory(catId, trigger);
         return true;
       }
       case 'category.deleted-lists':

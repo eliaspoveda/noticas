@@ -178,8 +178,15 @@ final class SettingsAndScreens {
     static boolean cancelManagerDrag() {
         Runnable c = cancelManagerDrag;
         if (c == null) return false;
+        cancelManagerDrag = null;
         c.run();
         return true;
+    }
+
+    static boolean isActivityEnding(Context ctx) {
+        if (!(ctx instanceof android.app.Activity)) return false;
+        android.app.Activity a = (android.app.Activity) ctx;
+        return a.isFinishing() || a.isDestroyed();
     }
 
     /** Settings open on Recovery code, as the board's recovery reminder opens it. */
@@ -239,12 +246,24 @@ final class SettingsAndScreens {
                 busyDialogs.remove(this);
                 leaveGuards.remove(this);
                 endRunningReveal();
+                Runnable finishDismiss = () -> {
+                    try {
+                        if (isShowing()) super.dismiss();
+                    } catch (IllegalArgumentException ignored) { /* Window already detached. */ }
+                };
+                if (isActivityEnding(ctx)) {
+                    finishDismiss.run();
+                    return;
+                }
+                android.animation.AnimatorListenerAdapter end = new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator animation) { finishDismiss.run(); }
+                };
                 if (modal) {
                     // dialog-out: a quick fade, a little down.
                     View frame = (View) container.getParent();
                     frame.animate().cancel();
                     frame.animate().alpha(0f).translationY(UiStyle.dp(ctx, 8)).setDuration(105)
-                            .setInterpolator(EASE_EXIT).withEndAction(super::dismiss).start();
+                            .setInterpolator(EASE_EXIT).setListener(end).start();
                     return;
                 }
                 Sounds.play("bladeClose");
@@ -253,7 +272,7 @@ final class SettingsAndScreens {
                         : ctx.getResources().getDisplayMetrics().widthPixels;
                 panel.animate().cancel();
                 panel.animate().translationX(width).setDuration(200).setInterpolator(EASE_EXIT)
-                        .withEndAction(super::dismiss).start();
+                        .setListener(end).start();
             }
         };
 

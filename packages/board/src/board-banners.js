@@ -21,23 +21,23 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
  *   dialog: HTMLDialogElement,
  *   categoryManager: HTMLDialogElement,
  *   isAndroid: boolean,
- *   android: any,
- *   account: any,
- *   store: any,
- *   getSync: () => any,
- *   getLoaded: () => any,
- *   getShared: () => any,
- *   getDragController: () => any,
- *   hasContextMenu?: (target: any) => boolean,
+ *   android: import('./platform.js').AndroidPlatform | null,
+ *   account: import('./account.js').Account,
+ *   store: import('./board-store.js').BoardStore,
+ *   getSync: () => import('./board-store.js').Sync | null,
+ *   getLoaded: () => ReturnType<typeof import('./core.js').load> | null,
+ *   getShared: () => import('./board-store.js').SharedLists | null,
+ *   getDragController: () => ReturnType<typeof import('./drag.js').attachListDrag> | null,
+ *   hasContextMenu?: (target: Element) => boolean,
  *   hasShareInvite: () => boolean,
  *   refreshShareInvite: () => void,
  *   isSharingReady: () => boolean,
  *   canApplySync: () => boolean,
  *   saveOpenEdits: (options?: { flush?: boolean }) => boolean,
  *   persist: (preferenceOnly?: boolean) => void,
- *   renderApp: (focus?: string | null, options?: any) => void,
+ *   renderApp: import('./board-store.js').RenderApp,
  *   scheduleCatchUp: (delay?: number) => void,
- *   openDialog: (content: string | Node, returnTo?: any) => void,
+ *   openDialog: (content: string | Node, returnTo?: HTMLElement | null) => void,
  *   showActionError: (message: string) => void,
  *   announce: (text: string) => void,
  *   onReady?: () => void,
@@ -159,7 +159,7 @@ export function createBoardBanners(deps) {
   }
 
   function dismissRecoveryReminderBanner() {
-    dismissRecoveryReminder(account.id);
+    if (account.id) dismissRecoveryReminder(account.id);
     hideRecoveryReminder();
     announce('Reminder dismissed. You can create a recovery code anytime in Settings, Account.');
   }
@@ -200,7 +200,7 @@ export function createBoardBanners(deps) {
 
   function hideNotificationPrompt() {
     const focused = app.querySelector('#notification-prompt')?.contains(doc.activeElement);
-    dismissNotificationPrompt(account.id);
+    if (account.id) dismissNotificationPrompt(account.id);
     refreshNotificationPrompt();
     if (focused) /** @type {HTMLElement | null} */ (app.querySelector('#board'))?.focus({ preventScroll: true });
   }
@@ -313,8 +313,9 @@ export function createBoardBanners(deps) {
     const sync = getSync();
     const shared = getShared();
     const { state } = store;
-    if (sync && !sync.readOnly && !shared.saved(state)) persist();
-    return sync ? sync.readOnly || shared.saved(state) : !store.storageError || getLoaded()?.readOnly;
+    const saved = shared ? shared.saved(state) : !sync?.hasPendingChanges;
+    if (sync && !sync.readOnly && !saved) persist();
+    return sync ? sync.readOnly || (shared ? shared.saved(state) : !sync.hasPendingChanges) : !store.storageError || Boolean(getLoaded()?.readOnly);
   }
 
   function quietReload() {

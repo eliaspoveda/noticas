@@ -5,7 +5,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
   transition, newImage, createBackupFile, readBackupFile, readZip, zipFiles, isZip, parseBackup, readGoogleTasksFile,
-  MAX_IMAGE_BYTES,
+  serializeBackup, MAX_IMAGE_BYTES,
 } from '../src/core.js';
 
 const jpeg = (size, fill) => { const bytes = new Uint8Array(size).fill(fill); bytes.set([0xff, 0xd8]); return bytes; };
@@ -148,4 +148,108 @@ test('readZip rejects a non-empty entry whose header CRC-32 is zero', async () =
   }
   const [entry] = readZip(bytes);
   await assert.rejects(entry.read(), /could not be read/);
+});
+
+test('readZip rejects truncated central directory entries and zipFiles rejects overlong names', () => {
+  const archive = zipFiles([{ name: 'a.txt', bytes: new Uint8Array([1, 2, 3]) }]);
+  // Corrupt central directory entry count in EOCD to claim 2 entries when only 1 exists.
+  const truncated = archive.slice();
+  const view = new DataView(truncated.buffer);
+  const eocd = truncated.length - 22;
+  view.setUint16(eocd + 10, 2, true);
+  assert.throws(() => readZip(truncated), /could not be read/);
+
+  // Corrupt nameLength in central directory header to run past end of buffer.
+  const badNameLen = archive.slice();
+  const bView = new DataView(badNameLen.buffer);
+  const cdOffset = bView.getUint32(badNameLen.length - 6, true);
+  bView.setUint16(cdOffset + 28, 0xffff, true);
+  assert.throws(() => readZip(badNameLen), /could not be read/);
+
+  assert.throws(() => zipFiles([{ name: 'a'.repeat(0x10000), bytes: new Uint8Array([1]) }]), /too large/);
+});
+
+test('readBackupFile enforces total image byte limit against forged deflated size headers', async () => {
+  // Build a deflated ZIP where 105 images each claim uncompressed size=1 in the central directory
+  // but actually inflate to 1_000_000 bytes (105 MB total > 100 MiB cap).
+  const oneMbZeros = new Uint8Array(1_000_000);
+  const deflated = deflateRawSync(oneMbZeros);
+  const crc = crc32(oneMbZeros);
+
+  const ids = Array.from({ length: 106 }, (_, i) => `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`);
+  const tasks = [];
+  for (let i = 0; i < ids.length; i += 4) {
+    tasks.push({
+      id: `task-${i}`, title: `Task ${i}`, details: '', done: false,
+      images: ids.slice(i, i + 4).map(id => ({ id, key: 'k'.repeat(43), width: 10, height: 10 })),
+    });
+  }
+  const workspace = {
+    version: 8, selectedId: 'c1', haptics: true,
+    categories: [{ id: 'c1', name: 'Work', lists: [{ id: 'l1', name: 'List', tasks }] }],
+    trash: [],
+  };
+  const jsonBytes = new TextEncoder().encode(serializeBackup(workspace));
+  const jsonZip = zipFiles([{ name: 'noticas-backup.json', bytes: jsonBytes }]);
+  const jsonView = new DataView(jsonZip.buffer);
+  const jsonCrc = jsonView.getUint32(14, true);
+
+  // Assemble a custom ZIP containing stored noticas-backup.json + 106 deflated images with forged size=1.
+  const entries = [
+    { name: new TextEncoder().encode('noticas-backup.json'), method: 0, crc: jsonCrc, data: jsonBytes, size: jsonBytes.length },
+    ...ids.map(id => ({ name: new TextEncoder().encode(`images/${id}.jpg`), method: 8, crc, data: deflated, size: 1 })),
+  ];
+  const totalSize = entries.reduce((sum, e) => sum + 30 + 46 + 2 * e.name.length + e.data.length, 22);
+  const out = new Uint8Array(totalSize);
+  const v = new DataView(out.buffer);
+  let at = 0;
+  const offsets = [];
+  for (const e of entries) {
+    offsets.push(at);
+    v.setUint32(at, 0x04034b50, true);
+    v.setUint16(at + 4, 20, true);
+    v.setUint16(at + 6, 0x0800, true);
+    v.setUint16(at + 8, e.method, true);
+    v.setUint32(at + 14, e.crc, true);
+    v.setUint32(at + 18, e.data.length, true);
+    v.setUint32(at + 22, e.size, true);
+    v.setUint16(at + 26, e.name.length, true);
+    out.set(e.name, at + 30);
+    out.set(e.data, at + 30 + e.name.length);
+    at += 30 + e.name.length + e.data.length;
+  }
+  const cdStart = at;
+  entries.forEach((e, idx) => {
+    v.setUint32(at, 0x02014b50, true);
+    v.setUint16(at + 4, 20, true);
+    v.setUint16(at + 6, 20, true);
+    v.setUint16(at + 8, 0x0800, true);
+    v.setUint16(at + 10, e.method, true);
+    v.setUint32(at + 16, e.crc, true);
+    v.setUint32(at + 20, e.data.length, true);
+    v.setUint32(at + 24, e.size, true);
+    v.setUint16(at + 28, e.name.length, true);
+    v.setUint32(at + 42, offsets[idx], true);
+    out.set(e.name, at + 46);
+    at += 46 + e.name.length;
+  });
+  v.setUint32(at, 0x06054b50, true);
+  v.setUint16(at + 8, entries.length, true);
+  v.setUint16(at + 10, entries.length, true);
+  v.setUint32(at + 12, at - cdStart, true);
+  v.setUint32(at + 16, cdStart, true);
+
+  const restored = await readBackupFile(out);
+  let totalRead = 0;
+  let rejected = 0;
+  for (const read of restored.pictures.values()) {
+    try {
+      const buf = await read();
+      totalRead += buf.byteLength;
+    } catch {
+      rejected += 1;
+    }
+  }
+  assert.ok(totalRead <= 100 * 1024 * 1024, `expected total read <= 100 MiB, got ${totalRead}`);
+  assert.ok(rejected > 0, 'expected excess forged-size images to be rejected');
 });

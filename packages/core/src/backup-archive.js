@@ -35,7 +35,11 @@ function crc32(bytes) {
 export function zipFiles(files, now = new Date()) {
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const date = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
-  const entries = files.map(file => ({ name: encoder.encode(file.name), bytes: file.bytes, crc: crc32(file.bytes), offset: 0 }));
+  const entries = files.map(file => {
+    const name = encoder.encode(file.name);
+    if (name.length > 0xffff || file.bytes.length > 0xffffffff) throw new ZipError('The backup is too large for a .zip file.');
+    return { name, bytes: file.bytes, crc: crc32(file.bytes), offset: 0 };
+  });
   const size = entries.reduce((total, entry) => total + 30 + 46 + 2 * entry.name.length + entry.bytes.length, 22);
   if (size > 0xffffffff || entries.length > 0xffff) throw new ZipError('The backup is too large for a .zip file.');
   const out = new Uint8Array(size);
@@ -102,16 +106,22 @@ export function readZip(bytes) {
   const count = view.getUint16(end + 10, true);
   let at = view.getUint32(end + 16, true);
   const files = [];
-  for (let n = 0; n < count && at + 46 <= bytes.length; n++) {
-    if (view.getUint32(at, true) !== 0x02014b50) break;
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) {
+      throw new ZipError('This .zip file could not be read.');
+    }
     const method = view.getUint16(at + 10, true);
     const expectedCrc = view.getUint32(at + 16, true);
     const packed = view.getUint32(at + 20, true);
     const size = view.getUint32(at + 24, true);
     const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
     const local = view.getUint32(at + 42, true);
+    const next = at + 46 + nameLength + extraLength + commentLength;
+    if (next > bytes.length) throw new ZipError('This .zip file could not be read.');
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    at = next;
     if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) continue;
     files.push({
       name, size,
@@ -226,16 +236,23 @@ export async function readBackupFile(bytes) {
   const referenced = backupImages(workspace, shared);
   const folder = json.name.slice(0, -BACKUP_JSON_NAME.length);
   const pictures = new Map();
-  let totalImageBytes = 0;
+  let declaredImageBytes = 0;
+  let actualImageBytes = 0;
   for (const file of files) {
     const id = file.name.startsWith(folder) ? imageName.exec(file.name.slice(folder.length))?.[1] : null;
     if (!id || !referenced.has(id) || pictures.has(id) || file.size <= 0 || file.size > MAX_IMAGE_BYTES) continue;
-    const remaining = MAX_BACKUP_IMAGES_TOTAL_BYTES - totalImageBytes;
+    const remaining = MAX_BACKUP_IMAGES_TOTAL_BYTES - declaredImageBytes;
     if (remaining <= 0) break;
     const cap = Math.min(MAX_IMAGE_BYTES, remaining);
     if (file.size > cap) continue;
-    totalImageBytes += file.size;
-    pictures.set(id, () => file.read(cap));
+    declaredImageBytes += file.size;
+    pictures.set(id, async () => {
+      const actualRemaining = MAX_BACKUP_IMAGES_TOTAL_BYTES - actualImageBytes;
+      if (actualRemaining <= 0) throw new ZipError('A file in this .zip is too large.');
+      const out = await file.read(Math.min(MAX_IMAGE_BYTES, actualRemaining));
+      actualImageBytes += out.byteLength;
+      return out;
+    });
   }
   return { workspace, shared, pictures };
 }

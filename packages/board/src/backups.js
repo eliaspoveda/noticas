@@ -64,7 +64,7 @@ export function exportedWhen(at, now = Date.now()) {
  *   confirm?: (message: string) => void, canExport: () => boolean, exportedKey: string,
  *   planGoogleTasks: (lists: GoogleTasksLists) => GoogleTasksPlan, importGoogleTasks: (lists: GoogleTasksLists) => string | void,
  *   planGoogleKeep: (parsed: GoogleKeepExport) => GoogleKeepPlan,
- *   importGoogleKeep: (parsed: GoogleKeepExport, onProgress?: (done: number, total: number) => void) => Promise<string | void>,
+ *   importGoogleKeep: (parsed: GoogleKeepExport, onProgress?: (done: number, total: number) => void, isCurrent?: () => boolean) => Promise<string | void>,
  *   picture?: (image: import('./core.js').ImageRef) => Promise<Uint8Array | null>, storage?: Storage, online?: () => boolean,
  * }} options
  */
@@ -456,12 +456,12 @@ export function createBackups({
         ];
         return { data: parsed, summary: parts.join(' · '), note: notes.join(' ') };
       },
-      onConfirm: (chosen, { note }) => importGoogleKeep(chosen, (done, total) => {
+      onConfirm: (chosen, { note, isCurrent }) => importGoogleKeep(chosen, (done, total) => {
         if (note?.isConnected) {
           note.textContent = t.googleKeepPreparingImages(done, total);
           note.hidden = false;
         }
-      }),
+      }, isCurrent),
     }));
   }
 

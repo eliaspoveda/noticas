@@ -504,8 +504,8 @@ export function createSettingsController(deps) {
     confirmChange(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
   }
 
-  /** @param {import('./backups.js').GoogleKeepExport} parsed @param {(done: number, total: number) => void} [onProgress] */
-  async function addGoogleKeep(parsed, onProgress) {
+  /** @param {import('./backups.js').GoogleKeepExport} parsed @param {(done: number, total: number) => void} [onProgress] @param {() => boolean} [isCurrent] */
+  async function addGoogleKeep(parsed, onProgress, isCurrent = () => true) {
     /** @type {Awaited<ReturnType<typeof prepareGoogleKeepImages>> | null} */
     let prepared = null;
     if (parsed.imageCount > 0) {
@@ -514,6 +514,7 @@ export function createSettingsController(deps) {
       if (typeof used === 'number' && used >= 0) maxBytes = Math.max(0, IMAGE_QUOTA_BYTES - used);
       prepared = await prepareGoogleKeepImages(parsed, shrinkImage, { maxFiles: MAX_IMAGE_FILES, maxBytes, onProgress });
     }
+    if (!isCurrent()) return;
     let plan;
     try { plan = importGoogleKeep(store.state, parsed, prepared?.itemImages ?? new Map()); }
     catch (error) { return /** @type {Error} */ (error).message; }

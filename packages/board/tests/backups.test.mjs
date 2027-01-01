@@ -109,3 +109,55 @@ test('missing-image backup copy distinguishes offline from online exports', () =
   assert.match(onlineMany, /^3 images aren’t in this export:/);
   assert.match(onlineMany, /they were added on/i);
 });
+
+test('showGoogleKeep passes dialog currency check so a dismissed dialog aborts an in-flight import', async () => {
+  const input = { files: [], isConnected: true, disabled: false, focus() {}, onchange: null };
+  const confirm = { disabled: true, isConnected: true, onclick: null };
+  const error = { textContent: '', isConnected: true };
+  const note = { textContent: '', hidden: true, isConnected: true };
+  const name = { textContent: '' };
+  const hint = { textContent: '' };
+  const picker = {
+    dataset: {},
+    querySelector: sel => sel === '.backup-picker-name' ? name : sel === '.backup-picker-hint' ? hint : null,
+  };
+  const dialog = {
+    open: true,
+    querySelector(sel) {
+      if (sel === '#google-keep-file') return input;
+      if (sel === '#confirm-google-keep') return confirm;
+      if (sel === '[role="alert"]') return error;
+      if (sel === '#google-keep-note') return note;
+      if (sel === '.backup-picker') return picker;
+      return null;
+    },
+  };
+  let currencyCheck = null;
+  const backups = createBackups({
+    dialog,
+    openPanel() {},
+    restore() {},
+    announce() {},
+    canExport: () => true,
+    exportedKey: 'last-export',
+    planGoogleTasks() { throw new Error('unused'); },
+    importGoogleTasks() {},
+    planGoogleKeep: () => ({ lists: 1, notes: 1, tasks: 0, images: 0, leftOut: 0, skippedAttachments: 0 }),
+    async importGoogleKeep(_parsed, _onProgress, isCurrent) {
+      currencyCheck = isCurrent;
+    },
+  });
+
+  backups.showGoogleKeep();
+  const keepJson = JSON.stringify({ title: 'Note', textContent: 'Body' });
+  const file = new File([keepJson], 'note.json', { type: 'application/json' });
+  input.files = [file];
+  await input.onchange();
+  assert.equal(confirm.disabled, false);
+
+  await confirm.onclick();
+  assert.equal(typeof currencyCheck, 'function');
+  assert.equal(currencyCheck(), true);
+  dialog.open = false;
+  assert.equal(currencyCheck(), false);
+});

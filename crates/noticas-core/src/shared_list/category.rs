@@ -121,9 +121,7 @@ pub fn read_shared_category(raw: &Value) -> CoreResult<Value> {
     let obj = raw.as_object().unwrap_or(&empty);
     if let Some(ver) = obj.get("version").and_then(safe_integer_of) {
         if ver > SHARED_CATEGORY_VERSION as i64 {
-            return Err(CoreError::InvalidInput(
-                "This shared category was saved by a newer Noticas.".to_string(),
-            ));
+            return Err(CoreError::NewerWorkspace);
         }
     }
     let name = obj

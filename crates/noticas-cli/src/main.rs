@@ -2,6 +2,7 @@ mod account;
 mod commands;
 mod files;
 mod format;
+mod images;
 mod mcp;
 mod secrets;
 mod supabase;
@@ -641,6 +642,78 @@ fn run(argv: &[String]) -> Result<(), String> {
             }
         }
         "image" => {
+            if argv.get(1).map(|s| s.as_str()) == Some("add") {
+                let rest = &argv[2..];
+                if rest.len() != 2 || rest.iter().any(|a| a.starts_with("--")) {
+                    return Err("Usage: noticas image add <task or note> <file>".to_string());
+                }
+                let _lock = FolderLock::acquire(&folder, 60_000)?;
+                let mut opened = open_workspace(&folder, &config)?;
+                for n in &opened.notices {
+                    eprintln!("noticas: {n}");
+                }
+                if !opened.synced {
+                    return Err("Noticas could not be reached. Nothing was changed.".to_string());
+                }
+                let scope = read_scope_config(&folder)?;
+                let vis = opened.visible_workspace(&folder)?;
+                let ids = short_ids(&vis);
+                let about = opened.format_about();
+                let vis_cats = crate::commands::visible_categories(&vis, &scope.categories);
+                type ImageAddTarget<'a> = (String, (&'a noticas_core::model::List, &'a noticas_core::model::Item));
+                let items: Vec<ImageAddTarget> = vis_cats
+                    .into_iter()
+                    .flat_map(|c| {
+                        c.lists.iter().flat_map(move |l| {
+                            l.tasks.iter().map(move |t| (t.id.clone(), (l, t)))
+                        })
+                    })
+                    .collect();
+                let (tid, (list, item)) = pick(&items, &rest[0], "task or note")?;
+                let tid = tid.clone();
+                let shared_id = list.shared_id.clone();
+                let existing_count = item.images.as_ref().map_or(0, Vec::len);
+                crate::commands::check_shared_list_editable(list, &ids, &about, false)?;
+                if existing_count >= noticas_core::model::MAX_IMAGES_PER_ITEM {
+                    return Err(format!(
+                        "A note or task can have up to {} images.",
+                        noticas_core::model::MAX_IMAGES_PER_ITEM
+                    ));
+                }
+
+                let normalized = crate::images::normalize_image_file(Path::new(&rest[1]))?;
+                let img = noticas_core::seeded::ImageRef {
+                    id: random_uuid(),
+                    key: noticas_core::crypto::base64url(
+                        &*noticas_core::crypto::new_workspace_key(),
+                    ),
+                    width: normalized.width,
+                    height: normalized.height,
+                };
+                opened.upload_image_bytes(shared_id.as_deref(), &img, &normalized.bytes)?;
+
+                let now = noticas_core::crypto::trusted_stamp(now_unix_ms());
+                let action = json!({
+                    "type": "task.images",
+                    "id": tid,
+                    "add": img,
+                });
+                let next_state = noticas_core::model::transition(&vis, &action, now)
+                    .map_err(|e| e.to_string())?;
+                let sync_note = opened.commit(&folder, next_state, false)?;
+
+                let short_img = &img.id[..img.id.len().min(8)];
+                let mut obj = Map::new();
+                obj.insert("id".to_string(), Value::String(short_img.to_string()));
+                obj.insert("item".to_string(), Value::String(short_of(&ids, &tid)));
+                obj.insert("width".to_string(), Value::from(img.width));
+                obj.insert("height".to_string(), Value::from(img.height));
+                if let Some(sn) = sync_note {
+                    obj.insert("sync".to_string(), Value::String(sn));
+                }
+                print_json(&Value::Object(obj));
+                return Ok(());
+            }
             let mut out_dir: Option<PathBuf> = None;
             let mut pos = Vec::new();
             let mut i = 1;

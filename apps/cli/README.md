@@ -31,6 +31,7 @@ noticas task done <id>
 noticas note add <list> "Packing ideas" --details "Bring the blue tent"
 noticas task to-note <id>        # and note to-task <id>
 noticas image <id>            # save the pictures of a task or note as files
+noticas image add <id> <file> # attach a JPEG, PNG, or WebP image to a task or note
 noticas help                  # every command
 ```
 
@@ -38,7 +39,7 @@ noticas help                  # every command
 - Any list holds both tasks and notes. Either can have a reminder. Turning a task into a note makes its subtasks tasks of their own.
 - Changes made on another device at the same moment are merged as in the apps. If they can't be, the command changes nothing and says so.
 - `noticas batch` runs several commands as one change.
-- `noticas image <id>` decrypts pictures into a private folder (or `--out`). Pictures are added in the apps.
+- `noticas image <id>` decrypts pictures into a private folder (or `--out`), and `noticas image add <id> <file>` attaches a JPEG, PNG, or WebP image.
 - Deleting moves things to the trash (`noticas trash`, `noticas restore`) for 30 days, up to the last 200 deletions.
 - A backup is saved before every change; the last 20 are kept, without pictures. `noticas backup` saves a backup (a `.zip` when there are pictures), and `noticas backup restore <file>` restores one.
 

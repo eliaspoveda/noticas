@@ -1041,7 +1041,7 @@ impl OpenWorkspace {
         {
             Ok(()) => Ok(()),
             Err(HttpError::Status { status: 403, .. }) => {
-                Err("Image storage is full. Nothing was restored.".to_string())
+                Err("Image storage is full. Nothing was changed.".to_string())
             }
             Err(HttpError::Unreachable(_)) | Err(HttpError::Status { status: 500..=599, .. }) => {
                 Err("Noticas could not be reached. Nothing was changed.".to_string())

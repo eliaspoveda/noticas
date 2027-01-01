@@ -85,6 +85,7 @@ Workspace\n",
     s.push_str(
         "  noticas image <id> [<image>] [--out <folder>]\n\
                                       Save the images of a task or note as files and print where they are.\n\
+  noticas image add <id> <file>       Attach a JPEG, PNG, or WebP image to a task or note.\n\
   noticas backup [<file>]             Save a backup file that Noticas can restore: a .zip with the pictures when there are images.\n\
   noticas backup restore <file>       Replace the whole workspace with a backup.\n\
   noticas batch                       Run several commands as one change. Standard input is a JSON array of commands,\n\

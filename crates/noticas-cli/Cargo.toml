@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 base64.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 noticas-core.workspace = true
 noticas-remote.workspace = true
 serde.workspace = true

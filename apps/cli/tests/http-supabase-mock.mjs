@@ -110,7 +110,7 @@ export async function startSimpleServer(t, email = 'someone@noticas.test', passw
   const user = { id: '223db623-5da8-4fa6-ad77-7e98cbc98e07', email, user_metadata: credentials.data };
   const cloud = {
     email, password, credentials, user,
-    row: null, offline: false, schedules: [], beforeUpdate: null, files: new Map(), url: '',
+    row: null, offline: false, schedules: [], beforeUpdate: null, beforeUpload: null, files: new Map(), url: '',
     validTokens: null, onRefresh: null, refreshCalls: [],
   };
 
@@ -206,6 +206,10 @@ export async function startSimpleServer(t, email = 'someone@noticas.test', passw
       if (path.startsWith('/storage/v1/object/noticas-images/')) {
         const key = path.slice('/storage/v1/object/noticas-images/'.length);
         if (req.method === 'POST') {
+          if (cloud.beforeUpload) {
+            const blocked = await cloud.beforeUpload(key, bodyBuf);
+            if (blocked) return sendJson(res, blocked.status, blocked.body ?? { message: 'Forbidden' });
+          }
           cloud.files.set(key, new Uint8Array(bodyBuf));
           return sendJson(res, 200, { Key: key });
         }

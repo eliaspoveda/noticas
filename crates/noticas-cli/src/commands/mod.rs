@@ -105,7 +105,7 @@ pub(super) fn is_viewer_of(list: &List, about: &FormatAbout) -> bool {
         == Some(true)
 }
 
-pub(super) fn check_shared_list_editable(
+pub(crate) fn check_shared_list_editable(
     list: &List,
     ids: &HashMap<String, String>,
     about: &FormatAbout,

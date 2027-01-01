@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, initialState, newImage, parseBackup, readBackupFile, starterImage } from '../../../packages/core/src/core.js';
 import { withoutLessons } from '../../../packages/board/tests/fixtures.mjs';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
@@ -1164,4 +1165,108 @@ test('sign-in wipes orphaned scope and cached list records when account.json is 
   assert.equal(res.code, 0, res.err);
   assert.equal(existsSync(join(computer.folder, 'scope.json')), false, 'orphaned scope.json must be wiped on sign-in');
   assert.equal(existsSync(join(computer.folder, 'lists', 'stale-list.json')), false, 'orphaned list cache must be wiped on sign-in');
+});
+
+test('noticas image add attaches images to tasks and notes, enforces cap, 403 storage-full, scope, and offline fail-closed', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+
+  const ws = (await computer.run(['show'])).json;
+  const personalCat = ws.categories[0].id;
+  const list = ws.categories[0].lists[1].id;
+  const workCat = (await computer.run(['category', 'add', 'Work'])).json.id;
+  const taskId = (await computer.run(['task', 'add', list, 'Task with photo'])).json.id;
+  const noteId = (await computer.run(['note', 'add', list, 'Note with photo'])).json.id;
+
+  // Use a real JPEG fixture and a minimal valid 1x1 transparent RGBA PNG fixture.
+  const jpegFixture = fileURLToPath(new URL('../../../packages/core/src/starter-daisies.jpg', import.meta.url));
+  const pngFixture = join(computer.folder, 'alpha.png');
+  writeFileSync(
+    pngFixture,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  );
+
+  // 1. Attach JPEG to a task, verify show reports images: 1, and round-trip via `noticas image <id>`.
+  const addedTask = await computer.run(['image', 'add', taskId, jpegFixture]);
+  assert.equal(addedTask.code, 0, addedTask.err);
+  assert.equal(addedTask.json.item, taskId);
+  assert.equal(addedTask.json.width, 600);
+  assert.equal(addedTask.json.height, 901);
+  assert.equal((await computer.run(['show', list])).json.tasks.find(i => i.id === taskId).images, 1);
+
+  const taskOut = join(computer.folder, 'task-out');
+  const exportedTask = await computer.run(['image', taskId, '--out', taskOut]);
+  assert.equal(exportedTask.code, 0, exportedTask.err);
+  assert.equal(exportedTask.json.saved.length, 1);
+  const taskJpeg = readFileSync(exportedTask.json.saved[0].file);
+  assert.equal(taskJpeg[0], 0xff);
+  assert.equal(taskJpeg[1], 0xd8);
+
+  // 2. Attach transparent PNG to a note, verify show reports images: 1, and round-trip via `noticas image <id>`.
+  const addedNote = await computer.run(['image', 'add', noteId, pngFixture]);
+  assert.equal(addedNote.code, 0, addedNote.err);
+  assert.equal(addedNote.json.item, noteId);
+  assert.equal(addedNote.json.width, 1);
+  assert.equal(addedNote.json.height, 1);
+  assert.equal((await computer.run(['show', list])).json.tasks.find(i => i.id === noteId).images, 1);
+
+  const noteOut = join(computer.folder, 'note-out');
+  const exportedNote = await computer.run(['image', noteId, '--out', noteOut]);
+  assert.equal(exportedNote.code, 0, exportedNote.err);
+  assert.equal(exportedNote.json.saved.length, 1);
+  const noteJpeg = readFileSync(exportedNote.json.saved[0].file);
+  assert.equal(noteJpeg[0], 0xff);
+  assert.equal(noteJpeg[1], 0xd8);
+
+  // 3. Invalid or missing file fails cleanly without uploading.
+  const filesBeforeErr = cloud.files.size;
+  const badFile = join(computer.folder, 'bad.txt');
+  writeFileSync(badFile, 'not an image');
+  const invalidRes = await computer.run(['image', 'add', taskId, badFile]);
+  assert.equal(invalidRes.code, 1);
+  assert.match(invalidRes.err, /Unsupported image format/);
+  const missingRes = await computer.run(['image', 'add', taskId, join(computer.folder, 'nope.png')]);
+  assert.equal(missingRes.code, 1);
+  assert.match(missingRes.err, /There is no file/);
+  assert.equal(cloud.files.size, filesBeforeErr);
+
+  // 4. Category scope blocks out-of-scope items without uploading.
+  assert.equal((await computer.run(['scope', 'set', workCat])).code, 0);
+  const scopedOut = await computer.run(['image', 'add', taskId, pngFixture]);
+  assert.equal(scopedOut.code, 1);
+  assert.match(scopedOut.err, /No task or note/);
+  assert.equal(cloud.files.size, filesBeforeErr);
+  assert.equal((await computer.run(['scope', 'set', personalCat])).code, 0);
+
+  // 5. 403 storage-full error fails cleanly without modifying the workspace.
+  cloud.beforeUpload = () => ({ status: 403, body: { message: 'storage full' } });
+  const quotaRes = await computer.run(['image', 'add', taskId, pngFixture]);
+  assert.equal(quotaRes.code, 1);
+  assert.match(quotaRes.err, /Image storage is full\. Nothing was changed\./);
+  assert.equal((await computer.run(['show', taskId])).json.images.length, 1);
+  cloud.beforeUpload = null;
+
+  // 6. Offline fails closed without uploading or changing local state.
+  cloud.offline = true;
+  const offlineRes = await computer.run(['image', 'add', taskId, pngFixture]);
+  assert.equal(offlineRes.code, 1);
+  assert.match(offlineRes.err, /could not be reached/);
+  cloud.offline = false;
+  assert.equal((await computer.run(['show', taskId])).json.images.length, 1);
+
+  // 7. MAX_IMAGES_PER_ITEM (10) cap is enforced before uploading.
+  for (let i = 1; i < 10; i++) {
+    const r = await computer.run(['image', 'add', taskId, pngFixture]);
+    assert.equal(r.code, 0, r.err);
+  }
+  assert.equal((await computer.run(['show', taskId])).json.images.length, 10);
+  const filesAtCap = cloud.files.size;
+  const overCap = await computer.run(['image', 'add', taskId, pngFixture]);
+  assert.equal(overCap.code, 1);
+  assert.match(overCap.err, /up to 10 images/);
+  assert.equal(cloud.files.size, filesAtCap, 'must not upload when already at MAX_IMAGES_PER_ITEM');
 });

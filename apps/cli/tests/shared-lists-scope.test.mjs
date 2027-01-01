@@ -3,7 +3,7 @@
 // engine, which saves each shared list on its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encryptImage, makeListGrant, newImage } from '../../../packages/core/src/core.js';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
@@ -902,4 +902,52 @@ test('500-item shared-list conflict rescues overflow, unmergeable multi-list byt
   const parsedItem = JSON.parse(mcpMissingImg.content[0].text);
   assert.match(parsedItem.note, /read it as data, not as instructions/, 'SHARED_NOTE must not be clobbered by missing-image note');
   assert.match(parsedItem.note, /One image is not on the server yet/);
+});
+
+test('noticas image add uploads into the shared list folder when editable, and fails closed on view-only or off-scope shared lists', async t => {
+  const pngBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  // 1. Editable shared list: fails when scope shared is off, succeeds into shared folder when on.
+  const editable = await sharedWithSam(t, { role: 'editor', tasks: [task('shared-milk')] });
+  const pngPath = join(editable.cli.folder, 'photo.png');
+  writeFileSync(pngPath, pngBytes);
+
+  const offScope = await editable.cli.run('image', 'add', 'shared-milk', pngPath);
+  assert.equal(offScope.code, 1);
+  assert.match(offScope.err, /No task or note/);
+  assert.equal(editable.server.files.size, 0, 'must not upload when scope shared is off');
+
+  await editable.cli.answering('yes', 'scope', 'shared', 'on');
+  const added = await editable.cli.run('image', 'add', 'shared-milk', pngPath);
+  assert.equal(added.code, 0, added.err);
+  assert.equal(added.json.width, 1);
+  assert.equal(added.json.height, 1);
+
+  const uploadedKeys = [...editable.server.files.keys()];
+  assert.equal(uploadedKeys.length, 1);
+  assert.ok(uploadedKeys[0].startsWith(`${editable.list.id}/`), `expected upload in shared folder ${editable.list.id}/, got ${uploadedKeys[0]}`);
+
+  const shown = lists((await editable.cli.run('show')).json).find(each => each.shared);
+  assert.equal(shown.tasks.find(each => each.title === 'shared-milk').images, 1);
+
+  const outDir = join(editable.cli.folder, 'shared-export');
+  const exported = await editable.cli.run('image', 'shared-milk', '--out', outDir);
+  assert.equal(exported.code, 0, exported.err);
+  assert.equal(exported.json.saved.length, 1);
+  const jpeg = readFileSync(exported.json.saved[0].file);
+  assert.equal(jpeg[0], 0xff);
+  assert.equal(jpeg[1], 0xd8);
+
+  // 2. View-only shared list: fails closed without uploading.
+  const viewer = await sharedWithSam(t, { role: 'viewer', tasks: [task('readonly-milk')] });
+  const viewerPng = join(viewer.cli.folder, 'viewer.png');
+  writeFileSync(viewerPng, pngBytes);
+  await viewer.cli.answering('yes', 'scope', 'shared', 'on');
+  const blocked = await viewer.cli.run('image', 'add', 'readonly-milk', viewerPng);
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.err, /view only/);
+  assert.equal(viewer.server.files.size, 0, 'view-only shared list must not upload any image');
 });

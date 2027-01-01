@@ -585,6 +585,10 @@ fn differential_model_unicode_reminders_search_and_backups() {
             "reminder": { "date": "2026-12-14", "time": "10:00", "repeat": { "every": 2, "unit": "week", "weekdays": [1, 3, 5], "start": "2026-12-14" } },
             "nowMs": 1_797_242_400_000i64
         }),
+        json!({
+            "reminder": { "date": "2026-12-01", "time": "09:00", "repeat": { "every": 1, "unit": "week", "weekdays": [5], "start": "2027-01-15" } },
+            "nowMs": 1_796_119_200_000i64
+        }),
     ];
 
     let js_res = js.call(json!({

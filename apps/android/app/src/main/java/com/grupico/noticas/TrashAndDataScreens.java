@@ -480,9 +480,9 @@ final class TrashAndDataScreens {
         return shell;
     }
 
-    static void showGoogleTasksImportDialog(
+    static Dialog showGoogleTasksImportDialog(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg, Runnable onChooseFile) {
-        showGoogleImportDialog(ctx, p, fonts, parentDlg,
+        return showGoogleImportDialog(ctx, p, fonts, parentDlg,
                 "Import from Google Tasks",
                 "1. Export your tasks from ",
                 " as a .zip file.\n\n2. Choose the .zip file (or the Tasks.json inside it). Its lists are added beside yours.",
@@ -490,9 +490,9 @@ final class TrashAndDataScreens {
                 onChooseFile);
     }
 
-    static void showGoogleKeepImportDialog(
+    static Dialog showGoogleKeepImportDialog(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg, Runnable onChooseFile) {
-        showGoogleImportDialog(ctx, p, fonts, parentDlg,
+        return showGoogleImportDialog(ctx, p, fonts, parentDlg,
                 "Import from Google Keep",
                 "1. Export your notes from ",
                 " as a .zip file.\n\n2. Choose the .zip file (or a Keep .json file). Its notes, checklists and images are added in a new category beside yours.",
@@ -500,7 +500,7 @@ final class TrashAndDataScreens {
                 onChooseFile);
     }
 
-    private static void showGoogleImportDialog(
+    private static Dialog showGoogleImportDialog(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg,
             String title, String step1Prefix, String step1Suffix, String takeoutUrl, Runnable onChooseFile) {
         UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
@@ -573,6 +573,7 @@ final class TrashAndDataScreens {
         panel.addView(footer);
 
         cd.show(350, 24);
+        return importDlg;
     }
 
     // ---- Storage (settings.js storagePageHTML): what takes the space, and the deletions that free it ----

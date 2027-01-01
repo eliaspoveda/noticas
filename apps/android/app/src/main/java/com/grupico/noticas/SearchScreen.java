@@ -250,7 +250,10 @@ final class SearchScreen {
             t.setDaemon(true);
             return t;
         });
+        final boolean[] closing = {false};
         java.util.function.Consumer<JSONObject> open = r -> {
+            if (closing[0]) return;
+            closing[0] = true;
             android.view.inputmethod.InputMethodManager imm =
                     (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
@@ -342,12 +345,15 @@ final class SearchScreen {
             }
 
             if (q.codePointCount(0, q.length()) < 2) {
+                searchGen[0]++;
                 content.removeAllViews();
                 return;
             }
 
+            if (closing[0] || !dlg.isShowing() || searchPool.isShutdown()) return;
             final int gen = ++searchGen[0];
             final boolean restrictToCategory = scopedToCategory[0] && !currentCategoryId.isEmpty();
+            try {
             searchPool.execute(() -> {
                 JSONArray rawResults = host.searchSync(q);
                 JSONArray results;
@@ -487,6 +493,7 @@ final class SearchScreen {
                     UiStyle.applyExactText(content);
                 });
             });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {}
         };
 
         queryInput.addTextChangedListener(new TextWatcher() {
@@ -494,8 +501,9 @@ final class SearchScreen {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
                 searchHandler.removeCallbacks(debouncedSearch);
+                searchGen[0]++;
+                firstResult[0] = null;
                 if (s == null || s.toString().trim().isEmpty()) {
-                    searchGen[0]++;
                     renderRef[0].run();
                 } else {
                     searchHandler.postDelayed(debouncedSearch, 90);
@@ -504,6 +512,7 @@ final class SearchScreen {
         });
         // Enter opens the first result.
         queryInput.setOnEditorActionListener((v, actionId, ev) -> {
+            if (ev != null && ev.getAction() != android.view.KeyEvent.ACTION_UP) return true;
             if (firstResult[0] != null) open.accept(firstResult[0]);
             return true;
         });
@@ -515,7 +524,6 @@ final class SearchScreen {
         // (200ms, --ease-exit), matching the Settings panel.
         android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
         android.view.animation.Interpolator exit = new android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f);
-        final boolean[] closing = {false};
         close[0] = () -> {
             if (closing[0]) return;
             closing[0] = true;
@@ -523,11 +531,19 @@ final class SearchScreen {
                     (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
             queryInput.clearFocus();
+            if (SettingsAndScreens.isActivityEnding(ctx)) {
+                try { if (dlg.isShowing()) dlg.dismiss(); } catch (IllegalArgumentException ignored) {}
+                return;
+            }
             float width = root.getWidth() > 0 ? root.getWidth()
                     : ctx.getResources().getDisplayMetrics().widthPixels;
             root.animate().cancel();
             root.animate().translationX(width).setDuration(200).setInterpolator(exit)
-                    .withEndAction(() -> { if (dlg.isShowing()) dlg.dismiss(); }).start();
+                    .setListener(new android.animation.AnimatorListenerAdapter() {
+                        @Override public void onAnimationEnd(android.animation.Animator animation) {
+                            try { if (dlg.isShowing()) dlg.dismiss(); } catch (IllegalArgumentException ignored) {}
+                        }
+                    }).start();
         };
         if (dlg instanceof UiStyle.PageDialog) {
             ((UiStyle.PageDialog) dlg).onBack = () -> close[0].run();

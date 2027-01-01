@@ -1149,6 +1149,68 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 }
 .banner-action:hover { background:var(--accent-tint-strong) }
 .banner>.banner-action { flex-shrink:0; margin-block:var(--space-2) }
+
+/* A new account's welcome: a full-screen page in one column, its title at the top and its buttons under the choices. The
+   first step shows the landing page's sample board in the room left between them. */
+.welcome-dialog {
+  width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border-radius:0;
+  background:var(--surface); box-shadow:none; backdrop-filter:none
+}
+.welcome-step {
+  display:flex; flex-direction:column; width:min(100%,600px); min-height:100%; margin-inline:auto;
+  padding:calc(clamp(var(--space-5),5dvh,var(--space-14)) + env(safe-area-inset-top)) var(--space-5) 0
+}
+.welcome-copy { display:grid; flex:none; gap:var(--space-5) }
+.welcome-step .landing-demo { display:flex; flex:1 1 0; flex-direction:column; min-height:130px; max-height:480px; margin-top:var(--space-6) }
+.welcome-step .landing-demo::before { content:none }
+/* Framed on every side like the theme cards, so it reads as a picture apart from the buttons under it. */
+.welcome-step .landing-shot { flex:1 1 0; min-height:0; height:auto; border:1px solid var(--line); box-shadow:none; mask-image:none }
+.welcome-dots { display:flex; gap:var(--space-2) }
+.welcome-dots>span { width:8px; height:8px; border-radius:var(--radius-chip); background:var(--quiet-icon) }
+.welcome-dots>[data-current] { width:24px; background:var(--accent) }
+.welcome-copy h2 { margin:0; font-size:clamp(28px,5vw,36px); line-height:1.15; text-wrap:balance }
+.welcome-copy h2:focus { outline:none }
+.welcome-lead { margin:0; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
+.welcome-copy h2+.welcome-lead { margin-top:calc(-1 * var(--space-3)) }
+.welcome-sources+.welcome-lead { font-size:var(--text-md) }
+/* The mode not in use keeps its room, below the one that is, so the page stays still as the mode changes. */
+.welcome-copy .themes-section { display:grid }
+.welcome-copy .theme-cards-section[hidden] { display:block; visibility:hidden; order:1; margin-top:var(--space-4) }
+.welcome-copy .theme-cards { grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-2) }
+/* Where to import from: the theme cards' frame around an icon, a name and what comes with it. */
+.welcome-sources { display:grid; gap:var(--space-3) }
+.theme-card.welcome-source {
+  grid-template-columns:24px minmax(0,1fr) 20px; align-items:center; gap:var(--space-4); min-height:80px;
+  padding:var(--space-4) var(--space-4) var(--space-4) var(--space-5); text-align:start
+}
+.welcome-source>svg { width:20px; height:20px }
+.welcome-source>svg:first-child { width:24px; height:24px; color:var(--accent-text) }
+.welcome-source :is(strong,small) { display:block }
+.welcome-source strong { color:var(--ink); font-size:var(--text-lg); font-weight:600 }
+.welcome-source small { margin-top:var(--space-1); font-size:var(--text-md) }
+/* The buttons stay in view, within a thumb's reach, when the choices scroll. */
+.welcome-actions {
+  position:sticky; bottom:0; display:flex; flex:none; gap:var(--space-3); margin-top:var(--space-3);
+  padding-block:var(--space-3) calc(var(--space-5) + var(--safe-area-bottom)); background:var(--surface)
+}
+.welcome-actions button { min-height:var(--control-xl); font-size:var(--text-lg) }
+.welcome-actions .primary-button { flex:1 }
+@media (width <= 600px) {
+  .welcome-step .landing-demo { margin-bottom:var(--space-3) }
+  .welcome-actions { margin-top:auto }
+}
+/* Short screens leave the board out: the strip left for it would show almost nothing. */
+@media (height < 700px) { .welcome-step .landing-demo { display:none } }
+@media(prefers-reduced-motion:no-preference) {
+  .welcome-step-forward .welcome-copy { animation:welcome-slide var(--duration-slower) var(--ease) }
+  .welcome-step-back .welcome-copy { --welcome-from:-24px; animation:welcome-slide var(--duration-slower) var(--ease) }
+  /* The sample board's lists settle in one after another. */
+  .welcome-step .landing-demo-list { animation:welcome-arrive var(--duration-emphasis) 80ms var(--ease) backwards }
+  .welcome-step .landing-demo-list+.landing-demo-list { animation-delay:150ms }
+  .welcome-step .landing-demo-list+.landing-demo-list+.landing-demo-list { animation-delay:220ms }
+}
+@keyframes welcome-slide { from { opacity:0; translate:var(--welcome-from,24px) 0 } }
+@keyframes welcome-arrive { from { opacity:0; translate:0 16px } }
 :is(.banner,.storage-warning) button[hidden] { display:none }
 /* Up to date or offline, the sync notice steps back from the warning colours. */
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { background:var(--hover); color:var(--muted); border-inline-start:0 }

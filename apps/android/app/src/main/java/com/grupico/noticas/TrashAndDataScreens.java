@@ -473,24 +473,34 @@ final class TrashAndDataScreens {
             host.requestExportBackup("markdown");
         }));
         body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
-                showGoogleImportDialog(ctx, p, fonts, dlg,
-                        "Import from Google Tasks",
-                        "1. Export your tasks from ",
-                        " as a .zip file.\n\n2. Choose the .zip file (or the Tasks.json inside it). Its lists are added beside yours.",
-                        "https://takeout.google.com/settings/takeout/custom/tasks",
-                        host::requestImportGoogleTasks)));
+                showGoogleTasksImportDialog(ctx, p, fonts, dlg, host::requestImportGoogleTasks)));
         body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Keep", null, true, () ->
-                showGoogleImportDialog(ctx, p, fonts, dlg,
-                        "Import from Google Keep",
-                        "1. Export your notes from ",
-                        " as a .zip file.\n\n2. Choose the .zip file (or a Keep .json file). Its notes, checklists and images are added in a new category beside yours.",
-                        "https://takeout.google.com/settings/takeout/custom/keep",
-                        host::requestImportGoogleKeep)));
+                showGoogleKeepImportDialog(ctx, p, fonts, dlg, host::requestImportGoogleKeep)));
         body.addView(dataText(ctx, p, fonts,
                 "Markdown is for Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 6));
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    static void showGoogleTasksImportDialog(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg, Runnable onChooseFile) {
+        showGoogleImportDialog(ctx, p, fonts, parentDlg,
+                "Import from Google Tasks",
+                "1. Export your tasks from ",
+                " as a .zip file.\n\n2. Choose the .zip file (or the Tasks.json inside it). Its lists are added beside yours.",
+                "https://takeout.google.com/settings/takeout/custom/tasks",
+                onChooseFile);
+    }
+
+    static void showGoogleKeepImportDialog(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg, Runnable onChooseFile) {
+        showGoogleImportDialog(ctx, p, fonts, parentDlg,
+                "Import from Google Keep",
+                "1. Export your notes from ",
+                " as a .zip file.\n\n2. Choose the .zip file (or a Keep .json file). Its notes, checklists and images are added in a new category beside yours.",
+                "https://takeout.google.com/settings/takeout/custom/keep",
+                onChooseFile);
     }
 
     private static void showGoogleImportDialog(
@@ -556,7 +566,7 @@ final class TrashAndDataScreens {
         pick.setMinimumHeight(UiStyle.dp(ctx, 44));
         pick.setOnClickListener(v -> {
             importDlg.dismiss();
-            parentDlg.dismiss();
+            if (parentDlg != null) parentDlg.dismiss();
             onChooseFile.run();
         });
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(

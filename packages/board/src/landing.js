@@ -134,6 +134,18 @@ export const androidLandingHTML = () => {
 </div>`;
 };
 
+// The sample board's frame: its sidebar with the first category open, and that category's lists.
+const sampleShotHTML = (lists = '') => `<div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
+  <div class="landing-demo-sidebar">
+    <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name, icon: symbol }, index) =>
+      `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${icon(symbol)}<span>${e(name)}</span></span>`).join('')}
+    </div>
+    <span class="landing-demo-tool">${icon('search')}<span>${t.searchPlaceholder}</span></span>
+    <span class="landing-demo-tool">${icon('gear')}<span>${t.settings}</span></span>
+  </div>
+  <div class="landing-demo-board">${lists}</div>
+</div>`;
+
 // A small board drawn from the theme's colours, so it matches whichever theme is on, laid out as the desktop board is:
 // the categories in a sidebar on the left, and each list a header over its cards. Beside its task lists sits a notes
 // list, so visitors see that Noticas keeps notes too. It plays itself, adding,
@@ -144,16 +156,7 @@ export const androidLandingHTML = () => {
 // unasked is unwelcome, and a button to turn the board's sounds off. Sound starts on: nothing plays before Play, and
 // that click is also what lets the browser start audio.
 export const landingDemoHTML = () => `<div class="landing-demo">
-  <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
-    <div class="landing-demo-sidebar">
-      <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name, icon: symbol }, index) =>
-        `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${icon(symbol)}<span>${e(name)}</span></span>`).join('')}
-      </div>
-      <span class="landing-demo-tool">${icon('search')}<span>${t.searchPlaceholder}</span></span>
-      <span class="landing-demo-tool">${icon('gear')}<span>${t.settings}</span></span>
-    </div>
-    <div class="landing-demo-board"></div>
-  </div>
+  ${sampleShotHTML()}
   <div class="landing-demo-controls">
     <button type="button" class="secondary-button landing-demo-play">${icon('play')}<span>${t.landingDemo.play}</span></button>
     <button type="button" class="secondary-button landing-demo-sound" aria-label="${t.landingDemo.soundOffName}">${icon('sound')}<span>${t.landingDemo.soundOff}</span></button>
@@ -193,6 +196,11 @@ const listHTML = (/** @type {SampleList} */ list, /** @type {number} */ index) =
   ${list.notes.length ? `<ul class="landing-demo-notes">${list.notes.map(noteHTML).join('')}</ul>` : ''}
   <p class="landing-demo-completed"${list.done ? '' : ' hidden'}>${icon('chevron-right')}<span>${p.completed(list.done)}</span></p>
 </section>`;
+
+// The sample board standing still, as the welcome screen shows it under the themes.
+export const sampleBoardHTML = () => `<div class="landing-demo">
+  ${sampleShotHTML(sampleBoard()[0].map(listHTML).join(''))}
+</div>`;
 
 // The real board's timings, so the sample moves the same way: smooth easing that settles without overshoot or bounce.
 const switchTiming = { duration: 180, easing: ease };

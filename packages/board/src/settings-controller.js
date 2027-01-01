@@ -241,6 +241,7 @@ export function createSettingsController(deps) {
     delete dialog.dataset.categoryTrigger;
     delete dialog.dataset.shareEntity;
     dialogDirty = () => false;
+    importOnSuccess = null;
     if (categoryManager.contains(returnTo) && !categoryManager.open) getCategoryManager().reopenAfterChildDialog();
     if (categoryManager.contains(returnTo)) getToasts().render();
     if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) /** @type {HTMLElement} */ (returnTo).focus({ preventScroll: true });
@@ -328,9 +329,14 @@ export function createSettingsController(deps) {
     if (focus !== undefined) focusSettingsRow(focus);
   }
 
+  /** @type {(() => void) | null} */
+  let importOnBack = null;
+  /** @type {(() => void) | null} */
+  let importOnSuccess = null;
+
   /** @param {string} action @param {string} content */
   function openBackupsPanel(action, content) {
-    openSettingsSurface(content, 'forward', { onBack: () => showBackups(action) });
+    openSettingsSurface(content, 'forward', { onBack: importOnBack ?? (() => showBackups(action)) });
   }
 
   /** @param {string} action @param {string} content */
@@ -489,6 +495,9 @@ export function createSettingsController(deps) {
     try { plan = importGoogleTasks(store.state, lists); }
     catch (error) { return /** @type {Error} */ (error).message; }
     if (!dispatch({ type: 'category.import', categories: plan.categories }, { render: false })) return t.googleTasksFailed;
+    const onImported = importOnSuccess;
+    importOnSuccess = null;
+    onImported?.();
     closeDialog(true);
     renderApp();
     focusCategory();
@@ -509,6 +518,9 @@ export function createSettingsController(deps) {
     try { plan = importGoogleKeep(store.state, parsed, prepared?.itemImages ?? new Map()); }
     catch (error) { return /** @type {Error} */ (error).message; }
     if (!dispatch({ type: 'category.import', categories: plan.categories }, { render: false })) return t.googleKeepFailed;
+    const onImported = importOnSuccess;
+    importOnSuccess = null;
+    onImported?.();
     closeDialog(true);
     renderApp();
     focusCategory();
@@ -979,9 +991,21 @@ export function createSettingsController(deps) {
     }
   }
 
+  /** @param {'googleTasks' | 'googleKeep'} kind @param {{ onImported?: () => void, onClosed?: () => void }} [options] */
+  function openImportFromWelcome(kind, { onImported, onClosed } = {}) {
+    store.activeInlineEdit?.();
+    importOnBack = () => dismissDialog();
+    importOnSuccess = onImported ?? null;
+    if (kind === 'googleTasks') backups.showGoogleTasks();
+    else backups.showGoogleKeep();
+    importOnBack = null;
+    if (onClosed) dialog.addEventListener('close', onClosed, { once: true });
+  }
+
   return {
     handleAction,
     backups,
+    openImportFromWelcome,
     restoreWorkspace,
     searchTrigger,
     settingsTrigger,

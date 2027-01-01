@@ -1,7 +1,7 @@
 use super::{
     local_unreadable, read_theme, sync_trouble, AccountState, LocalStore, ThemePrefs,
 };
-use noticas_core::model::Workspace;
+use noticas_core::model::{import_prompt_eligible, Workspace};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -100,6 +100,8 @@ struct BoardResponse<'a> {
     share_targets: Vec<ShareTargetItem<'a>>,
     recoveries: Vec<Value>,
     conflict: Value,
+    #[serde(rename = "importPromptEligible")]
+    import_prompt_eligible: bool,
 }
 
 fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
@@ -157,6 +159,7 @@ pub(super) fn ok_board_response_with_theme(
         share_targets: share_targets_list(&store.workspace),
         recoveries: acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
         conflict: crate::conflict::summary(dir, acc.map(|a| a.id.as_str()), &store.workspace),
+        import_prompt_eligible: acc.is_some_and(|a| import_prompt_eligible(&store.workspace, &a.id)),
     };
     serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
 }

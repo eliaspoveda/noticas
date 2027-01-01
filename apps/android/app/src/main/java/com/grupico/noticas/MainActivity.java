@@ -201,6 +201,9 @@ public class MainActivity extends Activity
     // recovery-reminder.js: a week in, an account without a recovery code is reminded once until it dismisses it.
     private boolean showingRecoveryReminder;
     private boolean recoveryReminderChecked;
+    // welcome.js: a new account's first board greets them once with theme + Google Tasks / Keep import.
+    private boolean importPromptEligible;
+    private Dialog welcomeDialog;
     private ApkUpdateChecker apkUpdateChecker;
     private int syncInFlightCount = 0;
     private final Runnable showSyncBarRunnable = () -> {
@@ -837,6 +840,7 @@ public class MainActivity extends Activity
         if (obj.has("board")) {
             boardRenderGen++;
             board = obj.optJSONObject("board");
+            importPromptEligible = obj.optBoolean("importPromptEligible", false);
             if (board != null && selectingCategoryId != null) {
                 try {
                     board.put("selectedId", selectingCategoryId);
@@ -1993,6 +1997,19 @@ public class MainActivity extends Activity
         } else {
             hideNotice();
         }
+        maybeShowWelcome();
+    }
+
+    private void maybeShowWelcome() {
+        if (welcomeDialog != null && welcomeDialog.isShowing()) return;
+        if (!BuildConfig.AUTHENTICATED || !signedIn || accountId == null || accountId.isEmpty()) return;
+        if (!importPromptEligible || board == null || syncConflict != null || sessionEnded || !syncError.isEmpty()) return;
+        if (uiPrefs.contains("welcome_seen_" + accountId)) return;
+        final String id = accountId;
+        welcomeDialog = WelcomeScreen.show(this, this, () -> {
+            uiPrefs.edit().putLong("welcome_seen_" + id, System.currentTimeMillis()).apply();
+            welcomeDialog = null;
+        });
     }
 
     private void styleWarningNotice() {
@@ -5136,6 +5153,9 @@ public class MainActivity extends Activity
                 imageRepo.clearAll();
                 showingRecoveryReminder = false;
                 recoveryReminderChecked = false;
+                importPromptEligible = false;
+                if (welcomeDialog != null && welcomeDialog.isShowing()) welcomeDialog.dismiss();
+                welcomeDialog = null;
                 if (inviteBanner != null) inviteBanner.clear();
                 showAccountDeletedOnAuth = accountDeleted;
                 applyCoreResponse(obj);

@@ -136,3 +136,103 @@ pub fn board_from_content(content: &str, owner: Option<&str>) -> Workspace {
 pub fn initial_state(owner: Option<&str>) -> Workspace {
     board_from_content(STARTER_CONTENT, owner)
 }
+
+/// How many own (non-starter) tasks or notes an account can have before the first-board welcome
+/// steps aside. Mirrors `packages/board/src/welcome.js`.
+pub const IMPORT_PROMPT_MAX_OWN_ITEMS: usize = 3;
+
+/// Counts tasks and notes in `ws` that were not part of `owner`'s seeded starter board.
+pub fn own_item_count(ws: &Workspace, owner: &str) -> usize {
+    if owner.is_empty() {
+        return 0;
+    }
+    let starter: std::collections::HashSet<String> = initial_state(Some(owner))
+        .categories
+        .into_iter()
+        .flat_map(|cat| cat.lists.into_iter())
+        .flat_map(|list| list.tasks.into_iter())
+        .map(|task| task.id)
+        .collect();
+    ws.categories
+        .iter()
+        .flat_map(|cat| cat.lists.iter())
+        .flat_map(|list| list.tasks.iter())
+        .filter(|task| !starter.contains(&task.id))
+        .count()
+}
+
+fn starter_item_count() -> usize {
+    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *COUNT.get_or_init(|| {
+        initial_state(None)
+            .categories
+            .iter()
+            .flat_map(|cat| cat.lists.iter())
+            .map(|list| list.tasks.len())
+            .sum()
+    })
+}
+
+/// Whether `ws` looks like a new account's first board that should be offered the Google Tasks /
+/// Google Keep import card (ignoring per-device dismissal, which the app checks locally).
+pub fn import_prompt_eligible(ws: &Workspace, owner: &str) -> bool {
+    if owner.is_empty() {
+        return false;
+    }
+    let mut total_items = 0usize;
+    for cat in &ws.categories {
+        if cat.shared_category_id.is_some() {
+            return false;
+        }
+        for list in &cat.lists {
+            if list.shared_id.is_some() {
+                return false;
+            }
+            total_items += list.tasks.len();
+        }
+    }
+    if total_items >= starter_item_count() + IMPORT_PROMPT_MAX_OWN_ITEMS {
+        return false;
+    }
+    own_item_count(ws, owner) < IMPORT_PROMPT_MAX_OWN_ITEMS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_prompt_eligibility_excludes_starter_items_and_caps_own_items() {
+        let owner = "account-1";
+        let mut ws = initial_state(Some(owner));
+        assert_eq!(own_item_count(&ws, owner), 0);
+        assert!(import_prompt_eligible(&ws, owner));
+        assert!(!import_prompt_eligible(&ws, ""));
+
+        for i in 1..IMPORT_PROMPT_MAX_OWN_ITEMS {
+            ws.categories[0].lists[0].tasks.push(Item {
+                id: format!("own-{i}"),
+                title: format!("Task {i}"),
+                ..Default::default()
+            });
+            assert_eq!(own_item_count(&ws, owner), i);
+            assert!(import_prompt_eligible(&ws, owner));
+        }
+
+        ws.categories[0].lists[0].tasks.push(Item {
+            id: format!("own-{IMPORT_PROMPT_MAX_OWN_ITEMS}"),
+            title: "Third task".to_string(),
+            ..Default::default()
+        });
+        assert_eq!(own_item_count(&ws, owner), IMPORT_PROMPT_MAX_OWN_ITEMS);
+        assert!(!import_prompt_eligible(&ws, owner));
+
+        let mut with_shared_list = initial_state(Some(owner));
+        with_shared_list.categories[0].lists[0].shared_id = Some("shared-1".to_string());
+        assert!(!import_prompt_eligible(&with_shared_list, owner));
+
+        let mut with_shared_cat = initial_state(Some(owner));
+        with_shared_cat.categories[0].shared_category_id = Some("shared-cat-1".to_string());
+        assert!(!import_prompt_eligible(&with_shared_cat, owner));
+    }
+}

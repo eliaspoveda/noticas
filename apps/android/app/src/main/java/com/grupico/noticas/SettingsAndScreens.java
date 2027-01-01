@@ -895,7 +895,7 @@ final class SettingsAndScreens {
 
     private static View themeGrid(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
                                   boolean dark, boolean omarchy) {
-        return buildThemePreviewGrid(ctx, host, ThemePalette.idsOf(dark, omarchy), dark ? host.darkTheme() : host.lightTheme(),
+        return buildThemePreviewGrid(ctx, host, ThemePalette.idsOf(dark, omarchy), dark ? host.darkTheme() : host.lightTheme(), 3,
                 (chosenId, v) -> revealTheme(ctx, host, container, stack, dlg, v, () -> host.setTheme(host.themeMode(),
                         dark ? host.lightTheme() : chosenId, dark ? chosenId : host.darkTheme())));
     }
@@ -1014,7 +1014,7 @@ final class SettingsAndScreens {
     }
 
     // Joined segmented bar across the width (.mode-picker); four options stack icon over label to fit on one row.
-    private static LinearLayout optionRow(
+    static LinearLayout optionRow(
             Context ctx, Host host, String[] ids, String[] labels, String[] icons,
             String selectedId, java.util.function.BiConsumer<String, View> onPick) {
         ThemePalette p = host.palette();
@@ -1063,7 +1063,7 @@ final class SettingsAndScreens {
         return bar;
     }
 
-    private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text,
+    static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text,
                                                 int topDp) {
         LinearLayout h = new LinearLayout(ctx);
         h.setOrientation(LinearLayout.HORIZONTAL);
@@ -1112,7 +1112,7 @@ final class SettingsAndScreens {
     private static android.animation.ValueAnimator runningReveal;
     private static Runnable stopRevealSound = () -> {};
 
-    private static void endRunningReveal() {
+    static void endRunningReveal() {
         stopRevealSound.run();
         stopRevealSound = () -> {};
         if (runningReveal != null) {
@@ -1134,12 +1134,12 @@ final class SettingsAndScreens {
         return null;
     }
 
-    private static int currentScrollY(View root) {
+    static int currentScrollY(View root) {
         ScrollView sv = findScrollView(root);
         return sv != null ? sv.getScrollY() : 0;
     }
 
-    private static void restoreScrollY(View root, int scrollY) {
+    static void restoreScrollY(View root, int scrollY) {
         if (scrollY <= 0) return;
         ScrollView sv = findScrollView(root);
         if (sv == null) return;
@@ -1155,8 +1155,16 @@ final class SettingsAndScreens {
 
     private static void revealTheme(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
                                     View origin, Runnable apply) {
-        ThemePalette before = host.palette();
         int savedScrollY = currentScrollY(container);
+        revealTheme(ctx, host, dlg, origin, apply, () -> {
+            renderSettingsTop(ctx, host, container, stack, dlg, 0);
+            restoreScrollY(container, savedScrollY);
+        });
+    }
+
+    /** Applies a theme choice and draws the dialog again in it, revealed from the option picked. */
+    static void revealTheme(Context ctx, Host host, Dialog dlg, View origin, Runnable apply, Runnable redraw) {
+        ThemePalette before = host.palette();
         int[] at = new int[2];
         origin.getLocationInWindow(at);
         float cx = at[0] + origin.getWidth() / 2f;
@@ -1180,8 +1188,7 @@ final class SettingsAndScreens {
         // A pick while a reveal runs starts from the screen as it was then, part revealed (the picture just taken holds
         // the running reveal), so the earlier reveal and its sound end here rather than drawing over the new one.
         if (changed) endRunningReveal();
-        renderSettingsTop(ctx, host, container, stack, dlg, 0);
-        restoreScrollY(container, savedScrollY);
+        redraw.run();
         if (!changed) return;
         if (shot == null) {
             Sounds.play("choose");
@@ -1245,12 +1252,12 @@ final class SettingsAndScreens {
         return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     }
 
-    // Each mode's themes three to a row (.theme-cards, 6px apart): a small board in the theme's colours and its name.
-    private static View buildThemePreviewGrid(
-            Context ctx, Host host, String[] ids, String activeId, java.util.function.BiConsumer<String, View> onPick) {
+    // Each mode's themes in rows (.theme-cards, 6px apart), three to a row in Settings and four on the welcome screen: a
+    // small board in the theme's colours and its name.
+    static View buildThemePreviewGrid(
+            Context ctx, Host host, String[] ids, String activeId, int cols, java.util.function.BiConsumer<String, View> onPick) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        int cols = 3;
         LinearLayout grid = new LinearLayout(ctx);
         grid.setOrientation(LinearLayout.VERTICAL);
 

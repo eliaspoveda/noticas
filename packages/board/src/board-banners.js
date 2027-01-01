@@ -40,6 +40,7 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
  *   openDialog: (content: string | Node, returnTo?: any) => void,
  *   showActionError: (message: string) => void,
  *   announce: (text: string) => void,
+ *   onReady?: () => void,
  * }} deps
  */
 export function createBoardBanners(deps) {
@@ -68,6 +69,7 @@ export function createBoardBanners(deps) {
     openDialog,
     showActionError,
     announce,
+    onReady = () => {},
   } = deps;
 
   let showingRecoveryReminder = false;
@@ -296,6 +298,7 @@ export function createBoardBanners(deps) {
     if (isSharingReady()) refreshShareInvite();
     refreshWhatsNewNotice();
     refreshNotificationPrompt();
+    onReady();
     const { state } = store;
     if (!firstTaskHint(state)) {
       for (const hint of doc.querySelectorAll('.list-empty-hint[data-first-task]')) {

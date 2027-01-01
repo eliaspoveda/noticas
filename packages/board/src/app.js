@@ -54,6 +54,7 @@ import { ARCHIVED_ARRIVAL_KEY, createCategoryAndListOps } from './category-and-l
 import { createTaskAndNoteOps } from './task-and-note-ops.js';
 import { createCategoryManagerController } from './category-manager-controller.js';
 import { createSettingsController } from './settings-controller.js';
+import { createWelcomeFlow } from './welcome.js';
 
 /**
  * @typedef {import('./board-store.js').Category} Category
@@ -137,6 +138,8 @@ let shareInvites;
 let categoryManagerController;
 /** @type {ReturnType<typeof createSettingsController>} */
 let settingsController;
+/** @type {ReturnType<typeof createWelcomeFlow>} */
+let welcomeFlow;
 /** @type {ReturnType<typeof createCategoryAndListOps>} */
 let categoryListOps;
 /** @type {ReturnType<typeof createTaskAndNoteOps>} */
@@ -332,8 +335,19 @@ boardMenus = createBoardMenus({
 
 store.addSyncBlocker(() => Boolean(
   taskSearch.active() || taskSearch.closing() || searchScreen.open || dialog.open || categoryManager.open
-  || taskScreen?.open || dispatcher.getDragController()?.isDragging() || reminderPickerOpen(),
+  || taskScreen?.open || dispatcher.getDragController()?.isDragging() || reminderPickerOpen() || welcomeFlow?.isOpen(),
 ));
+
+welcomeFlow = createWelcomeFlow({
+  doc: document,
+  owner: () => account.id,
+  canShow: () => Boolean(sync?.hasWorkspace && !store.showingLoading && !sync.readOnly && !sync.conflict
+    && !dialog.open && !categoryManager.open && !taskScreen?.open && !searchScreen.open),
+  state: () => store.state,
+  openGoogleTasks: callbacks => settingsController.openImportFromWelcome('googleTasks', callbacks),
+  openGoogleKeep: callbacks => settingsController.openImportFromWelcome('googleKeep', callbacks),
+  onClose: () => { /** @type {HTMLElement | null} */ (app.querySelector('#board'))?.focus({ preventScroll: true }); },
+});
 
 const tabIsStale = () => store.tabIsStale(sync?.error);
 
@@ -345,6 +359,7 @@ banners = createBoardBanners({
   isSharingReady: () => sharingReady, canApplySync: () => store.canApplySync(),
   saveOpenEdits, persist: persistence.persist, renderApp, scheduleCatchUp: persistence.scheduleCatchUp,
   openDialog: (...args) => settingsController.openDialog(...args), showActionError, announce,
+  onReady: () => welcomeFlow.maybeOpen(),
 });
 
 settingsController = createSettingsController({

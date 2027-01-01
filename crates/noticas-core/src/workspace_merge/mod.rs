@@ -246,6 +246,7 @@ pub fn merge_workspace(
             extra.remove(k);
         }
     }
+    extra.remove("updatedAt");
     let dev_upd = device
         .extra
         .get("updatedAt")

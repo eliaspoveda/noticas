@@ -2430,3 +2430,43 @@ fn differential_shared_list_merge_non_ascii_clash_id_does_not_panic() {
     assert!(rs.content.is_none());
     assert!(js_res["results"][0]["content"].is_null());
 }
+
+#[test]
+fn differential_workspace_merge_omits_non_positive_updated_at() {
+    let mut js = JsOracle::spawn();
+    let now = 1_800_000_000_000i64;
+    let base = initial_state(Some("updated-at-merge-owner"));
+    let task_id = base.categories[0].lists[0].tasks[0].id.clone();
+
+    let mut device = noticas_core::model::transition(
+        &base,
+        &json!({ "type": "task.edit", "id": task_id, "title": "Device edit", "details": "" }),
+        now,
+    )
+    .unwrap();
+    device.extra.insert("updatedAt".into(), json!(0));
+    let cloud = base.clone();
+
+    let MergeOutcome::Merged(rs_ws) = merge_workspace(&base, &device, &cloud, &HashMap::new(), now + 10)
+    else {
+        panic!("expected Rust merge_workspace to succeed when device has updatedAt: 0");
+    };
+    assert!(
+        !rs_ws.extra.contains_key("updatedAt"),
+        "non-positive updatedAt must be omitted"
+    );
+
+    let js_res = js.call(json!({
+        "op": "merge_workspace_choices",
+        "base": base,
+        "device": device,
+        "cloud": cloud,
+        "choices": {},
+        "nowMs": now + 10,
+    }));
+    assert_eq!(
+        canonicalize_json(&serde_json::to_value(&rs_ws).unwrap()),
+        canonicalize_json(&js_res["workspace"]),
+        "workspace merge with updatedAt: 0 diverged between Rust and JS"
+    );
+}

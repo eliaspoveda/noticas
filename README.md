@@ -13,7 +13,7 @@ Use [Noticas on the web](https://noticas.org) or install the Android APK (Androi
 - [`packages/board/`](packages/board/): shared web UI and tests.
 - [`packages/core/`](packages/core/): JS workspace model, storage, backups, encryption and sync.
 - [`supabase/`](supabase/): config, migrations, email templates, edge functions and backup scripts.
-- [`VERSION`](VERSION): app version; see [Android releases](#android-releases).
+- [`VERSION`](VERSION): app and CLI version; see [Android releases](#android-releases) and [Command line](#command-line).
 
 ## Checks
 
@@ -27,7 +27,7 @@ npm ci
 npm run check
 ```
 
-`cargo test --release` runs Rust core, CLI, and JS ↔ Rust differential fuzz tests. `npm run check` runs ESLint, TypeScript (`packages/core` and `packages/board`, through their JSDoc types), and JS/CLI/Android tests (which expect the compiled `noticas` binary). For Android, run `./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal test` in `apps/android`. CI runs all of these plus `deno check` on `supabase/functions/*/index.ts` on every push to `main` and every pull request.
+`cargo test --release` runs Rust core, CLI, and JS ↔ Rust differential fuzz tests. `npm run check` runs ESLint, TypeScript (`packages/core` and `packages/board`, through their JSDoc types), and JS/CLI/Android tests (which expect the compiled `noticas` binary). For Android, run `./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal test` in `apps/android`. CI runs all of these, `deno check` on `supabase/functions/*/index.ts`, and `noticas-cli` clippy/tests on macOS and Windows on every push to `main` and every pull request.
 
 ## Web development
 
@@ -96,7 +96,7 @@ The Play bundle of the same version uses the same `versionCode`.
 - **Install locally**: `npm run install:cli` (installs to `~/.cargo/bin`). For a static Linux binary: `cargo build --release -p noticas-cli --target x86_64-unknown-linux-musl`.
 - **Dev setup**: run `npm run setup` once to enable `.githooks` (`pre-push` runs ESLint, TypeScript typecheck, and `cargo clippy` for changed files; `post-commit` and `post-merge` reinstall the CLI in the background when Rust code or embedded assets change on `main`).
 - **Local stack**: set `NOTICAS_SUPABASE_URL=http://127.0.0.1:56421` and `NOTICAS_PUBLISHABLE_KEY`.
-- **Package**: `npm run pack` in `apps/cli` builds `apps/cli/dist/` (the `noticas` launcher package and the host's `@noticas/cli-*` binary package). Cross-platform binaries and npm packages are built by [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml).
+- **Package & release**: `npm run pack` in `apps/cli` builds `apps/cli/dist/` (the `noticas` launcher package and the host's `@noticas/cli-*` binary package). Pushing a `cli-v*` tag (or running [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml) manually) builds cross-platform binaries from `VERSION`, creates the GitHub Release, and publishes the npm packages via OIDC Trusted Publishing.
 
 ## Hosted release
 
@@ -115,7 +115,7 @@ apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remot
 apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
-Supabase Auth: Site URL `https://noticas.org`, email signup and confirmation on, anonymous sign-in off, 8-digit codes (10 min expiry), double-confirm email changes, current password required for password changes, and templates from [`supabase/templates/`](supabase/templates/).
+Supabase Auth: Site URL `https://noticas.org`, email signup and confirmation on, anonymous sign-in off, minimum password length 12, 8-digit codes (10 min expiry), double-confirm email changes, current password required for password changes, and templates from [`supabase/templates/`](supabase/templates/).
 
 ### Web push reminders
 

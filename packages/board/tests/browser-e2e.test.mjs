@@ -9,6 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
+import { starterImage, STORAGE_KEY } from '../src/core.js';
 
 const run = promisify(execFile);
 const webDir = fileURLToPath(new URL('../../../apps/web', import.meta.url));
@@ -393,11 +394,29 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
       };
       return { from: visibleCenter(from), to: visibleCenter(to) };
     })()`);
+    // Seed an image on the starter note plus a second note and plain task in the adjacent list so inline image drag/remove is tested explicitly.
+    const testImage = starterImage();
+    await evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem(${JSON.stringify(STORAGE_KEY)}));
+      const list = state.categories[0].lists[0];
+      const secondList = state.categories[0].lists[1];
+      const note = list.tasks.find(item => item.kind === 'note');
+      note.images = [${JSON.stringify(testImage)}];
+      secondList.tasks.push(
+        { id: 'e2e-target-task', title: 'Target task for image', details: '', done: false },
+        { id: 'e2e-second-note', kind: 'note', title: 'Second note', details: 'Drop target', done: false },
+      );
+      localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, JSON.stringify(state));
+    })()`);
+    await send('Page.reload', { ignoreCache: true });
+    await waitFor(`Boolean(document.querySelector('.note .task-image[data-image-id="${testImage.id}"]'))`, 'seeded note image rendered');
+    await settleAnimations();
+
     const ids = await evaluate(`(() => {
       const cards = [...document.querySelectorAll('[data-task]')];
       const note = cards.find(el => el.classList.contains('note') && el.querySelector('.task-image[data-image-id]'));
       const otherNote = cards.find(el => el.classList.contains('note') && el !== note);
-      const task = cards.find(el => !el.classList.contains('note') && (el.textContent || '').includes('Order flowers'));
+      const task = cards.find(el => !el.classList.contains('note') && (el.textContent || '').includes('Target task for image'));
       return {
         noteId: note?.dataset.task ?? null,
         otherNoteId: otherNote?.dataset.task ?? null,
@@ -405,7 +424,7 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
         imageId: note?.querySelector('.task-image[data-image-id]')?.dataset.imageId ?? null,
       };
     })()`);
-    assert.ok(ids.noteId && ids.otherNoteId && ids.taskId && ids.imageId, 'starter notes and target task found');
+    assert.ok(ids.noteId && ids.otherNoteId && ids.taskId && ids.imageId, 'notes with test image and target task found');
 
     await evaluate(`document.querySelector('[data-task="${ids.noteId}"] [data-action="note.open"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-task="${ids.noteId}"].note-editing .task-image[data-image-id="${ids.imageId}"]'))`, 'note inline editing with image');
@@ -1139,7 +1158,7 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
     assert.equal(await evaluate(`document.activeElement?.closest('#task-search')?.id`), 'task-search', 'Ctrl+K focuses search input');
     await evaluate(`(() => {
       const input = document.querySelector('#task-search input');
-      input.value = 'flowers';
+      input.value = 'reminders';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await waitFor('document.querySelectorAll("#task-search .search-result").length > 0', 'search results rendered');
@@ -1159,10 +1178,10 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
     await waitFor('!document.querySelector("#task-search:not([inert])")', 'Enter opened result and closed search');
     await settleAnimations();
 
-    // Reopen search -> recent search "flowers" appears, scope toggle switches pressed state, Escape restores focus to search button.
+    // Reopen search -> recent search "reminders" appears, scope toggle switches pressed state, Escape restores focus to search button.
     await pressKey('k', 'KeyK', 2, 75);
     await waitFor('Boolean(document.querySelector("#task-search:not([inert])"))', 'search reopened');
-    assert.equal(await evaluate(`document.querySelector('#task-search .search-results').textContent.includes('flowers')`), true, 'recent search recorded');
+    assert.equal(await evaluate(`document.querySelector('#task-search .search-results').textContent.includes('reminders')`), true, 'recent search recorded');
     await evaluate(`document.querySelector('#task-search [data-scope="current"]')?.click()`);
     assert.equal(await evaluate(`document.querySelector('#task-search [data-scope="current"]')?.getAttribute('aria-pressed')`), 'true', 'search scope toggled to current category');
     await pressEscape();
@@ -1186,6 +1205,17 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
     // 5. Drag a task onto another list (return to first category which has multiple task lists).
     await evaluate(`document.querySelector('#category-tabs .category-tab')?.click()`);
     await waitFor('document.querySelectorAll("#board > .list").length >= 2', 'first category has multiple lists');
+    // Add an active task to drag (the starter task was completed in step 3).
+    await evaluate(`document.querySelector('#board > .list [data-action="task.add"]').click()`);
+    await waitFor('Boolean(document.querySelector(".task-draft input, .task-draft textarea"))', 'drag-test draft input');
+    await evaluate(`(() => {
+      const input = document.querySelector('.task-draft input, .task-draft textarea');
+      input.focus();
+      input.value = 'Task to drag';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor('Boolean(document.querySelector("#board > .list .task-list .task:not(.note)"))', 'drag-test task rendered');
     await settleAnimations();
     const moveTaskCoords = await evaluate(`(() => {
       const lists = [...document.querySelectorAll('#board > .list')];

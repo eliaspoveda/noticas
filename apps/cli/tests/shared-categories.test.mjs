@@ -154,8 +154,9 @@ test('hydrate_shared_state preserves personal lists inside a shared category acr
 
 test('with_shared_lists enforces CATEGORY_LIMIT (25) when shared categories are hidden by scope shared off', async t => {
   const { server, http, pat, hers } = await sharedHome(t);
-  // hers has 3 starter + 1 shared (Home) = 4 categories; add 21 more personal categories -> 25 total
-  for (let i = 0; i < 21; i++) {
+  // hers has starter + 1 shared (Home) categories; add personal categories up to 25 total
+  const toAdd = 25 - hers.board.categories.length;
+  for (let i = 0; i < toAdd; i++) {
     hers.act({ type: 'category.add', id: `extra-cat-${i}`, name: `Extra ${i}` });
   }
   await hers.round();

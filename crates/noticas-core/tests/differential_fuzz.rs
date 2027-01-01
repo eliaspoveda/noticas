@@ -596,7 +596,7 @@ fn differential_model_unicode_reminders_search_and_backups() {
         "owner": owner,
         "emojiSamples": emoji_samples,
         "queries": queries,
-        "searchQuery": "quarter",
+        "searchQuery": "reminders",
         "reminders": reminders,
         "nowMs": 1_800_000_000_000i64,
     }));
@@ -628,8 +628,9 @@ fn differential_model_unicode_reminders_search_and_backups() {
     }
 
     // searchTasks parity (including excerpt and excerpt_matches)
-    let rust_hits = search_tasks(&rust_ws, "quarter");
+    let rust_hits = search_tasks(&rust_ws, "reminders");
     let js_hits = js_res["hits"].as_array().unwrap();
+    assert!(!rust_hits.is_empty(), "expected non-empty search hits");
     assert_eq!(rust_hits.len(), js_hits.len());
     for (rh, jh) in rust_hits.iter().zip(js_hits.iter()) {
         assert_eq!(rh.task_id, jh["taskId"].as_str().unwrap());
@@ -653,16 +654,18 @@ fn differential_model_unicode_reminders_search_and_backups() {
     }
 
     // Backup ZIP round-trip: Rust reads JS ZIP and JS reads Rust ZIP!
+    let mut backup_ws = rust_ws.clone();
+    backup_ws.categories[0].lists[0].tasks[0].images = Some(vec![noticas_core::seeded::starter_image(Some(owner))]);
     let js_zip = noticas_core::crypto::from_base64url(js_res["archiveB64"].as_str().unwrap()).unwrap();
     let rust_read = read_backup_file(&js_zip).expect("Rust reads JS backup ZIP");
     assert_eq!(
         canonicalize_json(&serde_json::to_value(&rust_read.workspace).unwrap()),
         canonicalize_json(&js_res["restoredWs"])
     );
-    let rust_archive = create_backup_file(&rust_ws, 1_800_000_000_000, |_| None).unwrap();
+    let rust_archive = create_backup_file(&backup_ws, 1_800_000_000_000, |_| None).unwrap();
     assert!(rust_archive.zip);
     let rust_reread = read_backup_file(&rust_archive.bytes).unwrap();
-    assert_eq!(rust_reread.workspace, rust_ws);
+    assert_eq!(rust_reread.workspace, backup_ws);
 }
 
 fn assert_merge_outcome_eq(rust_out: &MergeOutcome, exp: &Value, ctx: &str) {
@@ -955,16 +958,21 @@ fn differential_fuzz_6000_workspace_merges_and_crypto() {
     // Explicit multi-round cascading conflict test (Round 1: delete:<list> vs edits inside list;
     // Round 2 after keeping list: field:<task>:details + order:<list> + haptics conflicts!)
     {
-        let base = initial_state(Some("multi-round-owner"));
+        let mut base = initial_state(Some("multi-round-owner"));
         let cat_id = base.categories[0].id.clone();
         let list_id = base.categories[0].lists[0].id.clone();
         let t0 = base.categories[0].lists[0].tasks[0].id.clone();
         let t_last = base.categories[0].lists[0].tasks.last().unwrap().id.clone();
 
-        // Device deletes the list AND flips haptics, after editing t0 details in a second list?
-        // Better: Device edits t0 details + reorders list; Cloud deletes the list (Round 1 = delete:<list>),
+        // Device edits t0 details + reorders list; Cloud deletes the list (Round 1 = delete:<list>),
         // AND in another list both edit details + reorder + toggle haptics!
         let list2_id = base.categories[0].lists[1].id.clone();
+        base = noticas_core::model::transition(
+            &base,
+            &json!({ "type": "task.add", "listId": list2_id, "title": "List 2 task" }),
+            now - 300,
+        )
+        .unwrap();
         let t2_0 = base.categories[0].lists[1].tasks[0].id.clone();
         let mut dev = noticas_core::model::transition(
             &base,

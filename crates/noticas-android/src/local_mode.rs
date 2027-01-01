@@ -348,7 +348,7 @@ mod tests {
         let migrated1 = read_local_store(&dir1).unwrap();
         assert!(migrated1.started_blank);
         assert!(migrated1.pending);
-        assert!(migrated1.workspace.categories.len() >= 3);
+        assert_eq!(migrated1.workspace.categories.len(), initial_state(Some("local")).categories.len());
         assert_eq!(crate::images::waiting(&dir1), 1);
         let _ = fs::remove_dir_all(&dir1);
 

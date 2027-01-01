@@ -36,7 +36,7 @@ public final class NoticasCoreJniTest {
         assertTrue(opened.getBoolean("ok"));
         JSONObject board = opened.getJSONObject("board");
         JSONArray cats = board.getJSONArray("categories");
-        assertTrue(cats.length() >= 3);
+        assertEquals(2, cats.length());
         String listId = cats.getJSONObject(0).getJSONArray("lists").getJSONObject(0).getString("id");
 
         // 2. Add task with emoji (verifies lossless UTF-16 JNI round-trip)

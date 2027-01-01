@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, initialState, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
+import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, initialState, newImage, parseBackup, readBackupFile, starterImage } from '../../../packages/core/src/core.js';
 import { withoutLessons } from '../../../packages/board/tests/fixtures.mjs';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device as jsDevice } from '../../../packages/board/tests/shared-lists-devices.mjs';
@@ -170,10 +170,10 @@ test('a backup file restores the whole workspace', async t => {
   await computer.login();
   const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   await computer.run(['task', 'add', list, 'Kept']);
-  const file = join(computer.folder, 'export.zip');
-  assert.deepEqual((await computer.run(['backup', file])).json, { saved: file, images: 1 });
+  const file = join(computer.folder, 'export.json');
+  assert.deepEqual((await computer.run(['backup', file])).json, { saved: file });
   await computer.run(['list', 'delete', list]);
-  assert.deepEqual((await computer.run(['backup', 'restore', file])).json, { restored: true, images: 1, uploaded: 0 });
+  assert.deepEqual((await computer.run(['backup', 'restore', file])).json, { restored: true });
   assert.equal(cloud.files.size, 0);
   assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Kept']);
   writeFileSync(file, '{}');
@@ -635,7 +635,7 @@ test('merge base is preserved when open_workspace upload fails or commit retries
   assert.deepEqual(taskTitles(afterR5).sort(), ['Base item', 'Cloud E2', 'Cloud E4', 'Cloud R5', 'Mine retry', 'Offline E1', 'Theirs R4']);
 
   // 3. When revision is Some and base is None (and cloud moved), do NOT fabricate initialState and delete cloud categories
-  assert.equal((await second.run(['category', 'delete', (await second.run(['show'])).json.categories[2].id])).code, 0);
+  assert.equal((await second.run(['category', 'delete', (await second.run(['show'])).json.categories[1].id])).code, 0);
   const wsKey = new Uint8Array(Buffer.from(JSON.parse(readFileSync(join(first.folder, 'secrets.json'), 'utf8'))['workspace-key'], 'base64url'));
   const cryptoKey = await crypto.subtle.importKey('raw', wsKey, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   const snap = await decryptWorkspaceSnapshot(cryptoKey, cloud.user.id, cloud.row);
@@ -668,7 +668,7 @@ test('workspace byte limit error is not misclassified as unreachable and does no
   const wsKeyB64 = JSON.parse(readFileSync(join(computer.folder, 'secrets.json'), 'utf8'))['workspace-key'];
   const cryptoKey = await crypto.subtle.importKey('raw', new Uint8Array(Buffer.from(wsKeyB64, 'base64url')), { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   const snap = await decryptWorkspaceSnapshot(cryptoKey, cloud.user.id, cloud.row);
-  const big = 'x'.repeat(9_900);
+  const big = 'x'.repeat(9_930);
   for (let i = 0; i < 103; i++) {
     snap.workspace.categories[0].lists[1].tasks.push({ id: `fill-${i}`, title: `Fill ${i}`, details: big, done: false });
   }
@@ -716,10 +716,16 @@ test('write_output_bytes supports bare relative filenames and status/sync/scope/
   await second.login();
   const shown = (await first.run(['show'])).json;
   const list = shown.categories[0].lists[1].id;
-  const imgTask = initialState(cloud.user.id).categories.flatMap(category => category.lists.flatMap(each => each.tasks)).find(item => item.images).id;
   const kvPath = join(first.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
   const rawKey = new Uint8Array(Buffer.from(JSON.parse(readFileSync(join(first.folder, 'secrets.json'), 'utf8'))['workspace-key'], 'base64url'));
   const cryptoKey = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const initSnap = await decryptWorkspaceSnapshot(cryptoKey, cloud.user.id, cloud.row);
+  const imgTask = initSnap.workspace.categories[0].lists[0].tasks[0].id;
+  initSnap.workspace.categories[0].lists[0].tasks[0].images = [starterImage(cloud.user.id)];
+  const imgRev = crypto.randomUUID();
+  cloud.row.revision = imgRev;
+  cloud.row.ciphertext = await encryptWorkspace(cryptoKey, cloud.user.id, imgRev, initSnap.workspace, initSnap.generation + 1);
+  assert.equal((await first.run(['sync'])).code, 0);
 
   for (const [idx, argv] of [
     [0, ['sync']],

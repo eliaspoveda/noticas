@@ -19,6 +19,7 @@ import { mergeSharedList, readSharedList, stampSharedList } from '../../../packa
 import { readSharedCategory } from '../../../packages/core/src/shared-category.js';
 import { createBackupFile, readBackupFile } from '../../../packages/core/src/backup-archive.js';
 import { decryptImage, encryptImage } from '../../../packages/core/src/images.js';
+import { starterImage } from '../../../packages/core/src/starter-image.js';
 import { markdownFiles } from '../../../packages/core/src/markdown-export.js';
 import { normalizeWorkspace } from '../../../packages/core/src/storage.js';
 import { parseGoogleKeep } from '../../../packages/core/src/google-keep.js';
@@ -742,7 +743,9 @@ async function handle(req) {
         taskId: h.task.id, titleMatches: h.titleMatches, excerpt: h.excerpt, excerptMatches: h.excerptMatches,
       }));
       const nextRems = req.reminders.map(({ reminder, nowMs }) => nextReminder(reminder, new Date(nowMs)));
-      const archive = await createBackupFile(ws, async () => null);
+      const backupWs = structuredClone(ws);
+      backupWs.categories[0].lists[0].tasks[0].images = [starterImage(req.owner)];
+      const archive = await createBackupFile(backupWs, async () => null);
       const restored = await readBackupFile(archive.bytes);
       return {
         ws, stripped, queries, hits, nextRems,

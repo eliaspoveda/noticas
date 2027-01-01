@@ -139,6 +139,7 @@ test('a shared list’s pictures belong in the list’s folder, and its contents
   let ready = false;
   const { hers, his, list, server, pat, sam, category, own } = await pair(t, { hers: { images: { copy: async () => {}, empty: async () => {}, ready: () => ready } } });
   const picture = newImage(800, 600), another = newImage(800, 600);
+  hers.act({ type: 'task.add', categoryId: category, listId: own, id: 'starter-pic', title: 'Starter', images: [starterImage(pat.id)] });
   hers.act({ type: 'task.add', categoryId: category, listId: own, id: 'photo', title: 'Photo', images: [picture] });
   hers.act({ type: 'task.add', categoryId: category, listId: hers.list('Groceries').id, id: 'receipt', title: 'Receipt', images: [another] });
   hers.act({ type: 'task.delete', categoryId: category, listId: hers.list('Groceries').id, taskId: 'receipt' });

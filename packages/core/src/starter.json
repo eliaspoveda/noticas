@@ -5,8 +5,8 @@
     "Something new takes nextId, which then goes up by one. When you delete something, add its number to retired. Never give a number to something else: devices on two versions of Noticas agree on what is what by these numbers.",
     "Nothing here has a date, so every device of an account starts with the same board."
   ],
-  "nextId": 58,
-  "retired": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 25, 26, 28, 36, 37, 38, 39, 41, 43, 44, 45, 46, 47, 49, 50, 51],
+  "nextId": 60,
+  "retired": [3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 57],
   "categories": [
     {
       "id": 1,
@@ -31,7 +31,7 @@
                 },
                 {
                   "id": 19,
-                  "title": "Delete these when you’re done"
+                  "title": "Delete this list when you’re ready"
                 }
               ]
             },
@@ -44,47 +44,9 @@
           ]
         },
         {
-          "id": 3,
-          "name": "Grandma’s birthday",
-          "items": [
-            {
-              "id": 30,
-              "title": "Bake a cake",
-              "subtasks": [
-                {
-                  "id": 31,
-                  "title": "Flour"
-                },
-                {
-                  "id": 32,
-                  "title": "Sugar"
-                },
-                {
-                  "id": 33,
-                  "title": "Milk"
-                },
-                {
-                  "id": 34,
-                  "title": "Eggs"
-                },
-                {
-                  "id": 35,
-                  "title": "Chocolate"
-                }
-              ]
-            },
-            {
-              "id": 57,
-              "title": "Order flowers"
-            },
-            {
-              "id": 29,
-              "note": true,
-              "title": "Grandma’s favourite flowers",
-              "details": "Michaelmas daisy",
-              "picture": true
-            }
-          ]
+          "id": 58,
+          "name": "To do",
+          "items": []
         }
       ]
     },
@@ -94,65 +56,9 @@
       "icon": "briefcase",
       "lists": [
         {
-          "id": 5,
-          "name": "Quarterly review",
-          "items": [
-            {
-              "id": 22,
-              "title": "Gather this quarter’s numbers"
-            },
-            {
-              "id": 23,
-              "title": "Draft the slides"
-            },
-            {
-              "id": 24,
-              "title": "Book a meeting room"
-            },
-            {
-              "id": 27,
-              "note": true,
-              "title": "Kickoff notes",
-              "details": "- Ten slides at most\n- Sam owns the budget\n- Next check-in on Thursday"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": 40,
-      "name": "Trip",
-      "icon": "plane",
-      "lists": [
-        {
-          "id": 42,
-          "name": "Before we go",
-          "items": [
-            {
-              "id": 52,
-              "title": "Book the hotel"
-            },
-            {
-              "id": 53,
-              "title": "Book the airport transfer"
-            },
-            {
-              "id": 48,
-              "title": "Pack your passport"
-            },
-            {
-              "id": 54,
-              "note": true,
-              "title": "Flight details",
-              "details": "Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure."
-            },
-            {
-              "id": 55,
-              "note": true,
-              "title": "Hotel Miramar",
-              "details": "12 Harbour Road\nClose to the beach, breakfast included."
-            }
-          ]
+          "id": 59,
+          "name": "To do",
+          "items": []
         }
       ]
     }

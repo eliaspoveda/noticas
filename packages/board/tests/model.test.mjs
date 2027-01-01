@@ -4,13 +4,13 @@ import starter from '../../core/src/starter.json' with { type: 'json' };
 import sampleContent from './sample-board.json' with { type: 'json' };
 import { blankBoard, exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, taskChildren, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, normalizeNoteFields, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, taskChildren, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, normalizeNoteFields, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify, plainLinkify, cardLinkPillsHTML, linkButtonsHTML, linkLabel, linkDomain } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 // What the starter board says is free to change in starter.json. These are the rules it has to keep.
-function checkStarterWorkspace(workspace, owner) {
+function checkStarterWorkspace(workspace) {
   assert.ok(validateState(workspace));
   assert.equal(workspace.selectedId, workspace.categories[0].id);
   const lists = workspace.categories.flatMap(category => category.lists);
@@ -25,8 +25,8 @@ function checkStarterWorkspace(workspace, owner) {
   assert.deepEqual(tasks.map(task => task.parentId), [undefined, ...tasks.slice(1).map(() => tasks[0].id)]);
   // Nothing is done, and nothing has a time, so every device of the account starts with the same board.
   for (const item of items) assert.deepEqual([item.done, item.reminder, item.created, item.edited], [false, undefined, undefined, undefined]);
-  // The picture ships with the apps, so its reference is the same on every device of the account.
-  assert.deepEqual(items.flatMap(item => item.images ?? []), [starterImage(owner)]);
+  // The simplified starter board ships without sample images.
+  assert.deepEqual(items.flatMap(item => item.images ?? []), []);
   // It holds notes, which an older Noticas would turn into tasks, so it is version 8.
   assert.equal(workspace.version, 8);
 }
@@ -45,7 +45,7 @@ test('every starter number below nextId is either in use once or retired', () =>
   const entries = entriesOf(starter);
   const numbers = entries.map(([, id]) => id);
   // nextId never goes down, or numbers already given out would be given out again.
-  assert.ok(starter.nextId >= 58, `nextId (${starter.nextId}) must never drop below 58`);
+  assert.ok(starter.nextId >= 60, `nextId (${starter.nextId}) must never drop below 60`);
   assert.equal(new Set(numbers).size, numbers.length, 'a number is used twice');
   for (const number of [...numbers, ...starter.retired]) assert.ok(Number.isInteger(number) && number >= 1 && number < starter.nextId, `number ${number} must be from 1 up to nextId`);
   // Numbers dropped from earlier starter boards stay retired, so devices on older versions never mix up two things.
@@ -111,7 +111,7 @@ test('signed-in workspaces seed only when both local and cloud copies are absent
         assert.deepEqual(applied, []);
         assert.equal(storage.getItem(key), before);
       } else {
-        checkStarterWorkspace(sync.workspace, owner);
+        checkStarterWorkspace(sync.workspace);
         assert.deepEqual(applied, [sync.workspace]);
         assert.deepEqual(JSON.parse(storage.getItem(key)), { workspace: sync.workspace, revision: null, generation: 0, pending: null, sent: null });
       }

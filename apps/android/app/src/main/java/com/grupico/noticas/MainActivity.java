@@ -696,9 +696,11 @@ public class MainActivity extends Activity
     }
 
     private void loadLocalAndRender(boolean triggerSync) {
-        ioPool.execute(() -> {
+        final long gen = authSessionGen;
+        runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED));
             mainHandler.post(() -> {
+                if (gen != authSessionGen) return;
                 applyCoreResponse(obj);
                 if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
                     requestSync(false);
@@ -2682,7 +2684,7 @@ public class MainActivity extends Activity
             } catch (JSONException ignored) {}
         }
         // Shown again once the board has it where it landed: after the move's own render, which queues first.
-        ioPool.execute(() -> mainHandler.post(() -> {
+        runIo(() -> mainHandler.post(() -> {
             if (carry == null && boardAdapter != null) boardAdapter.endCarry();
         }));
     }
@@ -2761,10 +2763,12 @@ public class MainActivity extends Activity
             board.put("selectedId", categoryId);
         } catch (JSONException ignored) {}
         final long genAtStart = ++boardRenderGen;
+        final long sessionGen = authSessionGen;
         renderBoard();
-        ioPool.execute(() -> {
+        runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 if (categoryId.equals(selectingCategoryId)) selectingCategoryId = null;
                 if (canSkipOptimisticRedraw(obj, genAtStart)
                         && board != null && categoryId.equals(board.optString("selectedId"))) {
@@ -2843,7 +2847,8 @@ public class MainActivity extends Activity
     private void drainReminderActions() {
         JSONArray actions = Reminders.actions(this);
         if (actions.length() == 0) return;
-        ioPool.execute(() -> {
+        final long sessionGen = authSessionGen;
+        runIo(() -> {
             String last = null;
             boolean anyAppliedNative = false;
             JSONArray keys = new JSONArray();
@@ -2874,6 +2879,7 @@ public class MainActivity extends Activity
             if (last != null) {
                 final JSONObject finalObj = coreResult(last);
                 mainHandler.post(() -> {
+                    if (sessionGen != authSessionGen) return;
                     applyCoreResponse(finalObj);
                     if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
                 });
@@ -2927,7 +2933,7 @@ public class MainActivity extends Activity
             Toast.makeText(this, "A note or task holds up to " + MAX_SHARED_IMAGES + " images.", Toast.LENGTH_LONG).show();
         }
         List<Uri> chosen = new ArrayList<>(pictures);
-        ioPool.execute(() -> {
+        runIo(() -> {
             List<ImageShrinker.Shrunk> shrunk = new ArrayList<>();
             for (Uri u : chosen) {
                 try {
@@ -3138,7 +3144,7 @@ public class MainActivity extends Activity
 
     @Override
     public void openTaskById(String taskId) {
-        if (board == null) return;
+        if (board == null || taskId == null || taskId.isEmpty() || UiStyle.openPageOf(taskId) != null) return;
         JSONArray cats = board.optJSONArray("categories");
         if (cats == null) return;
         for (int i = 0; i < cats.length(); i++) {
@@ -3302,11 +3308,14 @@ public class MainActivity extends Activity
         }
     }
 
+    private boolean movingOwnSharedList;
+
     /**
      * Moves a list shared on its own into a shared category, which only its owner can do. It is then shared only
      * through the category, so the people on it who aren't there are named first (text.js moveOwnSharedBody).
      */
     private void moveOwnSharedList(JSONObject list, String listSharedId, String name, JSONObject to, String toScId) {
+        if (movingOwnSharedList) return;
         String toName = to.optString("name");
         JSONObject shared = list.optJSONObject("shared");
         if (shared == null || !shared.optString("owner").equals(accountId)) {
@@ -3314,9 +3323,11 @@ public class MainActivity extends Activity
             if (toasts != null) toasts.showError("“" + name + "” is shared with you by someone else, so only they can move it into “" + toName + "”.");
             return;
         }
+        movingOwnSharedList = true;
         try {
             runShareAction(new JSONObject().put("type", "list_left_out").put("sharedId", listSharedId)
                     .put("sharedCategoryId", toScId), r -> {
+                movingOwnSharedList = false;
                 if (isFinishing() || isDestroyed()) return;
                 if (!r.optBoolean("ok")) {
                     if (toasts != null) toasts.showError(r.optString("error", "Couldn’t check who is in “" + toName + "”."));
@@ -3519,6 +3530,7 @@ public class MainActivity extends Activity
             return;
         }
         // Apply a quick run of completions together so all completed rows collapse in one smooth motion.
+        final long sessionGen = authSessionGen;
         runIo(() -> {
             JSONObject last = null;
             for (JSONObject a : actions) {
@@ -3528,6 +3540,7 @@ public class MainActivity extends Activity
             }
             JSONObject finalObj = last;
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 applyCoreResponse(finalObj);
                 if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
             });
@@ -3566,9 +3579,11 @@ public class MainActivity extends Activity
     }
 
     private void dispatchQuietly(JSONObject action, Runnable then) {
+        final long sessionGen = authSessionGen;
         runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 noteMovedListToShow(action, obj);
                 applyCoreResponse(obj);
                 if (then != null) then.run();
@@ -3592,7 +3607,7 @@ public class MainActivity extends Activity
 
     @Override
     public void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored) {
-        ioPool.execute(() -> {
+        runIo(() -> {
             JSONObject stored = null;
             byte[] jpeg = null;
             try {
@@ -3793,9 +3808,11 @@ public class MainActivity extends Activity
         } catch (JSONException e) {
             return;
         }
-        ioPool.execute(() -> {
+        final long sessionGen = authSessionGen;
+        runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 if (myThemeGen != themeGen) return;
                 if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
                         && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)
@@ -3830,9 +3847,11 @@ public class MainActivity extends Activity
         } catch (JSONException e) {
             return;
         }
-        ioPool.execute(() -> {
+        final long sessionGen = authSessionGen;
+        runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 if (canSkipOptimisticRedraw(obj, genAtStart) && enabled == hapticsEnabled) {
                     applyOptimisticMetadata(obj);
                     if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
@@ -3954,10 +3973,12 @@ public class MainActivity extends Activity
         if (toast != null) mainHandler.postDelayed(toast, 60);
         final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
         final boolean withImages = newImages != null && !newImages.isEmpty();
+        final long sessionGen = authSessionGen;
         runIo(() -> {
             final int lost = withImages ? storeNewImages(action, newImages) : 0;
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 boolean ok = obj != null && obj.optBoolean("ok");
                 if (toast != null && !ok) {
                     mainHandler.removeCallbacks(toast);
@@ -3989,13 +4010,22 @@ public class MainActivity extends Activity
     }
 
     private java.util.Set<String> allTaskIds() {
+        return allTaskIds(board);
+    }
+
+    static java.util.Set<String> allTaskIds(JSONObject boardObj) {
         java.util.Set<String> ids = new java.util.HashSet<>();
-        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        JSONArray cats = boardObj != null ? boardObj.optJSONArray("categories") : null;
         for (int c = 0; cats != null && c < cats.length(); c++) {
-            JSONArray ls = cats.optJSONObject(c).optJSONArray("lists");
+            JSONObject cat = cats.optJSONObject(c);
+            JSONArray ls = cat != null ? cat.optJSONArray("lists") : null;
             for (int l = 0; ls != null && l < ls.length(); l++) {
-                JSONArray ts = ls.optJSONObject(l).optJSONArray("tasks");
-                for (int t = 0; ts != null && t < ts.length(); t++) ids.add(ts.optJSONObject(t).optString("id"));
+                JSONObject list = ls.optJSONObject(l);
+                JSONArray ts = list != null ? list.optJSONArray("tasks") : null;
+                for (int t = 0; ts != null && t < ts.length(); t++) {
+                    JSONObject task = ts.optJSONObject(t);
+                    if (task != null) ids.add(task.optString("id"));
+                }
             }
         }
         return ids;
@@ -4260,10 +4290,11 @@ public class MainActivity extends Activity
     @Override
     public void turnItemInto(String taskId, String kind, Dialog page, Runnable onTurned) {
         // Once the edits the screen has just saved are on the board, so the question and Undo see them.
-        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, page, onTurned)));
+        runIo(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, page, onTurned)));
     }
 
     private void turnItemIntoNow(String taskId, String kind, Dialog page, Runnable onTurned) {
+        if (page != null && (!page.isShowing() || UiStyle.isClosing(page))) return;
         JSONObject item = findTaskObj(taskId, null);
         if (item == null) return;
         boolean toNote = "note".equals(kind);
@@ -4502,6 +4533,14 @@ public class MainActivity extends Activity
         try {
             startActivityForResult(intent, requestCode);
         } catch (android.content.ActivityNotFoundException e) {
+            if (requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) {
+                pendingEditorImageCallback = null;
+                pendingEditorImagePreparing = null;
+                if (pendingPhotoFile != null) {
+                    pendingPhotoFile.delete();
+                    pendingPhotoFile = null;
+                }
+            }
             if (toasts != null) toasts.showError("No app available to open this.");
         }
     }
@@ -4512,6 +4551,7 @@ public class MainActivity extends Activity
             if (onDone != null) onDone.run();
             return;
         }
+        final long sessionGen = authSessionGen;
         runOnPool(ioPool, () -> {
             String lastRaw = null;
             String firstErrRaw = null;
@@ -4526,6 +4566,7 @@ public class MainActivity extends Activity
             }
             final JSONObject finalObj = coreResult(firstErrRaw != null ? firstErrRaw : lastRaw);
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 if (finalObj != null) applyCoreResponse(finalObj);
                 if (onDone != null) onDone.run();
                 if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
@@ -4549,10 +4590,12 @@ public class MainActivity extends Activity
 
     @Override
     public void coreAction(JSONObject action, Consumer<JSONObject> onResult) {
-        ioPool.execute(() -> {
+        final long sessionGen = authSessionGen;
+        runIo(() -> {
             JSONObject parsed = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             final JSONObject res = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {
+                if (sessionGen != authSessionGen) return;
                 if (res.optBoolean("ok")) {
                     applyCoreResponse(res);
                     refreshNotices();
@@ -4638,11 +4681,12 @@ public class MainActivity extends Activity
     }
 
     /** Saves what an import returned to the board, and syncs it. */
-    private void applyImport(String raw, String confirmation) {
+    private void applyImport(String raw, String confirmation, long sessionGen) {
         JSONObject obj = coreResult(raw);
         mainHandler.post(() -> {
+            if (sessionGen != authSessionGen) return;
             applyCoreResponse(obj);
-            if (obj.optBoolean("ok") && confirmation != null && toasts != null) {
+            if (obj != null && obj.optBoolean("ok") && confirmation != null && toasts != null) {
                 toasts.showTimed(confirmation, true);
             }
             if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
@@ -4678,7 +4722,10 @@ public class MainActivity extends Activity
             String body = "This backup holds " + String.join(", ", parts) + "." + missingNote + " " + target
                     + ", including its undo history, will be replaced, and this can’t be undone.";
             UiStyle.showConfirmDialog(this, palette, fonts, "Replace your workspace?", body, "Cancel", "Restore backup", true,
-                    () -> ioPool.execute(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes), "Workspace restored.")));
+                    () -> {
+                        final long sessionGen = authSessionGen;
+                        runIo(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes), "Workspace restored.", sessionGen));
+                    });
         });
     }
 
@@ -4714,8 +4761,11 @@ public class MainActivity extends Activity
                     + tasks + (tasks == 1 ? " task)." : " tasks).");
             UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Tasks?", body.toString(),
                     "Cancel", "Import", false,
-                    () -> ioPool.execute(() -> applyImport(
-                            NoticasCore.nativeImportGoogleTasksWithTz(storageDir, bytes, tzOffsetMinutes), importedToast)));
+                    () -> {
+                        final long sessionGen = authSessionGen;
+                        runIo(() -> applyImport(
+                                NoticasCore.nativeImportGoogleTasksWithTz(storageDir, bytes, tzOffsetMinutes), importedToast, sessionGen));
+                    });
         });
     }
 
@@ -4758,23 +4808,26 @@ public class MainActivity extends Activity
                     + totalItems + (totalItems == 1 ? " item)." : " items).");
             UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Keep?", body.toString(),
                     "Cancel", "Import", false,
-                    () -> ioPool.execute(() -> {
-                        int[] skipped = new int[2];
-                        String storedImagesJson = storeGoogleKeepImages(bytes, imageEntries, skipped);
-                        String raw = NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson);
-                        JSONObject parsed = parseCoreJson(raw);
-                        JSONObject imported = parsed != null ? parsed.optJSONObject("imported") : null;
-                        int actualLists = imported != null ? imported.optInt("lists", lists) : lists;
-                        int actualItems = imported != null ? imported.optInt("items", totalItems) : totalItems;
-                        String toast = "Imported " + actualLists + (actualLists == 1 ? " list (" : " lists (")
-                                + actualItems + (actualItems == 1 ? " item)." : " items).");
-                        int dropped = skipped[0] + skipped[1];
-                        if (dropped > 0) {
-                            toast += " " + dropped + (dropped == 1 ? " image" : " images")
-                                    + " couldn’t be imported" + (skipped[1] > 0 ? " (storage full)." : ".");
-                        }
-                        applyImport(raw, toast);
-                    }));
+                    () -> {
+                        final long sessionGen = authSessionGen;
+                        runIo(() -> {
+                            int[] skipped = new int[2];
+                            String storedImagesJson = storeGoogleKeepImages(bytes, imageEntries, skipped);
+                            String raw = NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson);
+                            JSONObject parsed = parseCoreJson(raw);
+                            JSONObject imported = parsed != null ? parsed.optJSONObject("imported") : null;
+                            int actualLists = imported != null ? imported.optInt("lists", lists) : lists;
+                            int actualItems = imported != null ? imported.optInt("items", totalItems) : totalItems;
+                            String toast = "Imported " + actualLists + (actualLists == 1 ? " list (" : " lists (")
+                                    + actualItems + (actualItems == 1 ? " item)." : " items).");
+                            int dropped = skipped[0] + skipped[1];
+                            if (dropped > 0) {
+                                toast += " " + dropped + (dropped == 1 ? " image" : " images")
+                                        + " couldn’t be imported" + (skipped[1] > 0 ? " (storage full)." : ".");
+                            }
+                            applyImport(raw, toast, sessionGen);
+                        });
+                    });
         });
     }
 
@@ -4847,11 +4900,8 @@ public class MainActivity extends Activity
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
                 if (gen != authSessionGen || !signedIn) return;
-                try {
-                    onResult.accept(new JSONObject(raw));
-                } catch (JSONException e) {
-                    onResult.accept(new JSONObject());
-                }
+                JSONObject parsed = parseCoreJson(raw);
+                onResult.accept(parsed != null ? parsed : new JSONObject());
             });
         });
     }
@@ -5358,8 +5408,8 @@ public class MainActivity extends Activity
                 String raw = NoticasCore.nativeShareAction(
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                         new JSONObject().put("type", "offers").toString());
-                JSONObject obj = new JSONObject(raw);
-                if (!obj.optBoolean("ok")) return;
+                JSONObject obj = parseCoreJson(raw);
+                if (obj == null || !obj.optBoolean("ok")) return;
                 int count = (obj.optJSONArray("listOffers") != null ? obj.optJSONArray("listOffers").length() : 0)
                         + (obj.optJSONArray("categoryOffers") != null ? obj.optJSONArray("categoryOffers").length() : 0)
                         + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
@@ -5476,7 +5526,7 @@ public class MainActivity extends Activity
             final int limitSkipped = droppedForLimit;
             final boolean fromCamera = requestCode == REQ_TAKE_PHOTO;
             preparing.accept(uris.size());
-            ioPool.execute(() -> {
+            runIo(() -> {
                 List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
                 int decodeFailed = 0;
                 try {
@@ -5502,6 +5552,9 @@ public class MainActivity extends Activity
                     }
                 });
             });
+        } else if (requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) {
+            if (takenPhoto != null) takenPhoto.delete();
+            if (toasts != null) toasts.showError("Couldn’t attach image after app reload; please try again.");
         } else if (requestCode == REQ_SAVE_BACKUP && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             final String fmt = pendingExportFormat;
@@ -5537,7 +5590,7 @@ public class MainActivity extends Activity
                 && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             final int maxBytes = requestCode == REQ_OPEN_GOOGLE_KEEP ? MAX_KEEP_IMPORT_FILE_BYTES : MAX_IMPORT_FILE_BYTES;
-            ioPool.execute(() -> {
+            runIo(() -> {
                 byte[] bytes = readChosenFile(uri, maxBytes);
                 if (bytes == null) {
                     mainHandler.post(() -> {

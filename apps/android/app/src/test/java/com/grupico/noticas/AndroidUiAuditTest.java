@@ -52,4 +52,29 @@ public final class AndroidUiAuditTest {
                 "AccountForm.run must ignore callbacks after the dialog is dismissed or page is detached",
                 account.contains("if ((dlg != null && !dlg.isShowing()) || !shell.isAttachedToWindow()) return;"));
     }
+
+    @Test
+    public void cancelManagerDragClearsReferenceEvenWhenHandlerDoesNotClearIt() {
+        java.util.concurrent.atomic.AtomicInteger ran = new java.util.concurrent.atomic.AtomicInteger();
+        SettingsAndScreens.cancelManagerDrag = ran::incrementAndGet;
+        org.junit.Assert.assertTrue(SettingsAndScreens.cancelManagerDrag());
+        org.junit.Assert.assertEquals(1, ran.get());
+        org.junit.Assert.assertNull(SettingsAndScreens.cancelManagerDrag);
+        org.junit.Assert.assertFalse(SettingsAndScreens.cancelManagerDrag());
+    }
+
+    @Test
+    public void managerReorderUsesLiveAdapterPositionAndSafeAnimatedDismiss() throws Exception {
+        String mgr = readJavaSource("CategoryAndListManagerScreens.java");
+        org.junit.Assert.assertTrue(
+                "Category/list accessibility reorder must read holder.getAdapterPosition()",
+                mgr.contains("int cur = holder.getAdapterPosition();"));
+        org.junit.Assert.assertTrue(
+                "Slide-up manager open animation must bail if already closing",
+                mgr.contains("if (leaving[0] || !dlg.isShowing()) return;"));
+        String settings = readJavaSource("SettingsAndScreens.java");
+        org.junit.Assert.assertTrue(
+                "Settings dismiss must dismiss synchronously when host Activity is finishing or destroyed",
+                settings.contains("if (isActivityEnding(ctx))"));
+    }
 }

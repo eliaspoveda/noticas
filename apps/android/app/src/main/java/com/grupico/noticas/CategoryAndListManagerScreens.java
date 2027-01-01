@@ -194,13 +194,22 @@ final class CategoryAndListManagerScreens {
         slideDown[0] = () -> {
             if (leaving[0]) return;
             int h = shell.getHeight();
-            if (h == 0) { dlg.dismiss(); return; }
+            if (h == 0 || SettingsAndScreens.isActivityEnding(ctx)) {
+                try {
+                    if (dlg.isShowing()) dlg.dismiss();
+                } catch (IllegalArgumentException ignored) {}
+                return;
+            }
             leaving[0] = true;
             shell.animate().cancel();
             shell.animate().translationY(h).setDuration(200)
                     .setInterpolator(new android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f))
-                    .withEndAction(() -> {
-                        if (dlg.isShowing()) dlg.dismiss();
+                    .setListener(new android.animation.AnimatorListenerAdapter() {
+                        @Override public void onAnimationEnd(android.animation.Animator animation) {
+                            try {
+                                if (dlg.isShowing()) dlg.dismiss();
+                            } catch (IllegalArgumentException ignored) {}
+                        }
                     }).start();
         };
         dlg.setOnKeyListener((d, keyCode, ev) -> {
@@ -216,13 +225,17 @@ final class CategoryAndListManagerScreens {
         // The full-screen manager sounds as it slides in and out, as the web's does.
         Sounds.play("bladeOpen");
         dlg.setOnDismissListener(d -> {
+            SettingsAndScreens.cancelManagerDrag = null;
             host.unwatchBoard(onBoard);
             Sounds.play("bladeClose");
         });
         shell.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
         UiStyle.show(dlg);
-        shell.post(() -> shell.animate().translationY(0f).setDuration(260)
-                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start());
+        shell.post(() -> {
+            if (leaving[0] || !dlg.isShowing()) return;
+            shell.animate().translationY(0f).setDuration(260)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        });
     }
 
     /** Runs r once, when the board next redraws after the change just dispatched. */
@@ -613,11 +626,14 @@ final class CategoryAndListManagerScreens {
 
                 NoticasIcons.IconView grip = addRowGripButton(ctx, row, cat.optString("name"), p, items.size() > 1,
                         () -> { if (helperRef[0] != null) helperRef[0].startDrag(holder); });
-                final int pos = position;
-                java.util.function.IntConsumer moveCatTo = target -> {
-                    if (target < 0 || target >= items.size() || target == pos) return;
-                    JSONObject moved = items.remove(pos);
+                java.util.function.IntConsumer moveCatBy = delta -> {
+                    int cur = holder.getAdapterPosition();
+                    if (cur < 0 || cur >= items.size()) return;
+                    int target = cur + delta;
+                    if (target < 0 || target >= items.size() || target == cur) return;
+                    JSONObject moved = items.remove(cur);
                     items.add(target, moved);
+                    notifyItemMoved(cur, target);
                     try {
                         JSONObject move = new JSONObject().put("type", "category.move").put("id", moved.optString("id"));
                         if (target + 1 < items.size()) move.put("before", items.get(target + 1).optString("id"));
@@ -630,8 +646,8 @@ final class CategoryAndListManagerScreens {
                 UiStyle.setReorderAccessibilityActions(
                         grip,
                         cat.optString("name", "Category"),
-                        pos > 0 ? () -> moveCatTo.accept(pos - 1) : null,
-                        pos + 1 < items.size() ? () -> moveCatTo.accept(pos + 1) : null);
+                        position > 0 ? () -> moveCatBy.accept(-1) : null,
+                        position + 1 < items.size() ? () -> moveCatBy.accept(1) : null);
 
                 // The category itself is the button that edits it.
                 LinearLayout edit = new LinearLayout(ctx);
@@ -774,11 +790,14 @@ final class CategoryAndListManagerScreens {
 
                 NoticasIcons.IconView grip = addRowGripButton(ctx, row, listName, p, items.size() > 1,
                         () -> { if (helperRef[0] != null) helperRef[0].startDrag(holder); });
-                final int pos = position;
-                java.util.function.IntConsumer moveListTo = target -> {
-                    if (target < 0 || target >= items.size() || target == pos) return;
-                    JSONObject moved = items.remove(pos);
+                java.util.function.IntConsumer moveListBy = delta -> {
+                    int cur = holder.getAdapterPosition();
+                    if (cur < 0 || cur >= items.size()) return;
+                    int target = cur + delta;
+                    if (target < 0 || target >= items.size() || target == cur) return;
+                    JSONObject moved = items.remove(cur);
                     items.add(target, moved);
+                    notifyItemMoved(cur, target);
                     try {
                         JSONObject move = new JSONObject()
                                 .put("type", "list.move")
@@ -793,8 +812,8 @@ final class CategoryAndListManagerScreens {
                 UiStyle.setReorderAccessibilityActions(
                         grip,
                         listName,
-                        pos > 0 ? () -> moveListTo.accept(pos - 1) : null,
-                        pos + 1 < items.size() ? () -> moveListTo.accept(pos + 1) : null);
+                        position > 0 ? () -> moveListBy.accept(-1) : null,
+                        position + 1 < items.size() ? () -> moveListBy.accept(1) : null);
 
                 LinearLayout edit = new LinearLayout(ctx);
                 edit.setOrientation(LinearLayout.HORIZONTAL);

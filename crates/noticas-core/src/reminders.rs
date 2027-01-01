@@ -375,7 +375,7 @@ pub fn next_reminder(reminder: &Reminder, now_local_ms: i64) -> Option<Reminder>
             };
             let first_week = start_day - ((weekday_of_day(start_day) as i64 + 6) % 7);
             let scan_start = from.max(start_day);
-            let scan_end = from + 7 * (every + 1) + 1;
+            let scan_end = scan_start + 7 * (every + 1) + 1;
             let mut found = None;
             for day in scan_start..scan_end {
                 let week = (day - first_week).div_euclid(7);

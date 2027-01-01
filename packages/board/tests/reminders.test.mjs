@@ -276,3 +276,17 @@ test('a tab takes each press on a reminder once, and one it could not apply goes
   assert.deepEqual(applied, ['a', 'b', 'again-b']);
   assert.equal(store.size, 0);
 });
+
+test('weekly repeat with a future repeat.start still finds its next occurrence', () => {
+  const reminder = {
+    date: '2026-12-01',
+    time: '09:00',
+    repeat: { every: 1, unit: 'week', start: '2027-01-15', weekdays: [5] },
+  };
+  const next = nextReminder(reminder, at('2026-12-01', '10:00'));
+  assert.deepEqual(next, {
+    date: '2027-01-15',
+    time: '09:00',
+    repeat: { every: 1, unit: 'week', start: '2027-01-15', weekdays: [5] },
+  });
+});

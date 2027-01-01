@@ -108,7 +108,8 @@ function followingDate(repeat, start, after, time, now) {
     const weekdays = repeat.weekdays?.length ? repeat.weekdays : [weekdayOf(start)];
     // Weeks start on Monday for counting the interval.
     const firstWeek = dayNumber(start) - (weekdayOf(start) + 6) % 7;
-    for (let day = Math.max(from, dayNumber(start)); day < from + 7 * (every + 1) + 1; day++) {
+    const scanStart = Math.max(from, dayNumber(start));
+    for (let day = scanStart; day < scanStart + 7 * (every + 1) + 1; day++) {
       const date = dateOf(day);
       const week = Math.floor((day - firstWeek) / 7);
       if (week % every === 0 && weekdays.includes(weekdayOf(date)) && due(date)) return date;

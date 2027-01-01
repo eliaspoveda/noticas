@@ -36,4 +36,20 @@ public final class AndroidUiAuditTest {
                 "Only buildRestoreRecoveryPage should show the 'Workspace restored.' toast",
                 1, count);
     }
+
+    @Test
+    public void settingsPanelRefDoesNotCollideWithToastStackTagAndBlocksBackWhileBusy() throws Exception {
+        String settings = readJavaSource("SettingsAndScreens.java");
+        org.junit.Assert.assertFalse(
+                "Settings panel must not store itself in container.setTag(panel), which ToastStack overwrites",
+                settings.contains("container.setTag(panel)"));
+        org.junit.Assert.assertTrue(
+                "Settings onBackPressed must block hardware/gesture Back while an AccountForm request is in flight",
+                settings.contains("if (busyDialogs.contains(this)) return;"));
+
+        String account = readJavaSource("AccountSettingsScreens.java");
+        org.junit.Assert.assertTrue(
+                "AccountForm.run must ignore callbacks after the dialog is dismissed or page is detached",
+                account.contains("if ((dlg != null && !dlg.isShowing()) || !shell.isAttachedToWindow()) return;"));
+    }
 }

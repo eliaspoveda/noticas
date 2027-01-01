@@ -246,6 +246,7 @@ final class AccountSettingsScreens {
                     try {
                         host.runShareAction(new JSONObject().put("type", "unblock_sender").put("senderId", senderId), res -> {
                             busy[0] = false;
+                            if (!dlg.isShowing() || !shell.isAttachedToWindow()) return;
                             if (!res.optBoolean("ok")) {
                                 errorView.setText(res.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
                                 errorView.setVisibility(View.VISIBLE);
@@ -270,6 +271,7 @@ final class AccountSettingsScreens {
 
         try {
             host.runShareAction(new JSONObject().put("type", "blocked_senders"), res -> {
+                if (!dlg.isShowing() || !shell.isAttachedToWindow()) return;
                 if (!res.optBoolean("ok")) {
                     rows.clear();
                     render[0].run();
@@ -311,6 +313,7 @@ final class AccountSettingsScreens {
     private static final class AccountForm {
         final Context ctx;
         final Host host;
+        final Dialog dlg;
         final ThemePalette p;
         final UiStyle.Fonts fonts;
         final LinearLayout shell;
@@ -324,12 +327,13 @@ final class AccountSettingsScreens {
         boolean busy;
         Runnable action;
 
-        AccountForm(Context ctx, Host host, String title, String submitLabel, boolean danger, Runnable goBack, Runnable close) {
+        AccountForm(Context ctx, Host host, Dialog dlg, String title, String submitLabel, boolean danger, Runnable goBack, Runnable close) {
             this.ctx = ctx;
             this.host = host;
+            this.dlg = dlg;
             p = host.palette();
             fonts = host.fonts();
-            shell = buildSettingsPageShell(ctx, host, title, true, () -> { if (!busy) goBack.run(); }, close);
+            shell = buildSettingsPageShell(ctx, host, title, true, () -> { if (!busy) goBack.run(); }, () -> { if (!busy) close.run(); });
             back = ((ViewGroup) shell.getChildAt(0)).getChildAt(0);
             ScrollView scroll = new ScrollView(ctx);
             body = new LinearLayout(ctx);
@@ -519,7 +523,9 @@ final class AccountSettingsScreens {
 
         /** Runs an account action with every control locked and the button saying it is working. */
         void run(String working, JSONObject request, Consumer<JSONObject> then) {
+            if (busy) return;
             busy = true;
+            if (dlg != null) SettingsAndScreens.busyDialogs.add(dlg);
             CharSequence label = submit.getText();
             for (View c : controls) c.setEnabled(false);
             back.setEnabled(false);
@@ -528,10 +534,12 @@ final class AccountSettingsScreens {
             setAlert(null);
             host.runShareAction(request, res -> {
                 busy = false;
+                if (dlg != null) SettingsAndScreens.busyDialogs.remove(dlg);
                 for (View c : controls) c.setEnabled(!"locked".equals(c.getContentDescription()));
                 back.setEnabled(true);
                 submit.setAlpha(1f);
                 submit.setText(label);
+                if ((dlg != null && !dlg.isShowing()) || !shell.isAttachedToWindow()) return;
                 then.accept(res);
             });
         }
@@ -567,13 +575,14 @@ final class AccountSettingsScreens {
 
     /** done: back to the account's rows, with a toast saying what changed. */
     private static void accountDone(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, String message) {
+        if (!dlg.isShowing()) return;
         while (stack.size() > 1 && !"account".equals(stack.get(stack.size() - 1))) stack.remove(stack.size() - 1);
         renderSettingsTop(ctx, host, container, stack, dlg, -1);
         showDialogToast(ctx, host, container, message);
     }
 
     static View buildAccountNamePage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Name", "Save", false, () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        AccountForm f = new AccountForm(ctx, host, dlg, "Name", "Save", false, () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         f.hint("Optional. It is shown in place of your email address.");
         f.label("Name");
         EditText name = f.field(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, "text", f.dp(8));
@@ -609,7 +618,7 @@ final class AccountSettingsScreens {
     }
 
     static View buildChangePasswordPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Change password", "Change password", false,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Change password", "Change password", false,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         f.hint("Your tasks and notes stay encrypted with the same key. Other devices will be signed out and need your new password.");
         TextView forgot = forgotButton(ctx, f.p, f.fonts);
@@ -635,7 +644,7 @@ final class AccountSettingsScreens {
 
     /** showResetPassword: from Settings, a reset code goes out and this device signs out to the code screen. */
     static View buildResetPasswordPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Reset your password", "Send reset code", false,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Reset your password", "Send reset code", false,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         f.hint("We’ll email a reset code to " + host.accountEmail() + " and sign you out on this device. Enter the code to choose a new password.");
         // This device keeps no key of its own once signed out, so the notes need the recovery code.
@@ -650,7 +659,7 @@ final class AccountSettingsScreens {
     }
 
     static View buildChangeEmailPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Change email", "Send codes", false,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Change email", "Send codes", false,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         f.hint("You’ll get a code at your current and your new email. Other devices will be signed out and need your new email.");
         f.label("New email");
@@ -671,7 +680,7 @@ final class AccountSettingsScreens {
     private static JSONObject pendingEmailChange;
 
     static View buildEmailCodesPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Change email", "Confirm email", false,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Change email", "Confirm email", false,
                 () -> { pendingEmailChange = null; popPage(ctx, host, container, stack, dlg); }, dlg::dismiss);
         JSONObject pending = pendingEmailChange != null ? pendingEmailChange : new JSONObject();
         String current = pending.optString("current"), next = pending.optString("email");
@@ -735,7 +744,7 @@ final class AccountSettingsScreens {
     private static String pendingEmailError;
 
     static View buildFinishEmailPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Finish email change", "Finish email change", false,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Finish email change", "Finish email change", false,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         f.hint("Your email changed, but the sign-in details for it weren’t saved. Enter your password to finish, or you won’t be able to sign in on other devices.");
         EditText password = f.password("Password", "password", null, f.dp(8));
@@ -751,7 +760,7 @@ final class AccountSettingsScreens {
     }
 
     static View buildDeleteAccountPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        AccountForm f = new AccountForm(ctx, host, "Delete account?", "Delete account", true,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Delete account?", "Delete account", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         // The detail with its inline "Export a backup first" (.delete-account-export).
         String detail = "Your account, tasks and notes will be permanently deleted. ";
@@ -1051,7 +1060,7 @@ final class AccountSettingsScreens {
             proceed.run();
         };
         SettingsAndScreens.leaveGuards.put(dlg, confirmLeave);
-        AccountForm f = new AccountForm(ctx, host, "Recovery code", "Activate recovery code", false,
+        AccountForm f = new AccountForm(ctx, host, dlg, "Recovery code", "Activate recovery code", false,
                 () -> confirmLeave.accept(() -> popPage(ctx, host, container, stack, dlg)),
                 () -> confirmLeave.accept(dlg::dismiss));
         formRef[0] = f;
@@ -1163,6 +1172,7 @@ final class AccountSettingsScreens {
             error.setVisibility(msg == null || msg.isEmpty() ? View.GONE : View.VISIBLE);
         };
         host.runShareAction(req("type", "account_recovery_status"), res -> {
+            if (!dlg.isShowing() || !f.shell.isAttachedToWindow()) return;
             if (!res.optBoolean("ok")) {
                 showError.accept("Couldn’t check your recovery code settings. Check your connection and try again.");
                 return;
@@ -1180,6 +1190,7 @@ final class AccountSettingsScreens {
             generate.setEnabled(false);
             showError.accept(null);
             host.runShareAction(req("type", "recovery_prepare"), res -> {
+                if (!dlg.isShowing() || !f.shell.isAttachedToWindow()) return;
                 if (!res.optBoolean("ok")) {
                     showError.accept(res.optString("error"));
                     generate.setEnabled(true);
@@ -1226,9 +1237,12 @@ final class AccountSettingsScreens {
             }
             if (envelope[0] == null || f.submit.getAlpha() < 1f) return;
             f.submit.setAlpha(.4f);
+            SettingsAndScreens.busyDialogs.add(dlg);
             showError.accept(null);
             host.runShareAction(req("type", "recovery_save", "envelope", envelope[0]), res -> {
+                SettingsAndScreens.busyDialogs.remove(dlg);
                 f.submit.setAlpha(1f);
+                if (!dlg.isShowing() || !f.shell.isAttachedToWindow()) return;
                 if (!res.optBoolean("ok")) { showError.accept(res.optString("error")); return; }
                 envelope[0] = null;
                 code.setText("");

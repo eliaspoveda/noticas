@@ -61,13 +61,26 @@ export async function vapidAuthorization(endpoint: string, vapid: VapidKeys, now
   return `vapid t=${unsigned}.${base64url(new Uint8Array(signature))}, k=${vapid.publicKey}`;
 }
 
+export class InvalidSubscriptionError extends Error {}
+
 /** Encrypts one message for a subscription as a single aes128gcm record. */
 export async function encryptPushMessage(subscription: PushSubscriptionKeys, plaintext: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   if (plaintext.length + 1 + 16 > 4096) throw new Error('Push message is too large.');
-  const receiverPublic = fromBase64url(subscription.p256dh);
-  const authSecret = fromBase64url(subscription.auth);
-  if (receiverPublic.length !== 65 || authSecret.length !== 16) throw new Error('Invalid push subscription keys.');
-  const receiverKey = await crypto.subtle.importKey('raw', receiverPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  let receiverPublic: Uint8Array<ArrayBuffer>;
+  let authSecret: Uint8Array<ArrayBuffer>;
+  try {
+    receiverPublic = fromBase64url(subscription.p256dh);
+    authSecret = fromBase64url(subscription.auth);
+  } catch {
+    throw new InvalidSubscriptionError('Invalid push subscription keys.');
+  }
+  if (receiverPublic.length !== 65 || authSecret.length !== 16) throw new InvalidSubscriptionError('Invalid push subscription keys.');
+  let receiverKey: CryptoKey;
+  try {
+    receiverKey = await crypto.subtle.importKey('raw', receiverPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  } catch {
+    throw new InvalidSubscriptionError('Invalid push subscription keys.');
+  }
   const local = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']) as CryptoKeyPair;
   const localPublic = new Uint8Array(await crypto.subtle.exportKey('raw', local.publicKey));
   const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: receiverKey }, local.privateKey, 256));
@@ -103,7 +116,13 @@ export type PushOptions = { ttl: number, urgency?: 'very-low' | 'low' | 'normal'
 export async function sendPush(subscription: PushSubscriptionKeys, message: string, vapid: VapidKeys,
   { ttl, urgency = 'normal', topic }: PushOptions, fetcher: typeof fetch = fetch): Promise<number> {
   if (!isPushEndpoint(subscription.endpoint)) return 404;
-  const body = await encryptPushMessage(subscription, encoder.encode(message));
+  let body: Uint8Array<ArrayBuffer>;
+  try {
+    body = await encryptPushMessage(subscription, encoder.encode(message));
+  } catch (error) {
+    if (error instanceof InvalidSubscriptionError) return 410;
+    throw error;
+  }
   const headers: Record<string, string> = {
     Authorization: await vapidAuthorization(subscription.endpoint, vapid),
     'Content-Encoding': 'aes128gcm',

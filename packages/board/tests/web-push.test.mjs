@@ -105,6 +105,14 @@ test('sending posts an encrypted body with the push headers', async () => {
   const refused = await sendPush({ ...receiver.subscription, endpoint: 'https://evil.example/x' }, 'hi', vapid, { ttl: 60 },
     () => assert.fail('must not contact other hosts'));
   assert.equal(refused, 404);
+  for (const bad of [
+    { ...receiver.subscription, p256dh: 'not-valid!' },
+    { ...receiver.subscription, p256dh: base64url(new Uint8Array(65).fill(0xff)) },
+    { ...receiver.subscription, auth: base64url(new Uint8Array(4)) },
+  ]) {
+    const gone = await sendPush(bad, 'hi', vapid, { ttl: 60 }, () => assert.fail('must not contact push service for invalid keys'));
+    assert.equal(gone, 410);
+  }
   await assert.rejects(encryptPushMessage(receiver.subscription, new Uint8Array(4080)), /too large/i);
 });
 

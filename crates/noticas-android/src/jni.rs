@@ -3,6 +3,7 @@ use crate::auth::{
     auth_step_impl, generate_recovery_code_impl, sign_in_impl, sign_out_impl,
     sign_up_impl,
 };
+use crate::local_mode::{clear_local_workspace_impl, enable_local_mode_impl};
 use crate::jni_abi::{
     make_jbytes, make_jstring, read_jbytes, read_jstring, JBoolean, JByteArray, JClass, JInt,
     JLong, JString, JniEnv,
@@ -62,6 +63,30 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeOpenLoc
     jni_str(env, || {
         let dir = read_jstring(env, storage_dir);
         open_local_impl(&dir, demo_mode != 0)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeEnableLocalMode(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+) -> JString {
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        enable_local_mode_impl(&dir)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeClearLocalMode(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+) -> JString {
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        clear_local_workspace_impl(&dir)
     })
 }
 

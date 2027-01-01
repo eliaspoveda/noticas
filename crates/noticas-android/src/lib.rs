@@ -5,6 +5,7 @@ mod images;
 pub mod jni;
 pub mod jni_abi;
 mod keystore;
+mod local_mode;
 mod recovery;
 mod runtime;
 mod sharing;

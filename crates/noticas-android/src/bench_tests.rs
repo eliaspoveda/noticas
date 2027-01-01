@@ -258,6 +258,7 @@ fn bench_android_hot_paths() {
         revision: Some("rev-bench-1".to_string()),
         generation: 1,
         pending: false,
+        started_blank: false,
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),

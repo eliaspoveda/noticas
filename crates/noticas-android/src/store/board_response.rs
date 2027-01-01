@@ -1,7 +1,7 @@
 use super::{
     local_unreadable, read_theme, sync_trouble, AccountState, LocalStore, ThemePrefs,
 };
-use noticas_core::model::{import_prompt_eligible, Workspace};
+use noticas_core::model::{has_local_user_content, import_prompt_eligible, own_item_count, Workspace};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -28,6 +28,8 @@ struct ResponseHeader<'a> {
     ok: bool,
     #[serde(rename = "signedIn")]
     signed_in: bool,
+    #[serde(rename = "localMode")]
+    local_mode: bool,
     email: &'a str,
     #[serde(rename = "accountName")]
     account_name: &'a str,
@@ -75,6 +77,7 @@ fn response_header<'a>(
     ResponseHeader {
         ok: true,
         signed_in: acc.is_some(),
+        local_mode: acc.is_none() && crate::local_mode::is_local_mode(dir),
         email: acc.map(|a| a.email.as_str()).unwrap_or(""),
         account_name,
         account_id: acc.map(|a| a.id.as_str()).unwrap_or(""),
@@ -102,6 +105,12 @@ struct BoardResponse<'a> {
     conflict: Value,
     #[serde(rename = "importPromptEligible")]
     import_prompt_eligible: bool,
+    #[serde(rename = "localOwnItemCount")]
+    local_own_item_count: usize,
+    #[serde(rename = "hasLocalUserContent")]
+    has_local_user_content: bool,
+    #[serde(rename = "localImageBytes", skip_serializing_if = "Option::is_none")]
+    local_image_bytes: Option<u64>,
 }
 
 fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
@@ -152,6 +161,29 @@ pub(super) fn ok_board_response_with_theme(
     sync_status: &str,
     theme: ThemePrefs,
 ) -> String {
+    ok_board_response_inner(dir, store, acc, sync_status, theme, None)
+}
+
+pub(crate) fn ok_board_response_with_local_images(
+    dir: &Path,
+    store: &LocalStore,
+    acc: Option<&AccountState>,
+    sync_status: &str,
+    theme: ThemePrefs,
+    local_image_bytes: Option<u64>,
+) -> String {
+    ok_board_response_inner(dir, store, acc, sync_status, theme, local_image_bytes)
+}
+
+fn ok_board_response_inner(
+    dir: &Path,
+    store: &LocalStore,
+    acc: Option<&AccountState>,
+    sync_status: &str,
+    theme: ThemePrefs,
+    local_image_bytes: Option<u64>,
+) -> String {
+    let local_mode = acc.is_none() && crate::local_mode::is_local_mode(dir);
     let resp = BoardResponse {
         header: response_header(dir, store, acc, sync_status, theme),
         board: &store.workspace,
@@ -159,7 +191,12 @@ pub(super) fn ok_board_response_with_theme(
         share_targets: share_targets_list(&store.workspace),
         recoveries: acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
         conflict: crate::conflict::summary(dir, acc.map(|a| a.id.as_str()), &store.workspace),
-        import_prompt_eligible: acc.is_some_and(|a| import_prompt_eligible(&store.workspace, &a.id)),
+        import_prompt_eligible: acc
+            .map(|a| import_prompt_eligible(&store.workspace, &a.id))
+            .unwrap_or_else(|| local_mode && import_prompt_eligible(&store.workspace, "local")),
+        local_own_item_count: if local_mode { own_item_count(&store.workspace, "local") } else { 0 },
+        has_local_user_content: local_mode && has_local_user_content(&store.workspace),
+        local_image_bytes: if local_mode { local_image_bytes } else { None },
     };
     serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
 }

@@ -432,15 +432,15 @@ final class TrashAndDataScreens {
         // Storage: how full the fuller of the workspace and image storage is (settings.js storageSummary).
         body.addView(pageHeading(ctx, p, fonts, "Storage"));
         double workspaceShare = measureBoardStorage(host.currentBoard()).total / (double) (1024 * 1024);
-        boolean imagesOnAccount = BuildConfig.AUTHENTICATED && host.isSignedIn();
+        boolean imagesMetered = BuildConfig.AUTHENTICATED && (host.isSignedIn() || host.isLocalMode());
         TextView share = settingsValue(ctx, p, fonts, "");
         java.util.function.LongConsumer showShare = usedBytes -> {
-            double images = imagesOnAccount && usedBytes >= 0 ? usedBytes / (double) IMAGE_QUOTA_BYTES : 0;
+            double images = imagesMetered && usedBytes >= 0 ? usedBytes / (double) IMAGE_QUOTA_BYTES : 0;
             share.setText(spaceUsage(Math.max(workspaceShare, images)));
             share.setTextColor(workspaceShare >= 0.9 || images >= 0.9 ? p.danger : p.muted);
         };
-        showShare.accept(imagesOnAccount ? host.lastImageUsage() : -1);
-        if (imagesOnAccount) host.refreshImageUsage(usedBytes -> {
+        showShare.accept(imagesMetered ? host.lastImageUsage() : -1);
+        if (imagesMetered) host.refreshImageUsage(usedBytes -> {
             if (share.isAttachedToWindow()) showShare.accept(usedBytes);
         });
         body.addView(settingsRow(ctx, p, fonts, "Space used", share, true,
@@ -710,10 +710,9 @@ final class TrashAndDataScreens {
         storage.addView(wsNote);
         body.addView(storage);
 
-        // .image-usage: the account's image storage, shown while images go to the account (settings.js
-        // storageSectionsHTML). It opens with the figure this device last learned and shows the server's once it
-        // arrives (app.js showImageUsage).
-        if (BuildConfig.AUTHENTICATED && host.isSignedIn()) {
+        // .image-usage: the account's (or local mode's) image storage (settings.js storageSectionsHTML).
+        // Opens with the last known figure and updates when refreshImageUsage completes.
+        if (BuildConfig.AUTHENTICATED && (host.isSignedIn() || host.isLocalMode())) {
             View secRule = UiStyle.lineView(ctx, p.selection);
             LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1));

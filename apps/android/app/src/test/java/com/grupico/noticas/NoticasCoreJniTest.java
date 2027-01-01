@@ -1393,6 +1393,117 @@ public final class NoticasCoreJniTest {
         }
     }
 
+    @Test
+    public void localModeLifecycleAndAutoMergeOnSignIn() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "test-anon-key";
+            String email = "local-merge@noticas.test";
+            String password = "local-merge-strong-pw-123";
+            long now = 1_800_000_000_000L;
+
+            // 1. Seed an existing cloud account on device A with a cloud task.
+            String devA = tempDir().getAbsolutePath();
+            JSONObject inA = signUpAndSignIn(devA, url, pk, email, password);
+            assertTrue(inA.getBoolean("ok"));
+            assertTrue(inA.getBoolean("signedIn"));
+            String cloudListId = inA.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+            JSONObject addCloud = new JSONObject(NoticasCore.nativeTransition(
+                    devA,
+                    new JSONObject().put("type", "task.add").put("listId", cloudListId)
+                            .put("title", "Cloud existing task").toString(),
+                    now));
+            assertTrue(addCloud.getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(devA, url, pk)).getBoolean("ok"));
+
+            // 2. Device B enters local mode, adds 3 items, clears local data.
+            String devB = tempDir().getAbsolutePath();
+            JSONObject loggedOut = new JSONObject(NoticasCore.nativeOpenLocal(devB, false));
+            assertTrue(loggedOut.getBoolean("ok"));
+            assertFalse(loggedOut.getBoolean("signedIn"));
+            assertFalse(loggedOut.optBoolean("localMode", false));
+
+            JSONObject localOpen = new JSONObject(NoticasCore.nativeEnableLocalMode(devB));
+            assertTrue(localOpen.getBoolean("ok"));
+            assertFalse(localOpen.getBoolean("signedIn"));
+            assertTrue(localOpen.getBoolean("localMode"));
+            assertEquals(0, localOpen.getInt("localOwnItemCount"));
+            assertFalse(localOpen.getBoolean("hasLocalUserContent"));
+
+            String localListId = localOpen.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+            for (int i = 1; i <= 3; i++) {
+                JSONObject added = new JSONObject(NoticasCore.nativeTransition(
+                        devB,
+                        new JSONObject().put("type", "task.add").put("listId", localListId)
+                                .put("title", "Temp local " + i).toString(),
+                        now + i));
+                assertEquals(i, added.getInt("localOwnItemCount"));
+                assertTrue(added.getBoolean("hasLocalUserContent"));
+            }
+
+            JSONObject cleared = new JSONObject(NoticasCore.nativeClearLocalMode(devB));
+            assertTrue(cleared.getBoolean("ok"));
+            assertFalse(cleared.getBoolean("signedIn"));
+            assertFalse(cleared.getBoolean("localMode"));
+
+            // 3. Re-enter local mode, add a task + non-starter image, fail sign-in (keeps local intact), then sign in.
+            JSONObject local2 = new JSONObject(NoticasCore.nativeEnableLocalMode(devB));
+            String localList2 = local2.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+            JSONObject added2 = new JSONObject(NoticasCore.nativeTransition(
+                    devB,
+                    new JSONObject().put("type", "task.add").put("listId", localList2)
+                            .put("title", "Local task to merge").toString(),
+                    now + 10));
+            assertTrue(added2.getBoolean("ok"));
+            JSONObject localTask = findTaskByTitle(
+                    added2.getJSONObject("board").getJSONArray("categories").getJSONObject(0)
+                            .getJSONArray("lists").getJSONObject(0),
+                    "Local task to merge");
+            byte[] jpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9, 1, 2, 3, 4};
+            JSONObject attached = new JSONObject(NoticasCore.nativeAttachImage(
+                    devB, "", "", localTask.getString("id"), jpeg, 16, 16, now + 11));
+            assertTrue(attached.getBoolean("ok"));
+            JSONObject attachedTask = findTaskByTitle(
+                    attached.getJSONObject("board").getJSONArray("categories").getJSONObject(0)
+                            .getJSONArray("lists").getJSONObject(0),
+                    "Local task to merge");
+            JSONObject imgRef = attachedTask.getJSONArray("images").getJSONObject(0);
+            assertTrue("Local image bytes should be reported on board response",
+                    attached.optLong("localImageBytes", 0L) > 0L);
+            JSONObject localUsage = new JSONObject(NoticasCore.nativeImageUsage(devB, "", ""));
+            assertTrue("nativeImageUsage should work in local mode", localUsage.getBoolean("ok"));
+            assertEquals(attached.optLong("localImageBytes"), localUsage.getLong("used"));
+
+            // Wrong password must keep local mode and data intact.
+            JSONObject badIn = new JSONObject(NoticasCore.nativeSignIn(devB, url, pk, email, "wrong-password-123"));
+            assertFalse(badIn.getBoolean("ok"));
+            JSONObject stillLocal = new JSONObject(NoticasCore.nativeOpenLocal(devB, false));
+            assertTrue(stillLocal.getBoolean("localMode"));
+            assertTrue(stillLocal.getBoolean("hasLocalUserContent"));
+
+            // Real sign-in merges pruned local edits + uploads local image into existing cloud account.
+            JSONObject mergedIn = new JSONObject(NoticasCore.nativeSignIn(devB, url, pk, email, password));
+            assertTrue(mergedIn.optString("error"), mergedIn.getBoolean("ok"));
+            assertTrue(mergedIn.getBoolean("signedIn"));
+            assertFalse(mergedIn.optBoolean("localMode", false));
+
+            // Device A syncs and sees both the cloud task, the migrated local task, and can download the migrated image!
+            JSONObject syncedA = new JSONObject(NoticasCore.nativeSync(devA, url, pk));
+            assertTrue(syncedA.getBoolean("ok"));
+            String boardJsonA = syncedA.getJSONObject("board").toString();
+            assertTrue("Cloud task must be preserved", boardJsonA.contains("Cloud existing task"));
+            assertTrue("Local task must be merged into cloud account", boardJsonA.contains("Local task to merge"));
+            byte[] downloaded = NoticasCore.nativeLoadImage(devA, url, pk, "", imgRef.toString());
+            assertArrayEquals("Local non-starter image must upload to account", jpeg, downloaded);
+        }
+    }
+
     private static JSONObject signUpAndSignIn(String dir, String url, String pk, String email, String password) throws Exception {
         JSONObject up = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, email, password));
         assertTrue(up.optString("error"), up.getBoolean("ok"));

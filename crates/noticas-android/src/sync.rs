@@ -16,7 +16,7 @@ use noticas_core::backup::{
 use noticas_core::crypto::{
     decrypt_workspace_snapshot, encrypt_workspace, trusted_stamp,
 };
-use noticas_core::model::{initial_state, split_board, stamp_version, List, Workspace};
+use noticas_core::model::{empty_state, initial_state, same_workspace_contents, split_board, stamp_version, List, Workspace};
 use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::random_uuid;
 use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
@@ -48,6 +48,7 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
             store.revision = Some(c.revision.clone());
             store.generation = c.generation;
             store.pending = false;
+            store.started_blank = false;
             store.base = None;
         } else if choice == "device" {
             if !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now, Some("conflict-device")) {
@@ -116,7 +117,15 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
             .base
             .as_ref()
             .map(|b| b.workspace.clone())
-            .or_else(|| store.revision.is_none().then(|| initial_state(Some(&a.id))));
+            .or_else(|| {
+                store.revision.is_none().then(|| {
+                    if store.started_blank {
+                        empty_state()
+                    } else {
+                        initial_state(Some(&a.id))
+                    }
+                })
+            });
         let Some(base) = base else { return err_json(CHANGED) };
         match merge_workspace(&base, &device_ws, &c.workspace, &choices, now) {
             MergeOutcome::Merged(mut merged) => {
@@ -156,10 +165,6 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
         return err_json(&e);
     }
     ok_board_response(dir, store, acc, if store.pending { "pending" } else { "synced" })
-}
-
-fn same_workspace_contents(a: &Workspace, b: &Workspace) -> bool {
-    a.categories == b.categories && a.trash == b.trash && a.haptics == b.haptics
 }
 
 pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
@@ -247,6 +252,7 @@ fn sync_core(
                 revision: None,
                 generation: 0,
                 pending: false,
+                started_blank: false,
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
@@ -264,6 +270,7 @@ fn sync_core(
                 revision: None,
                 generation: 0,
                 pending: false,
+                started_blank: false,
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
@@ -279,6 +286,10 @@ fn sync_core(
         drop(_round);
         return open_local_impl(storage_dir, false);
     }
+    if crate::local_mode::is_local_mode(&dir) {
+        let _store = hold(&runtime().store_lock);
+        crate::local_mode::migrate_local_workspace_to_account_locked(&dir, &acc.id, false, now);
+    }
     let read = read_for_long(&dir);
     if read.is_none() && local_unreadable().is_some() {
         // Nothing is synced while this device's copy can't be read: a fresh workspace would overwrite it.
@@ -287,6 +298,7 @@ fn sync_core(
             revision: None,
             generation: 0,
             pending: false,
+            started_blank: false,
             base: None,
             shared_lists: HashMap::new(),
             shared_categories: HashMap::new(),
@@ -300,6 +312,7 @@ fn sync_core(
         revision: None,
         generation: 0,
         pending: false,
+        started_blank: false,
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
@@ -743,6 +756,7 @@ fn sync_workspace_row_with_rev(
                             store.revision = Some(new_rev);
                             store.generation = next_gen;
                             store.pending = false;
+                            store.started_blank = false;
                             store.base = None;
                             return Ok(());
                         }
@@ -774,6 +788,7 @@ fn sync_workspace_row_with_rev(
                         store.revision = Some(new_rev);
                         store.generation = next_gen;
                         store.pending = false;
+                        store.started_blank = false;
                         store.base = None;
                         return Ok(());
                     }
@@ -802,6 +817,7 @@ fn sync_workspace_row_with_rev(
                     store.workspace = cws;
                     store.revision = Some(crev);
                     store.generation = store.generation.max(cgen);
+                    store.started_blank = false;
                     store.base = None;
                     return Ok(());
                 } else {
@@ -818,7 +834,15 @@ fn sync_workspace_row_with_rev(
                             .base
                             .as_ref()
                             .map(|b| b.workspace.clone())
-                            .or_else(|| store.revision.is_none().then(|| initial_state(Some(&acc.id))));
+                            .or_else(|| {
+                                store.revision.is_none().then(|| {
+                                    if store.started_blank {
+                                        empty_state()
+                                    } else {
+                                        initial_state(Some(&acc.id))
+                                    }
+                                })
+                            });
                         let outcome = match (&base_ws, older) {
                             (Some(b), false) => Some(merge_workspace(b, &local_split, &cws, &HashMap::new(), now)),
                             _ => None,
@@ -833,6 +857,7 @@ fn sync_workspace_row_with_rev(
                                     store.revision = Some(crev);
                                     store.generation = store.generation.max(cgen);
                                     store.pending = false;
+                                    store.started_blank = false;
                                     store.base = None;
                                     return Ok(());
                                 }
@@ -872,6 +897,7 @@ fn sync_workspace_row_with_rev(
                             store.revision = Some(new_rev);
                             store.generation = next_gen;
                             store.pending = false;
+                            store.started_blank = false;
                             store.base = None;
                             return Ok(());
                         }
@@ -961,6 +987,7 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         revision: None,
         generation: 0,
         pending: false,
+        started_blank: false,
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
@@ -1114,10 +1141,13 @@ pub(crate) fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key:
     }
 }
 
-/// The bytes of images the signed-in account keeps on the server (images.js usage), for the Storage page.
+/// The bytes of images the signed-in account keeps on the server (or on this device in local mode), for the Storage page.
 pub(crate) fn image_usage_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let dir = dir_path(storage_dir);
     let Some(mut acc) = read_account(&dir) else {
+        if crate::local_mode::is_local_mode(&dir) {
+            return json!({ "ok": true, "used": crate::images::local_usage(&dir) }).to_string();
+        }
         return err_json("Sign in first.");
     };
     if supabase_url.is_empty() {

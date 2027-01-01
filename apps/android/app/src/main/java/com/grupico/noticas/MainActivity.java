@@ -181,6 +181,11 @@ public class MainActivity extends Activity
 
     private String storageDir;
     private boolean signedIn;
+    private boolean localMode;
+    /** Non-null ("create" or "sign-in") while showing AuthViews from local mode. */
+    private String localAuthView;
+    private int localOwnItemCount;
+    private boolean hasLocalUserContent;
     private long authSessionGen;
     // Back on the screens before signing in: a code screen steps back to Sign in, Sign in to the landing page.
     private java.util.function.BooleanSupplier authBack;
@@ -487,7 +492,7 @@ public class MainActivity extends Activity
             mainHandler.removeCallbacks(editSync);
             requestSync();
         }
-        if (LauncherIcons.applyPending(this) && board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
+        if (LauncherIcons.applyPending(this) && board != null && !isOnAuthScreen()) {
             ShareTargets.replace(this, orderedShareTargets(board, null));
         }
         super.onStop();
@@ -535,15 +540,20 @@ public class MainActivity extends Activity
         return super.dispatchTouchEvent(event);
     }
 
+    private boolean isOnAuthScreen() {
+        return BuildConfig.AUTHENTICATED && !signedIn && (!localMode || localAuthView != null);
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
         syncActiveFonts();
-        applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
-        if (board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
+        boolean onAuth = isOnAuthScreen();
+        applyWindowTheme(onAuth);
+        if (board != null && !onAuth) {
             renderBoard();
-        } else if (BuildConfig.AUTHENTICATED && !signedIn) {
+        } else if (onAuth) {
             renderAuthScreen();
         }
     }
@@ -804,10 +814,33 @@ public class MainActivity extends Activity
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
         syncActiveFonts();
 
+        boolean wasLocalMode = localMode;
         signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
+        localMode = !signedIn && obj.optBoolean("localMode", false);
+        if (obj.has("localOwnItemCount")) localOwnItemCount = obj.optInt("localOwnItemCount", 0);
+        if (obj.has("hasLocalUserContent")) hasLocalUserContent = obj.optBoolean("hasLocalUserContent", false);
+        if (signedIn) {
+            localAuthView = null;
+            localOwnItemCount = 0;
+            hasLocalUserContent = false;
+        }
         accountEmail = obj.optString("email", accountEmail);
         accountName = obj.optString("accountName", accountName);
         accountId = obj.optString("accountId", accountId);
+        if (localMode && !signedIn && obj.has("localImageBytes") && uiPrefs != null) {
+            uiPrefs.edit().putLong("local_image_bytes", obj.optLong("localImageBytes", 0L)).apply();
+        }
+        if (wasLocalMode && signedIn && uiPrefs != null) {
+            SharedPreferences.Editor ed = uiPrefs.edit();
+            if (accountId != null && !accountId.isEmpty() && uiPrefs.contains("welcome_seen_local")) {
+                ed.putLong("welcome_seen_" + accountId, uiPrefs.getLong("welcome_seen_local", System.currentTimeMillis()));
+            }
+            ed.remove("welcome_seen_local")
+                    .remove("local_backup_dismissed")
+                    .remove("local_last_export_ms")
+                    .remove("local_image_bytes")
+                    .apply();
+        }
         String prevSyncStatus = syncStatus;
         boolean prevPending = hasPendingSync;
         String prevSyncError = syncError;
@@ -836,7 +869,8 @@ public class MainActivity extends Activity
             Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
         }
 
-        if (BuildConfig.AUTHENTICATED && !signedIn) {
+        if (BuildConfig.AUTHENTICATED && !signedIn && !localMode) {
+            localAuthView = null;
             mainHandler.removeCallbacks(flushToggles);
             heldToggles.clear();
             openDialogs.clear();
@@ -845,6 +879,17 @@ public class MainActivity extends Activity
             UiStyle.dismissAllDialogsFor(this);
             clearSignedOutState();
             boardRenderGen++;
+            applyWindowTheme(true);
+            renderAuthScreen();
+            return;
+        }
+        if (BuildConfig.AUTHENTICATED && !signedIn && localMode && localAuthView == null && AuthViews.hasPendingCode(this)) {
+            localAuthView = "sign-in";
+            applyWindowTheme(true);
+            renderAuthScreen();
+            return;
+        }
+        if (BuildConfig.AUTHENTICATED && !signedIn && localMode && localAuthView != null) {
             applyWindowTheme(true);
             renderAuthScreen();
             return;
@@ -988,6 +1033,8 @@ public class MainActivity extends Activity
         rootContainer.removeAllViews();
         boolean accountDeleted = showAccountDeletedOnAuth;
         showAccountDeletedOnAuth = false;
+        boolean fromLocal = localMode && localAuthView != null;
+        String initialView = fromLocal ? localAuthView : "landing";
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
             public void call(String kind, JSONObject args, java.util.function.Consumer<JSONObject> result) {
@@ -1015,10 +1062,32 @@ public class MainActivity extends Activity
                         if (obj.optBoolean("ok") && obj.optBoolean("signedIn")) {
                             authSessionGen++;
                             authBack = null;
+                            localAuthView = null;
                             applyCoreResponse(obj);
                         }
                     });
                 });
+            }
+
+            @Override
+            public void onUseWithoutAccount() {
+                final long gen = ++authSessionGen;
+                authBack = null;
+                localAuthView = null;
+                runIo(() -> {
+                    JSONObject obj = coreResult(NoticasCore.nativeEnableLocalMode(storageDir));
+                    mainHandler.post(() -> {
+                        if (gen != authSessionGen) return;
+                        applyCoreResponse(obj);
+                    });
+                });
+            }
+
+            @Override
+            public void onBackToLocalBoard() {
+                authBack = null;
+                localAuthView = null;
+                loadLocalAndRender(false);
             }
 
             @Override
@@ -1035,7 +1104,7 @@ public class MainActivity extends Activity
             public void onOpenAbout() {
                 SettingsAndScreens.showAboutModal(MainActivity.this, MainActivity.this);
             }
-        }, accountDeleted);
+        }, initialView, fromLocal, hasLocalUserContent, accountDeleted);
         rootContainer.addView(authView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyCurrentInsets();
@@ -1990,6 +2059,20 @@ public class MainActivity extends Activity
             } else {
                 hideNotice();
             }
+        } else if (BuildConfig.AUTHENTICATED && localMode && !signedIn
+                && uiPrefs != null && !uiPrefs.getBoolean("local_backup_dismissed", false)
+                && lastExportMillis() == 0L && localOwnItemCount >= 3) {
+            bindNotice("local-backup", null, null,
+                    "Your notes are saved only on this device. Export a backup or create an account to keep them safe.", null,
+                    new String[]{"Back up", "Create account"},
+                    new Runnable[]{
+                            () -> SettingsAndScreens.showSettingsAt(this, this, "data"),
+                            () -> openAuthFromLocal("create")
+                    }, null);
+            addNoticeDismiss("Dismiss local storage reminder", () -> {
+                uiPrefs.edit().putBoolean("local_backup_dismissed", true).apply();
+                refreshNotices();
+            });
         } else if (ArchivedCategories.isArchived(currentCategory)) {
             // An archived category says so in the last of the notices that take turns, with Unarchive (#archived-banner).
             String id = currentCategory.optString("id");
@@ -2022,10 +2105,12 @@ public class MainActivity extends Activity
 
     private void maybeShowWelcome() {
         if (welcomeDialog != null && welcomeDialog.isShowing()) return;
-        if (!BuildConfig.AUTHENTICATED || !signedIn || accountId == null || accountId.isEmpty()) return;
+        if (!BuildConfig.AUTHENTICATED) return;
+        String owner = signedIn ? accountId : (localMode && localAuthView == null ? "local" : "");
+        if (owner == null || owner.isEmpty()) return;
         if (!importPromptEligible || board == null || syncConflict != null || sessionEnded || !syncError.isEmpty()) return;
-        if (uiPrefs.contains("welcome_seen_" + accountId)) return;
-        final String id = accountId;
+        if (uiPrefs.contains("welcome_seen_" + owner)) return;
+        final String id = owner;
         welcomeDialog = WelcomeScreen.show(this, this, () -> {
             uiPrefs.edit().putLong("welcome_seen_" + id, System.currentTimeMillis()).apply();
             welcomeDialog = null;
@@ -2308,7 +2393,9 @@ public class MainActivity extends Activity
     private String pendingShowListId;
 
     @Override
-    public long lastExportMillis() { return uiPrefs.getLong("last_export_ms", 0); }
+    public long lastExportMillis() {
+        return uiPrefs.getLong(localMode && !signedIn ? "local_last_export_ms" : "last_export_ms", 0);
+    }
 
     @Override
     public void showListWhenAdded(String listId) {
@@ -2782,7 +2869,7 @@ public class MainActivity extends Activity
 
     private boolean canSkipOptimisticRedraw(JSONObject obj, long genAtStart) {
         if (obj == null || !obj.optBoolean("ok") || boardRenderGen != genAtStart) return false;
-        if (BuildConfig.AUTHENTICATED && !obj.optBoolean("signedIn", false)) return false;
+        if (BuildConfig.AUTHENTICATED && !obj.optBoolean("signedIn", false) && !obj.optBoolean("localMode", false)) return false;
         JSONArray notices = obj.optJSONArray("notices");
         return notices == null || notices.length() == 0;
     }
@@ -3610,20 +3697,24 @@ public class MainActivity extends Activity
         runIo(() -> {
             JSONObject stored = null;
             byte[] jpeg = null;
+            String quotaErr = null;
             try {
                 ImageShrinker.Shrunk shrunk = ImageShrinker.shrinkBitmap(edited);
                 jpeg = shrunk.jpeg;
                 JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(storageDir, jpeg, shrunk.width, shrunk.height));
                 if (res != null && res.optBoolean("ok")) stored = res.optJSONObject("image");
+                else if (res != null && res.optBoolean("quotaFull")) quotaErr = res.optString("error", null);
             } catch (java.io.IOException | RuntimeException ignored) {
                 // Reported below as a picture that couldn't be kept.
             }
             edited.recycle();
             final JSONObject ref = stored;
             final byte[] shown = jpeg;
+            final String err = quotaErr;
             mainHandler.post(() -> {
                 if (ref != null && shown != null) imageRepo.putBytes(ref.optString("id"), shown);
-                else Toast.makeText(this, "The image couldn’t be saved. Try again.", Toast.LENGTH_SHORT).show();
+                else if (err != null && toasts != null) toasts.showError(err);
+                else Toast.makeText(this, err != null ? err : "The image couldn’t be saved. Try again.", Toast.LENGTH_LONG).show();
                 onStored.accept(ref);
             });
         });
@@ -3680,6 +3771,60 @@ public class MainActivity extends Activity
     @Override public UiStyle.Fonts fonts() { return fonts; }
     @Override public boolean isAuthenticated() { return BuildConfig.AUTHENTICATED; }
     @Override public boolean isSignedIn() { return signedIn; }
+    @Override public boolean isLocalMode() { return localMode && !signedIn; }
+
+    @Override
+    public void openAuthFromLocal(String view) {
+        if (!BuildConfig.AUTHENTICATED || signedIn || !localMode) return;
+        flushPendingEditsNow();
+        drainIoPool(500L);
+        localAuthView = "create".equals(view) ? "create" : "sign-in";
+        openDialogs.clear();
+        openPageKindSyncs.clear();
+        welcomeDialog = null;
+        UiStyle.dismissAllDialogsFor(this);
+        applyWindowTheme(true);
+        renderAuthScreen();
+    }
+
+    @Override
+    public void requestDeleteLocalData() {
+        if (!BuildConfig.AUTHENTICATED || signedIn || !localMode) return;
+        final long exitGen = ++authSessionGen;
+        localMode = false;
+        localAuthView = null;
+        localOwnItemCount = 0;
+        hasLocalUserContent = false;
+        mainHandler.removeCallbacks(flushToggles);
+        heldToggles.clear();
+        openDialogs.clear();
+        openPageKindSyncs.clear();
+        welcomeDialog = null;
+        UiStyle.dismissAllDialogsFor(this);
+        AuthViews.forgetPendingCode(this);
+        runIo(() -> {
+            JSONObject obj = parseCoreJson(NoticasCore.nativeClearLocalMode(storageDir));
+            SharedTask.forget(getApplicationContext());
+            mainHandler.post(() -> {
+                if (exitGen != authSessionGen) return;
+                clearSignedOutState();
+                if (uiPrefs != null) {
+                    uiPrefs.edit()
+                            .remove("local_backup_dismissed")
+                            .remove("local_last_export_ms")
+                            .remove("local_image_bytes")
+                            .remove("welcome_seen_local")
+                            .apply();
+                }
+                board = null;
+                lastTopBarSignature = null;
+                lastAppliedShareTargetsJson = null;
+                imageRepo.clearAll();
+                importPromptEligible = false;
+                applyCoreResponse(obj);
+            });
+        });
+    }
     @Override public String accountEmail() { return accountEmail; }
     @Override public String accountName() { return accountName; }
     @Override public boolean hasPendingSync() { return hasPendingSync; }
@@ -3792,7 +3937,7 @@ public class MainActivity extends Activity
         themeLoaded = true;
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners, themeFont);
         syncActiveFonts();
-        boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
+        boolean onAuth = isOnAuthScreen();
         applyWindowTheme(onAuth);
         final long genAtStart = ++boardRenderGen;
         final long myThemeGen = ++themeGen;
@@ -3947,13 +4092,19 @@ public class MainActivity extends Activity
         dispatch(action, null, onRestored, null);
     }
 
-    // Keeps new pictures on this device and names them in the action that adds their item. Returns how many couldn't be.
-    private int storeNewImages(JSONObject add, List<ImageShrinker.Shrunk> images) {
+    // Keeps new pictures on this device and names them in the action that adds their item.
+    // Returns how many couldn't be saved, stopping early if image storage is full.
+    private int storeNewImages(JSONObject add, List<ImageShrinker.Shrunk> images, String[] quotaErrorOut) {
         JSONArray refs = new JSONArray();
         for (ImageShrinker.Shrunk shrunk : images) {
             JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(storageDir, shrunk.jpeg, shrunk.width, shrunk.height));
             JSONObject ref = res != null && res.optBoolean("ok") ? res.optJSONObject("image") : null;
-            if (ref != null) refs.put(ref);
+            if (ref != null) {
+                refs.put(ref);
+            } else if (res != null && res.optBoolean("quotaFull")) {
+                if (quotaErrorOut != null) quotaErrorOut[0] = res.optString("error", null);
+                break;
+            }
         }
         try {
             if (refs.length() > 0) add.put("images", refs);
@@ -3975,7 +4126,8 @@ public class MainActivity extends Activity
         final boolean withImages = newImages != null && !newImages.isEmpty();
         final long sessionGen = authSessionGen;
         runIo(() -> {
-            final int lost = withImages ? storeNewImages(action, newImages) : 0;
+            final String[] quotaErr = new String[1];
+            final int lost = withImages ? storeNewImages(action, newImages, quotaErr) : 0;
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 if (sessionGen != authSessionGen) return;
@@ -3988,7 +4140,8 @@ public class MainActivity extends Activity
                 if (onOutcome != null) onOutcome.accept(ok);
                 if (then != null) then.run();
                 if (lost > 0 && obj != null && obj.optBoolean("ok") && toasts != null) {
-                    toasts.showError(lost == 1 ? "An image couldn’t be saved." : lost + " images couldn’t be saved.");
+                    if (quotaErr[0] != null && !quotaErr[0].isEmpty()) toasts.showError(quotaErr[0]);
+                    else toasts.showError(lost == 1 ? "An image couldn’t be saved." : lost + " images couldn’t be saved.");
                 }
                 if (before != null && boardAdapter != null) {
                     java.util.Set<String> added = allTaskIds();
@@ -4553,23 +4706,28 @@ public class MainActivity extends Activity
         }
         final long sessionGen = authSessionGen;
         runOnPool(ioPool, () -> {
-            String lastRaw = null;
-            String firstErrRaw = null;
+            JSONObject lastOk = null;
+            JSONObject firstErr = null;
             for (ImageShrinker.Shrunk shrunk : images) {
-                lastRaw = NoticasCore.nativeAttachImage(
+                String raw = NoticasCore.nativeAttachImage(
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                         taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
-                JSONObject parsed = coreResult(lastRaw);
-                if (firstErrRaw == null && (parsed == null || !parsed.optBoolean("ok"))) {
-                    firstErrRaw = lastRaw;
+                JSONObject parsed = coreResult(raw);
+                if (parsed != null && parsed.optBoolean("ok")) {
+                    lastOk = parsed;
+                } else {
+                    if (firstErr == null) firstErr = parsed;
+                    if (parsed != null && parsed.optBoolean("quotaFull")) break;
                 }
             }
-            final JSONObject finalObj = coreResult(firstErrRaw != null ? firstErrRaw : lastRaw);
+            final JSONObject okObj = lastOk;
+            final JSONObject errObj = firstErr;
             mainHandler.post(() -> {
                 if (sessionGen != authSessionGen) return;
-                if (finalObj != null) applyCoreResponse(finalObj);
+                if (okObj != null) applyCoreResponse(okObj);
+                if (errObj != null) applyCoreResponse(errObj);
                 if (onDone != null) onDone.run();
-                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                if (BuildConfig.AUTHENTICATED && signedIn && okObj != null) requestSync();
             });
         });
     }
@@ -4878,6 +5036,9 @@ public class MainActivity extends Activity
                         } else if (skippedOut != null) {
                             skippedOut[0]++;
                         }
+                    } else if (res != null && res.optBoolean("quotaFull")) {
+                        if (skippedOut != null) skippedOut[1]++;
+                        usedBytes = maxBytes;
                     } else if (skippedOut != null) {
                         skippedOut[0]++;
                     }
@@ -5348,7 +5509,8 @@ public class MainActivity extends Activity
     @Override public void refreshImageUsage(java.util.function.LongConsumer onUsage) {
         String key = imageUsageKey();
         final long gen = authSessionGen;
-        runOnPool(netPool, () -> {
+        ExecutorService pool = (localMode && !signedIn) ? ioPool : netPool;
+        runOnPool(pool, () -> {
             String raw = NoticasCore.nativeImageUsage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             if (raw == null) return;
@@ -5357,7 +5519,7 @@ public class MainActivity extends Activity
                 if (!obj.optBoolean("ok")) return;
                 long used = obj.optLong("used", 0L);
                 mainHandler.post(() -> {
-                    if (gen != authSessionGen || !signedIn) return;
+                    if (gen != authSessionGen || (!signedIn && !localMode)) return;
                     uiPrefs.edit().putLong(key, used).apply();
                     onUsage.accept(used);
                 });
@@ -5365,8 +5527,9 @@ public class MainActivity extends Activity
         });
     }
 
-    // image-library.js usageKey: the usage this device last learned, kept for each account.
+    // image-library.js usageKey: the usage this device last learned, kept for each account or local mode.
     private String imageUsageKey() {
+        if (localMode && !signedIn) return "local_image_bytes";
         String email = accountEmail;
         return "image_bytes_" + (email != null ? email : "");
     }
@@ -5575,10 +5738,14 @@ public class MainActivity extends Activity
                         return;
                     }
                     out.write(bytes);
-                    if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
+                    boolean exportedBackup = !"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:");
+                    if (exportedBackup) {
+                        uiPrefs.edit().putLong(localMode && !signedIn ? "local_last_export_ms" : "last_export_ms", System.currentTimeMillis()).apply();
+                    }
                     String toast = "markdown".equals(fmt) ? "Markdown exported." : "Backup exported.";
                     mainHandler.post(() -> {
                         if (toasts != null) toasts.showTimed(toast, false);
+                        if (exportedBackup) refreshNotices();
                     });
                 } catch (IOException e) {
                     mainHandler.post(() -> {

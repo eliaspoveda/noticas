@@ -39,6 +39,10 @@ pub(crate) fn ensure_account_key_pairs(
 }
 
 pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
+    sign_in_inner(storage_dir, supabase_url, pub_key, email, password, false)
+}
+
+fn sign_in_inner(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str, from_sign_up: bool) -> String {
     let dir = dir_path(storage_dir);
     let client = SupabaseClient::new(supabase_url, pub_key);
     let authenticated = match authenticate_with_password(&client, email, password) {
@@ -107,18 +111,13 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
             revoke_session(&client, &authenticated.session);
             return err_json(&e);
         }
-        // Changes this account left unsynced when it signed out here come back and sync now.
-        let kept = kept_paths(&dir, &acc.id);
-        if kept.workspace.exists() {
-            let _store = hold(&runtime().store_lock);
-            let _ = fs::remove_dir_all(dir.join("images"));
-            let _ = fs::remove_file(crate::images::queue_path(&dir));
-            if fs::rename(&kept.workspace, dir.join("workspace.json")).is_ok() {
-                let _ = fs::rename(&kept.images, dir.join("images"));
-                let _ = fs::rename(&kept.uploads, crate::images::queue_path(&dir));
-                invalidate_store_cache(&dir);
-            }
-        }
+        let _store = hold(&runtime().store_lock);
+        crate::local_mode::migrate_local_workspace_to_account_locked(
+            &dir,
+            &acc.id,
+            from_sign_up,
+            now_unix_ms(),
+        );
     }
     sync_impl(storage_dir, supabase_url, pub_key)
 }
@@ -562,7 +561,18 @@ fn claim_and_sign_in(
                             };
                             let wrote = {
                                 let _round = begin_long();
-                                write_account(&dir, &acc).is_ok()
+                                if write_account(&dir, &acc).is_ok() {
+                                    let _store = hold(&runtime().store_lock);
+                                    crate::local_mode::migrate_local_workspace_to_account_locked(
+                                        &dir,
+                                        &acc.id,
+                                        !opens,
+                                        now_unix_ms(),
+                                    );
+                                    true
+                                } else {
+                                    false
+                                }
                             };
                             if wrote {
                                 return sync_impl(storage_dir, supabase_url, pub_key);
@@ -574,7 +584,7 @@ fn claim_and_sign_in(
         }
     }
     let _ = client.sign_out(token);
-    let result = sign_in_impl(storage_dir, supabase_url, pub_key, address, password);
+    let result = sign_in_inner(storage_dir, supabase_url, pub_key, address, password, !opens);
     let ok = serde_json::from_str::<Value>(&result).ok().and_then(|v| v.get("ok").and_then(|b| b.as_bool())).unwrap_or(false);
     if ok {
         return result;

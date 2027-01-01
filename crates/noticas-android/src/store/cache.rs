@@ -100,6 +100,8 @@ struct DiskLocalStore<'a> {
     revision: &'a Option<String>,
     generation: u64,
     pending: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    started_blank: bool,
     shared_lists: &'a HashMap<String, Value>,
     shared_categories: &'a HashMap<String, Value>,
 }
@@ -141,6 +143,7 @@ pub(super) fn store_content_eq(a: &LocalStore, b: &LocalStore) -> bool {
     a.revision == b.revision
         && a.generation == b.generation
         && a.pending == b.pending
+        && a.started_blank == b.started_blank
         && a.base == b.base
         && a.shared_lists == b.shared_lists
         && a.shared_categories == b.shared_categories
@@ -277,6 +280,7 @@ fn write_local_store_disk(
         revision: &store.revision,
         generation: store.generation,
         pending: store.pending,
+        started_blank: store.started_blank,
         shared_lists: &store.shared_lists,
         shared_categories: &store.shared_categories,
     };

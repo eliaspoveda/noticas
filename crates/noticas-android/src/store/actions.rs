@@ -1,6 +1,6 @@
 use super::account::read_account;
 use super::board_response::{
-    err_json, ok_board_response, ok_board_response_with_theme, ok_meta_response,
+    err_json, ok_board_response, ok_board_response_with_local_images, ok_meta_response,
     ok_meta_response_with_theme,
 };
 use super::cache::{
@@ -39,25 +39,38 @@ pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
     let _ = fs::create_dir_all(&dir);
     let theme = read_theme(&dir);
     let acc = read_account(&dir);
+    if let Some(ref a) = acc {
+        if crate::local_mode::is_local_mode(&dir) {
+            // Finish an interrupted local-mode -> account migration idempotently.
+            crate::local_mode::migrate_local_workspace_to_account_locked(&dir, &a.id, false, now_unix_ms());
+        }
+    }
+    let local_mode = !demo_mode && acc.is_none() && crate::local_mode::is_local_mode(&dir);
 
-    if !demo_mode && acc.is_none() {
+    if !demo_mode && acc.is_none() && !local_mode {
         return json!({
             "ok": true,
             "signedIn": false,
+            "localMode": false,
             "theme": theme,
         })
         .to_string();
     }
 
+    let owner = acc
+        .as_ref()
+        .map(|a| a.id.as_str())
+        .or_else(|| local_mode.then_some("local"));
     let store = match read_local_store_arc(&dir) {
         Some(s) => s,
         None => {
-            let ws = initial_state(acc.as_ref().map(|a| a.id.as_str()));
+            let ws = initial_state(owner);
             let s = LocalStore {
                 workspace: ws,
                 revision: None,
                 generation: 0,
                 pending: false,
+                started_blank: false,
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
@@ -66,10 +79,11 @@ pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
             match write_local_store_owned(&dir, s, true) {
                 Ok(arc) => arc,
                 Err(_) => Arc::new(LocalStore {
-                    workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+                    workspace: initial_state(owner),
                     revision: None,
                     generation: 0,
                     pending: false,
+                    started_blank: false,
                     base: None,
                     shared_lists: HashMap::new(),
                     shared_categories: HashMap::new(),
@@ -78,12 +92,19 @@ pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
             }
         }
     };
-    ok_board_response_with_theme(
+    let local_img_bytes = if local_mode {
+        crate::images::collect_local(&dir, &store.workspace, now_unix_ms(), false);
+        Some(crate::images::local_usage(&dir))
+    } else {
+        None
+    };
+    ok_board_response_with_local_images(
         &dir,
         &store,
         acc.as_ref(),
         if demo_mode { "demo" } else { "local" },
         theme,
+        local_img_bytes,
     )
 }
 
@@ -140,12 +161,17 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
         if let Err(e) = write_theme(dir, &theme) {
             return err_json(&e);
         }
+        let fallback_owner = acc
+            .as_ref()
+            .map(|a| a.id.as_str())
+            .or_else(|| crate::local_mode::is_local_mode(dir).then_some("local"));
         let store = read_local_store_arc(dir).unwrap_or_else(|| {
             Arc::new(LocalStore {
-                workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+                workspace: initial_state(fallback_owner),
                 revision: None,
                 generation: 0,
                 pending: false,
+                started_blank: false,
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
@@ -182,11 +208,16 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
         }
     }
 
+    let fallback_owner = acc
+        .as_ref()
+        .map(|a| a.id.as_str())
+        .or_else(|| crate::local_mode::is_local_mode(dir).then_some("local"));
     let mut store = read_local_store(dir).unwrap_or_else(|| LocalStore {
-        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        workspace: initial_state(fallback_owner),
         revision: None,
         generation: 0,
         pending: false,
+        started_blank: false,
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
@@ -330,9 +361,34 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
         Ok(arc) => arc,
         Err(e) => return err_json(&e),
     };
+    let mut local_img_bytes = None;
+    if acc.is_none() && crate::local_mode::is_local_mode(dir) {
+        if matches!(kind, "trash.purge" | "list.delete-completed" | "workspace.delete-completed") {
+            crate::images::collect_local(dir, &saved.workspace, now, true);
+            local_img_bytes = Some(crate::images::local_usage(dir));
+        } else if kind == "task.images"
+            || (kind == "task.add"
+                && action
+                    .get("images")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|a| !a.is_empty()))
+        {
+            local_img_bytes = Some(crate::images::local_usage(dir));
+        }
+    }
     note_edit(action, now);
     if kind == "haptics" {
         return ok_meta_response(dir, &saved, acc.as_ref(), "pending");
+    }
+    if local_img_bytes.is_some() {
+        return ok_board_response_with_local_images(
+            dir,
+            &saved,
+            acc.as_ref(),
+            "pending",
+            read_theme(dir),
+            local_img_bytes,
+        );
     }
     ok_board_response(dir, &saved, acc.as_ref(), "pending")
 }
@@ -613,15 +669,20 @@ pub(crate) fn ingest_share_impl(
     transition_action_locked(&dir, &mut act, "task.add", now_ms)
 }
 
+enum StoreImageError {
+    QuotaFull(String),
+    Other(String),
+}
+
 fn store_image(
     storage_dir: &str,
     jpeg_bytes: &[u8],
     width: i32,
     height: i32,
-) -> Result<ImageRef, String> {
+) -> Result<ImageRef, StoreImageError> {
     let dir = dir_path(storage_dir);
     if read_local_store_locked(&dir).is_none() {
-        return Err("No workspace open.".to_string());
+        return Err(StoreImageError::Other("No workspace open.".to_string()));
     }
     let img = ImageRef {
         id: random_uuid(),
@@ -629,9 +690,18 @@ fn store_image(
         width: width.max(1) as u32,
         height: height.max(1) as u32,
     };
-    let enc = encrypt_image(&img, jpeg_bytes).map_err(|e| e.to_string())?;
+    let enc = encrypt_image(&img, jpeg_bytes).map_err(|e| StoreImageError::Other(e.to_string()))?;
+    let is_local = read_account(&dir).is_none() && crate::local_mode::is_local_mode(&dir);
+    if is_local {
+        if let Err(msg) = crate::images::check_local_quota(&dir, enc.len() as u64) {
+            return Err(StoreImageError::QuotaFull(msg));
+        }
+    }
     let img_path = dir.join("images").join(format!("{}.bin", img.id));
-    write_atomic(&img_path, &enc)?;
+    write_atomic(&img_path, &enc).map_err(StoreImageError::Other)?;
+    if is_local {
+        crate::images::check_local_nearly_full(&dir);
+    }
     Ok(img)
 }
 
@@ -643,7 +713,8 @@ pub(crate) fn store_image_impl(
 ) -> String {
     match store_image(storage_dir, jpeg_bytes, width, height) {
         Ok(img) => json!({ "ok": true, "image": img }).to_string(),
-        Err(e) => err_json(&e),
+        Err(StoreImageError::QuotaFull(e)) => json!({ "ok": false, "error": e, "quotaFull": true }).to_string(),
+        Err(StoreImageError::Other(e)) => err_json(&e),
     }
 }
 
@@ -657,7 +728,10 @@ pub(crate) fn attach_image_impl(
 ) -> String {
     let img = match store_image(storage_dir, jpeg_bytes, width, height) {
         Ok(img) => img,
-        Err(e) => return err_json(&e),
+        Err(StoreImageError::QuotaFull(e)) => {
+            return json!({ "ok": false, "error": e, "quotaFull": true }).to_string()
+        }
+        Err(StoreImageError::Other(e)) => return err_json(&e),
     };
     let act = json!({
         "type": "task.images",

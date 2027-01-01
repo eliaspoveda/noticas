@@ -2130,9 +2130,15 @@ fn differential_edge_cases_shared_reminders_trash_undo_imports() {
                     { "id": "rescued", "title": "Rescued", "parent": "untitled-p", "status": "needsAction", "position": "0001",
                       "links": [
                           { "description": "Bad JS", "link": "javascript:alert(1)" },
+                          { "description": "Short HTTP", "link": "http://x" },
                           { "description": "Good", "link": "https://noticas.org" }
                       ]
                     },
+                    { "title": "Idless subtask", "parent": "rescued", "status": "needsAction", "position": "0001" },
+                    { "id": "dup-p", "title": "Dup parent", "status": "needsAction", "position": "0005" },
+                    { "id": "dup-c1", "title": "First child", "parent": "dup-p", "status": "needsAction", "position": "0001" },
+                    { "id": "dup-id", "title": "Grandchild wins DFS", "parent": "dup-c1", "status": "needsAction", "position": "0001" },
+                    { "id": "dup-id", "title": "Later sibling skipped", "parent": "dup-p", "status": "needsAction", "position": "0002" },
                     { "id": "hidden-t", "title": "Hidden", "hidden": true, "status": "needsAction" },
                     { "id": "deleted-t", "title": "Deleted", "deleted": true, "status": "needsAction" }
                 ]
@@ -2177,6 +2183,7 @@ fn differential_edge_cases_shared_reminders_trash_undo_imports() {
         ],
         "labels": [{ "name": "Travel" }, { "name": "2027" }],
         "annotations": [
+            { "title": "Short", "url": "http://x" },
             { "title": "Site", "url": "https://noticas.org" },
             { "title": "Dup", "url": "https://noticas.org" },
             { "title": "Bad", "url": "javascript:alert(1)" }

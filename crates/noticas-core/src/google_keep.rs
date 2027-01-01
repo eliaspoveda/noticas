@@ -170,9 +170,13 @@ fn is_image_attachment(file_path: &str, mimetype: &str) -> bool {
 
 fn is_http_url(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://"))
-        && s.len() > 8
-        && !s.chars().any(|c| c.is_whitespace())
+    let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    !rest.is_empty() && !s.chars().any(|c| c.is_whitespace())
 }
 
 fn is_keep_dir_json(name: &str) -> bool {

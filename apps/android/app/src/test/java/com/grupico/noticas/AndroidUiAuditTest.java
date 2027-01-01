@@ -104,4 +104,39 @@ public final class AndroidUiAuditTest {
                 "MainActivity sign-out must cancel pending flushToggles and clear heldToggles",
                 main.contains("mainHandler.removeCallbacks(flushToggles);"));
     }
+
+    @Test
+    public void allTaskIdsHandlesNullAndCorruptBoardEntriesWithoutNpe() throws Exception {
+        org.json.JSONObject corrupt = new org.json.JSONObject()
+                .put("categories", new org.json.JSONArray()
+                        .put(org.json.JSONObject.NULL)
+                        .put(new org.json.JSONObject().put("lists", new org.json.JSONArray()
+                                .put(org.json.JSONObject.NULL)
+                                .put(new org.json.JSONObject().put("tasks", new org.json.JSONArray()
+                                        .put(org.json.JSONObject.NULL)
+                                        .put(new org.json.JSONObject().put("id", "t-1")))))));
+        java.util.Set<String> ids = MainActivity.allTaskIds(corrupt);
+        assertEquals(1, ids.size());
+        org.junit.Assert.assertTrue(ids.contains("t-1"));
+        org.junit.Assert.assertTrue(MainActivity.allTaskIds(null).isEmpty());
+    }
+
+    @Test
+    public void mainActivityRoutesIoWorkThroughRunIoAndGuardsNullCoreResults() throws Exception {
+        String main = readJavaSource("MainActivity.java");
+        int rawIoCount = 0;
+        int idx = 0;
+        while ((idx = main.indexOf("ioPool.execute(", idx)) >= 0) {
+            rawIoCount++;
+            idx += "ioPool.execute(".length();
+        }
+        // Only runIo() itself and drainAndShutdown's probe should call ioPool.execute directly.
+        assertEquals("All MainActivity IO submissions must go through runIo()", 2, rawIoCount);
+        org.junit.Assert.assertTrue(
+                "openTaskById must guard against stacking duplicate dialogs for the same task",
+                main.contains("UiStyle.openPageOf(taskId) != null"));
+        org.junit.Assert.assertTrue(
+                "applyImport must null-check obj before obj.optBoolean(\"ok\")",
+                main.contains("if (obj != null && obj.optBoolean(\"ok\") && confirmation != null && toasts != null)"));
+    }
 }

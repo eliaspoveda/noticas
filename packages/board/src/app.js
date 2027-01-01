@@ -590,7 +590,7 @@ const categoryFade = createCategoryFade({
 const listIdAround = element => /** @type {string} */ (/** @type {HTMLElement} */ (element.closest('[data-list]')).dataset.list);
 
 const canUseBoardArrowKeys = () => !narrow.matches && !store.menu && !dialog.open && !categoryManager.open
-  && !taskScreen.open && !searchScreen.open && !dispatcher.getDragController()?.isDragging()
+  && !taskScreen.open && !searchScreen.open && !taskSearch.active() && !dispatcher.getDragController()?.isDragging()
   && !document.activeElement?.matches(`.category-tab:is(${keyboardFocus})`);
 
 /**
@@ -852,7 +852,7 @@ document.addEventListener('keydown', event => {
   const target = /** @type {HTMLElement} */ (event.target);
   const { menu } = store, isDragging = Boolean(dispatcher.getDragController()?.isDragging());
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey)
-      && !dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open
+      && !dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open && !taskSearch.active()
       && !menu && !isDragging && !isEditableTarget(target) && !isEditableTarget(document.activeElement)) {
     const key = event.key.toLowerCase();
     if (key === 'z') { event.preventDefault(); dispatcher.runKeyboardUndo(event.shiftKey); return; }

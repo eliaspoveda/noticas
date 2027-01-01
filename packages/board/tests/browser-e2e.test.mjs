@@ -499,7 +499,28 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     );
     assert.equal(await evaluate(`Boolean(document.querySelector('#notification [data-action="list.undo-move"]'))`), false, 'Ctrl+Z cleared obsolete Undo toast');
 
-    // 6. Open and close Settings dialog
+    // 6. Desktop search: Ctrl+Z / Ctrl+Shift+Z while focused on a search result does not undo/redo board changes behind the palette.
+    await evaluate(`document.querySelector('.category-actions [data-action="search"]').click()`);
+    await waitFor('Boolean(document.querySelector("#task-search:not([inert])"))', 'desktop search open');
+    await evaluate(`(() => {
+      const input = document.querySelector('#task-search input');
+      input.value = 'flowers';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor('document.querySelectorAll("#task-search .search-result").length > 0', 'search results rendered');
+    await evaluate(`document.querySelector('#task-search .search-result').focus()`);
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))`);
+    await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    assert.equal(
+      await evaluate(`JSON.stringify([...document.querySelectorAll('#board > .list')].map(el => el.dataset.list))`),
+      JSON.stringify(desktopBeforeLists),
+      'Ctrl+Z / Ctrl+Shift+Z inside desktop search results does not undo/redo board state',
+    );
+    await pressEscape();
+    await waitFor('!document.querySelector("#task-search:not([inert])")', 'desktop search closed');
+
+    // 7. Open and close Settings dialog
     await evaluate(`document.querySelector('[data-action="settings"]').click()`);
     await waitFor('Boolean(document.querySelector("dialog[open]"))', 'Settings dialog open');
     await pressEscape();

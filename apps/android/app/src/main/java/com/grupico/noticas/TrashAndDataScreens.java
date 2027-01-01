@@ -449,13 +449,11 @@ final class TrashAndDataScreens {
         body.addView(settingsRow(ctx, p, fonts, "download", "Export backup",
                 settingsValue(ctx, p, fonts, lastExport > 0 ? "Last: " + exportedWhen(lastExport) : "Not yet"), false, () -> {
                     dlg.dismiss();
-            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
                     host.requestExportBackup("backup");
                 }));
         // The file is chosen first, and what it holds is shown in the question before it replaces anything.
         body.addView(settingsRow(ctx, p, fonts, "upload", "Restore from backup", null, true, () -> {
             dlg.dismiss();
-            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
             host.requestImportBackup();
         }));
         // Recovery copies shows only while this device has some (settings.js hasRecoveryCopies).
@@ -469,7 +467,6 @@ final class TrashAndDataScreens {
         body.addView(pageHeading(ctx, p, fonts, "Other apps"));
         body.addView(settingsRow(ctx, p, fonts, "download", "Export as Markdown", null, false, () -> {
             dlg.dismiss();
-            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
             host.requestExportBackup("markdown");
         }));
         body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
@@ -892,7 +889,6 @@ final class TrashAndDataScreens {
                     host.recoveryAction(req("type", "recovery.add", "id", copy.optString("id")), res -> {
                         if (res.optBoolean("ok")) {
                             dlg.dismiss();
-            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
                             if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice(
                                     "“" + copy.optString("name", "List") + "” is on your board again, as a list of your own.");
                             return;

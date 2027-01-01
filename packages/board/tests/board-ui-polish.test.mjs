@@ -218,7 +218,10 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.match(allCss, /\[data-palette="noticas-dark"\][^}]*--theme-scroll-shadow-color:rgb\(0 0 0 \/ 25%\)/s);
   assert.doesNotMatch(allCss, /\[data-palette="tokyo-night"\][^}]*--theme-scroll-shadow-color:/s);
   // Lists on wider screens keep a fixed gap under Add, and each card fades its own rows there, in every theme.
-  assert.match(allCss, /\.list-head::after\s*\{[^}]*box-shadow:0 0 0 20px var\(--paper\);/s);
+  assert.match(
+    allCss,
+    /\.list-head::after\s*\{[^}]*box-shadow:0 0 0 20px var\(--paper\);\s*clip-path:inset\(-1px 0 0\)/s,
+  );
   assert.match(allCss, /:is\(\.list-card,\.completed-section-container\)::before\s*\{[^}]*position:sticky;[^}]*background:linear-gradient\(var\(--surface-fill\) 25%,transparent\);/s);
   assert.match(allCss, /\.list-card:has\(>\.task\.task-drop-placeholder\.task-drop-alone:not\(\.note\),>\.note\.task-drop-placeholder\)::before\s*\{\s*display:none\s*\}/);
   assert.match(
@@ -1165,7 +1168,7 @@ test('list scrollbars stay within the vertical bounds of the first and last card
 
   // A list that can't be shown says why on every screen, though an empty one says nothing on a wide one.
   assert.match(dialogsCss, /\.list-empty-hint:not\(\[data-first-task\],\[data-unavailable\] \*\) \{ display:none \}/);
-  assert.match(dialogsCss, /\.list-body\s*\{\s*--list-body-start:var\(--space-2\); margin-block-start:0; scroll-padding-top:var\(--list-body-start\); isolation:isolate/);
+  assert.match(dialogsCss, /\.list-body\s*\{\s*isolation:isolate\s*\}/);
   assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list-body\s*\{\s*--list-body-start:var\(--space-4\);\s*margin-block-start:0\s*\}/);
   assert.match(dialogsCss, /:is\(main:has\(\.add-task-fab\),\.board-outgoing\[data-has-fab\]\)\s+\.list\[data-overflowing\]\s+\.list-body\s*\{\s*--list-body-end:calc\(max\(var\(--fab-clearance\),var\(--list-bottom-clearance,0px\)\) \+ var\(--list-end-gap,0px\)\);\s*padding-bottom:var\(--list-body-end\);/);
   assert.match(chromeCss, /\.list-scrollbar-track\s*\{[^}]*inset-block-start:var\(--list-body-start,0px\)/);

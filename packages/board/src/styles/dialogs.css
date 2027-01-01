@@ -1374,25 +1374,20 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0; border-radius:inherit }
   /* Close enough to the name that Add doesn't cover the outline's bottom edge. */
   .list-head h2>:is(.list-title-drag,.list-title-input):focus-visible { outline-offset:1px }
-  .new-list-setup,.list-empty-hint { margin-block-start:var(--space-2) }
-  /* Isolated, so the cards' fades stay under the header's frame at the end of the list too, where the bottom mask is off. */
-  .list-body {
-    --list-body-start:var(--space-2); margin-block-start:0; scroll-padding-top:var(--list-body-start); isolation:isolate
-  }
-  .list:has(>.list-body .list-card>:not([hidden]),>.list-body .completed-section[data-undrawn],>.list-body .completed-drag-source,>.list-body .completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))>.list-body>.list-content {
-    padding-block-start:var(--list-body-start)
-  }
-  /* The gap under Add stays as the list scrolls: a page-coloured frame gives the list a card's top edge there. It is a
-     spread shadow, so it fills around rounded corners too. */
+  /* Isolated, so the cards' fades stay under the header's frame at the end of the list too, where the bottom mask is off.
+     Keeps its base margin-block-start:var(--space-2) so scrolled content is clipped below the gap under Add. */
+  .list-body { isolation:isolate }
+  /* As the list scrolls, a page-coloured frame keeps a card's rounded top corners at the top edge of .list-body.
+     The 1px upward clip overlap seals any fractional-DPR rounding between .list-head and .list-body. */
   .list-head { z-index:1 }
   .list-head::after {
     content:''; position:absolute; inset:calc(100% + var(--space-2)) 0 auto; height:var(--radius-card); pointer-events:none;
-    border-radius:var(--radius-card) var(--radius-card) 0 0; box-shadow:0 0 0 20px var(--paper); clip-path:inset(calc(-1 * var(--space-2)) 0 0)
+    border-radius:var(--radius-card) var(--radius-card) 0 0; box-shadow:0 0 0 20px var(--paper); clip-path:inset(-1px 0 0)
   }
   /* Rows fade into their card's colour as they reach that edge, over the first 16px scrolled (list-scroll.js). Each card
      holds its own fade, waiting just above it until the card gets there, so the gaps between cards stay clear. */
   :is(.list-card,.completed-section-container)::before {
-    content:''; position:sticky; inset-block-start:var(--space-2); z-index:2; flex:none; grid-area:1 / 1; align-self:start;
+    content:''; position:sticky; inset-block-start:0; z-index:2; flex:none; grid-area:1 / 1; align-self:start;
     width:100%; height:32px; margin-block:-32px 0; pointer-events:none;
     background:linear-gradient(var(--surface-fill) 25%,transparent); opacity:calc(var(--list-head-shadow,0) * 2)
   }

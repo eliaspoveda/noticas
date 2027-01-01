@@ -203,12 +203,15 @@ final class SettingsAndScreens {
 
     // Optional leave guard for the active settings page (e.g. unsaved recovery code).
     static final java.util.WeakHashMap<Dialog, java.util.function.Consumer<Runnable>> leaveGuards = new java.util.WeakHashMap<>();
+    // Settings dialogs currently running an AccountForm async request; blocks hardware/gesture Back until settled.
+    static final java.util.Set<Dialog> busyDialogs = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
     static void showSettingsAt(Context ctx, Host host, String initialSubpage, boolean modal) {
         final List<String> pageStack = new ArrayList<>();
         pageStack.add(initialSubpage != null ? initialSubpage : "root");
 
         final FrameLayout container = new FrameLayout(ctx);
+        final View[] panelRef = new View[]{container};
         final boolean[] closing = new boolean[1];
 
         // The panel slides in from the screen's right edge over the board (260ms, --ease) and back out to it when closed
@@ -217,6 +220,7 @@ final class SettingsAndScreens {
             @Override
             public void onBackPressed() {
                 if (cancelManagerDrag()) return;
+                if (busyDialogs.contains(this)) return;
                 java.util.function.Consumer<Runnable> guard = leaveGuards.get(this);
                 if (guard != null) {
                     guard.accept(() -> {
@@ -232,6 +236,7 @@ final class SettingsAndScreens {
             public void dismiss() {
                 if (closing[0]) return;
                 closing[0] = true;
+                busyDialogs.remove(this);
                 leaveGuards.remove(this);
                 endRunningReveal();
                 if (modal) {
@@ -243,7 +248,7 @@ final class SettingsAndScreens {
                     return;
                 }
                 Sounds.play("bladeClose");
-                View panel = container.getTag() instanceof View ? (View) container.getTag() : container;
+                View panel = panelRef[0] != null ? panelRef[0] : container;
                 float width = panel.getWidth() > 0 ? panel.getWidth()
                         : ctx.getResources().getDisplayMetrics().widthPixels;
                 panel.animate().cancel();
@@ -321,8 +326,8 @@ final class SettingsAndScreens {
         panel.setTranslationX(ctx.getResources().getDisplayMetrics().widthPixels);
         panel.animate().translationX(0f).setDuration(260).setInterpolator(EASE).start();
         Sounds.play("bladeOpen");
-        // dismiss() slides the same view.
-        container.setTag(panel);
+        // dismiss() slides the same view. Kept in panelRef rather than container.getTag() so ToastStack can use the tag.
+        panelRef[0] = panel;
     }
 
     static void pushPage(

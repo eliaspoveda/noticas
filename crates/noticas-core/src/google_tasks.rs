@@ -266,9 +266,13 @@ fn reminder_of(task: &Value, tz_offset_minutes: i32) -> Option<Reminder> {
 
 fn is_http_url(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://"))
-        && s.len() > 8
-        && !s.chars().any(|c| c.is_whitespace())
+    let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    !rest.is_empty() && !s.chars().any(|c| c.is_whitespace())
 }
 
 fn task_fields(task: &Value) -> Option<(String, String)> {
@@ -449,35 +453,32 @@ pub fn parse_google_tasks(json_text: &str, tz_offset_minutes: i32) -> CoreResult
             visited: &mut HashSet<String>,
             tz_offset_minutes: i32,
         ) -> Vec<ParsedGoogleTask> {
+            let Some(root_id) = task_id_str(parent_task) else {
+                return Vec::new();
+            };
             let mut result = Vec::new();
-            let mut stack: Vec<&'a Value> = vec![parent_task];
-            while let Some(curr) = stack.pop() {
-                let Some(pid) = task_id_str(curr) else {
-                    continue;
-                };
-                let mut kids = children.get(pid).cloned().unwrap_or_default();
-                kids.sort_by(|a, b| task_position(a).cmp(task_position(b)));
-                // Push children in reverse order so the first child is popped first (pre-order traversal).
-                let mut to_push = Vec::with_capacity(kids.len());
-                for child in kids {
-                    if let Some(cid) = task_id_str(child) {
-                        if !visited.insert(cid.to_string()) {
-                            continue;
-                        }
+            let mut stack: Vec<&'a Value> = children.get(root_id).cloned().unwrap_or_default();
+            stack.sort_by(|a, b| task_position(a).cmp(task_position(b)));
+            stack.reverse();
+            while let Some(child) = stack.pop() {
+                if let Some(cid) = task_id_str(child) {
+                    if !visited.insert(cid.to_string()) {
+                        continue;
                     }
-                    to_push.push(child);
                 }
-                for child in to_push.into_iter().rev() {
-                    stack.push(child);
+                if let Some(converted) = convert_task(
+                    child,
+                    random_uuid(),
+                    Some(group_parent_id.to_string()),
+                    tz_offset_minutes,
+                ) {
+                    result.push(converted);
                 }
-                if !std::ptr::eq(curr, parent_task) {
-                    if let Some(converted) = convert_task(
-                        curr,
-                        random_uuid(),
-                        Some(group_parent_id.to_string()),
-                        tz_offset_minutes,
-                    ) {
-                        result.push(converted);
+                if let Some(cid) = task_id_str(child) {
+                    let mut grand_children = children.get(cid).cloned().unwrap_or_default();
+                    grand_children.sort_by(|a, b| task_position(a).cmp(task_position(b)));
+                    for gc in grand_children.into_iter().rev() {
+                        stack.push(gc);
                     }
                 }
             }

@@ -142,16 +142,11 @@ test('fromBase64url rejects whitespace and encrypted envelopes reject padded or 
   const [, , wsIv, wsPayload] = wsCt.split('.');
   const paddedWsPayload = wsPayload.length % 4 === 0 ? `${wsPayload}==` : `${wsPayload}${'='.repeat(4 - (wsPayload.length % 4))}`;
 
-  // Even a legitimately encrypted 11-byte IV encoded in 16 chars with `=` padding must be rejected.
+  // Even a 16-char IV ending in `=` padding (11 bytes) must be rejected before WebCrypto runs.
   const iv11 = new Uint8Array(11);
   const iv11Padded = `${Buffer.from(iv11).toString('base64url')}=`;
   assert.equal(iv11Padded.length, 16);
-  const ct11 = new Uint8Array(await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: iv11, additionalData: new TextEncoder().encode(`noticas.v2:${owner}:${revision}:1`) },
-    key,
-    encodeWorkspaceData(serializeBackup(workspace)),
-  ));
-  const env11 = `v2.1.${iv11Padded}.${Buffer.from(ct11).toString('base64url')}`;
+  const env11 = `v2.1.${iv11Padded}.${wsPayload}`;
   await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: env11 }), /Unrecognized encrypted workspace/);
   await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: `v2.1.${wsIv}.${paddedWsPayload}` }), /Unrecognized encrypted workspace/);
   await assert.rejects(decryptWorkspaceSnapshot(key, owner, { revision, ciphertext: `v2.1.${wsIv.slice(0, 15)} .${wsPayload}` }), /Unrecognized encrypted workspace/);

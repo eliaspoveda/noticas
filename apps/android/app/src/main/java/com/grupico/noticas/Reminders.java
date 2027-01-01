@@ -285,7 +285,7 @@ final class Reminders {
         }
     }
 
-    static void rescheduleAll(Context context) {
+    static synchronized void rescheduleAll(Context context) {
         SharedPreferences prefs = prefs(context);
         prefs.edit().remove(SCHEDULED_TIMES).apply();
         long now = System.currentTimeMillis();
@@ -303,7 +303,7 @@ final class Reminders {
         schedule(context);
     }
 
-    static void schedule(Context context) {
+    static synchronized void schedule(Context context) {
         SharedPreferences prefs = prefs(context);
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         if (alarms == null) return;
@@ -377,7 +377,7 @@ final class Reminders {
                 .apply();
     }
 
-    static void show(Context context, String id) {
+    static synchronized void show(Context context, String id) {
         JSONObject item = find(context, id);
         Long at = item == null ? null : moment(item);
         // The task may have been completed, deleted or moved to another time since the alarm was set, or snoozed.

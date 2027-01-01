@@ -417,7 +417,7 @@ function searchMatchRanges({ folded, starts, ends }, terms, offset = 0) {
   return ranges;
 }
 
-/** @param {{ categories: readonly Category[] }} workspace @param {string} query */
+/** @param {{ categories: readonly Category[] }} workspace @param {string} query @param {{ categoryId?: string | null }} [options] */
 export function searchTasks({ categories }, query, { categoryId = null } = {}) {
   const term = normalizeSearchQuery(query);
   if (!term) return [];

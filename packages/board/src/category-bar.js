@@ -25,7 +25,7 @@ const HOLD_SLOP = 10;
 
 // Opening the More menu gives the same pulse as a newly opened category: one haptic tick (onMore) as its highlight
 // swells in and its icon grows, both peaking together, then settling.
-/** @param {HTMLElement} bar @param {{ onChange: () => void, onSelect?: () => void, onHold?: (tab: HTMLElement) => any, onMore?: () => void }} options */
+/** @param {HTMLElement} bar @param {{ onChange: () => void, onSelect?: () => void, onHold?: (tab: HTMLElement) => boolean | void, onMore?: () => void }} options */
 export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, onMore = () => {} }) {
   const tabs = /** @type {HTMLElement[]} */ ([...bar.querySelectorAll('.category-bar-tab')]);
   const more = /** @type {HTMLElement} */ (bar.querySelector('#category-bar-more'));

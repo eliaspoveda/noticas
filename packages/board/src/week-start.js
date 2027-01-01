@@ -38,7 +38,7 @@ export function zoneWeekStart(timeZone) {
  */
 export function languageWeekStart(language) {
   try {
-    const locale = /** @type {any} */ (new Intl.Locale(language));
+    const locale = /** @type {Intl.Locale & { getWeekInfo?: () => { firstDay?: number }, weekInfo?: { firstDay?: number } }} */ (new Intl.Locale(language));
     const info = locale.getWeekInfo?.() ?? locale.weekInfo;
     if (info?.firstDay) return info.firstDay % 7;
   } catch { /* No usable language tag. */ }

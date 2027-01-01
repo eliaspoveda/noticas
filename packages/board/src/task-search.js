@@ -13,7 +13,7 @@ export const INITIAL_RESULT_LIMIT = 80;
 
 /**
  * @param {{
- *   storage: Storage, historyKey: string, state: () => { categories: any[], selectedId?: string | null }, closeEdit: () => void,
+ *   storage: Storage, historyKey: string, state: () => import('./core.js').Workspace, closeEdit: () => void,
  *   closeMenu: (restoreFocus?: boolean) => void, fullScreen: () => boolean, searchScreen: HTMLDialogElement,
  *   searchTrigger?: () => HTMLElement | null, positionFullScreenDialog: (surface: HTMLDialogElement) => void,
  *   trackOverlayHistory: () => void, releaseOverlayHistory: () => void, wakeSync: () => void,
@@ -41,7 +41,7 @@ export function createTaskSearch({
   let lastCategoryId = null;
   let lastMatched = false;
   let scopedToCategory = false;
-  /** @type {any[]} */
+  /** @type {ReturnType<typeof searchTasks>} */
   let currentMatches = [];
   let currentScopedToCategory = false;
   let shownLimit = INITIAL_RESULT_LIMIT;

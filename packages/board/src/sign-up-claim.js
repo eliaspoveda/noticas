@@ -11,7 +11,7 @@ import { claimAccountCredentials, holdsCredentials } from './account-keys.js';
  *
  * Returns the account as the server then has it and the key that opens it. Throws when it could not be done; the
  * session still works, so the same call can be made again.
- * @param {any} auth the client signed in by the code
+ * @param {import('./account.js').SupabaseClient['auth']} auth the client signed in by the code
  * @param {{ email: string, password: string, trusted?: CryptoKey | null }} details
  */
 export async function claimAccount(auth, { email, password, trusted = null }) {

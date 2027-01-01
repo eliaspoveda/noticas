@@ -159,3 +159,10 @@ test('a reminder reads as its date, time and repeat', () => {
   assert.equal(reminderText({ date: '2026-12-08', time: '07:00', repeat: { every: 1, unit: 'week' } }), '2026-12-08 07:00 (Weekly)');
   assert.equal(reminderText({ date: '2026-12-08', repeat: { every: 2, unit: 'day', until: '2027-01-01' } }), '2026-12-08 (Every 2 days, until 2027-01-01)');
 });
+
+test('fileName does not split a UTF-16 surrogate pair at the 80-code-unit limit', () => {
+  const withEmojiAtBoundary = `${'a'.repeat(79)}😀tail`;
+  const result = fileName(withEmojiAtBoundary, 'Note');
+  assert.equal(result, 'a'.repeat(79));
+  assert.equal(result.isWellFormed(), true);
+});

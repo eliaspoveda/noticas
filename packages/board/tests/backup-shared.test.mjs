@@ -178,3 +178,17 @@ test('withBackupSharedLists stamps workspace version and restoredWorkspace prese
   assert.equal(trashEntry.categoryId, backupFamily.id);
   assert.equal(trashEntry.listId, backupFamily.lists.find(l => l.name === 'Baby').id);
 });
+
+test('withBackupSharedLists does not split a UTF-16 surrogate pair when truncating category names', () => {
+  const base = sampleBoard(OWNER);
+  const prefix = 'c'.repeat(23);
+  const category = `${prefix}😀extra`;
+  const res = withBackupSharedLists(base, [{
+    name: 'Shared', category, tasks: [item('s1')],
+  }], base);
+  assert.equal(res.added, 1);
+  const created = res.workspace.categories.find(c => c.name.startsWith(prefix));
+  assert.ok(created);
+  assert.equal(created.name, prefix);
+  assert.equal(created.name.isWellFormed(), true);
+});

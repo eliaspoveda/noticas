@@ -39,6 +39,14 @@ export function sharedListsForBackup(board) {
   return lists;
 }
 
+/** Truncates `value` to at most `limit` UTF-16 code units without splitting a surrogate pair. @param {string} value @param {number} limit */
+function truncateUtf16(value, limit) {
+  if (value.length <= limit) return value;
+  let end = limit;
+  if (end > 0 && value.charCodeAt(end - 1) >= 0xd800 && value.charCodeAt(end - 1) <= 0xdbff) end -= 1;
+  return value.slice(0, end);
+}
+
 /**
  * A backup's `shared` value as this Noticas can use it: the lists that pass the rules every list follows. Anything
  * else is left out, so a damaged entry never stops the person's own lists from coming back.
@@ -54,7 +62,7 @@ export function readSharedBackupLists(value) {
     // TEMPORARY: a backup made when lists were for tasks or for notes (convertNotesLists).
     convertNotesLists([list]);
     delete list.kind;
-    if (!validateList({ ...list, name: list.name.slice(0, LIST_NAME_LIMIT) })) continue;
+    if (!validateList({ ...list, name: truncateUtf16(list.name, LIST_NAME_LIMIT) })) continue;
     lists.push({
       ...(typeof entry.sharedId === 'string' ? { sharedId: entry.sharedId } : {}), name: list.name,
       category: typeof entry.category === 'string' ? entry.category : '', tasks: withoutStamps(list.tasks),
@@ -117,7 +125,7 @@ export function withBackupSharedLists(workspace, shared, board) {
     if (entry.sharedId && live.has(entry.sharedId) && same(live.get(entry.sharedId), entry.tasks)) continue;
     const list = ownCopy(entry);
     const own = next.categories.filter(category => !isSharedCategory(category));
-    const name = entry.category.trim().slice(0, CATEGORY_NAME_LIMIT).trim();
+    const name = truncateUtf16(entry.category.trim(), CATEGORY_NAME_LIMIT).trim();
     /** @type {((categories: import('./model.js').Category[]) => import('./model.js').Category[])[]} */
     const tries = [];
     const named = own.find(category => category.name === name);

@@ -19,7 +19,11 @@ export function fileName(name, fallback) {
   // eslint-disable-next-line no-control-regex -- control characters are what is being removed.
   let clean = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^[.\s]+|[.\s]+$/g, '');
-  if (clean.length > NAME_LIMIT) clean = clean.slice(0, NAME_LIMIT).replace(/[.\s]+$/, '');
+  if (clean.length > NAME_LIMIT) {
+    let end = NAME_LIMIT;
+    if (end > 0 && clean.charCodeAt(end - 1) >= 0xd800 && clean.charCodeAt(end - 1) <= 0xdbff) end -= 1;
+    clean = clean.slice(0, end).replace(/[.\s]+$/, '');
+  }
   if (!clean || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(clean)) clean = clean ? `${clean} (1)` : fallback;
   return clean;
 }

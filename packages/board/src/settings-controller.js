@@ -23,7 +23,7 @@ import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { accountForm, showAccountName, showChangeEmail, showChangePassword } from './credential-settings.js';
 import {
   accountMenuHTML, appearanceHTML, attachThemePicker, attachTimeFormatPicker, attachWeekStartPicker,
-  backupsHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storagePageHTML, storageSummary,
+  backupsHTML, dateTimeHTML, imageUsageText, localWorkspaceMenuHTML, positionAccountPanel, settingsHTML, storagePageHTML, storageSummary,
 } from './settings.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { shownTrash, trashEntryDetails, trashHTML } from './trash.js';
@@ -543,7 +543,7 @@ export function createSettingsController(deps) {
     restore: restoreWorkspace,
     exportToFiles: android?.exportToFiles,
     announce,
-    confirm: confirmChange,
+    confirm: message => { confirmChange(message); getRefreshStatus()(); },
     exportedKey: account.id ? `noticas.account.${account.id}.last-backup-export` : 'noticas.last-backup-export',
     canExport: () => getSync()?.hasWorkspace ?? !getLoaded()?.error,
     picture: image => images.picture(image),
@@ -612,6 +612,26 @@ export function createSettingsController(deps) {
     if (!navigator.onLine) return { label: 'Offline', danger: false, action: 'account.syncNow' };
     if (sync.hasPendingChanges || store.waitingImages > 0) return { label: 'Waiting to sync', danger: false, action: 'account.syncNow' };
     return { label: 'In sync', danger: false, action: 'account.syncNow' };
+  }
+
+  /** @param {string} [returnAction] */
+  function showLocalMenu(returnAction) {
+    openSettingsSurface(localWorkspaceMenuHTML(), returnAction ? 'back' : 'forward', {
+      onBack: () => settings('local.menu'),
+      focus: returnAction,
+    });
+  }
+
+  function confirmDeleteLocalData() {
+    confirmOver(dialog, {
+      id: 'delete-local-data',
+      title: t.localDeleteConfirmTitle,
+      body: t.localDeleteConfirmBody,
+      confirmLabel: t.localDeleteData,
+      danger: true,
+      opener: find(dialog, '[data-action="local.deleteData"]'),
+      onConfirm: () => { void account.clearLocalWorkspace?.(); },
+    });
   }
 
   /** @param {string} [returnAction] */
@@ -981,6 +1001,11 @@ export function createSettingsController(deps) {
       case 'sync': openSyncConflictDialog(target); return true;
       case 'settings': if (dialog.open && isSettingsPanel()) dismissDialog(); else settings(); return true;
       case 'account.menu': showAccountMenu(); return true;
+      case 'local.menu': showLocalMenu(); return true;
+      case 'local.createAccount': account.openAuth?.('create'); return true;
+      case 'local.signIn': account.openAuth?.('sign-in'); return true;
+      case 'local.deleteData': confirmDeleteLocalData(); return true;
+      case 'localBackup.export': showBackups(); return true;
       case 'account.name':
       case 'account.changePassword':
       case 'account.changeEmail': openCredentialSetting(action); return true;

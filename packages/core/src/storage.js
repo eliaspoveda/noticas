@@ -80,12 +80,12 @@ export function parseBackupWithShared(raw) {
   return { workspace: normalizeWorkspace(backup.workspace), shared };
 }
 
-/** @param {Pick<Storage, 'getItem'>} storage */
-export function load(storage, key = STORAGE_KEY) {
+/** @param {Pick<Storage, 'getItem'>} storage @param {string} [key] @param {string} [owner] */
+export function load(storage, key = STORAGE_KEY, owner = undefined) {
   let raw;
   try {
     raw = storage.getItem(key);
-    if (raw === null) return { state: initialState(), fresh: true, raw };
+    if (raw === null) return { state: initialState(owner), fresh: true, raw };
     encodeWorkspaceData(raw);
     return { state: normalizeWorkspace(JSON.parse(raw)), raw };
   } catch (error) {

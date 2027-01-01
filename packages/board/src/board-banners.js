@@ -13,6 +13,8 @@ import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
 import { dismissNotificationPrompt, notificationPromptDue } from './reminder-alerts.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
+import { LOCAL_EXPORTED_KEY, dismissLocalBackupNotice, isLocalBackupNoticeDismissed } from './local-mode.js';
+import { WELCOME_MAX_OWN_ITEMS, ownItemCount } from './welcome.js';
 
 /**
  * @param {{
@@ -149,11 +151,34 @@ export function createBoardBanners(deps) {
     if (reminder && reminder.hidden === showingRecoveryReminder) reminder.hidden = !showingRecoveryReminder;
   }
 
+  function localBackupReminderDue() {
+    if (!account.localMode || getSync() || isLocalBackupNoticeDismissed()) return false;
+    try { if (localStorage.getItem(LOCAL_EXPORTED_KEY)) return false; } catch { return false; }
+    return !showingWhatsNewNotice() && ownItemCount(store.state, 'local') >= WELCOME_MAX_OWN_ITEMS;
+  }
+
+  function refreshLocalBackupReminder() {
+    noticesChanged();
+    const reminder = /** @type {HTMLElement | null} */ (app.querySelector('#local-backup-reminder'));
+    if (!reminder) return;
+    const show = localBackupReminderDue();
+    if (reminder.hidden === show) reminder.hidden = !show;
+  }
+
+  function dismissLocalBackupReminderBanner() {
+    const focused = app.querySelector('#local-backup-reminder')?.contains(doc.activeElement);
+    dismissLocalBackupNotice();
+    refreshLocalBackupReminder();
+    if (focused) /** @type {HTMLElement | null} */ (app.querySelector('#board'))?.focus({ preventScroll: true });
+    announce('Reminder dismissed. You can export a backup or create an account anytime in Settings.');
+  }
+
   function hideRecoveryReminder() {
     const focused = app.querySelector('#recovery-reminder')?.contains(doc.activeElement);
     showingRecoveryReminder = false;
     refreshRecoveryReminder();
     refreshWhatsNewNotice();
+    refreshLocalBackupReminder();
     refreshNotificationPrompt();
     if (focused) /** @type {HTMLElement | null} */ (app.querySelector('#board'))?.focus({ preventScroll: true });
   }
@@ -177,6 +202,7 @@ export function createBoardBanners(deps) {
     markChangesSeen();
     freshChanges = [];
     refreshWhatsNewNotice();
+    refreshLocalBackupReminder();
     refreshNotificationPrompt();
     if (focused) /** @type {HTMLElement | null} */ (app.querySelector('#board'))?.focus({ preventScroll: true });
   }
@@ -297,6 +323,7 @@ export function createBoardBanners(deps) {
     refreshRecoveryReminder();
     if (isSharingReady()) refreshShareInvite();
     refreshWhatsNewNotice();
+    refreshLocalBackupReminder();
     refreshNotificationPrompt();
     onReady();
     const { state } = store;
@@ -401,6 +428,8 @@ export function createBoardBanners(deps) {
         return true;
       case 'syncNotice.dismiss': dismissOfflineNotice(); return true;
       case 'recoveryReminder.dismiss': dismissRecoveryReminderBanner(); return true;
+      case 'localBackup.dismiss': dismissLocalBackupReminderBanner(); return true;
+      case 'localBackup.createAccount': account.openAuth?.('create'); return true;
       default: return false;
     }
   }

@@ -194,7 +194,7 @@ const shared = sync && account.id && account.client && recordStore ? createShare
 }) : null;
 
 const reminderPush = sync && account.id && account.client ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
-const loaded = sync ? null : load(storage);
+const loaded = sync ? null : load(storage, undefined, account.localMode ? 'local' : undefined);
 const store = createBoardStore({
   initialState: shared ? shared.board() : /** @type {ReturnType<typeof load>} */ (loaded).state,
   initialError: sync?.error || loaded?.error || '',
@@ -340,8 +340,8 @@ store.addSyncBlocker(() => Boolean(
 
 welcomeFlow = createWelcomeFlow({
   doc: document,
-  owner: () => account.id,
-  canShow: () => Boolean(sync?.hasWorkspace && !store.showingLoading && !sync.readOnly && !sync.conflict
+  owner: () => account.id || (account.localMode ? 'local' : null),
+  canShow: () => Boolean((sync ? (sync.hasWorkspace && !store.showingLoading && !sync.readOnly && !sync.conflict) : (account.localMode && !store.storageError))
     && !dialog.open && !categoryManager.open && !taskScreen?.open && !searchScreen.open
     && !taskSearch.active() && !taskSearch.closing()),
   state: () => store.state,
@@ -1091,6 +1091,19 @@ if (sync && shared && account.id) {
     window.addEventListener(type, () => store.noteInteraction(), { capture: true, passive: true });
   }
   banners.checkInitialRecoveryReminder();
+} else if (account.localMode) {
+  account.prepareToLeave = () => {
+    if (!saveOpenEdits()) return false;
+    return !store.storageError;
+  };
+  account.closeWorkspace = () => {
+    saveOpenEdits();
+    store.clearTimers();
+    banners.dispose();
+    overlayHistory.dispose();
+    haptics.dispose();
+    remindersBridge.dispose();
+  };
 }
 
 remindersBridge.start();

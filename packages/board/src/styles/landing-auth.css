@@ -144,10 +144,16 @@
 }
 .mouse-hover .landing-actions .secondary-button:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
 .landing-actions :is(.primary-button,.secondary-button):focus-visible { outline:var(--focus-ring); outline-offset:3px }
+.landing-local { margin:0 }
+.landing-local .text-button {
+  min-height:var(--control-md); padding:0; color:var(--muted); font-size:var(--text-base); font-weight:500
+}
+.mouse-hover .landing-local .text-button:hover { color:var(--ink) }
 /* Phones stack the two buttons at full width, as the Android app does. */
 @media (width <= 600px) {
   .landing-actions:not([hidden]) { display:grid }
   .landing-actions .primary-button { justify-content:center; padding-inline:var(--space-5) }
+  .landing-local { text-align:center }
 }
 /* The Android app's first screen: the brand in the middle, and Create account and Sign in at the bottom, full width and
    within reach of a thumb. */
@@ -180,6 +186,9 @@
   .signin-auth { padding-block-start:calc(var(--space-4) + env(safe-area-inset-top)) }
   .signin-column { gap:var(--space-8); margin-block:0 auto; padding-block:0 }
 }
+.signin-header { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3) }
+.signin-local-back { min-height:var(--control-lg); color:var(--muted); font-size:var(--text-sm); font-weight:500 }
+.mouse-hover .signin-local-back:hover { color:var(--ink) }
 .signin-home {
   width:fit-content;
   min-height:var(--control-lg); margin-inline-start:calc(-1 * var(--space-2)); padding-inline:var(--space-2); color:var(--ink);

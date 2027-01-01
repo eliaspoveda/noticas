@@ -309,11 +309,13 @@ export function createContainer({
       if (record && head.revision === record.sent) {
         const cloud = await remote.open(head, context);
         if (cloud && !stopped) acknowledge(head.revision, cloud.content, cloud.generation);
+        else if (!cloud && !stopped) wake();
       } else if (record && head.revision === record.revision) {
         if (record.pending && !record.base) {
           // The copy the waiting changes started from was lost; the cloud still holds it.
           const cloud = await remote.open(head, context);
-          if (!cloud || stopped) return;
+          if (stopped) return;
+          if (!cloud) { wake(); return; }
           if (record.revision === head.revision && record.pending && !record.base) {
             set({ ...record, base: { revision: head.revision, content: cloud.content }, generation: Math.max(record.generation, cloud.generation) });
           }

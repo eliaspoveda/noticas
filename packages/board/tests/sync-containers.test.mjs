@@ -465,3 +465,30 @@ test('save() called before load() resolves preserves stored revision, generation
   assert.ok(stored.record.pending);
   assert.deepEqual(stored.record.base, { revision: 'rev-1', content: ['milk'] });
 });
+
+test('createContainer calls wake() when remote.open() returns null during sent-ack or missing-base recovery', async t => {
+  for (const initialRecord of [
+    { content: ['milk', 'eggs'], revision: 'rev-1', generation: 1, pending: 'rev-2', sent: 'rev-2', base: { revision: 'rev-1', content: ['milk'] } },
+    { content: ['milk', 'eggs'], revision: 'rev-1', generation: 1, pending: 'rev-2', sent: null },
+  ]) {
+    const store = memoryRecordStore();
+    await store.put('list', initialRecord, null);
+    let wakes = 0;
+    const targetRev = initialRecord.sent ?? initialRecord.revision;
+    const container = createContainer({
+      id: 'list',
+      store,
+      remote: {
+        head: async () => ({ revision: targetRev }),
+        open: async () => null,
+        save: async () => false,
+      },
+      merge: (base, mine, theirs) => ({ content: [...new Set([...theirs, ...mine])] }),
+      online: () => true,
+      wake: () => { wakes += 1; },
+    });
+    t.after(() => container.stop());
+    await container.check();
+    assert.equal(wakes, 1, `expected wake() when open() returns null for sent=${initialRecord.sent}`);
+  }
+});

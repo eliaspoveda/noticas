@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,7 +50,10 @@ test('backup.sh and restore.sh round-trip database, realtime publication, and st
       req.on('data', c => chunks.push(c));
       req.on('end', () => {
         uploaded.set(decodeURIComponent(key), Buffer.concat(chunks));
-        res.writeHead(200).end('ok');
+        // Record upload order relative to SQL replay in timeline log.
+        writeFile(join(stateDir, 'timeline.log'), `upload:${decodeURIComponent(key)}\n`, { flag: 'a' })
+          .then(() => res.writeHead(200).end('ok'))
+          .catch(() => res.writeHead(500).end('log error'));
       });
       return;
     }
@@ -104,14 +107,16 @@ elif [[ "$args" == *"supabase_realtime"* ]]; then
   printf '%s\n' "$args" >> "$STATE_DIR/schema_query.log"
   echo "alter publication supabase_realtime add table public.noticas_shared_lists (id, owner_id, epoch, revision, rotation_due, category_id, deleted_at);"
 elif [[ "$args" == *"storage.objects"* ]]; then
-  printf 'acc/pic1.enc\\nacc/deleted.enc\\n'
+  printf '%b' "\${MOCK_OBJECTS:-acc/pic1.enc\\nacc/deleted.enc\\n}"
 elif [[ "$args" == *"to_regclass"* ]]; then
   echo "\${MOCK_EXISTING:-f}"
 elif [[ "$args" == *"-f "* ]]; then
   prev=""
   for tok in "$@"; do
     if [ "$prev" = "-f" ]; then
+      base=$(basename "$tok")
       echo "$tok" >> "$STATE_DIR/replayed_files.log"
+      echo "sql:$base" >> "$STATE_DIR/timeline.log"
       if [[ "$tok" == *"data-rows.sql" ]]; then
         cp "$tok" "$STATE_DIR/data-rows.sql"
       elif [[ "$tok" == *"supabase-schemas-safe.sql" ]]; then
@@ -125,6 +130,10 @@ fi
 
     await writeStub('age', `#!/usr/bin/env bash
 set -euo pipefail
+if [ "\${MOCK_AGE_FAIL:-0}" = "1" ]; then
+  printf 'partial' > "$4"
+  exit 1
+fi
 if [ "$1" = "-r" ]; then
   cat > "$4"
 elif [ "$1" = "-d" ]; then
@@ -170,11 +179,21 @@ process.stdout.write(val.split('/').map(encodeURIComponent).join('/') + '\\n');
     );
 
     // 3. restore.sh succeeds on an empty project, skips missing 404 object, strips empty COPY, uploads existing object
+    //    before installing storage triggers/policies and cron jobs, and normalizes trailing slash on SUPABASE_URL.
     const restoreRes = await run('bash', [restoreScript, backupFile, join(work, 'id.txt')], {
-      env: { ...env, MOCK_EXISTING: 'f' },
+      env: { ...env, MOCK_EXISTING: 'f', SUPABASE_URL: `${baseUrl}/` },
     });
     assert.match(restoreRes.stderr, /skipped missing picture acc\/deleted\.enc/);
     assert.match(restoreRes.stderr, /Restored pictures: 1\./);
+
+    const timeline = (await readFile(join(stateDir, 'timeline.log'), 'utf8')).trim().split('\n');
+    const dataIdx = timeline.indexOf('sql:data-rows.sql');
+    const uploadIdx = timeline.indexOf('upload:acc/pic1.enc');
+    const schemasIdx = timeline.indexOf('sql:supabase-schemas-safe.sql');
+    const cronIdx = timeline.indexOf('sql:cron.sql');
+    assert.ok(dataIdx >= 0 && uploadIdx > dataIdx, `expected storage upload after data-rows.sql, got ${timeline.join(', ')}`);
+    assert.ok(schemasIdx > uploadIdx, `expected supabase-schemas-safe.sql after storage upload, got ${timeline.join(', ')}`);
+    assert.ok(cronIdx > uploadIdx, `expected cron.sql after storage upload, got ${timeline.join(', ')}`);
 
     const dataRows = await readFile(join(stateDir, 'data-rows.sql'), 'utf8');
     assert.doesNotMatch(dataRows, /COPY "storage"\."buckets"/);
@@ -185,6 +204,48 @@ process.stdout.write(val.split('/').map(encodeURIComponent).join('/') + '\\n');
 
     assert.equal(uploaded.size, 1);
     assert.equal(uploaded.get('acc/pic1.enc')?.toString('utf8'), 'ciphertext-pic-1');
+
+    // 4. backup.sh rejects unsafe storage object paths (path traversal / leading slash)
+    await assert.rejects(
+      run('bash', [backupScript, outDir], {
+        env: { ...env, MOCK_OBJECTS: 'acc/../../escape.enc\\n' },
+      }),
+      /Refusing unsafe storage object path/,
+    );
+    await assert.rejects(
+      run('bash', [backupScript, outDir], {
+        env: { ...env, MOCK_OBJECTS: '/etc/passwd\\n' },
+      }),
+      /Refusing unsafe storage object path/,
+    );
+
+    // 5. backup.sh leaves no partial .tar.gz.age file in outDir if encryption fails
+    const failOutDir = join(work, 'fail-out');
+    await mkdir(failOutDir, { recursive: true });
+    await assert.rejects(
+      run('bash', [backupScript, failOutDir], {
+        env: { ...env, MOCK_AGE_FAIL: '1' },
+      }),
+    );
+    assert.deepEqual(await readdir(failOutDir), []);
+
+    // 6. restore.sh rejects unsafe storage object paths in index.txt
+    const badArchiveDir = join(work, 'bad-archive');
+    await mkdir(join(badArchiveDir, 'noticas-20260101-000000/storage'), { recursive: true });
+    await writeFile(join(badArchiveDir, 'noticas-20260101-000000/roles.sql'), '-- roles\n');
+    await writeFile(join(badArchiveDir, 'noticas-20260101-000000/schema.sql'), '-- schema\n');
+    await writeFile(join(badArchiveDir, 'noticas-20260101-000000/data.sql'), 'COPY "public"."noticas_workspaces" (id) FROM stdin;\n1\n\\.\n');
+    await writeFile(join(badArchiveDir, 'noticas-20260101-000000/supabase-schemas.sql'), '-- schemas\n');
+    await writeFile(join(badArchiveDir, 'noticas-20260101-000000/cron.sql'), '-- cron\n');
+    await writeFile(join(badArchiveDir, 'noticas-20260101-000000/storage/index.txt'), '../schema.sql\n');
+    const badTar = join(work, 'bad.tar.gz.age');
+    await run('tar', ['-C', badArchiveDir, '-czf', badTar, 'noticas-20260101-000000']);
+    await assert.rejects(
+      run('bash', [restoreScript, badTar, join(work, 'id.txt')], {
+        env: { ...env, MOCK_EXISTING: 'f' },
+      }),
+      /Refusing unsafe storage object path/,
+    );
   } finally {
     await new Promise(resolve => server.close(resolve));
     await rm(work, { recursive: true, force: true });

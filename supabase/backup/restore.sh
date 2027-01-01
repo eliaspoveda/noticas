@@ -18,6 +18,7 @@ backup=${1:?usage: restore.sh <backup.tar.gz.age> <age identity file>}
 identity=${2:?usage: restore.sh <backup.tar.gz.age> <age identity file>}
 : "${SUPABASE_DB_URL:?}" "${SUPABASE_URL:?}" "${SUPABASE_SECRET_KEY:?}"
 age=${AGE:-age}
+base_url=${SUPABASE_URL%/}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -44,15 +45,17 @@ existing=$(psql "$SUPABASE_DB_URL" -X -At -c "select to_regclass('public.noticas
 [ "$existing" = f ] || { echo "The project already has the Noticas tables: restore only into a new one." >&2; exit 1; }
 
 # Triggers stay off while the data goes in, as Supabase documents, so rows
-# are written as they were and nothing fires twice.
+# are written as they were and nothing fires twice. Policies, auth/storage
+# triggers (including noticas_hold_image_quota), realtime publication, and
+# pg_cron jobs are installed AFTER Storage files are uploaded so accounts at
+# image quota do not fail Storage upserts with 403 and cron jobs do not fire
+# mid-restore.
 psql "$SUPABASE_DB_URL" -X -q --single-transaction -v ON_ERROR_STOP=1 \
   -f "$dir/roles.sql" \
   -f "$dir/schema.sql" \
   -c 'set session_replication_role = replica' \
   -f "$dir/data-rows.sql" \
-  -c 'set session_replication_role = origin' \
-  -f "$dir/supabase-schemas-safe.sql" \
-  -f "$dir/cron.sql" > /dev/null
+  -c 'set session_replication_role = origin' > /dev/null
 echo "Restored the database." >&2
 
 # The objects' rows came back with data.sql; this puts the files under them.
@@ -60,6 +63,16 @@ bucket_dir=$dir/storage/noticas-images
 count=0
 while IFS= read -r object; do
   [ -n "$object" ] || continue
+  case "$object" in
+    /*|*/..|../*|..|*/../*|*//*)
+      echo "Refusing unsafe storage object path: $object" >&2
+      exit 1
+      ;;
+  esac
+  if [ -L "$bucket_dir/$object" ]; then
+    echo "Refusing symlinked storage object: $object" >&2
+    exit 1
+  fi
   if [ ! -f "$bucket_dir/$object" ]; then
     echo "Warning: skipped missing picture $object." >&2
     continue
@@ -69,7 +82,12 @@ while IFS= read -r object; do
     -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
     -H 'x-upsert: true' -H 'Content-Type: application/octet-stream' \
     --data-binary "@$bucket_dir/$object" \
-    "$SUPABASE_URL/storage/v1/object/noticas-images/$path"
+    "$base_url/storage/v1/object/noticas-images/$path"
   count=$((count + 1))
 done < "$dir/storage/index.txt"
 echo "Restored pictures: $count." >&2
+
+psql "$SUPABASE_DB_URL" -X -q --single-transaction -v ON_ERROR_STOP=1 \
+  -f "$dir/supabase-schemas-safe.sql" \
+  -f "$dir/cron.sql" > /dev/null
+echo "Restored policies, triggers, realtime publication, and cron jobs." >&2

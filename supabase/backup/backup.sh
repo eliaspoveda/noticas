@@ -21,6 +21,7 @@ out_dir=${1:?usage: backup.sh <output directory>}
 : "${SUPABASE_DB_URL:?}" "${SUPABASE_URL:?}" "${SUPABASE_SECRET_KEY:?}" "${BACKUP_AGE_RECIPIENT:?}"
 supabase=${SUPABASE_CLI:-supabase}
 age=${AGE:-age}
+base_url=${SUPABASE_URL%/}
 bucket=noticas-images
 
 name=noticas-$(date -u +%Y%m%d-%H%M%S)
@@ -80,12 +81,18 @@ psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 \
 count=0
 while IFS= read -r object; do
   [ -n "$object" ] || continue
+  case "$object" in
+    /*|*/..|../*|..|*/../*|*//*)
+      echo "Refusing unsafe storage object path: $object" >&2
+      exit 1
+      ;;
+  esac
   path=$(jq -rn --arg p "$object" '$p | split("/") | map(@uri) | join("/")')
   target=$dir/storage/$bucket/$object
   mkdir -p "$(dirname "$target")"
   http_code=$(curl -sS --retry 3 -o "$target" -w '%{http_code}' \
     -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
-    "$SUPABASE_URL/storage/v1/object/$bucket/$path")
+    "$base_url/storage/v1/object/$bucket/$path")
   if [ "$http_code" = "404" ]; then
     rm -f "$target"
     echo "Warning: skipped deleted storage object $object." >&2
@@ -107,5 +114,7 @@ echo "Dumped the database and pictures: $count." >&2
 
 mkdir -p "$out_dir"
 file=$out_dir/$name.tar.gz.age
-tar -C "$work" -czf - "$name" | "$age" -r "$BACKUP_AGE_RECIPIENT" -o "$file"
+staged=$work/$name.tar.gz.age
+tar -C "$work" -czf - "$name" | "$age" -r "$BACKUP_AGE_RECIPIENT" -o "$staged"
+mv "$staged" "$file"
 echo "$file"

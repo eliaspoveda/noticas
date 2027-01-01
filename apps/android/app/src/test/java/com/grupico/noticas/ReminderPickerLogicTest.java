@@ -77,4 +77,20 @@ public final class ReminderPickerLogicTest {
         assertEquals("Today", ReminderFormatter.formatDate(today, today));
         assertEquals("Tomorrow", ReminderFormatter.formatDate(today.plusDays(1), today));
     }
+
+    @Test
+    public void remindersAlarmEntryPointsAreSynchronizedAgainstClearAndActRaces() throws Exception {
+        Class<?> cls = Reminders.class;
+        java.lang.reflect.Method[] methods = new java.lang.reflect.Method[]{
+                cls.getDeclaredMethod("rescheduleAll", android.content.Context.class),
+                cls.getDeclaredMethod("schedule", android.content.Context.class),
+                cls.getDeclaredMethod("show", android.content.Context.class, String.class),
+                cls.getDeclaredMethod("clear", android.content.Context.class),
+                cls.getDeclaredMethod("snooze", android.content.Context.class, String.class, String.class, String.class),
+        };
+        for (java.lang.reflect.Method m : methods) {
+            assertTrue("Reminders." + m.getName() + " must be synchronized",
+                    java.lang.reflect.Modifier.isSynchronized(m.getModifiers()));
+        }
+    }
 }

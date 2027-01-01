@@ -39,7 +39,7 @@ export function isOwnPress(surface, target) {
 /**
  * @param {HTMLElement} surface
  * @param {() => void} dismiss
- * @param {() => any} [canDismiss]
+ * @param {() => unknown} [canDismiss]
  * @param {{ signal?: AbortSignal }} [options]
  */
 export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog'), { signal } = {}) {

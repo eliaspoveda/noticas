@@ -5,9 +5,9 @@
  *   win?: Window & typeof globalThis,
  *   isAndroid: boolean,
  *   hasBoardOverlay: () => boolean,
- *   getActiveTaskScreen: () => any,
+ *   getActiveTaskScreen: () => import('./board-store.js').OpenTaskScreen | null,
  *   canRestoreTaskScreen: () => boolean,
- *   findTaskCategory: (taskId: string) => any,
+ *   findTaskCategory: (taskId: string) => import('./board-store.js').Category | null | undefined,
  *   selectCategory: (categoryId: string, onSelected: () => void) => void,
  *   revealAndOpenTask: (taskId: string) => void,
  *   closeOverlaysOnHistoryBack: () => void,
@@ -102,7 +102,7 @@ export function createOverlayHistory({
       win.addEventListener('popstate', restoreScreenFromHistory);
       restoreTaskScreen();
     } else {
-      /** @type {any} */ (win).noticasBack = handleAndroidBack;
+      /** @type {Window & { noticasBack?: () => boolean }} */ (win).noticasBack = handleAndroidBack;
     }
   }
 

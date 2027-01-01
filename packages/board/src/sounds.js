@@ -8,7 +8,7 @@ const volume = 0.35;
 // The Android app lowers this (window.noticasSoundLevel, from 0 to 1) when media volume is turned up past its
 // ceiling, so the sounds never get louder than they are there, even at full volume.
 const soundLevel = () => {
-  const level = Number(/** @type {any} */ (window).noticasSoundLevel);
+  const level = Number(/** @type {Window & { noticasSoundLevel?: number }} */ (window).noticasSoundLevel);
   return level > 0 && level < 1 ? level : 1;
 };
 // The moment a completing task's box springs back from its press, when its tick, ripple and sparks start.
@@ -98,11 +98,11 @@ export function setSoundsEnabled(enabled) {
 
 function audio() {
   if (!context) {
-    const Context = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
+    const Context = window.AudioContext || /** @type {Window & { webkitAudioContext?: typeof AudioContext }} */ (window).webkitAudioContext;
     if (!Context) return null;
     // Safari only respects the iPhone's silent switch for page audio in an ambient session.
     try {
-      const audioSession = /** @type {any} */ (navigator).audioSession;
+      const audioSession = /** @type {Navigator & { audioSession?: { type: string } }} */ (navigator).audioSession;
       if (audioSession) audioSession.type = 'ambient';
     } catch { /* Older browsers have no audio session. */ }
     context = new Context();
@@ -587,7 +587,7 @@ function play(name, delay, detail = undefined) {
     if (!ac) return stop;
     // A sound that isn't following a press (such as an arriving share invite) cannot wake a page's audio before the
     // person has interacted with it; waiting on resume() would only play it late, on their first click.
-    if (ac.state !== 'running' && /** @type {any} */ (navigator).userActivation?.hasBeenActive === false) return stop;
+    if (ac.state !== 'running' && navigator.userActivation?.hasBeenActive === false) return stop;
     const askedAt = performance.now();
     const start = () => {
       if (stopped) return;

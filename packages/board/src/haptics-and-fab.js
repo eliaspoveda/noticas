@@ -10,7 +10,7 @@ const TAPPABLE_SELECTOR = 'button:not(:disabled),[role="button"],[role="tab"],[r
  * @param {{
  *   doc?: Document,
  *   categoryManager: HTMLDialogElement | null,
- *   getToasts: () => { show: (entry: any) => any },
+ *   getToasts: () => Pick<import('./toasts.js').Toasts, 'show'>,
  *   android: { androidHaptic: (kind: string) => void } | null,
  *   isHapticsEnabled: () => boolean,
  *   setReminderPickerHaptics: (cb: () => void) => void,

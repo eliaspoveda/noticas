@@ -77,4 +77,31 @@ public final class AndroidUiAuditTest {
                 "Settings dismiss must dismiss synchronously when host Activity is finishing or destroyed",
                 settings.contains("if (isActivityEnding(ctx))"));
     }
+
+    @Test
+    public void uiStyleTracksAllShownDialogsAndMainActivityCleansUpOnDestroyAndSignOut() throws Exception {
+        String ui = readJavaSource("UiStyle.java");
+        org.junit.Assert.assertTrue(
+                "UiStyle.show must guard against showing dialogs on a finishing/destroyed Activity",
+                ui.contains("if (host != null && (host.isFinishing() || host.isDestroyed())) return;"));
+        org.junit.Assert.assertTrue(
+                "UiStyle must provide dismissAllDialogsFor(Activity) to prevent WindowLeaked",
+                ui.contains("static void dismissAllDialogsFor(android.app.Activity activity)"));
+
+        String welcome = readJavaSource("WelcomeScreen.java");
+        org.junit.Assert.assertFalse(
+                "WelcomeScreen must show its dialog through UiStyle.show so it is tracked for teardown",
+                welcome.contains("dlg.show();"));
+
+        String main = readJavaSource("MainActivity.java");
+        org.junit.Assert.assertTrue(
+                "MainActivity.onDestroy must stop boardGlide and cancel active carry drag",
+                main.contains("stopBoardGlide();") && main.contains("if (carry != null) finishCarry(true);"));
+        org.junit.Assert.assertTrue(
+                "MainActivity must dismiss all tracked dialogs in onDestroy and sign-out",
+                main.contains("UiStyle.dismissAllDialogsFor(this);"));
+        org.junit.Assert.assertTrue(
+                "MainActivity sign-out must cancel pending flushToggles and clear heldToggles",
+                main.contains("mainHandler.removeCallbacks(flushToggles);"));
+    }
 }

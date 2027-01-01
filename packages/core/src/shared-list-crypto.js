@@ -281,9 +281,8 @@ const isHandoverMember = member => !!member && typeof member === 'object' && typ
   && (member.pending === undefined ? isId(member.id) && isAccountPublicKey(member.publicKey) : Number.isFinite(member.pending));
 /** @param {import('./model.js').Untrusted} handover */
 function isHandover(handover) {
-  const version = handover?.v;
-  const v2Ok = version === 1 || (version === 2 && Number.isSafeInteger(handover.expiresAt) && handover.expiresAt > 0
-    && typeof handover.challengeHash === 'string' && challengePattern.test(handover.challengeHash));
+  const v2Ok = handover?.v === 2 && Number.isSafeInteger(handover.expiresAt) && handover.expiresAt > 0
+    && typeof handover.challengeHash === 'string' && challengePattern.test(handover.challengeHash);
   return !!handover && typeof handover === 'object' && v2Ok && isId(handover.list) && isEpoch(handover.epoch)
     && isId(handover.from) && isId(handover.to) && handover.from !== handover.to && isAccountPublicKey(handover.signingKey)
     && Array.isArray(handover.members) && handover.members.length <= MAX_HANDOVER_MEMBERS && handover.members.every(isHandoverMember)
@@ -361,7 +360,7 @@ export async function makeListHandover({
  *   toOwner: string, toPublicKey: string, toSigningPublicKey: string,
  *   privateKey: CryptoKey, signingKey: CryptoKey, now?: number,
  * }} request
- * @returns {Promise<{ handover: Awaited<ReturnType<typeof openListHandover>>, toSignature: string | null, challenge: string | null }>}
+ * @returns {Promise<{ handover: Awaited<ReturnType<typeof openListHandover>>, toSignature: string, challenge: string }>}
  */
 export async function acceptListHandover({
   payload, signature, wrappedChallenge, listId, fromOwner, fromSigningKey,
@@ -371,7 +370,6 @@ export async function acceptListHandover({
     payload, signature, listId, fromOwner, fromSigningKey, requireAcceptance: false,
   });
   if (handover.to !== toOwner || handover.signingKey !== toSigningPublicKey) throw new ListGrantError();
-  if (handover.v !== 2) return { handover, toSignature: null, challenge: null };
   if ((handover.expiresAt ?? 0) <= now) throw new ListGrantError();
   const challengeBytes = await unwrapHandoverChallenge(wrappedChallenge, privateKey, {
     listId, epoch: handover.epoch, fromOwner, toOwner, toPublicKey,
@@ -389,12 +387,12 @@ export async function acceptListHandover({
 
 /**
  * Checks that the owner pinned for a list signed a handover exactly as it stands, for this list and from
- * themself, and for v2 handovers that the heir decrypted the pinned-key challenge and co-signed it.
+ * themself, and that the heir decrypted the pinned-key challenge and co-signed it.
  * @param {{
  *   payload: string, signature: string, toSignature?: string | null, challenge?: string | null,
  *   listId: string, fromOwner: string, fromSigningKey: string, requireAcceptance?: boolean,
  * }} handover
- * @returns {Promise<{ v: number, epoch: number, to: string, signingKey: string, members: import('./model.js').PinnedMember[], expiresAt?: number, challengeHash?: string }>}
+ * @returns {Promise<{ v: number, epoch: number, to: string, signingKey: string, members: import('./model.js').PinnedMember[], expiresAt: number, challengeHash: string }>}
  */
 export async function openListHandover({
   payload, signature, toSignature = null, challenge = null, listId, fromOwner, fromSigningKey, requireAcceptance = true,
@@ -406,7 +404,7 @@ export async function openListHandover({
   let handover;
   try { handover = JSON.parse(payload); } catch { throw new ListGrantError(); }
   if (!isHandover(handover) || handover.list !== listId || handover.from !== fromOwner) throw new ListGrantError();
-  if (handover.v === 2 && requireAcceptance) {
+  if (requireAcceptance) {
     const accepted = typeof toSignature === 'string' && signaturePattern.exec(toSignature);
     if (!accepted || typeof challenge !== 'string' || !challengePattern.test(challenge)) throw new ListGrantError();
     const challengeBytes = fromBase64url(challenge);
@@ -420,7 +418,7 @@ export async function openListHandover({
   }
   return {
     v: handover.v, epoch: handover.epoch, to: handover.to, signingKey: handover.signingKey, members: handover.members,
-    ...(handover.v === 2 ? { expiresAt: handover.expiresAt, challengeHash: handover.challengeHash } : {}),
+    expiresAt: handover.expiresAt, challengeHash: handover.challengeHash,
   };
 }
 

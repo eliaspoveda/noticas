@@ -552,15 +552,10 @@ fn is_valid_handover_member(m: &HandoverMember) -> bool {
 
 fn is_valid_handover(h: &HandoverPayload) -> bool {
     const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
-    let version_ok = match h.v {
-        1 => true,
-        2 => {
-            h.expires_at
-                .is_some_and(|e| (1..=MAX_SAFE_INT).contains(&e))
-                && h.challenge_hash.as_deref().is_some_and(is_challenge_b64)
-        }
-        _ => false,
-    };
+    let version_ok = h.v == 2
+        && h.expires_at
+            .is_some_and(|e| (1..=MAX_SAFE_INT).contains(&e))
+        && h.challenge_hash.as_deref().is_some_and(is_challenge_b64);
     version_ok
         && is_uuid_lower(&h.list)
         && is_epoch(h.epoch)
@@ -721,13 +716,6 @@ pub fn accept_list_handover(
     if handover.to != to_owner || handover.signing_key != to_signing_public_key {
         return Err(CoreError::list_grant_default());
     }
-    if handover.v != 2 {
-        return Ok(HandoverAcceptance {
-            handover,
-            to_signature: None,
-            challenge: None,
-        });
-    }
     if handover.expires_at.unwrap_or(0) <= now_ms {
         return Err(CoreError::list_grant_default());
     }
@@ -785,31 +773,29 @@ pub fn open_list_handover(
 ) -> CoreResult<HandoverPayload> {
     let handover =
         open_list_handover_request(payload, signature, list_id, from_owner, from_signing_key)?;
-    if handover.v == 2 {
-        let to_sig = to_signature.ok_or_else(CoreError::list_grant_default)?;
-        let chal = challenge.ok_or_else(CoreError::list_grant_default)?;
-        let to_sig_ok = to_sig
-            .strip_prefix("v1.")
-            .is_some_and(|r| r.len() == 86 && is_b64url_chars(r));
-        if !to_sig_ok || !is_challenge_b64(chal) {
-            return Err(CoreError::list_grant_default());
-        }
-        let chal_bytes = from_base64url(chal).map_err(|_| CoreError::list_grant_default())?;
-        if chal_bytes.len() != 32 {
-            return Err(CoreError::list_grant_default());
-        }
-        let hash = base64url(&Sha256::digest(&chal_bytes));
-        if handover.challenge_hash.as_deref() != Some(hash.as_str()) {
-            return Err(CoreError::list_grant_default());
-        }
-        let heir_key = import_p256_public_key(&handover.signing_key)?;
-        if !verify_p256_sha256(
-            &heir_key,
-            &signed_handover_acceptance_bytes(payload, chal),
-            to_sig,
-        ) {
-            return Err(CoreError::list_grant_default());
-        }
+    let to_sig = to_signature.ok_or_else(CoreError::list_grant_default)?;
+    let chal = challenge.ok_or_else(CoreError::list_grant_default)?;
+    let to_sig_ok = to_sig
+        .strip_prefix("v1.")
+        .is_some_and(|r| r.len() == 86 && is_b64url_chars(r));
+    if !to_sig_ok || !is_challenge_b64(chal) {
+        return Err(CoreError::list_grant_default());
+    }
+    let chal_bytes = from_base64url(chal).map_err(|_| CoreError::list_grant_default())?;
+    if chal_bytes.len() != 32 {
+        return Err(CoreError::list_grant_default());
+    }
+    let hash = base64url(&Sha256::digest(&chal_bytes));
+    if handover.challenge_hash.as_deref() != Some(hash.as_str()) {
+        return Err(CoreError::list_grant_default());
+    }
+    let heir_key = import_p256_public_key(&handover.signing_key)?;
+    if !verify_p256_sha256(
+        &heir_key,
+        &signed_handover_acceptance_bytes(payload, chal),
+        to_sig,
+    ) {
+        return Err(CoreError::list_grant_default());
     }
     Ok(handover)
 }

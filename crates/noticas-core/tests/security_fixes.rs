@@ -132,4 +132,34 @@ fn handover_v2_requires_cosignature_valid_challenge_and_unexpired_offer() {
     )
     .unwrap();
     assert_eq!(opened.to, sam_id);
+
+    // Legacy v1 handover payload is rejected even with a valid owner signature.
+    let v1_payload = serde_json::json!({
+        "v": 1,
+        "list": list_id,
+        "epoch": 1,
+        "from": pat_id,
+        "to": sam_id,
+        "signingKey": sam_sign.public_key,
+        "members": members,
+    })
+    .to_string();
+    let v1_signed = format!("noticas.list-handover.signature.v1\n{v1_payload}");
+    let v1_sig = {
+        use p256::ecdsa::{signature::Signer, Signature, SigningKey};
+        let sk = SigningKey::from(&pat_sign_sk);
+        let sig: Signature = sk.sign(v1_signed.as_bytes());
+        format!("v1.{}", noticas_core::crypto::base64url(&sig.to_bytes()))
+    };
+    assert!(noticas_core::shared_crypto::open_list_handover_request(
+        &v1_payload, &v1_sig, list_id, pat_id, &pat_sign.public_key,
+    ).is_err());
+    assert!(open_list_handover(
+        &v1_payload, &v1_sig, None, None, list_id, pat_id, &pat_sign.public_key,
+    ).is_err());
+    assert!(accept_list_handover(
+        &v1_payload, &v1_sig, None, list_id, pat_id, &pat_sign.public_key,
+        sam_id, &sam_exch.public_key, &sam_sign.public_key,
+        &sam_exch_sk, &sam_sign_sk, now + 1000,
+    ).is_err());
 }

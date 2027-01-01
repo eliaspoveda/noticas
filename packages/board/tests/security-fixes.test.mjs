@@ -33,6 +33,27 @@ test('compromised server cannot hijack a shared list handover without heir co-si
     toOwner: sam.id, toPublicKey: eve.keys.publicKey, toSigningPublicKey: eve.keys.signingPublicKey,
     privateKey: eve.keys.privateKey, signingKey: eve.keys.signingKey,
   }), ListGrantError);
+  // Legacy unsigned v1 handovers are no longer accepted.
+  const v1Payload = JSON.stringify({
+    v: 1, list: listId, epoch: 1, from: pat.id, to: sam.id, signingKey: sam.keys.signingPublicKey, members,
+  });
+  const v1RawSig = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    pat.keys.signingKey,
+    new TextEncoder().encode(`noticas.list-handover.signature.v1\n${v1Payload}`),
+  );
+  const v1Sig = `v1.${Buffer.from(v1RawSig).toString('base64url')}`;
+  await assert.rejects(openListHandover({
+    payload: v1Payload, signature: v1Sig, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey,
+  }), ListGrantError);
+  await assert.rejects(openListHandover({
+    payload: v1Payload, signature: v1Sig, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey, requireAcceptance: false,
+  }), ListGrantError);
+  await assert.rejects(acceptListHandover({
+    payload: v1Payload, signature: v1Sig, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey,
+    toOwner: sam.id, toPublicKey: sam.keys.publicKey, toSigningPublicKey: sam.keys.signingPublicKey,
+    privateKey: sam.keys.privateKey, signingKey: sam.keys.signingKey,
+  }), ListGrantError);
 });
 
 test('compromised server cannot silently auto-adopt a fabricated shared list or category via accepted_at', async t => {

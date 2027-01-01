@@ -36,6 +36,7 @@ noticas help                  # every command
 ```
 
 - Results are JSON. Everything is named by its ID; the first characters are enough.
+- On desktop web, turn on **Settings → About → Show IDs on right click** to copy category, list, task, or note IDs from right-click menus.
 - Any list holds both tasks and notes. Either can have a reminder. Turning a task into a note makes its subtasks tasks of their own.
 - Changes made on another device at the same moment are merged as in the apps. If they can't be, the command changes nothing and says so.
 - `noticas batch` runs several commands as one change.

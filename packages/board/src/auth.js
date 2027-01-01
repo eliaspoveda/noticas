@@ -853,7 +853,7 @@ const pageFooterHTML = ({ download = !isAndroid } = {}) => `<footer class="signi
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
     </footer>
     <dialog id="signin-appearance" aria-labelledby="signin-appearance-title">${appearanceHTML({ headerClose: true, wide: true, titleId: 'signin-appearance-title' })}</dialog>
-    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>`;
+    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' }, { showIdsToggle: false })}</dialog>`;
 
 /** @param {HTMLDialogElement} dialog */
 function bindModalDialog(dialog) {

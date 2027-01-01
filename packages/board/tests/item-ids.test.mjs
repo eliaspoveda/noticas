@@ -15,6 +15,7 @@ const { SHORT_ID, setShowIdsEnabled, shortIds, shortOf, showIdsEnabled } = await
 const { createBoardStore } = await import('../src/board-store.js');
 const { createBoardMenus } = await import('../src/board-menus.js');
 const { settingsHTML } = await import('../src/settings.js');
+const { aboutHTML } = await import('../src/about.js');
 
 function withMockStorage(fn) {
   const prevWindow = globalThis.window;
@@ -64,16 +65,24 @@ test('setShowIdsEnabled falls back to session state when localStorage throws', (
   }
 });
 
-test('settingsHTML renders the Show IDs in menus switch unchecked by default and checked when on', () => {
+test('Show IDs on right click toggle lives in About (desktop-only) and not main Settings', () => {
   withMockStorage(() => {
-    const offHtml = settingsHTML({ haptics: false });
-    assert.match(offHtml, /id="show-ids-toggle"/);
+    const mainSettingsHtml = settingsHTML({ haptics: false });
+    assert.doesNotMatch(mainSettingsHtml, /id="show-ids-toggle"/);
+    assert.doesNotMatch(mainSettingsHtml, /show-ids-status/);
+
+    const offHtml = aboutHTML({ headerBack: true });
+    assert.match(offHtml, /class="settings-actions desktop-only-setting"[\s\S]*id="show-ids-toggle"/);
+    assert.match(offHtml, />Show IDs on right click</);
     assert.doesNotMatch(offHtml, /id="show-ids-toggle"[^>]*checked/);
 
     setShowIdsEnabled(true);
-    const onHtml = settingsHTML({ haptics: false });
+    const onHtml = aboutHTML({ headerBack: true });
     assert.match(onHtml, /id="show-ids-toggle"[^>]*checked/);
     setShowIdsEnabled(false);
+
+    const signInAboutHtml = aboutHTML({ headerClose: true, titleId: 'signin-about-title' }, { showIdsToggle: false });
+    assert.doesNotMatch(signInAboutHtml, /id="show-ids-toggle"/);
   });
 });
 

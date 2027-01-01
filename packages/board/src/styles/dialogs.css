@@ -822,8 +822,6 @@ dialog:has(>.compact-dialog-fullscreen)::backdrop { background:transparent }
   margin-inline:calc(-1 * var(--space-3)); padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); text-align:start
 }
 .settings-actions>[hidden] { display:none }
-.settings-toggle-copy { display:grid; gap:2px }
-.settings-toggle-hint { color:var(--muted); font-size:var(--text-xs); line-height:1.35 }
 .about-details { display:grid; gap:var(--space-3); margin:0; line-height:1.45 }
 .about-details div { display:grid; gap:var(--space-0-5) }
 .about-details dt { color:var(--muted); font-size:var(--text-sm) }

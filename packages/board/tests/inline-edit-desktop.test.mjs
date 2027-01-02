@@ -203,6 +203,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         detailsPlaceholder: details.placeholder,
         titleHint: title.nextElementSibling?.textContent,
         detailsHint: details.nextElementSibling?.textContent,
+        titleHintStyle: getComputedStyle(title.nextElementSibling).fontStyle,
+        detailsHintStyle: getComputedStyle(details.nextElementSibling).fontStyle,
       };
       const cardLeft = card.getBoundingClientRect().left;
       checkbox.click();
@@ -215,6 +217,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         detailsPlaceholder: details.placeholder,
         titleHint: title.nextElementSibling?.textContent,
         detailsHint: details.nextElementSibling?.textContent,
+        titleHintStyle: getComputedStyle(title.nextElementSibling).fontStyle,
+        detailsHintStyle: getComputedStyle(details.nextElementSibling).fontStyle,
       };
       checkbox.click();
       await new Promise(r => setTimeout(r, 320));
@@ -226,13 +230,17 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       detailsPlaceholder: 'Add description',
       titleHint: 'Task',
       detailsHint: 'Add description',
-    }, 'draft task mode shows Task + Add description placeholders and hints');
+      titleHintStyle: 'normal',
+      detailsHintStyle: 'italic',
+    }, 'draft task mode shows upright Task + italic Add description hints');
     assert.deepEqual(draftCheck.offHints, {
       titlePlaceholder: 'Title',
       detailsPlaceholder: 'Note',
       titleHint: 'Title',
       detailsHint: 'Note',
-    }, 'draft note mode shows Title + Note placeholders and hints');
+      titleHintStyle: 'italic',
+      detailsHintStyle: 'normal',
+    }, 'draft note mode shows italic Title + upright Note hints');
 
     assert.ok(Math.abs(draftCheck.onTitle.left - draftCheck.onDetails.left) < 0.5, 'draft description indented under title');
     assert.ok(draftCheck.onTitle.left > draftCheck.offTitle.left + 15, 'draft title slides left when checkbox turned off');
@@ -325,6 +333,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         details: rect(card.querySelector('[name="details"]')),
         titlePlaceholder: card.querySelector('[name="title"]').placeholder,
         detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
+        titlePlaceholderStyle: getComputedStyle(card.querySelector('[name="title"]'), '::placeholder').fontStyle,
+        detailsPlaceholderStyle: getComputedStyle(card.querySelector('[name="details"]'), '::placeholder').fontStyle,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       checkbox.click();
@@ -338,6 +348,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         details: rect(card.querySelector('[name="details"]')),
         titlePlaceholder: card.querySelector('[name="title"]').placeholder,
         detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
+        titlePlaceholderStyle: getComputedStyle(card.querySelector('[name="title"]'), '::placeholder').fontStyle,
+        detailsPlaceholderStyle: getComputedStyle(card.querySelector('[name="details"]'), '::placeholder').fontStyle,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       return { before, after };
@@ -345,8 +357,12 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
 
     assert.equal(taskToggleCheck.before.titlePlaceholder, 'Task', 'saved task edit starts with Task title placeholder');
     assert.equal(taskToggleCheck.before.detailsPlaceholder, 'Add description', 'saved task edit starts with Add description placeholder');
+    assert.equal(taskToggleCheck.before.titlePlaceholderStyle, 'normal', 'saved task title placeholder is upright');
+    assert.equal(taskToggleCheck.before.detailsPlaceholderStyle, 'italic', 'saved task description placeholder is italic');
     assert.equal(taskToggleCheck.after.titlePlaceholder, 'Title', 'toggling saved task to note switches title placeholder to Title');
     assert.equal(taskToggleCheck.after.detailsPlaceholder, 'Note', 'toggling saved task to note switches details placeholder to Note');
+    assert.equal(taskToggleCheck.after.titlePlaceholderStyle, 'italic', 'toggling saved task to note makes title placeholder italic');
+    assert.equal(taskToggleCheck.after.detailsPlaceholderStyle, 'normal', 'toggling saved task to note makes details placeholder upright');
 
     assert.equal(taskToggleCheck.after.stillEditing, true, 'toggling checkbox on saved task stays in edit mode');
     assert.equal(taskToggleCheck.after.isNote, true, 'toggling checkbox off sets .is-note');
@@ -424,6 +440,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         details: rect(card.querySelector('[name="details"]')),
         titlePlaceholder: card.querySelector('[name="title"]').placeholder,
         detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
+        titlePlaceholderStyle: getComputedStyle(card.querySelector('[name="title"]'), '::placeholder').fontStyle,
+        detailsPlaceholderStyle: getComputedStyle(card.querySelector('[name="details"]'), '::placeholder').fontStyle,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       checkbox.click();
@@ -443,6 +461,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         details: rect(card.querySelector('[name="details"]')),
         titlePlaceholder: card.querySelector('[name="title"]').placeholder,
         detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
+        titlePlaceholderStyle: getComputedStyle(card.querySelector('[name="title"]'), '::placeholder').fontStyle,
+        detailsPlaceholderStyle: getComputedStyle(card.querySelector('[name="details"]'), '::placeholder').fontStyle,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       return { before, after };
@@ -450,8 +470,12 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
 
     assert.equal(noteToggleCheck.before.titlePlaceholder, 'Title', 'saved note edit starts with Title placeholder');
     assert.equal(noteToggleCheck.before.detailsPlaceholder, 'Note', 'saved note edit starts with Note placeholder');
+    assert.equal(noteToggleCheck.before.titlePlaceholderStyle, 'italic', 'saved note title placeholder is italic');
+    assert.equal(noteToggleCheck.before.detailsPlaceholderStyle, 'normal', 'saved note details placeholder is upright');
     assert.equal(noteToggleCheck.after.titlePlaceholder, 'Task', 'toggling saved note to task switches title placeholder to Task');
     assert.equal(noteToggleCheck.after.detailsPlaceholder, 'Add description', 'toggling saved note to task switches details placeholder to Add description');
+    assert.equal(noteToggleCheck.after.titlePlaceholderStyle, 'normal', 'toggling saved note to task makes title placeholder upright');
+    assert.equal(noteToggleCheck.after.detailsPlaceholderStyle, 'italic', 'toggling saved note to task makes details placeholder italic');
 
     assert.equal(noteToggleCheck.after.stillEditing, true, 'toggling checkbox on saved note stays in edit mode');
     assert.equal(noteToggleCheck.after.isNote, false, 'toggling checkbox on removes .is-note');

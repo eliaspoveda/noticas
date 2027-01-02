@@ -94,11 +94,15 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen textarea[name="details"] {
   min-height:var(--control-lg); padding-block:var(--space-2-5); color:var(--ink); font-size:var(--text-lg); line-height:24px
 }
-/* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
-   category, so the title and the subtasks stand out among them. */
+#task-screen.task-sheet-note textarea[name="details"] {
+  padding-block:calc((var(--control-lg) - 26px) / 2); font-size:var(--text-xl); line-height:26px
+}
+/* Primary fields (Task title, Note body) use upright --muted hints; optional prompts (Add description, Note title,
+   Add subtask) stay italic in --subtle. */
 #task-screen textarea:not([name="title"])::placeholder { color:var(--subtle); font-style:italic; opacity:1 }
-#task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
-#task-screen.task-sheet-note textarea[name="title"]::placeholder { color:var(--muted) }
+#task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)); font-style:normal }
+#task-screen.task-sheet-note textarea[name="title"]::placeholder { color:var(--subtle); font-style:italic; opacity:1 }
+#task-screen.task-sheet-note textarea[name="details"]::placeholder { color:var(--muted); font-style:normal; opacity:1 }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
 }

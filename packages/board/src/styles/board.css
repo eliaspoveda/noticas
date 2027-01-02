@@ -728,11 +728,20 @@
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:var(--space-2); color:var(--danger); font-size:var(--text-xs); line-height:1.5 }
 .task h3.task-field>textarea { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--ink)) }
-.task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
-/* A note's title is optional, so its hint is as quiet as Add description under it rather than asking to be filled. */
-:is(.note-editing,.task-editing.is-note) h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--task-detail-ink)); font-style:italic }
-.task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
+.task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)); font-style:normal }
+.task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)); font-style:normal }
 .task p.task-field>.task-inline-input::placeholder { color:var(--task-detail-ink); font-style:italic; opacity:1 }
+/* In note mode the optional title hint steps back (italic, quiet) while the primary body hint stays upright in --muted. */
+:is(.task-draft.is-note,.note-editing.is-note,.task-editing.is-note) h3.task-field>textarea::placeholder,
+:is(.task-draft.is-note,.note-editing.is-note,.task-editing.is-note) h3.task-field>.task-input-hint {
+  color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--task-detail-ink)); font-style:italic
+}
+:is(.task-draft.is-note,.note-editing.is-note,.task-editing.is-note) p.task-field>.task-inline-input::placeholder {
+  color:var(--muted); font-style:normal; opacity:1
+}
+:is(.task-draft.is-note,.note-editing.is-note,.task-editing.is-note) p.task-field>.task-input-hint {
+  color:var(--muted); font-style:normal
+}
 .task-text { font-family:var(--font) }
 .task h3 {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)

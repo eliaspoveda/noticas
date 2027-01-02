@@ -158,6 +158,18 @@ final class TaskAndNoteScreens {
         return isNote ? "Note" : "Add description";
     }
 
+    static int detailsTextSp(boolean isNote) {
+        return isNote ? 17 : 15;
+    }
+
+    static float detailsLineHeightDp(boolean isNote) {
+        return isNote ? 26f : 24f;
+    }
+
+    static int detailsPadVerticalDp(boolean isNote) {
+        return isNote ? 9 : 10;
+    }
+
     /** Active and completed subtasks of a parent task, preserving list order within each group. */
     static final class SubtaskPartition {
         final List<JSONObject> active;
@@ -286,15 +298,16 @@ final class TaskAndNoteScreens {
         dclp.leftMargin = UiStyle.dp(ctx, 2);
         dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
-        EditText titleInput = borderlessInput(ctx, p, fonts, titleHint(noteDraft[0]), 17, true);
-        // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
-        titleInput.setHintTextColor(p.muted);
+        EditText titleInput = borderlessInput(ctx, p, fonts,
+                noteDraft[0] ? italicHint(titleHint(true)) : titleHint(false), 17, true);
+        // Primary field hints use p.muted; optional field hints (note title, task description) use p.subtle.
+        titleInput.setHintTextColor(noteDraft[0] ? p.subtle : p.muted);
         fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
 
-        // Details row: 15sp borderless details
+        // Details row: 17sp in note mode (matching title), 15sp in task mode
         LinearLayout detailsRow = new LinearLayout(ctx);
         detailsRow.setOrientation(LinearLayout.HORIZONTAL);
         detailsRow.setGravity(Gravity.TOP);
@@ -304,8 +317,12 @@ final class TaskAndNoteScreens {
 
         // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint(detailsHint(noteDraft[0])), 15, false);
-        fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
+        EditText detailsInput = borderlessInput(ctx, p, fonts,
+                noteDraft[0] ? detailsHint(true) : italicHint(detailsHint(false)),
+                detailsTextSp(noteDraft[0]), false);
+        detailsInput.setHintTextColor(noteDraft[0] ? p.muted : p.subtle);
+        int initDetailsPad = detailsPadVerticalDp(noteDraft[0]);
+        fieldLines(ctx, detailsInput, detailsLineHeightDp(noteDraft[0]), initDetailsPad, initDetailsPad, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
@@ -366,7 +383,7 @@ final class TaskAndNoteScreens {
             saveBtn.setAlpha(valid ? 1f : 0.4f);
             if (hasTitle) {
                 decoCheck.setBackground(UiStyle.surfaceBox(0x00000000, 0, p.foreground, UiStyle.dp(ctx, 1.6f), UiStyle.dp(ctx, p.surfaceStyle.radiusCheckDp)));
-                titleInput.setHintTextColor(p.muted);
+                titleInput.setHintTextColor(noteDraft[0] ? p.subtle : p.muted);
             }
         };
 
@@ -432,8 +449,13 @@ final class TaskAndNoteScreens {
             placeIcon.setIcon(categoryIconForList(host.currentBoard(), destList[0].optString("id")));
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
-            titleInput.setHint(titleHint(isNote));
-            detailsInput.setHint(italicHint(detailsHint(isNote)));
+            titleInput.setHint(isNote ? italicHint(titleHint(true)) : titleHint(false));
+            titleInput.setHintTextColor(isNote ? p.subtle : p.muted);
+            detailsInput.setHint(isNote ? detailsHint(true) : italicHint(detailsHint(false)));
+            detailsInput.setHintTextColor(isNote ? p.muted : p.subtle);
+            detailsInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, detailsTextSp(isNote));
+            int detailsPad = detailsPadVerticalDp(isNote);
+            fieldLines(ctx, detailsInput, detailsLineHeightDp(isNote), detailsPad, detailsPad, 44);
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
@@ -739,9 +761,10 @@ final class TaskAndNoteScreens {
         cblp.rightMargin = UiStyle.dp(ctx, 8);
         titleRow.addView(cb, cblp);
 
-        EditText titleInput = borderlessInput(ctx, p, fonts, titleHint(asNote[0]), 17, true);
-        // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
-        titleInput.setHintTextColor(p.muted);
+        EditText titleInput = borderlessInput(ctx, p, fonts,
+                asNote[0] ? italicHint(titleHint(true)) : titleHint(false), 17, true);
+        // Primary field hints use p.muted; optional field hints (note title, task description) use p.subtle.
+        titleInput.setHintTextColor(asNote[0] ? p.subtle : p.muted);
         titleInput.setText(savedTitle[0]);
         // The title: 17px on 22.1px lines, centred in a band at least 44px tall; it wraps with no line cap.
         fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
@@ -758,11 +781,15 @@ final class TaskAndNoteScreens {
 
         // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint(detailsHint(asNote[0])), 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts,
+                asNote[0] ? detailsHint(true) : italicHint(detailsHint(false)),
+                detailsTextSp(asNote[0]), false);
+        detailsInput.setHintTextColor(asNote[0] ? p.muted : p.subtle);
         detailsInput.setText(savedDetails[0]);
-        // One 44px line (24px lines, 10px above and below) that grows with the text.
+        // One 44px line that grows with the text.
         detailsInput.setMinLines(1);
-        fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
+        int initDetailsPad = detailsPadVerticalDp(asNote[0]);
+        fieldLines(ctx, detailsInput, detailsLineHeightDp(asNote[0]), initDetailsPad, initDetailsPad, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
@@ -1268,8 +1295,13 @@ final class TaskAndNoteScreens {
 
         Runnable syncKind = () -> {
             boolean isNote = asNote[0];
-            titleInput.setHint(titleHint(isNote));
-            detailsInput.setHint(italicHint(detailsHint(isNote)));
+            titleInput.setHint(isNote ? italicHint(titleHint(true)) : titleHint(false));
+            titleInput.setHintTextColor(isNote ? p.subtle : p.muted);
+            detailsInput.setHint(isNote ? detailsHint(true) : italicHint(detailsHint(false)));
+            detailsInput.setHintTextColor(isNote ? p.muted : p.subtle);
+            detailsInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, detailsTextSp(isNote));
+            int detailsPad = detailsPadVerticalDp(isNote);
+            fieldLines(ctx, detailsInput, detailsLineHeightDp(isNote), detailsPad, detailsPad, 44);
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {

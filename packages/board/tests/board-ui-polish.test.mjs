@@ -750,20 +750,32 @@ test('consecutive same-direction swipes keep heading to the target, completion f
   assert.match(selfServiceAuthJs, /danger \? 'danger-button' : 'primary-button is-solid'/);
 });
 
-test('item field prompts stay styled across tasks and notes (upright title, italic description/note and Add subtask)', () => {
+test('item field prompts stay styled across tasks and notes (Option A: primary upright, optional italic) and note body matches title size', () => {
   const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
   const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
   const taskScreens = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java', import.meta.url), 'utf8');
 
+  assert.match(boardCss, /\.task h3\.task-field>textarea::placeholder\s*\{[^}]*font-style:normal/);
+  assert.match(boardCss, /\.task h3\.task-field>\.task-input-hint\s*\{[^}]*font-style:normal/);
   assert.match(boardCss, /\.task p\.task-field>\.task-inline-input::placeholder\s*\{[^}]*font-style:italic/);
+  assert.match(boardCss, /:is\(\.task-draft\.is-note,\.note-editing\.is-note,\.task-editing\.is-note\) h3\.task-field>textarea::placeholder,\s*:is\(\.task-draft\.is-note,\.note-editing\.is-note,\.task-editing\.is-note\) h3\.task-field>\.task-input-hint\s*\{[^}]*font-style:italic/);
+  assert.match(boardCss, /:is\(\.task-draft\.is-note,\.note-editing\.is-note,\.task-editing\.is-note\) p\.task-field>\.task-inline-input::placeholder\s*\{[^}]*color:var\(--muted\); font-style:normal/);
+  assert.match(boardCss, /:is\(\.task-draft\.is-note,\.note-editing\.is-note,\.task-editing\.is-note\) p\.task-field>\.task-input-hint\s*\{[^}]*color:var\(--muted\); font-style:normal/);
   assert.match(boardCss, /\.task-subtask-prompt \.task-input-hint\s*\{[^}]*font-style:italic/);
-  assert.match(dialogsCss, /#task-screen textarea:not\(\[name="title"\]\)::placeholder\s*\{[^}]*font-style:italic/);
+
+  assert.match(dialogsCss, /#task-screen\.task-sheet-note textarea\[name="details"\]\s*\{[^}]*font-size:var\(--text-xl\); line-height:26px/);
+  assert.match(dialogsCss, /#task-screen textarea:not\(\[name="title"\]\)::placeholder\s*\{[^}]*color:var\(--subtle\); font-style:italic/);
+  assert.match(dialogsCss, /#task-screen textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:normal/);
+  assert.match(dialogsCss, /#task-screen\.task-sheet-note textarea\[name="title"\]::placeholder\s*\{[^}]*color:var\(--subtle\); font-style:italic/);
+  assert.match(dialogsCss, /#task-screen\.task-sheet-note textarea\[name="details"\]::placeholder\s*\{[^}]*color:var\(--muted\); font-style:normal/);
   assert.match(dialogsCss, /\.task-screen-add-subtask:not\(\[hidden\]\)\s*\{[^}]*font-style:italic/);
-  assert.doesNotMatch(dialogsCss, /#task-screen(?:\.task-sheet-note)? textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
 
   assert.match(taskScreens, /return isNote \? "Title" : "Task";/);
   assert.match(taskScreens, /return isNote \? "Note" : "Add description";/);
-  assert.match(taskScreens, /italicHint\(detailsHint\(/);
+  assert.match(taskScreens, /return isNote \? 17 : 15;/);
+  assert.match(taskScreens, /return isNote \? 26f : 24f;/);
+  assert.match(taskScreens, /isNote \? italicHint\(titleHint\(true\)\) : titleHint\(false\)/);
+  assert.match(taskScreens, /isNote \? detailsHint\(true\) : italicHint\(detailsHint\(false\)\)/);
   assert.match(taskScreens, /italicHint\("Add subtask"\)/);
   assert.doesNotMatch(taskScreens, /Title \(optional\)|Write a note/);
   assert.match(taskScreens, /nText\.setTypeface\(fonts\.regular,\s*Typeface\.ITALIC\)/);

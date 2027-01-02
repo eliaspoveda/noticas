@@ -224,14 +224,23 @@ public final class TaskAndNoteScreensTest {
         assertEquals("Add description", TaskAndNoteScreens.detailsHint(false));
         assertEquals("Title", TaskAndNoteScreens.titleHint(true));
         assertEquals("Note", TaskAndNoteScreens.detailsHint(true));
+        assertEquals(15, TaskAndNoteScreens.detailsTextSp(false));
+        assertEquals(17, TaskAndNoteScreens.detailsTextSp(true));
+        assertEquals(24f, TaskAndNoteScreens.detailsLineHeightDp(false), 0.001f);
+        assertEquals(26f, TaskAndNoteScreens.detailsLineHeightDp(true), 0.001f);
+        assertEquals(10, TaskAndNoteScreens.detailsPadVerticalDp(false));
+        assertEquals(9, TaskAndNoteScreens.detailsPadVerticalDp(true));
 
         Path screens = Paths.get("src/main/java/com/grupico/noticas/TaskAndNoteScreens.java");
         if (!Files.exists(screens)) {
             screens = Paths.get("apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java");
         }
         String src = new String(Files.readAllBytes(screens), StandardCharsets.UTF_8);
-        assertEquals(2, countOccurrences(src, "titleInput.setHint(titleHint(isNote));"));
-        assertEquals(2, countOccurrences(src, "detailsInput.setHint(italicHint(detailsHint(isNote)));"));
+        assertEquals(2, countOccurrences(src, "titleInput.setHint(isNote ? italicHint(titleHint(true)) : titleHint(false));"));
+        assertEquals(2, countOccurrences(src, "titleInput.setHintTextColor(isNote ? p.subtle : p.muted);"));
+        assertEquals(2, countOccurrences(src, "detailsInput.setHint(isNote ? detailsHint(true) : italicHint(detailsHint(false)));"));
+        assertEquals(2, countOccurrences(src, "detailsInput.setHintTextColor(isNote ? p.muted : p.subtle);"));
+        assertEquals(2, countOccurrences(src, "detailsInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, detailsTextSp(isNote));"));
     }
 
     private static int countOccurrences(String haystack, String needle) {

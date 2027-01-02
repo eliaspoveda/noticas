@@ -1018,10 +1018,27 @@ describe('headless Chromium web E2E suite', { skip: !chromium && 'Chromium not a
     await waitFor('Boolean(document.querySelector("#task-screen[open]"))', 'mobile task screen open');
     const mobFocus = await evaluate(`(() => {
       const screen = document.querySelector('#task-screen');
-      if (!screen.classList.contains('task-sheet-note')) screen.querySelector('.checkbox-tool').click();
-      return document.activeElement?.getAttribute('name');
+      const title = screen.querySelector('[name="title"]');
+      const details = screen.querySelector('[name="details"]');
+      const readStyles = () => ({
+        titleSize: parseFloat(getComputedStyle(title).fontSize),
+        detailsSize: parseFloat(getComputedStyle(details).fontSize),
+        titlePlaceholderStyle: getComputedStyle(title, '::placeholder').fontStyle,
+        detailsPlaceholderStyle: getComputedStyle(details, '::placeholder').fontStyle,
+      });
+      if (screen.classList.contains('task-sheet-note')) screen.querySelector('.checkbox-tool').click();
+      const taskStyles = readStyles();
+      screen.querySelector('.checkbox-tool').click();
+      const noteStyles = readStyles();
+      return { focus: document.activeElement?.getAttribute('name'), taskStyles, noteStyles };
     })()`);
-    assert.equal(mobFocus, 'details', 'mobile empty note draft focuses description');
+    assert.equal(mobFocus.focus, 'details', 'mobile empty note draft focuses description');
+    assert.equal(mobFocus.taskStyles.titlePlaceholderStyle, 'normal', 'mobile task title placeholder is upright');
+    assert.equal(mobFocus.taskStyles.detailsPlaceholderStyle, 'italic', 'mobile task description placeholder is italic');
+    assert.ok(mobFocus.taskStyles.detailsSize < mobFocus.taskStyles.titleSize, 'mobile task description is smaller than title');
+    assert.equal(mobFocus.noteStyles.titlePlaceholderStyle, 'italic', 'mobile note title placeholder is italic');
+    assert.equal(mobFocus.noteStyles.detailsPlaceholderStyle, 'normal', 'mobile note body placeholder is upright');
+    assert.equal(mobFocus.noteStyles.detailsSize, mobFocus.noteStyles.titleSize, 'mobile note body matches title font size');
     await evaluate(`(() => {
       const title = document.querySelector('#task-screen [name="title"]');
       title.value = 'Demoted mobile note';

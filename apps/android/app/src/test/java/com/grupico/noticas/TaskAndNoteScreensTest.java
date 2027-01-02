@@ -221,7 +221,7 @@ public final class TaskAndNoteScreensTest {
     @Test
     public void fieldHintsReflectTaskAndNoteModes() throws Exception {
         assertEquals("Task", TaskAndNoteScreens.titleHint(false));
-        assertEquals("Add description", TaskAndNoteScreens.detailsHint(false));
+        assertEquals("Description", TaskAndNoteScreens.detailsHint(false));
         assertEquals("Title", TaskAndNoteScreens.titleHint(true));
         assertEquals("Note", TaskAndNoteScreens.detailsHint(true));
         assertEquals(15, TaskAndNoteScreens.detailsTextSp(false));

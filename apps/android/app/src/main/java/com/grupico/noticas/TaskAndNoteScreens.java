@@ -155,7 +155,7 @@ final class TaskAndNoteScreens {
     }
 
     static String detailsHint(boolean isNote) {
-        return isNote ? "Note" : "Add description";
+        return isNote ? "Note" : "Description";
     }
 
     static int detailsTextSp(boolean isNote) {

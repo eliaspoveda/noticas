@@ -771,7 +771,7 @@ test('item field prompts stay styled across tasks and notes (Option A: primary u
   assert.match(dialogsCss, /\.task-screen-add-subtask:not\(\[hidden\]\)\s*\{[^}]*font-style:italic/);
 
   assert.match(taskScreens, /return isNote \? "Title" : "Task";/);
-  assert.match(taskScreens, /return isNote \? "Note" : "Add description";/);
+  assert.match(taskScreens, /return isNote \? "Note" : "Description";/);
   assert.match(taskScreens, /return isNote \? 17 : 15;/);
   assert.match(taskScreens, /return isNote \? 26f : 24f;/);
   assert.match(taskScreens, /isNote \? italicHint\(titleHint\(true\)\) : titleHint\(false\)/);

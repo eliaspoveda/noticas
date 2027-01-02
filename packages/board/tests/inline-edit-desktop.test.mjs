@@ -227,12 +227,12 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
 
     assert.deepEqual(draftCheck.onHints, {
       titlePlaceholder: 'Task',
-      detailsPlaceholder: 'Add description',
+      detailsPlaceholder: 'Description',
       titleHint: 'Task',
-      detailsHint: 'Add description',
+      detailsHint: 'Description',
       titleHintStyle: 'normal',
       detailsHintStyle: 'italic',
-    }, 'draft task mode shows upright Task + italic Add description hints');
+    }, 'draft task mode shows upright Task + italic Description hints');
     assert.deepEqual(draftCheck.offHints, {
       titlePlaceholder: 'Title',
       detailsPlaceholder: 'Note',
@@ -356,7 +356,7 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     })()`);
 
     assert.equal(taskToggleCheck.before.titlePlaceholder, 'Task', 'saved task edit starts with Task title placeholder');
-    assert.equal(taskToggleCheck.before.detailsPlaceholder, 'Add description', 'saved task edit starts with Add description placeholder');
+    assert.equal(taskToggleCheck.before.detailsPlaceholder, 'Description', 'saved task edit starts with Description placeholder');
     assert.equal(taskToggleCheck.before.titlePlaceholderStyle, 'normal', 'saved task title placeholder is upright');
     assert.equal(taskToggleCheck.before.detailsPlaceholderStyle, 'italic', 'saved task description placeholder is italic');
     assert.equal(taskToggleCheck.after.titlePlaceholder, 'Title', 'toggling saved task to note switches title placeholder to Title');
@@ -473,7 +473,7 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     assert.equal(noteToggleCheck.before.titlePlaceholderStyle, 'italic', 'saved note title placeholder is italic');
     assert.equal(noteToggleCheck.before.detailsPlaceholderStyle, 'normal', 'saved note details placeholder is upright');
     assert.equal(noteToggleCheck.after.titlePlaceholder, 'Task', 'toggling saved note to task switches title placeholder to Task');
-    assert.equal(noteToggleCheck.after.detailsPlaceholder, 'Add description', 'toggling saved note to task switches details placeholder to Add description');
+    assert.equal(noteToggleCheck.after.detailsPlaceholder, 'Description', 'toggling saved note to task switches details placeholder to Description');
     assert.equal(noteToggleCheck.after.titlePlaceholderStyle, 'normal', 'toggling saved note to task makes title placeholder upright');
     assert.equal(noteToggleCheck.after.detailsPlaceholderStyle, 'italic', 'toggling saved note to task makes details placeholder italic');
 

@@ -627,7 +627,7 @@ test('a new-item sheet adopts the chosen list\'s remembered kind until the check
     };
     assert.equal(tool.attributes.get('aria-pressed'), 'true', 'starts as a task in the tasks list');
     assert.equal(title.placeholder, 'Task');
-    assert.equal(details.placeholder, 'Add description');
+    assert.equal(details.placeholder, 'Description');
     chooseList('notes');
     assert.equal(tool.attributes.get('aria-pressed'), 'false', 'switches to a note when picking the notes list');
     assert.equal(title.placeholder, 'Title');
@@ -635,7 +635,7 @@ test('a new-item sheet adopts the chosen list\'s remembered kind until the check
     chooseList('tasks');
     assert.equal(tool.attributes.get('aria-pressed'), 'true', 'switches back to a task when picking the tasks list');
     assert.equal(title.placeholder, 'Task');
-    assert.equal(details.placeholder, 'Add description');
+    assert.equal(details.placeholder, 'Description');
     tool.emit('click');
     assert.equal(tool.attributes.get('aria-pressed'), 'false', 'manual toggle switches to a note');
     assert.equal(title.placeholder, 'Title');
@@ -856,7 +856,7 @@ test('a saved note opens in #task-screen, toggles checkbox in place via setKind,
     assert.equal(subtaskGroup.hidden, false);
     assert.equal(checkboxTool.attributes.get('aria-pressed'), 'true');
     assert.equal(title.placeholder, 'Task');
-    assert.equal(details.placeholder, 'Add description');
+    assert.equal(details.placeholder, 'Description');
 
     // Toggle back to note in place, clear all text, and close -> deletes the emptied note.
     screen.setKind('note', { ...note, title: 'Ideas', details: '• First point' }, []);

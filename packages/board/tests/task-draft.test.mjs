@@ -582,7 +582,7 @@ test('title and details can be filled in either order before saving', async t =>
       const title = f.add();
       const details = f.list.firstElementChild.querySelector('[name="details"]');
       assert.equal(details.value, '');
-      assert.equal(details.placeholder, 'Add description');
+      assert.equal(details.placeholder, 'Description');
       if (firstField === 'title') title.value = 'Untitled task';
       f.blur(title, details);
       details.value = 'Add some detail';
@@ -794,7 +794,7 @@ test('editing a title reveals an empty details and saves both fields together', 
     // A task with no completed subtasks lists none in its edit.
     assert.equal(card.nextElementSibling.querySelector('.task-done-subtasks').hidden, true);
     const details = card.details.querySelector('textarea');
-    assert.equal(details.placeholder, 'Add description');
+    assert.equal(details.placeholder, 'Description');
     title.value = 'New title';
     f.blur(title, details);
     details.value = 'Escaped details';

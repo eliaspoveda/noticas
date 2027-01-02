@@ -477,6 +477,38 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
     assert.equal(noteToTaskMotion.checkAnims, 0, 'note->task commit does not replay .task-check fade-in animation');
     await waitFor(`Boolean([...document.querySelectorAll('[data-parent-task="${savedTaskId}"]')].some(el => el.textContent.includes('Converted subtask')))`, 'new subtask committed on close');
 
+    // 4b. Completing a subtask and reopening inline edit on its parent renders:
+    //     active subtasks → Add subtask → completed subtasks.
+    await evaluate(`(() => {
+      const sub = [...document.querySelectorAll('[data-parent-task="${savedTaskId}"]')].find(el => el.textContent.includes('Converted subtask'));
+      sub.querySelector('[data-action="task.toggle"]').click();
+    })()`);
+    await waitFor(`!document.querySelector('[data-parent-task="${savedTaskId}"]:not(.completed)')`, 'subtask completed');
+    await evaluate(`(() => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      card.querySelector('[data-action="task.inline"][data-field="title"]').click();
+    })()`);
+    await waitFor(`Boolean(document.querySelector('[data-task="${savedTaskId}"]')?.nextElementSibling?.querySelector('.task-done-subtasks:not([hidden]) .task-done-subtask'))`, 'completed subtask shown in inline editor');
+    const subtaskOrderCheck = await evaluate(`(() => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const editor = card.nextElementSibling;
+      const inputs = editor.querySelector('.task-subtask-inputs');
+      const done = editor.querySelector('.task-done-subtasks');
+      const inputsRect = inputs.getBoundingClientRect();
+      const doneRect = done.getBoundingClientRect();
+      return {
+        order: [...editor.querySelector('.task-subtask-editor').children].map(el => el.className),
+        inputsBottom: inputsRect.bottom,
+        doneTop: doneRect.top,
+        doneText: done.textContent.trim(),
+      };
+    })()`);
+    assert.deepEqual(subtaskOrderCheck.order, ['task-text task-subtask-inputs', 'task-done-subtasks'], 'Add subtask precedes completed subtasks in DOM');
+    assert.ok(subtaskOrderCheck.inputsBottom <= subtaskOrderCheck.doneTop + 1, 'Add subtask sits visually above completed subtasks');
+    assert.equal(subtaskOrderCheck.doneText, 'Converted subtask');
+    await pressEscape();
+    await waitFor(`!document.querySelector('[data-task="${savedTaskId}"].task-editing')`, 'inline edit closed after subtask order check');
+
     // 5. Title-only note without description or images moves its title into description on save so reopening leaves
     //    Title empty; adding a title later promotes the card to bold heading + description.
     const addBtnClicked = await evaluate(`(() => {

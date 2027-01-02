@@ -131,6 +131,7 @@ export function showTaskScreen({
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
           </button>
+          <ul class="task-screen-subtasks task-screen-done-subtasks is-sorted" aria-label="${t.completedSubtasks}" hidden></ul>
         </div>
         <span class="sr-only" data-title-error role="status"></span>
         ${workspaceLimitHTML}
@@ -159,6 +160,7 @@ export function showTaskScreen({
   const trigger = find(dialog, '[data-action="task.pick-list"]');
   const parentLink = find(dialog, '[data-action="task.open-parent"]');
   const subtasks = part(dialog, '.task-screen-subtasks');
+  const doneSubtasks = part(dialog, '.task-screen-done-subtasks');
   const addSubtask = part(dialog, '[data-action="task.subtask.add"]');
   const draftRow = part(dialog, '.task-screen-subtask-draft');
   /** @type {HTMLTextAreaElement} */
@@ -348,12 +350,13 @@ export function showTaskScreen({
     const field = part(row, 'textarea');
     const check = row.querySelector('input');
     const handle = part(row, '[data-drag]');
-    // Only a subtask with a title takes part in the order: an empty line being typed stays last.
+    // Only an active subtask with a title takes part in the order: completed ones sit below Add subtask, and an empty
+    // line being typed stays last.
     const updateHandle = () => {
       const named = Boolean(field.value.trim());
-      if (named) row.dataset.subtaskRow = subtask.id;
+      if (named && !saved.done) row.dataset.subtaskRow = subtask.id;
       else delete row.dataset.subtaskRow;
-      handle.hidden = !named;
+      handle.hidden = !named || saved.done;
       handle.setAttribute('aria-label', p.drag(field.value.trim() || t.subtaskTitle));
       updateOrderable();
     };
@@ -379,7 +382,7 @@ export function showTaskScreen({
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
       if (!commitTitle()) return;
-      if (!row.nextElementSibling && subtaskParentId) {
+      if (!saved.done && !row.nextElementSibling && subtaskParentId) {
         addSubtask.hidden = true;
         draftRow.hidden = false;
         if (!autoSize) resizeTaskInput(draft);
@@ -395,6 +398,12 @@ export function showTaskScreen({
       }
       saved.done = check.checked;
       check.setAttribute('aria-label', taskToggleLabel(saved));
+      const wasFocused = document.activeElement === check;
+      if (saved.done) doneSubtasks.append(row);
+      else subtasks.append(row);
+      doneSubtasks.hidden = !doneSubtasks.childElementCount;
+      updateHandle();
+      if (wasFocused) check.focus({ preventScroll: true });
       // The tick sounds and draws itself as it does on the board.
       dragFeedback?.pulse(saved.done ? 'confirm' : 'tick', saved.done ? 'complete' : 'reopen');
       if (dragFeedback?.reducedMotion()) return;
@@ -402,7 +411,12 @@ export function showTaskScreen({
       void row.offsetWidth;
       row.classList.add(saved.done ? 'task-completing' : 'task-reopening');
     }, { signal });
-    subtasks.append(row);
+    if (saved.done) {
+      doneSubtasks.append(row);
+      doneSubtasks.hidden = false;
+    } else {
+      subtasks.append(row);
+    }
     updateHandle();
     if (!autoSize && dialog.open) resizeTaskInput(field);
   }
@@ -712,6 +726,8 @@ export function showTaskScreen({
           // The moved task is now a root, so its former siblings stay in the original list.
           subtaskParentId = task.id;
           subtasks.replaceChildren();
+          doneSubtasks.replaceChildren();
+          doneSubtasks.hidden = true;
           subtaskEdits.length = 0;
           for (const child of taskChildren(list.tasks, task.id)) addSubtaskRow(child);
         }
@@ -770,6 +786,8 @@ export function showTaskScreen({
     }
     if (!isDraft) {
       subtasks.replaceChildren();
+      doneSubtasks.replaceChildren();
+      doneSubtasks.hidden = true;
       subtaskEdits.length = 0;
       if (!asNote && nextSubtasks) {
         for (const child of nextSubtasks) {

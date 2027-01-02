@@ -899,3 +899,92 @@ test('list and category names containing $ replacement sequences do not corrupt 
     assert.equal(texts.includes('Cat $&#39; $&amp;'), true);
   } finally { dom.cleanup(); }
 });
+
+test('task screen renders active subtasks above Add subtask and completed subtasks below, moving rows on toggle', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const trip = { id: 'trip', title: 'Trip', details: '', done: false };
+    const active1 = { id: 's1', title: 'Book flights', details: '', done: false, parentId: 'trip' };
+    const done1 = { id: 's2', title: 'Check passport', details: '', done: true, parentId: 'trip' };
+    const active2 = { id: 's3', title: 'Reserve hotel', details: '', done: false, parentId: 'trip' };
+    const list = { id: 'home', name: 'Home', tasks: [trip, active1, done1, active2] };
+    const actions = [];
+
+    showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog),
+      list,
+      task: trip,
+      lists: [list],
+      update: action => Boolean(actions.push(action)),
+      move: () => true,
+      restoreBoard: () => null,
+      onClose: () => {},
+      dismissOnBackdrop: () => {},
+      reorderSubtask: () => true,
+      library: { url: async () => null },
+    });
+
+    const group = dom.dialog.querySelector('.task-screen-subtask-group');
+    const activeList = dom.dialog.querySelector('.task-screen-subtasks');
+    const addBtn = dom.dialog.querySelector('[data-action="task.subtask.add"]');
+    const draftRow = dom.dialog.querySelector('.task-screen-subtask-draft');
+    const doneList = dom.dialog.querySelector('.task-screen-done-subtasks');
+
+    // DOM order: active subtasks → draft → Add subtask → completed subtasks.
+    const children = group.children;
+    assert.ok(children.indexOf(activeList) < children.indexOf(draftRow), 'active subtasks appear before draft row');
+    assert.ok(children.indexOf(draftRow) < children.indexOf(addBtn), 'draft row appears before Add subtask');
+    assert.ok(children.indexOf(addBtn) < children.indexOf(doneList), 'Add subtask appears before completed subtasks');
+
+    const rowIds = container => container.children.map(row => row.dataset.taskId);
+    assert.deepEqual(rowIds(activeList), ['s1', 's3']);
+    assert.deepEqual(rowIds(doneList), ['s2']);
+    assert.equal(doneList.hidden, false);
+    assert.equal(activeList.classList.contains('is-single'), false);
+
+    // Active subtasks carry reorder handles and data-subtask-row; completed subtasks do not.
+    for (const row of activeList.children) {
+      assert.equal(row.dataset.subtaskRow, row.dataset.taskId);
+      assert.equal(row.querySelector('[data-drag]').hidden, false);
+    }
+    const doneRow = doneList.children[0];
+    assert.equal(doneRow.dataset.subtaskRow, undefined);
+    assert.equal(doneRow.querySelector('[data-drag]').hidden, true);
+
+    // Adding a new subtask appends it to the active subtasks list (directly above Add subtask).
+    addBtn.emit('click');
+    const draftInput = draftRow.querySelector('textarea');
+    draftInput.value = 'Pack charger';
+    draftInput.emit('input');
+    draftInput.emit('blur');
+    assert.equal(activeList.children.length, 3);
+    assert.equal(activeList.children[2].querySelector('textarea').value, 'Pack charger');
+    assert.deepEqual(rowIds(doneList), ['s2']);
+
+    // Ticking an active subtask moves it below Add subtask into doneList and hides its drag handle.
+    const s1Row = activeList.children[0];
+    const s1Check = s1Row.querySelector('input');
+    s1Check.checked = true;
+    s1Check.emit('change');
+    assert.equal(activeList.children.length, 2);
+    assert.deepEqual(rowIds(doneList), ['s2', 's1']);
+    assert.equal(s1Row.dataset.subtaskRow, undefined);
+    assert.equal(s1Row.querySelector('[data-drag]').hidden, true);
+
+    // Unticking a completed subtask moves it back above Add subtask into activeList and restores its drag handle.
+    const s2Check = doneRow.querySelector('input');
+    s2Check.checked = false;
+    s2Check.emit('change');
+    assert.equal(activeList.children.some(row => row.dataset.taskId === 's2'), true);
+    assert.deepEqual(rowIds(doneList), ['s1']);
+    assert.equal(doneRow.dataset.subtaskRow, 's2');
+    assert.equal(doneRow.querySelector('[data-drag]').hidden, false);
+
+    // Ticking the remaining completed subtask hides doneList when empty.
+    s1Check.checked = false;
+    s1Check.emit('change');
+    assert.equal(doneList.children.length, 0);
+    assert.equal(doneList.hidden, true);
+  } finally { dom.cleanup(); }
+});

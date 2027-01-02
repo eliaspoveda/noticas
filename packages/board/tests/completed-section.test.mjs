@@ -79,8 +79,8 @@ test('completed subtasks are drawn under their completed parent', () => {
   assert.deepEqual(drawnCards(listHTML(nested, false)), []);
 });
 
-test('a task edited in place lists its completed subtasks ticked, above the field for new ones', () => {
-  assert.match(inlineSubtasksHTML, /<div class="task-done-subtasks" hidden><\/div><div class="task-text task-subtask-inputs">/);
+test('a task edited in place lists its completed subtasks ticked, below the field for new ones', () => {
+  assert.match(inlineSubtasksHTML, /<div class="task-text task-subtask-inputs"><\/div><div class="task-done-subtasks" hidden><\/div>/);
   const html = inlineDoneSubtaskHTML(task('sub', true, { title: 'Pens & <paper>' }));
   assert.match(html, /data-done-subtask="sub"/);
   assert.match(html, /<input type="checkbox" checked aria-label=/);

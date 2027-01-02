@@ -255,4 +255,41 @@ public final class TaskAndNoteScreensTest {
                 "ImageEditor must wire PageDialog.onBack so predictive back on Android 13+ triggers discard confirmation",
                 src.contains("((UiStyle.PageDialog) d).onBack = requestCancel;"));
     }
+
+    @Test
+    public void subtaskPartitionSeparatesActiveAndCompletedPreservingOrder() throws Exception {
+        org.json.JSONArray tasks = new org.json.JSONArray()
+                .put(new org.json.JSONObject().put("id", "parent").put("title", "Parent").put("done", false))
+                .put(new org.json.JSONObject().put("id", "s1").put("parentId", "parent").put("title", "Active 1").put("done", false))
+                .put(new org.json.JSONObject().put("id", "s2").put("parentId", "parent").put("title", "Done 1").put("done", true))
+                .put(new org.json.JSONObject().put("id", "other").put("parentId", "someone-else").put("title", "Other").put("done", false))
+                .put(new org.json.JSONObject().put("id", "s3").put("parentId", "parent").put("title", "Active 2").put("done", false))
+                .put(new org.json.JSONObject().put("id", "s4").put("parentId", "parent").put("title", "Done 2").put("done", true));
+
+        TaskAndNoteScreens.SubtaskPartition part = TaskAndNoteScreens.partitionSubtasks(tasks, "parent");
+        assertEquals(2, part.active.size());
+        assertEquals("s1", part.active.get(0).getString("id"));
+        assertEquals("s3", part.active.get(1).getString("id"));
+        assertEquals(2, part.completed.size());
+        assertEquals("s2", part.completed.get(0).getString("id"));
+        assertEquals("s4", part.completed.get(1).getString("id"));
+
+        // Verify TaskAndNoteScreens renders active subtasks → Add subtask (+ nextRow) → completed subtasks,
+        // and enables drag handles only for active subtasks.
+        Path screens = Paths.get("src/main/java/com/grupico/noticas/TaskAndNoteScreens.java");
+        if (!Files.exists(screens)) {
+            screens = Paths.get("apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java");
+        }
+        String src = new String(Files.readAllBytes(screens), StandardCharsets.UTF_8);
+        int activeLoop = src.indexOf("for (JSONObject sub : activeSubs)");
+        int addRow = src.indexOf("subtasksCol.addView(addSubRow);");
+        int nextRow = src.indexOf("subtasksCol.addView(nextRow);");
+        int completedLoop = src.indexOf("for (JSONObject sub : completedSubs)");
+        assertTrue("active loop must exist", activeLoop > 0);
+        assertTrue("addSubRow must follow active subtasks", addRow > activeLoop);
+        assertTrue("nextRow must follow addSubRow", nextRow > addRow);
+        assertTrue("completed subtasks must follow nextRow", completedLoop > nextRow);
+        assertTrue("drag handles must depend only on activeSubs count",
+                src.contains("boolean showGrip = reorderable && activeSubs.size() >= 2;"));
+    }
 }

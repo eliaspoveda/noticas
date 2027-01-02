@@ -161,7 +161,7 @@ export const copy = {
   listNameNeedsText: 'Include at least one character besides emojis.',
   inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskReopened: 'Task reopened.',
-  subtasks: 'Subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtaskMoved: 'Subtask moved.', subtasksAdded: 'Subtasks added.',
+  subtasks: 'Subtasks', completedSubtasks: 'Completed subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtaskMoved: 'Subtask moved.', subtasksAdded: 'Subtasks added.',
   subtaskInputHelp: 'Press Enter to move to the next subtask. Press Enter on the last empty row, Escape, or click away to save the task.',
   firstTaskHint: 'Nothing here yet. Add a task or note to get started.',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',

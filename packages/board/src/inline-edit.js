@@ -563,7 +563,7 @@ export function createInlineEditing({
       }, { signal: events.signal });
       if (subtaskAnchor !== card) {
         // Existing subtasks have their own controls between these two editor fields.
-        const firstSubtaskInput = part(subtaskEditor, '.task-done-subtasks:not([hidden]) input, textarea');
+        const firstSubtaskInput = part(subtaskEditor, 'textarea');
         const lastCardStop = () => [...findAll(toolsPrompt, 'button:not([hidden])')].at(-1) ?? detailsInput;
         toolsPrompt.addEventListener('keydown', event => {
           if (event.key !== 'Tab' || event.shiftKey || event.target !== lastCardStop()) return;

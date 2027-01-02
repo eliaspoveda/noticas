@@ -158,6 +158,31 @@ final class TaskAndNoteScreens {
         return isNote ? "Note" : "Add description";
     }
 
+    /** Active and completed subtasks of a parent task, preserving list order within each group. */
+    static final class SubtaskPartition {
+        final List<JSONObject> active;
+        final List<JSONObject> completed;
+
+        SubtaskPartition(List<JSONObject> active, List<JSONObject> completed) {
+            this.active = active;
+            this.completed = completed;
+        }
+    }
+
+    static SubtaskPartition partitionSubtasks(JSONArray tasks, String parentId) {
+        List<JSONObject> active = new ArrayList<>();
+        List<JSONObject> completed = new ArrayList<>();
+        if (tasks != null && parentId != null && !parentId.isEmpty()) {
+            for (int i = 0; i < tasks.length(); i++) {
+                JSONObject sub = tasks.optJSONObject(i);
+                if (sub == null || !parentId.equals(sub.optString("parentId"))) continue;
+                if (sub.optBoolean("done")) completed.add(sub);
+                else active.add(sub);
+            }
+        }
+        return new SubtaskPartition(active, completed);
+    }
+
     /** Matches model.js normalizeNoteFields: moves a title-only note's title into details when there are no images. */
     static String[] normalizeNoteFields(String rawTitle, String rawDetails, int imageCount) {
         String t = rawTitle != null ? rawTitle.trim() : "";
@@ -922,145 +947,143 @@ final class TaskAndNoteScreens {
                 if (freshList != null) curList[0] = freshList;
                 JSONArray tasks = curList[0].optJSONArray("tasks");
                 // Subtasks of a list in manual order carry a handle to drag them into a new order (task-screen.js).
+                // Order: active subtasks → Add subtask (+ nextRow) → completed subtasks.
                 final boolean reorderable = "manual".equals(curList[0].optString("sortOrder", "manual"))
                         || curList[0].optString("sortOrder", "").isEmpty();
+                final SubtaskPartition partition = partitionSubtasks(tasks, taskId);
+                final List<JSONObject> activeSubs = partition.active;
+                final List<JSONObject> completedSubs = partition.completed;
+                final boolean showGrip = reorderable && activeSubs.size() >= 2;
                 final List<View> subRows = new ArrayList<>();
                 final List<String> subIds = new ArrayList<>();
-                if (tasks != null) {
-                    int subCount = 0;
-                    for (int i = 0; i < tasks.length(); i++) {
-                        JSONObject sub = tasks.optJSONObject(i);
-                        if (sub != null && taskId.equals(sub.optString("parentId"))) subCount++;
-                    }
-                    boolean showGrip = reorderable && subCount >= 2;
-                    for (int i = 0; i < tasks.length(); i++) {
-                        JSONObject sub = tasks.optJSONObject(i);
-                        if (sub == null || !taskId.equals(sub.optString("parentId"))) continue;
-                        final String subId = sub.optString("id");
-                        final SubtaskEditTracker subTracker = new SubtaskEditTracker(sub.optString("title", ""));
-                        LinearLayout sRow = new LinearLayout(ctx);
-                        sRow.setOrientation(LinearLayout.HORIZONTAL);
-                        // The box stays on the title's first line however many lines it wraps to, as the task's own
-                        // box does (task-screen.js: the box centred in the first 48px, the title a 24px line in 12px).
-                        sRow.setGravity(Gravity.TOP);
-                        sRow.setMinimumHeight(UiStyle.dp(ctx, 48));
-                        // The row reaches 12px left of the column, past the box, so the outline a lifted subtask
-                        // draws stands clear of its box (.subtask-drag-ghost); the padding keeps the content in place.
-                        sRow.setPadding(UiStyle.dp(ctx, 12), 0, showGrip ? 0 : UiStyle.dp(ctx, 12), 0);
+                final java.util.function.BiConsumer<JSONObject, Boolean> addSubtaskRowView = (sub, rowHasGrip) -> {
+                    final String subId = sub.optString("id");
+                    final SubtaskEditTracker subTracker = new SubtaskEditTracker(sub.optString("title", ""));
+                    LinearLayout sRow = new LinearLayout(ctx);
+                    sRow.setOrientation(LinearLayout.HORIZONTAL);
+                    // The box stays on the title's first line however many lines it wraps to, as the task's own
+                    // box does (task-screen.js: the box centred in the first 48px, the title a 24px line in 12px).
+                    sRow.setGravity(Gravity.TOP);
+                    sRow.setMinimumHeight(UiStyle.dp(ctx, 48));
+                    // The row reaches 12px left of the column, past the box, so the outline a lifted subtask
+                    // draws stands clear of its box (.subtask-drag-ghost); the padding keeps the content in place.
+                    sRow.setPadding(UiStyle.dp(ctx, 12), 0, rowHasGrip ? 0 : UiStyle.dp(ctx, 12), 0);
 
-                        TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
-                        scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
-                        scb.setOnClickListener(v -> {
-                            if (!scb.isChecked() && host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-                            scb.animateToggleFeedback();
+                    TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
+                    scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
+                    scb.setOnClickListener(v -> {
+                        if (!scb.isChecked() && host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+                        scb.animateToggleFeedback();
+                        try {
+                            host.dispatch(new JSONObject().put("type", "task.toggle").put("id", subId));
+                        } catch (JSONException ignored) {}
+                        autoSaveHandler.postDelayed(scheduleSubtasksRender, 180L);
+                    });
+                    LinearLayout.LayoutParams scblp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    // The box 12.5px in from the column (its centre at 66.5px), the title at 88px.
+                    scblp.leftMargin = -UiStyle.dp(ctx, 7.5f);
+                    scblp.rightMargin = UiStyle.dp(ctx, 1.5f);
+                    // The 44px box view centred on the first line, 24px down the row.
+                    scblp.topMargin = UiStyle.dp(ctx, 2);
+                    sRow.addView(scb, scblp);
+
+                    EditText sEdit = borderlessInput(ctx, p, fonts, "Subtask", 15, true);
+                    sEdit.setText(subTracker.savedTitle());
+                    // 24px lines in 12px of padding, so the first line's middle is 24px down, level with the box.
+                    sEdit.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12));
+                    sEdit.setMinHeight(UiStyle.dp(ctx, 48));
+                    if (android.os.Build.VERSION.SDK_INT >= 28) sEdit.setLineHeight(UiStyle.sp(ctx, 24));
+                    final NoticasIcons.IconView[] gripHolder = {null};
+                    Runnable flushSubtask = () -> {
+                        if (deletedOrClosed[0]) return;
+                        String nt = subTracker.tryCommitNonEmpty(sEdit.getText().toString());
+                        if (nt != null) {
+                            if (gripHolder[0] != null) gripHolder[0].setContentDescription("Drag " + nt + " to reorder");
                             try {
-                                host.dispatch(new JSONObject().put("type", "task.toggle").put("id", subId));
+                                host.dispatch(new JSONObject()
+                                        .put("type", "task.edit").put("id", subId).put("title", nt));
                             } catch (JSONException ignored) {}
-                            autoSaveHandler.postDelayed(scheduleSubtasksRender, 180L);
-                        });
-                        LinearLayout.LayoutParams scblp = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        // The box 12.5px in from the column (its centre at 66.5px), the title at 88px.
-                        scblp.leftMargin = -UiStyle.dp(ctx, 7.5f);
-                        scblp.rightMargin = UiStyle.dp(ctx, 1.5f);
-                        // The 44px box view centred on the first line, 24px down the row.
-                        scblp.topMargin = UiStyle.dp(ctx, 2);
-                        sRow.addView(scb, scblp);
-
-                        EditText sEdit = borderlessInput(ctx, p, fonts, "Subtask", 15, true);
-                        sEdit.setText(subTracker.savedTitle());
-                        // 24px lines in 12px of padding, so the first line's middle is 24px down, level with the box.
-                        sEdit.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12));
-                        sEdit.setMinHeight(UiStyle.dp(ctx, 48));
-                        if (android.os.Build.VERSION.SDK_INT >= 28) sEdit.setLineHeight(UiStyle.sp(ctx, 24));
-                        final NoticasIcons.IconView[] gripHolder = {null};
-                        Runnable flushSubtask = () -> {
-                            if (deletedOrClosed[0]) return;
-                            String nt = subTracker.tryCommitNonEmpty(sEdit.getText().toString());
-                            if (nt != null) {
-                                if (gripHolder[0] != null) gripHolder[0].setContentDescription("Drag " + nt + " to reorder");
-                                try {
-                                    host.dispatch(new JSONObject()
-                                            .put("type", "task.edit").put("id", subId).put("title", nt));
-                                } catch (JSONException ignored) {}
-                            }
-                        };
-                        Runnable flushSubtaskOrRevert = () -> {
-                            autoSaveHandler.removeCallbacks(flushSubtask);
-                            if (deletedOrClosed[0]) return;
-                            String raw = sEdit.getText().toString();
-                            if (raw.trim().isEmpty()) {
-                                sEdit.setText(subTracker.savedTitle());
-                            } else {
-                                flushSubtask.run();
-                            }
-                        };
-                        activeSubtaskFlushes.add(flushSubtaskOrRevert);
-                        sEdit.addTextChangedListener(new TextWatcher() {
-                            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-                            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-                            @Override public void afterTextChanged(Editable s) {
-                                if (deletedOrClosed[0]) return;
-                                autoSaveHandler.removeCallbacks(flushSubtask);
-                                autoSaveHandler.postDelayed(flushSubtask, EDIT_AUTOSAVE_DEBOUNCE_MS);
-                            }
-                        });
-                        sEdit.setOnFocusChangeListener((v, hasFocus) -> {
-                            if (!hasFocus) flushSubtaskOrRevert.run();
-                        });
-                        LinearLayout.LayoutParams selp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                        if (showGrip) selp.rightMargin = UiStyle.dp(ctx, 10);
-                        sRow.addView(sEdit, selp);
-                        // Measured, not assumed: the box and handle are moved onto the middle of the title's first line
-                        // as the font draws it. On the row, which lays out after all three are placed.
-                        sRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                            android.text.Layout tl = sEdit.getLayout();
-                            if (tl == null) return;
-                            android.graphics.Paint.FontMetrics fm = sEdit.getPaint().getFontMetrics();
-                            float mid = sEdit.getTop() + sEdit.getTotalPaddingTop() + tl.getLineBaseline(0)
-                                    + (fm.ascent + fm.descent) / 2f;
-                            for (int c = 0; c < sRow.getChildCount(); c++) {
-                                View child = sRow.getChildAt(c);
-                                if (child == sEdit) continue;
-                                child.setTranslationY(mid - (child.getTop() + child.getHeight() / 2f));
-                            }
-                        });
-                        if (showGrip) {
-                            final int subIdx = subIds.size();
-                            final java.util.function.BiConsumer<Integer, Integer> moveSubtask = (from, to) -> {
-                                if (from.equals(to) || from < 0 || to < 0 || from >= subIds.size() || to >= subIds.size()) return;
-                                List<String> order = new ArrayList<>(subIds);
-                                String moved = order.remove((int) from);
-                                order.add((int) to, moved);
-                                try {
-                                    JSONObject act = new JSONObject().put("type", "task.move").put("id", moved)
-                                            .put("listId", curList[0].optString("id")).put("parentId", taskId);
-                                    if (to + 1 < order.size()) act.put("before", order.get(to + 1));
-                                    else act.put("after", order.get(to - 1));
-                                    host.dispatch(act);
-                                } catch (JSONException ignored) {}
-                                autoSaveHandler.postDelayed(scheduleSubtasksRender, 60L);
-                            };
-                            NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
-                            gripHolder[0] = grip;
-                            grip.setContentDescription("Drag " + subTracker.savedTitle() + " to reorder");
-                            UiStyle.setReorderAccessibilityActions(
-                                    grip,
-                                    subTracker.savedTitle(),
-                                    subIdx > 0 ? () -> moveSubtask.accept(subIdx, subIdx - 1) : null,
-                                    subIdx + 1 < subCount ? () -> moveSubtask.accept(subIdx, subIdx + 1) : null);
-                            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
-                            glp.gravity = Gravity.TOP;
-                            sRow.addView(grip, glp);
-                            attachSubtaskDrag(grip, sRow, subRows, p, host.hapticsEnabled(), moveSubtask);
                         }
+                    };
+                    Runnable flushSubtaskOrRevert = () -> {
+                        autoSaveHandler.removeCallbacks(flushSubtask);
+                        if (deletedOrClosed[0]) return;
+                        String raw = sEdit.getText().toString();
+                        if (raw.trim().isEmpty()) {
+                            sEdit.setText(subTracker.savedTitle());
+                        } else {
+                            flushSubtask.run();
+                        }
+                    };
+                    activeSubtaskFlushes.add(flushSubtaskOrRevert);
+                    sEdit.addTextChangedListener(new TextWatcher() {
+                        @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                        @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                        @Override public void afterTextChanged(Editable s) {
+                            if (deletedOrClosed[0]) return;
+                            autoSaveHandler.removeCallbacks(flushSubtask);
+                            autoSaveHandler.postDelayed(flushSubtask, EDIT_AUTOSAVE_DEBOUNCE_MS);
+                        }
+                    });
+                    sEdit.setOnFocusChangeListener((v, hasFocus) -> {
+                        if (!hasFocus) flushSubtaskOrRevert.run();
+                    });
+                    LinearLayout.LayoutParams selp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    if (rowHasGrip) selp.rightMargin = UiStyle.dp(ctx, 10);
+                    sRow.addView(sEdit, selp);
+                    // Measured, not assumed: the box and handle are moved onto the middle of the title's first line
+                    // as the font draws it. On the row, which lays out after all three are placed.
+                    sRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                        android.text.Layout tl = sEdit.getLayout();
+                        if (tl == null) return;
+                        android.graphics.Paint.FontMetrics fm = sEdit.getPaint().getFontMetrics();
+                        float mid = sEdit.getTop() + sEdit.getTotalPaddingTop() + tl.getLineBaseline(0)
+                                + (fm.ascent + fm.descent) / 2f;
+                        for (int c = 0; c < sRow.getChildCount(); c++) {
+                            View child = sRow.getChildAt(c);
+                            if (child == sEdit) continue;
+                            child.setTranslationY(mid - (child.getTop() + child.getHeight() / 2f));
+                        }
+                    });
+                    if (rowHasGrip) {
+                        final int subIdx = subIds.size();
+                        final java.util.function.BiConsumer<Integer, Integer> moveSubtask = (from, to) -> {
+                            if (from.equals(to) || from < 0 || to < 0 || from >= subIds.size() || to >= subIds.size()) return;
+                            List<String> order = new ArrayList<>(subIds);
+                            String moved = order.remove((int) from);
+                            order.add((int) to, moved);
+                            try {
+                                JSONObject act = new JSONObject().put("type", "task.move").put("id", moved)
+                                        .put("listId", curList[0].optString("id")).put("parentId", taskId);
+                                if (to + 1 < order.size()) act.put("before", order.get(to + 1));
+                                else act.put("after", order.get(to - 1));
+                                host.dispatch(act);
+                            } catch (JSONException ignored) {}
+                            autoSaveHandler.postDelayed(scheduleSubtasksRender, 60L);
+                        };
+                        NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
+                        gripHolder[0] = grip;
+                        grip.setContentDescription("Drag " + subTracker.savedTitle() + " to reorder");
+                        UiStyle.setReorderAccessibilityActions(
+                                grip,
+                                subTracker.savedTitle(),
+                                subIdx > 0 ? () -> moveSubtask.accept(subIdx, subIdx - 1) : null,
+                                subIdx + 1 < activeSubs.size() ? () -> moveSubtask.accept(subIdx, subIdx + 1) : null);
+                        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+                        glp.gravity = Gravity.TOP;
+                        sRow.addView(grip, glp);
+                        attachSubtaskDrag(grip, sRow, subRows, p, host.hapticsEnabled(), moveSubtask);
                         subRows.add(sRow);
                         subIds.add(subId);
-                        LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        srlp.leftMargin = -UiStyle.dp(ctx, 12);
-                        subtasksCol.addView(sRow, srlp);
                     }
+                    LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    srlp.leftMargin = -UiStyle.dp(ctx, 12);
+                    subtasksCol.addView(sRow, srlp);
+                };
+                for (JSONObject sub : activeSubs) {
+                    addSubtaskRowView.accept(sub, showGrip);
                 }
 
                 // Inline '+ Add subtask' row
@@ -1135,6 +1158,9 @@ final class TaskAndNoteScreens {
                     newSub.requestFocus();
                 });
                 subtasksCol.addView(nextRow);
+                for (JSONObject sub : completedSubs) {
+                    addSubtaskRowView.accept(sub, false);
+                }
                 newSub.addTextChangedListener(new TextWatcher() {
                     @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
                     @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}

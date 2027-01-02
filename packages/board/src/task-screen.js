@@ -13,7 +13,7 @@ import { confirmOver } from './dialogs.js';
 import { isOverdue } from './reminder-format.js';
 import {
   attachCheckboxTool, bindAutoResizeFallback, bindCtrlEnterSubmit, bindLiveLinks, button, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, reorderHandleHTML, resizeTaskInput,
-  showCheckboxTool, showPageReminder, showTaskTitleRequired, storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
+  showCheckboxTool, showPageReminder, showTaskTitleRequired, storageWarningHTML, syncItemPlaceholders, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { prefersReducedMotion } from './motion.js';
 import { find, part } from './dom.js';
@@ -113,10 +113,10 @@ export function showTaskScreen({
     : ''}
         <div class="task-screen-title">
           ${isDraft ? taskCheckHTML() : taskCheckHTML(task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'} placeholder="${t.titlePlaceholder}"${isDraft && !asNote ? ' autofocus' : ''}></textarea>
+          <textarea name="title" aria-label="${t.titlePlaceholder}" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${asNote ? 'next' : 'done'}"${asNote ? '' : ' required'} placeholder="${asNote ? t.noteTitle : t.taskTitlePlaceholder}"${isDraft && !asNote ? ' autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${isDraft && asNote ? ' autofocus' : ''}></textarea>
+          <textarea name="details" aria-label="${t.description}" placeholder="${asNote ? t.notePlaceholder : t.addDescription}" rows="1" maxlength="10000"${isDraft && asNote ? ' autofocus' : ''}></textarea>
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
@@ -186,6 +186,7 @@ export function showTaskScreen({
       : (isDraft ? t.newTask : saved.title || task.title));
     title.enterKeyHint = asNote ? 'next' : 'done';
     title.required = !asNote;
+    syncItemPlaceholders(title, details, asNote);
     showCheckboxTool(checkboxTool, !asNote, isDraft && draftSaved);
     menuButton?.setAttribute('aria-label', asNote ? t.noteOptions : t.taskOptions);
     if (!isDraft && subtaskGroup) subtaskGroup.hidden = Boolean(parent) || asNote;

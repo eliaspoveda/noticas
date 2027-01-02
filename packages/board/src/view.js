@@ -499,6 +499,19 @@ export function bindAutoResizeFallback(getFields, signal, { target = null, onRes
   return resize;
 }
 
+/** @param {HTMLInputElement | HTMLTextAreaElement} input @param {string} placeholder */
+export function setFieldPlaceholder(input, placeholder) {
+  input.placeholder = placeholder;
+  const hint = input.nextElementSibling;
+  if (hint?.classList?.contains?.('task-input-hint')) hint.textContent = placeholder;
+}
+
+/** @param {HTMLInputElement | HTMLTextAreaElement} titleInput @param {HTMLInputElement | HTMLTextAreaElement} detailsInput @param {boolean} asNote */
+export function syncItemPlaceholders(titleInput, detailsInput, asNote) {
+  setFieldPlaceholder(titleInput, asNote ? t.noteTitle : t.taskTitlePlaceholder);
+  setFieldPlaceholder(detailsInput, asNote ? t.notePlaceholder : t.addDescription);
+}
+
 // A new item's draft. Its subtasks are added once it is saved.
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
@@ -506,7 +519,7 @@ export function taskDraftHTML() {
       <span class="task-highlight" aria-hidden="true"></span>
       ${taskCheckHTML()}
       <div class="task-text">
-        ${taskPromptFieldHTML('title', 'Title')}
+        ${taskPromptFieldHTML('title', t.taskTitlePlaceholder, t.titlePlaceholder)}
         ${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>

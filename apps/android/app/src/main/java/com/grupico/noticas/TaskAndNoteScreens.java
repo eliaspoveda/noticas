@@ -150,6 +150,14 @@ final class TaskAndNoteScreens {
         return new String[]{first, detailsOut.toString().trim()};
     }
 
+    static String titleHint(boolean isNote) {
+        return isNote ? "Title" : "Task";
+    }
+
+    static String detailsHint(boolean isNote) {
+        return isNote ? "Note" : "Add description";
+    }
+
     /** Matches model.js normalizeNoteFields: moves a title-only note's title into details when there are no images. */
     static String[] normalizeNoteFields(String rawTitle, String rawDetails, int imageCount) {
         String t = rawTitle != null ? rawTitle.trim() : "";
@@ -253,7 +261,7 @@ final class TaskAndNoteScreens {
         dclp.leftMargin = UiStyle.dp(ctx, 2);
         dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
-        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
+        EditText titleInput = borderlessInput(ctx, p, fonts, titleHint(noteDraft[0]), 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
         fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
@@ -271,7 +279,7 @@ final class TaskAndNoteScreens {
 
         // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint("Add description"), 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint(detailsHint(noteDraft[0])), 15, false);
         fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -399,6 +407,8 @@ final class TaskAndNoteScreens {
             placeIcon.setIcon(categoryIconForList(host.currentBoard(), destList[0].optString("id")));
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
+            titleInput.setHint(titleHint(isNote));
+            detailsInput.setHint(italicHint(detailsHint(isNote)));
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
@@ -704,7 +714,7 @@ final class TaskAndNoteScreens {
         cblp.rightMargin = UiStyle.dp(ctx, 8);
         titleRow.addView(cb, cblp);
 
-        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
+        EditText titleInput = borderlessInput(ctx, p, fonts, titleHint(asNote[0]), 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
@@ -723,7 +733,7 @@ final class TaskAndNoteScreens {
 
         // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint("Add description"), 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts, italicHint(detailsHint(asNote[0])), 15, false);
         detailsInput.setText(savedDetails[0]);
         // One 44px line (24px lines, 10px above and below) that grows with the text.
         detailsInput.setMinLines(1);
@@ -1232,6 +1242,8 @@ final class TaskAndNoteScreens {
 
         Runnable syncKind = () -> {
             boolean isNote = asNote[0];
+            titleInput.setHint(titleHint(isNote));
+            detailsInput.setHint(italicHint(detailsHint(isNote)));
             titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {

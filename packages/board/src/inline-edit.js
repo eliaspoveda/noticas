@@ -4,7 +4,7 @@
 import { TITLE_LIMIT, groupTasks, isNote, itemName, normalizeNoteFields, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { cardLinkPillsHTML, copy as t, phrases as p } from './text.js';
 import {
-  attachCheckboxTool, inlineEditToolsHTML, noteDetailsHTML, noteTitleRowHTML, showCheckboxTool, syncListCards, taskCheckHTML,
+  attachCheckboxTool, inlineEditToolsHTML, noteDetailsHTML, noteTitleRowHTML, setFieldPlaceholder, showCheckboxTool, syncItemPlaceholders, syncListCards, taskCheckHTML,
   taskHTML, taskFieldHTML, inlineSubtasksHTML, inlineDoneSubtaskHTML, taskSubtaskPromptHTML, taskToggleLabel,
   resizeTaskInput, showTaskTitleRequired, watchUntitledDraftUnload,
 } from './view.js';
@@ -218,7 +218,9 @@ function itemEditInput(item, field, asNote) {
   input.maxLength = field === 'title' ? TITLE_LIMIT : 10000;
   input.required = field === 'title' && !asNote;
   input.value = field === 'details' && asNote ? showBullets(item.details) : item[field];
-  input.placeholder = field === 'details' ? t.addDescription : (asNote ? t.noteTitle : t.titlePlaceholder);
+  input.placeholder = field === 'details'
+    ? (asNote ? t.notePlaceholder : t.addDescription)
+    : (asNote ? t.noteTitle : t.taskTitlePlaceholder);
   input.setAttribute('aria-label', asNote
     ? (field === 'details' ? t.description : t.noteTitle)
     : p.editField(field, item.title));
@@ -871,6 +873,7 @@ export function createInlineEditing({
       } else {
         collapseInlinePanel(detailsPrompt, () => {
           detailsInput.value = '';
+          setFieldPlaceholder(detailsInput, t.addDescription);
           syncPromptValue(detailsInput);
           resizeTaskInput(detailsInput);
         });
@@ -951,6 +954,7 @@ export function createInlineEditing({
         noteMode = !noteMode;
         card.classList.toggle('is-note', noteMode);
         titleInput.required = !startedAsNote && !noteMode;
+        syncItemPlaceholders(titleInput, detailsInput, noteMode);
         if (noteMode) clearError();
         resizeTaskInput(titleInput);
         showCheckboxTool(checkboxTool, !noteMode);

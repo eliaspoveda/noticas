@@ -614,6 +614,8 @@ test('a new-item sheet adopts the chosen list\'s remembered kind until the check
       lists: [tasksList, notesList], create: () => true, restoreBoard: () => null, onClose() {},
       dismissOnBackdrop: () => {}, note: false, defaultNoteForList: id => id === 'notes', library: { url: async () => null },
     });
+    const title = dom.dialog.querySelector('[name="title"]');
+    const details = dom.dialog.querySelector('[name="details"]');
     const tool = dom.dialog.querySelector('.checkbox-tool');
     const trigger = dom.dialog.querySelector('[data-action="task.pick-list"]');
     const choices = dom.dialog.querySelector('.task-list-choices');
@@ -624,15 +626,25 @@ test('a new-item sheet adopts the chosen list\'s remembered kind until the check
       });
     };
     assert.equal(tool.attributes.get('aria-pressed'), 'true', 'starts as a task in the tasks list');
+    assert.equal(title.placeholder, 'Task');
+    assert.equal(details.placeholder, 'Add description');
     chooseList('notes');
     assert.equal(tool.attributes.get('aria-pressed'), 'false', 'switches to a note when picking the notes list');
+    assert.equal(title.placeholder, 'Title');
+    assert.equal(details.placeholder, 'Note');
     chooseList('tasks');
     assert.equal(tool.attributes.get('aria-pressed'), 'true', 'switches back to a task when picking the tasks list');
+    assert.equal(title.placeholder, 'Task');
+    assert.equal(details.placeholder, 'Add description');
     tool.emit('click');
     assert.equal(tool.attributes.get('aria-pressed'), 'false', 'manual toggle switches to a note');
+    assert.equal(title.placeholder, 'Title');
+    assert.equal(details.placeholder, 'Note');
     chooseList('notes');
     chooseList('tasks');
     assert.equal(tool.attributes.get('aria-pressed'), 'false', 'manual choice stays when switching lists afterward');
+    assert.equal(title.placeholder, 'Title');
+    assert.equal(details.placeholder, 'Note');
   } finally { dom.cleanup(); }
 });
 
@@ -832,6 +844,8 @@ test('a saved note opens in #task-screen, toggles checkbox in place via setKind,
     assert.equal(dom.dialog.classList.contains('task-sheet-note'), true);
     assert.equal(subtaskGroup.hidden, true);
     assert.equal(checkboxTool.attributes.get('aria-pressed'), 'false');
+    assert.equal(title.placeholder, 'Title');
+    assert.equal(details.placeholder, 'Note');
     assert.equal(details.value, '• First point');
 
     // Toggle checkbox in place to task.
@@ -841,11 +855,15 @@ test('a saved note opens in #task-screen, toggles checkbox in place via setKind,
     assert.equal(dom.dialog.classList.contains('task-sheet-note'), false);
     assert.equal(subtaskGroup.hidden, false);
     assert.equal(checkboxTool.attributes.get('aria-pressed'), 'true');
+    assert.equal(title.placeholder, 'Task');
+    assert.equal(details.placeholder, 'Add description');
 
     // Toggle back to note in place, clear all text, and close -> deletes the emptied note.
     screen.setKind('note', { ...note, title: 'Ideas', details: '• First point' }, []);
     assert.equal(dom.dialog.classList.contains('task-sheet-note'), true);
     assert.equal(subtaskGroup.hidden, true);
+    assert.equal(title.placeholder, 'Title');
+    assert.equal(details.placeholder, 'Note');
     title.value = '   ';
     details.value = '';
     screen.close();

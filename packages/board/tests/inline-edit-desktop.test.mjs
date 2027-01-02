@@ -198,16 +198,41 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       const onTitle = rect(title);
       const onDetails = rect(details);
       const onTools = { checkbox: rect(checkbox), img: rect(img), rem: rect(rem) };
+      const onHints = {
+        titlePlaceholder: title.placeholder,
+        detailsPlaceholder: details.placeholder,
+        titleHint: title.nextElementSibling?.textContent,
+        detailsHint: details.nextElementSibling?.textContent,
+      };
       const cardLeft = card.getBoundingClientRect().left;
       checkbox.click();
       await new Promise(r => setTimeout(r, 320));
       const offTitle = rect(title);
       const offDetails = rect(details);
       const offTools = { checkbox: rect(checkbox), img: rect(img), rem: rect(rem) };
+      const offHints = {
+        titlePlaceholder: title.placeholder,
+        detailsPlaceholder: details.placeholder,
+        titleHint: title.nextElementSibling?.textContent,
+        detailsHint: details.nextElementSibling?.textContent,
+      };
       checkbox.click();
       await new Promise(r => setTimeout(r, 320));
-      return { cardLeft, onTitle, onDetails, offTitle, offDetails, onTools, offTools };
+      return { cardLeft, onTitle, onDetails, offTitle, offDetails, onTools, offTools, onHints, offHints };
     })()`);
+
+    assert.deepEqual(draftCheck.onHints, {
+      titlePlaceholder: 'Task',
+      detailsPlaceholder: 'Add description',
+      titleHint: 'Task',
+      detailsHint: 'Add description',
+    }, 'draft task mode shows Task + Add description placeholders and hints');
+    assert.deepEqual(draftCheck.offHints, {
+      titlePlaceholder: 'Title',
+      detailsPlaceholder: 'Note',
+      titleHint: 'Title',
+      detailsHint: 'Note',
+    }, 'draft note mode shows Title + Note placeholders and hints');
 
     assert.ok(Math.abs(draftCheck.onTitle.left - draftCheck.onDetails.left) < 0.5, 'draft description indented under title');
     assert.ok(draftCheck.onTitle.left > draftCheck.offTitle.left + 15, 'draft title slides left when checkbox turned off');
@@ -298,6 +323,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       const before = {
         title: rect(card.querySelector('[name="title"]')),
         details: rect(card.querySelector('[name="details"]')),
+        titlePlaceholder: card.querySelector('[name="title"]').placeholder,
+        detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       checkbox.click();
@@ -309,10 +336,17 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         keepsPanelClass: card.classList.contains('task-edit-panel'),
         title: rect(card.querySelector('[name="title"]')),
         details: rect(card.querySelector('[name="details"]')),
+        titlePlaceholder: card.querySelector('[name="title"]').placeholder,
+        detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       return { before, after };
     })()`);
+
+    assert.equal(taskToggleCheck.before.titlePlaceholder, 'Task', 'saved task edit starts with Task title placeholder');
+    assert.equal(taskToggleCheck.before.detailsPlaceholder, 'Add description', 'saved task edit starts with Add description placeholder');
+    assert.equal(taskToggleCheck.after.titlePlaceholder, 'Title', 'toggling saved task to note switches title placeholder to Title');
+    assert.equal(taskToggleCheck.after.detailsPlaceholder, 'Note', 'toggling saved task to note switches details placeholder to Note');
 
     assert.equal(taskToggleCheck.after.stillEditing, true, 'toggling checkbox on saved task stays in edit mode');
     assert.equal(taskToggleCheck.after.isNote, true, 'toggling checkbox off sets .is-note');
@@ -388,6 +422,8 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       const before = {
         title: rect(card.querySelector('[name="title"]')),
         details: rect(card.querySelector('[name="details"]')),
+        titlePlaceholder: card.querySelector('[name="title"]').placeholder,
+        detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       checkbox.click();
@@ -405,10 +441,17 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
         hasPanelClass: card.classList.contains('task-edit-panel'),
         title: rect(card.querySelector('[name="title"]')),
         details: rect(card.querySelector('[name="details"]')),
+        titlePlaceholder: card.querySelector('[name="title"]').placeholder,
+        detailsPlaceholder: card.querySelector('[name="details"]').placeholder,
         checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
       };
       return { before, after };
     })()`);
+
+    assert.equal(noteToggleCheck.before.titlePlaceholder, 'Title', 'saved note edit starts with Title placeholder');
+    assert.equal(noteToggleCheck.before.detailsPlaceholder, 'Note', 'saved note edit starts with Note placeholder');
+    assert.equal(noteToggleCheck.after.titlePlaceholder, 'Task', 'toggling saved note to task switches title placeholder to Task');
+    assert.equal(noteToggleCheck.after.detailsPlaceholder, 'Add description', 'toggling saved note to task switches details placeholder to Add description');
 
     assert.equal(noteToggleCheck.after.stillEditing, true, 'toggling checkbox on saved note stays in edit mode');
     assert.equal(noteToggleCheck.after.isNote, false, 'toggling checkbox on removes .is-note');

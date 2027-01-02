@@ -561,7 +561,7 @@ test('abandoned new tasks leave saved data and undo history untouched', async t 
       const input = f.add();
       assert.equal(f.doc.activeElement, input);
       assert.equal(input.value, '');
-      assert.equal(input.placeholder, 'Title');
+      assert.equal(input.placeholder, 'Task');
       assert.deepEqual(f.saved(), f.original);
       assert.equal(f.writes(), 0);
       input.value = value;

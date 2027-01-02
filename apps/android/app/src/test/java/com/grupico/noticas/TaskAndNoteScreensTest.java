@@ -219,6 +219,32 @@ public final class TaskAndNoteScreensTest {
     }
 
     @Test
+    public void fieldHintsReflectTaskAndNoteModes() throws Exception {
+        assertEquals("Task", TaskAndNoteScreens.titleHint(false));
+        assertEquals("Add description", TaskAndNoteScreens.detailsHint(false));
+        assertEquals("Title", TaskAndNoteScreens.titleHint(true));
+        assertEquals("Note", TaskAndNoteScreens.detailsHint(true));
+
+        Path screens = Paths.get("src/main/java/com/grupico/noticas/TaskAndNoteScreens.java");
+        if (!Files.exists(screens)) {
+            screens = Paths.get("apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java");
+        }
+        String src = new String(Files.readAllBytes(screens), StandardCharsets.UTF_8);
+        assertEquals(2, countOccurrences(src, "titleInput.setHint(titleHint(isNote));"));
+        assertEquals(2, countOccurrences(src, "detailsInput.setHint(italicHint(detailsHint(isNote)));"));
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+        }
+        return count;
+    }
+
+    @Test
     public void imageEditorWiresPageDialogOnBackToRequestCancel() throws Exception {
         Path editor = Paths.get("src/main/java/com/grupico/noticas/ImageEditor.java");
         if (!Files.exists(editor)) {

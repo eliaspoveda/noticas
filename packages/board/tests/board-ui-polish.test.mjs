@@ -750,7 +750,7 @@ test('consecutive same-direction swipes keep heading to the target, completion f
   assert.match(selfServiceAuthJs, /danger \? 'danger-button' : 'primary-button is-solid'/);
 });
 
-test('item field prompts stay unified across tasks and notes (upright Title, italic Add description and Add subtask)', () => {
+test('item field prompts stay styled across tasks and notes (upright title, italic description/note and Add subtask)', () => {
   const boardCss = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
   const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
   const taskScreens = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java', import.meta.url), 'utf8');
@@ -761,7 +761,9 @@ test('item field prompts stay unified across tasks and notes (upright Title, ita
   assert.match(dialogsCss, /\.task-screen-add-subtask:not\(\[hidden\]\)\s*\{[^}]*font-style:italic/);
   assert.doesNotMatch(dialogsCss, /#task-screen(?:\.task-sheet-note)? textarea\[name="title"\]::placeholder\s*\{[^}]*font-style:italic/);
 
-  assert.match(taskScreens, /italicHint\("Add description"\)/);
+  assert.match(taskScreens, /return isNote \? "Title" : "Task";/);
+  assert.match(taskScreens, /return isNote \? "Note" : "Add description";/);
+  assert.match(taskScreens, /italicHint\(detailsHint\(/);
   assert.match(taskScreens, /italicHint\("Add subtask"\)/);
   assert.doesNotMatch(taskScreens, /Title \(optional\)|Write a note/);
   assert.match(taskScreens, /nText\.setTypeface\(fonts\.regular,\s*Typeface\.ITALIC\)/);

@@ -3,7 +3,7 @@
 import { MAX_IMAGES_PER_ITEM, isSortedList, newTaskFields, normalizeNoteFields, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
-  resizeTaskInput, showCheckboxTool, showTaskTitleRequired, syncListCards, taskDraftHTML, taskHTML, watchUntitledDraftUnload,
+  resizeTaskInput, showCheckboxTool, showTaskTitleRequired, syncItemPlaceholders, syncListCards, taskDraftHTML, taskHTML, watchUntitledDraftUnload,
 } from './view.js';
 import { focusQuietly, focusSubtaskInput, syncPromptValue } from './focus.js';
 import { animateClosedInlineDetails, collapseInlinePanel, inlineDetailsLayout, reduce } from './board-motion.js';
@@ -142,6 +142,7 @@ export function createInlineDraft({
       draft.classList.toggle('is-note', noteDraft);
       draftCard.setAttribute('aria-label', noteDraft ? t.newNote : t.newTask);
       titleInput.required = !noteDraft;
+      syncItemPlaceholders(titleInput, detailsInput, noteDraft);
       resizeTaskInput(titleInput);
       showCheckboxTool(checkboxTool, !noteDraft, savedDraft);
     };
